@@ -56,7 +56,7 @@ type Picker struct {
 	Confirm    bool // 高價物品：只有一個確認按鈕
 	Most       int  // 加工：現有原料最多能做幾份（每次重繪重算）
 	PriceText  string
-	LabelFor   func(q int) string // 數量按鈕的標籤（預設「動詞 數量」），例如種子製造「用 5 個 → 10 顆」
+	LabelFor   func(q int) string // 數量按鈕的標籤（預設「動詞 數量」），例如販售「賣 5（+100 金）」
 	Short      string             // 買不起時的說明（例如「金幣不足（需 50，你有 20）」）：數量按鈕改成一顆停用的說明按鈕
 }
 
@@ -138,9 +138,9 @@ type Panel struct {
 	lab               labState     // 種子實驗室：選取的種子與雜交設定
 	backButtons       []*ui.Button // 這次建頁面時標記為返回類的按鈕（placeBackButtons 使用）
 	// 文字清單的頁碼：作物價格、操作紀錄、培育紀錄（2026-11-14 改成分頁，避免資料一多就被截掉或洗掉）
-	pricePage, logPage, labRecordPage, seedMakerPage int
-	plotSeedPage                                     int    // 農田頁特殊種子選單的頁碼（超過 25 顆時選單內翻頁）
-	plotSeedCrop                                     string // 農田頁特殊種子的作物篩選（"" / cropFilterAll = 全部，cropFilterPick = 正在選作物；2026-11-17）
+	pricePage, logPage, labRecordPage int
+	plotSeedPage                      int    // 農田頁特殊種子選單的頁碼（超過 25 顆時選單內翻頁）
+	plotSeedCrop                      string // 農田頁特殊種子的作物篩選（"" / cropFilterAll = 全部，cropFilterPick = 正在選作物；2026-11-17）
 	// 農場商店的分類與種子頁碼（2026-11-15）
 	shopTab  string
 	shopPage int

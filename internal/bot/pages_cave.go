@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
@@ -388,13 +387,12 @@ func (p *Panel) buildCaveLog(_ context.Context, data any) (*ui.Embed, error) {
 }
 
 // ======================================================================
-// 機器（素材製作；種子製造機、稀有作物培育器、自動加工機設定）
+// 機器（素材製作、啟用／停用、自動加工機設定）
 // ======================================================================
 
 type machinesData struct {
-	status    services.MachinesStatus
-	incubator []services.IncubatorRecipeView
-	recipes   []services.RecipeView
+	status  services.MachinesStatus
+	recipes []services.RecipeView
 }
 
 func (p *Panel) loadMachines(ctx context.Context) (any, error) {
@@ -402,9 +400,6 @@ func (p *Panel) loadMachines(ctx context.Context) (any, error) {
 	var d machinesData
 	var err error
 	if d.status, err = svc.MachinesStatus(ctx, pid); err != nil {
-		return nil, err
-	}
-	if d.incubator, err = svc.IncubatorRecipes(ctx); err != nil {
 		return nil, err
 	}
 	d.recipes, err = svc.Recipes(ctx, &pid)
@@ -431,8 +426,6 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		machines[m.Code] = m
 		var state string
 		switch {
-		case m.Owned && m.Code == "seed_maker": // 只在手動使用時運作，沒有啟用／停用
-			state = p.s("✅ 已擁有，從「🌱 農田」→「🌱 種子製造」使用")
 		case m.Owned:
 			state = p.s("✅ 已擁有，已停用")
 			if m.Enabled {
@@ -472,14 +465,10 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		p.f("⭐ 農場 Lv %d　素材從「⛰️ 山洞」探索取得", st.Level),
 		Section{Title: p.s("機器"), Lines: blocks, Sep: "\n\n"},
 	)}
-	if p.picker != nil {
-		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n👇 選擇數量", p.picker.Label), false)
-	}
-
 	// 2026-11-16 選單整理：
 	//   - 「製作機器」只列現在做得出來的機器（等級不足、缺素材的原因已寫在上方清單，以前選了才進錯誤畫面）
-	//   - 稀有作物培育與自動加工設定分成兩個選單；自動加工標出目前的設定，「不自動開單」放第一項（不會被 25 項上限截掉）
-	//   - 選好培育項目後，第 1 列改顯示培育數量按鈕（製作選單暫時收起，避免超過 5 列）
+	//   - 自動加工設定標出目前的設定，「不自動開單」放第一項（不會被 25 項上限截掉）
+	//   - 2026-11-29 種子製造機、稀有作物培育器移除（換成自動牧場機、自動菇房機），培育選單與數量按鈕一起拿掉
 	var builds []option
 	for _, m := range st.Machines {
 		if m.Owned || !m.Unlocked || len(m.Missing) > 0 {
@@ -487,45 +476,13 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		builds = append(builds, option{p.s(m.Name), m.Code, p.f("Lv.%d｜材料足夠，可以製作", m.UnlockLevel), m.Emoji})
 	}
-	if p.picker != nil {
-		p.quantityButtons(0)
-	} else {
-		p.selectMenu(p.s("🛠️ 製作機器（消耗素材）…"), builds, func(ctx context.Context, it ui.Interaction, code string) error {
-			p.act(ctx, it, p.call("build_machine", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().BuildMachine(ctx, p.playerID, code)
-			}), actOpts{})
-			return nil
-		}, 0, "")
-	}
+	p.selectMenu(p.s("🛠️ 製作機器（消耗素材）…"), builds, func(ctx context.Context, it ui.Interaction, code string) error {
+		p.act(ctx, it, p.call("build_machine", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().BuildMachine(ctx, p.playerID, code)
+		}), actOpts{})
+		return nil
+	}, 0, "")
 
-	if machines["rare_incubator"].Owned { // 種子製造改到「🌱 種子製造」頁（2026-11-14）
-		var incubate []option
-		for _, r := range d.incubator {
-			inputs := make([]string, len(r.InputOrder))
-			for i, n := range r.InputOrder {
-				inputs[i] = fmt.Sprintf("%s×%d", n, r.Inputs[n])
-			}
-			incubate = append(incubate, option{p.s("培育：") + p.s(r.Name), r.Code,
-				strings.Join(inputs, p.s("、")) + p.f("｜%s／份", p.dur(true, r.Seconds)), "🧬"})
-		}
-		selected := ""
-		if p.picker != nil {
-			selected = strings.TrimPrefix(p.picker.Key, "incubate:")
-		}
-		p.selectMenu(p.s("🧬 稀有作物培育…"), incubate, func(ctx context.Context, it ui.Interaction, code string) error {
-			i := slices.IndexFunc(d.incubator, func(r services.IncubatorRecipeView) bool { return r.Code == code })
-			if i < 0 {
-				return gameerr.NotFoundf("找不到這個項目。")
-			}
-			p.picker = &Picker{Key: "incubate:" + code, Label: "🧬 " + p.s(d.incubator[i].Name), Verb: p.s("培育"), Max: exploration.IncubatorMaxQuantity,
-				Presets: []int{1, 3, 5},
-				Run: p.callQty("start_incubation", func(ctx context.Context, q int) (services.ActionResult, error) {
-					return p.svc().StartIncubation(ctx, p.playerID, code, q)
-				})}
-			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
-			return nil
-		}, 1, selected)
-	}
 	if m := machines["auto_processor"]; m.Owned {
 		current, _ := m.Settings["recipe"].(string)
 		procs := []option{{p.s("不自動開單"), "none", p.s("只自動領取完成的加工品"), "⏸️"}}
@@ -547,7 +504,7 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		}, 2, selected)
 	}
 	for _, m := range st.Machines {
-		if !m.Owned || m.Code == "seed_maker" {
+		if !m.Owned {
 			continue
 		}
 		verb := p.s("啟用")
@@ -561,9 +518,6 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: m.Emoji, row: 3})
-	}
-	if machines["seed_maker"].Owned {
-		p.navFirstPage(p.s("種子製造"), "seedmaker", &p.seedMakerPage, btn{emoji: "🌱", row: 4})
 	}
 	p.nav(p.s("加工"), "craft", btn{emoji: "🏭", row: 4})
 	p.nav(p.s("山洞"), "cave", btn{emoji: "⛰️", row: 4})

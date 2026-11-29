@@ -96,15 +96,62 @@ func (p *Panel) stealAction(victim int64, value string) func(ctx context.Context
 	}
 }
 
+// stealGroup 同一位玩家、同一種作物可以偷的格子（偷菜頁合併顯示；2026-11-29 使用者反映人一多清單很擠）。
+type stealGroup struct {
+	playerID   int64
+	playerName string
+	crop       string
+	plots      int                  // 可以偷的格數
+	best       services.StealTarget // 選單直接偷的那一格：這次能偷最多、剩最多的格子
+}
+
+// groupStealTargets 依 (玩家, 作物) 合併，保留第一次出現的順序。
+func groupStealTargets(targets []services.StealTarget) []stealGroup {
+	var out []stealGroup
+	index := map[string]int{}
+	for _, t := range targets {
+		key := fmt.Sprintf("%d|%s", t.PlayerID, t.CropName)
+		k, ok := index[key]
+		if !ok {
+			index[key] = len(out)
+			out = append(out, stealGroup{playerID: t.PlayerID, playerName: t.PlayerName, crop: t.CropName, best: t})
+			k = len(out) - 1
+		}
+		g := &out[k]
+		g.plots++
+		if t.MaxSteal > g.best.MaxSteal || (t.MaxSteal == g.best.MaxSteal && t.RemainingQuantity > g.best.RemainingQuantity) {
+			g.best = t
+		}
+	}
+	// 同一位玩家的作物排在一起（清單每位玩家一行）
+	first := map[int64]int{}
+	for i, g := range out {
+		if _, ok := first[g.playerID]; !ok {
+			first[g.playerID] = i
+		}
+	}
+	slices.SortStableFunc(out, func(a, b stealGroup) int { return first[a.playerID] - first[b.playerID] })
+	return out
+}
+
 func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(stealData)
-	pages := pageCount(len(d.targets), ui.MaxOptions)
+	// 每天對同一位玩家只能偷 1 格，所以不再逐格列出：清單每位玩家一行（各作物幾格），
+	// 「直接選擇」選單每位玩家的每種作物一個選項（偷這次能偷最多的那一格）；要挑格子就打開對方的農田
+	groups := groupStealTargets(d.targets)
+	pages := pageCount(len(groups), ui.MaxOptions)
 	p.stealPage = min(p.stealPage, pages-1)
-	shown := d.targets[min(len(d.targets), p.stealPage*25):min(len(d.targets), (p.stealPage+1)*25)]
+	shown := groups[min(len(groups), p.stealPage*ui.MaxOptions):min(len(groups), (p.stealPage+1)*ui.MaxOptions)]
 	var lines []string
-	for _, t := range shown {
-		lines = append(lines, p.f("🥷 **%s**　農田 `#%d`　%s\n　🧺 剩 ×%d　👜 這次最多偷 ×%d",
-			escapeMD(t.PlayerName), t.PlotNumber, p.s(t.CropName), t.RemainingQuantity, t.MaxSteal))
+	for k := 0; k < len(shown); {
+		g := shown[k]
+		var crops []string
+		most := 0
+		for ; k < len(shown) && shown[k].playerID == g.playerID; k++ {
+			crops = append(crops, p.f("%s ×%d 格", p.s(shown[k].crop), shown[k].plots))
+			most = max(most, shown[k].best.MaxSteal)
+		}
+		lines = append(lines, p.f("🥷 **%s**　%s｜每次最多偷 ×%d", escapeMD(g.playerName), strings.Join(crops, p.s("、")), most))
 	}
 	var list any = p.s("目前沒有可以偷的成熟作物。")
 	if len(lines) > 0 {
@@ -112,10 +159,10 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 		if pages > 1 {
 			title += p.f("（第 %d/%d 頁）", p.stealPage+1, pages)
 		}
-		list = Section{Title: title, Lines: lines, Sep: "\n\n"}
+		list = Section{Title: title, Lines: lines}
 	}
 	e := &ui.Embed{Title: p.f("🥷 ✦ 偷菜｜%s ✦", p.groupName), Color: Red, Description: sections(
-		p.s("👀 用第一個選單選一位玩家，可以打開他的農田畫面，再選要偷哪一格。"), list)}
+		p.s("👀 用第一個選單選一位玩家，可以打開他的農田畫面，再選要偷哪一格；或用第二個選單直接偷。"), list)}
 	e.Footer = stealFooter(d.glove)
 
 	// 玩家選單：選一位玩家打開他的農田
@@ -148,9 +195,11 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	p.pageButtons(p.s("玩家"), &p.stealPlayerPage, playerPages, 1, "steal")
 
 	var crops []option
-	for _, t := range shown {
-		crops = append(crops, option{fmt.Sprintf("%s #%d %s", t.PlayerName, t.PlotNumber, p.s(t.CropName)),
-			fmt.Sprintf("%d|%d|%d", t.PlayerID, t.PlotNumber, t.MaxSteal), p.f("剩 %d，偷 %d 個", t.RemainingQuantity, t.MaxSteal), "🥷"})
+	for _, g := range shown {
+		t := g.best
+		crops = append(crops, option{fmt.Sprintf("%s｜%s", g.playerName, p.s(g.crop)),
+			fmt.Sprintf("%d|%d|%d", t.PlayerID, t.PlotNumber, t.MaxSteal),
+			p.f("%d 格可偷｜偷 #%d（剩 %d，這次偷 %d 個）", g.plots, t.PlotNumber, t.RemainingQuantity, t.MaxSteal), "🥷"})
 	}
 	p.selectMenu(p.s("🥷 直接選擇要偷的作物…"), crops, func(ctx context.Context, it ui.Interaction, value string) error {
 		victimText, rest, _ := strings.Cut(value, "|")

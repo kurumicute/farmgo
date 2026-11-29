@@ -575,12 +575,8 @@
     fillRows("g-area-events", x.areas.map((a) => [`${a.emoji} ${a.name}`,
       a.events.map((e) => `${e.name}（${lv(Math.max(e.min_level, a.unlock_level))}）`).join("、")]));
     fillRows("g-materials", x.materials.map((m) => [m.name, m.rarity, m.usage]));
-    setText("g-seed-ratio", `1 個作物 = ${x.seed_maker_ratio} 顆種子`);
-    setText("g-incubator-max", String(x.incubator_max));
     fillRows("g-machines", x.machines.map((m) => [`${m.emoji} ${m.name}`, lv(m.unlock_level), qty(m.materials),
       m.description]));
-    fillRows("g-incubator", x.incubator.map((r) => [r.name, qty(r.inputs), `${r.output} ×${r.output_quantity}`,
-      duration(r.seconds)]));
     setText("g-level-max", `農場等級靠「⬆️ 擴建」提升，每擴建 1 次 +1 級，目前最高 ${lv(x.max_level)}。`);
     fillRows("g-level-unlocks", x.level_unlocks.map((u) => [lv(u.level),
       u.level > x.max_level ? `${u.text}（尚未開放）` : u.text]));

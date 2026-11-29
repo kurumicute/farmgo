@@ -66,6 +66,11 @@ func TestStealFromPanelOnlySameGuild(t *testing.T) {
 			t.Fatal(targets)
 		}
 	}
+	// 2026-11-29 同一位玩家、同一種作物合併成一行／一個選項（原本 4 格小麥列 4 次）
+	contains(t, a.Text, "🥷 **Bob**　小麥 ×4 格｜每次最多偷 ×1")
+	if len(targets) != 1 || strings.Count(a.Text, "Bob") != 1 {
+		t.Fatal(targets, a.Text)
+	}
 	a.choose("選擇要偷的作物", targets[0])
 	notContains(t, a.Text, "無法完成")
 	other := e.open(alice, guildB, "Alice") // 在 Bob 不在的伺服器：看不到 Bob 的作物
@@ -324,67 +329,33 @@ func TestCavePlayersAreIndependent(t *testing.T) {
 	contains(t, b.Text, "✅ 可以出發") // Alice 的探險不影響 Bob
 }
 
-func TestMachinesPageBuildAndUseSeedMaker(t *testing.T) {
+func TestMachinesPageBuildAutoRanch(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "玩家")
 	pid := p.panel.playerID
 	e.setLevel(pid, 3)
-	for item, n := range map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 2, "wheat": 2} {
+	for item, n := range map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 2} {
 		e.setInventory(pid, item, n)
 	}
 	p.goPage("craft")
 	p.click("機器")
-	contains(t, p.Text, "種子製造機", "❌齒輪 2/3", "材料不足（還缺 齒輪×1）")
-	if slices.Contains(p.options("製作機器"), "seed_maker") { // 做不出來的機器不放進選單
+	contains(t, p.Text, "自動牧場機", "❌齒輪 2/3", "材料不足（還缺 齒輪×1）", "自動菇房機", "🔒 農場 Lv.12 解鎖")
+	if strings.Contains(p.Text, "種子製造機") || strings.Contains(p.Text, "稀有作物培育器") { // 2026-11-29 移除
+		t.Fatal(p.Text)
+	}
+	if slices.Contains(p.options("製作機器"), "auto_ranch") { // 做不出來的機器不放進選單
 		t.Fatal(p.options("製作機器"))
 	}
 	e.setInventory(pid, "gear", 3)
 	p.goPage("machines")
-	p.choose("製作機器", "seed_maker")
-	contains(t, p.Text, "種子製造機製作完成", "從「🌱 農田」→「🌱 種子製造」使用")
-	if slices.Contains(p.labels(), "停用種子製造機") { // 種子製造機沒有啟用／停用開關
-		t.Fatal(p.labels())
-	}
-	p.click("種子製造")
-	contains(t, p.Text, "種子製造機", "小麥")
-	p.choose("選擇要做成種子的作物", "seed:wheat:normal:none")
-	p.click("用 1")
-	contains(t, p.Text, "做出 2 顆小麥種子")
-	e.checkLedger()
-}
-
-func TestSeedMakerPageFromPlotsAcceptsAnyQuality(t *testing.T) {
-	e := setup(t)
-	p := e.makePlayer(alice, guildA, "玩家")
-	pid := p.panel.playerID
+	p.choose("製作機器", "auto_ranch")
+	contains(t, p.Text, "自動牧場機製作完成", "✅ 已擁有，啟用中")
+	p.click("停用自動牧場機")
+	contains(t, p.Text, "自動牧場機已停用", "✅ 已擁有，已停用")
 	p.goPage("plots")
-	if slices.Contains(p.labels(), "種子製造") { // 沒有機器時不顯示入口
+	if slices.Contains(p.labels(), "種子製造") { // 農田頁沒有種子製造的入口了
 		t.Fatal(p.labels())
 	}
-	e.setLevel(pid, 3)
-	for item, n := range map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 3} {
-		e.setInventory(pid, item, n)
-	}
-	p.goPage("machines")
-	p.choose("製作機器", "seed_maker")
-	if _, err := e.admin.SetInventory(e.ctx, "root", pid, "carrot", "good", "none", 12); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.admin.SetInventory(e.ctx, "root", pid, "carrot", "rare", "none", 3); err != nil {
-		t.Fatal(err)
-	}
-	p.goPage("plots")
-	p.click("種子製造")
-	contains(t, p.Text, "胡蘿蔔【優良】", "×**12**")
-	if strings.Contains(p.Text, "胡蘿蔔【稀有】") { // 稀有品質不列出
-		t.Fatal(p.Text)
-	}
-	p.choose("選擇要做成種子的作物", "seed:carrot:good:none")
-	if !slices.ContainsFunc(p.labels(), func(l string) bool { return strings.HasPrefix(l, "用 12 個") }) { // 超過 10 個時多一個「全部」
-		t.Fatal(p.labels())
-	}
-	p.click("用 5")
-	contains(t, p.Text, "做出 10 顆胡蘿蔔種子")
 	e.checkLedger()
 }
 

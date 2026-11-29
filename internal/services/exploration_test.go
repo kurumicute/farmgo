@@ -16,6 +16,7 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/mushroom"
 	petrules "farmgm/internal/game/pets"
 	"farmgm/internal/game/rules"
 )
@@ -480,9 +481,9 @@ func TestConcurrentBuildMachineChargesOnce(t *testing.T) {
 	e := setup(t)
 	pid := e.explorer()
 	e.setFarm(pid, "level", 3)
-	e.giveMachineMaterials(pid, "seed_maker")
-	e.giveMachineMaterials(pid, "seed_maker")
-	if ok, errs := race(t, 4, func(int) (ActionResult, error) { return e.x.BuildMachine(e.ctx, pid, "seed_maker") }); ok != 1 || errs != 3 {
+	e.giveMachineMaterials(pid, exploration.AutoRanch)
+	e.giveMachineMaterials(pid, exploration.AutoRanch)
+	if ok, errs := race(t, 4, func(int) (ActionResult, error) { return e.x.BuildMachine(e.ctx, pid, exploration.AutoRanch) }); ok != 1 || errs != 3 {
 		t.Fatal(ok, errs)
 	}
 	if e.bpQty(pid, "wood") != 10 || e.scalar("SELECT count(*) FROM farm_tools") != 1 {
@@ -490,62 +491,117 @@ func TestConcurrentBuildMachineChargesOnce(t *testing.T) {
 	}
 }
 
-// ---------- 種子製造機 ----------
+// ---------- 自動牧場機與自動菇房機（2026-11-29 取代種子製造機與稀有作物培育器） ----------
 
-func TestSeedMakerTwoSeedsPerCrop(t *testing.T) {
+func TestRemovedMachinesCannotBeBuilt(t *testing.T) {
 	e := setup(t)
 	pid := e.explorer()
-	_, err := e.x.MakeSeeds(e.ctx, pid, "wheat", 1, "normal", "none")
-	wantMsg(t, err, gameerr.Validation, "種子製造機")
-	e.ownMachine(pid, "seed_maker")
-	e.give(pid, "wheat", 3)
-	if r := e.ok(e.x.MakeSeeds(e.ctx, pid, "小麥", 3, "normal", "none")); r.Quantity != 6 || e.bpQty(pid, "wheat") != 0 ||
-		e.bpQty(pid, "seed_wheat") != 6 {
-		t.Fatalf("%+v", r)
-	}
-	_, err = e.x.MakeSeeds(e.ctx, pid, "wheat", 1, "normal", "none")
-	wantKind(t, err, gameerr.InsufficientItems)
-	e.giveQ(pid, "wheat", 2, "good") // 2026-11-14 起優良品質也能做，做出來的是普通種子
-	if r := e.ok(e.x.MakeSeeds(e.ctx, pid, "wheat", 2, "good", "none")); r.Quantity != 4 || e.bpQty(pid, "seed_wheat") != 10 {
-		t.Fatalf("%+v", r)
-	}
-	e.giveQ(pid, "wheat", 1, "rare") // 稀有、傳說品質不行
-	_, err = e.x.MakeSeeds(e.ctx, pid, "wheat", 1, "rare", "none")
-	wantMsg(t, err, gameerr.Validation, "普通或優良")
-	e.give(pid, "amber_melon", 1)
-	_, err = e.x.MakeSeeds(e.ctx, pid, "琥珀瓜", 1, "normal", "none")
-	wantMsg(t, err, gameerr.Validation, "稀有作物")
-	e.ok(e.x.SetMachineEnabled(e.ctx, pid, "seed_maker", false)) // 舊資料可能是停用狀態：不影響手動使用
-	e.give(pid, "wheat", 1)
-	e.ok(e.x.MakeSeeds(e.ctx, pid, "wheat", 1, "normal", "none"))
-}
-
-func TestSeedMakerRareCropRuleIsConfigurable(t *testing.T) {
-	e := setup(t)
-	pid := e.explorer()
-	e.ownMachine(pid, "seed_maker")
-	e.give(pid, "amber_melon", 1)
-	exploration.SeedMakerRareCrops = true
-	t.Cleanup(func() { exploration.SeedMakerRareCrops = false })
-	if r := e.ok(e.x.MakeSeeds(e.ctx, pid, "amber_melon", 1, "normal", "none")); r.Quantity != 2 {
-		t.Fatalf("%+v", r)
+	e.setFarm(pid, "level", 16)
+	for code, name := range exploration.RemovedMachines {
+		_, err := e.x.BuildMachine(e.ctx, pid, code)
+		wantKind(t, err, gameerr.NotFound)
+		_, err = e.x.BuildMachine(e.ctx, pid, name)
+		wantKind(t, err, gameerr.NotFound)
 	}
 }
 
-func TestSeedMakerRollsBackWhenBagFull(t *testing.T) {
+func TestAutoRanchCollectsThenFeeds(t *testing.T) {
 	e := setup(t)
-	pid := e.explorer()
-	e.ownMachine(pid, "seed_maker")
-	e.give(pid, "wheat", 30)
-	setBag(t, 40) // 種子放素材背包：60 顆放不下
-	_, err := e.x.MakeSeeds(e.ctx, pid, "wheat", 30, "normal", "none")
-	wantKind(t, err, gameerr.WarehouseFull)
-	if e.bpQty(pid, "wheat") != 30 { // 扣作物與加種子同一筆交易，失敗時一起回滾
-		t.Fatal(e.bpQty(pid, "wheat"))
+	pid := e.rancher()
+	e.ok(e.r.Build(e.ctx, pid, "畜舍"))
+	e.ok(e.r.BuyAnimals(e.ctx, pid, "雞", 1))
+	e.ok(e.r.BuyAnimals(e.ctx, pid, "牛", 1))
+	if note := e.run(pid); note != "" { // 還沒有機器：什麼都不做
+		t.Fatal(note)
+	}
+	e.ownMachine(pid, exploration.AutoRanch)
+
+	// 兩隻都待餵食：直接餵
+	before := e.gold(pid)
+	if note := e.run(pid); !strings.Contains(note, "自動牧場機餵食 2 隻動物") || e.gold(pid) >= before {
+		t.Fatal(note, before, e.gold(pid))
+	}
+	if note := e.run(pid); note != "" { // 生產中：沒事做
+		t.Fatal(note)
+	}
+
+	// 產物好了：先收集，再重新餵食
+	e.clock.Advance(dayDur.Seconds())
+	note := e.run(pid)
+	if !strings.Contains(note, "自動牧場機收集了 雞蛋 ×2、牛奶 ×2") || !strings.Contains(note, "餵食 2 隻") ||
+		e.bpQty(pid, "egg") != 2 || e.bpQty(pid, "milk") != 2 {
+		t.Fatal(note)
+	}
+	if n := e.scalar("SELECT count(*)::int FROM game_transactions WHERE event_type = 'collect_animal'"); n != 2 {
+		t.Fatal(n)
+	}
+
+	// 金幣不夠：收集照樣做，餵到不夠為止
+	e.clock.Advance(dayDur.Seconds())
+	e.setGoldRecorded(pid, 1)
+	if note := e.run(pid); !strings.Contains(note, "收集了") || !strings.Contains(note, "金幣不足，還有動物沒餵食") || e.gold(pid) != 1 {
+		t.Fatal(note)
+	}
+
+	// 停用後不運作
+	e.ok(e.x.SetMachineEnabled(e.ctx, pid, "自動牧場機", false))
+	e.setGoldRecorded(pid, 100_000)
+	if note := e.run(pid); note != "" {
+		t.Fatal(note)
 	}
 }
 
-// ---------- 稀有種子作物與培育器 ----------
+func TestAutoRanchStopsWhenWarehouseFull(t *testing.T) {
+	e := setup(t)
+	pid := e.rancher()
+	e.ok(e.r.Build(e.ctx, pid, "畜舍"))
+	e.ok(e.r.BuyAnimals(e.ctx, pid, "雞", 1))
+	e.ok(e.r.FeedAll(e.ctx, pid))
+	e.ownMachine(pid, exploration.AutoRanch)
+	e.clock.Advance(dayDur.Seconds())
+	e.setFarm(pid, "warehouse_capacity", 1)
+	if note := e.run(pid); !strings.Contains(note, "倉庫已滿") || e.bpQty(pid, "egg") != 0 {
+		t.Fatal(note)
+	}
+	if got := e.states(pid); len(got) != 1 || got[0] != "ready" { // 產物留在動物身上，也不會被重新餵食
+		t.Fatal(got)
+	}
+}
+
+func TestAutoCellarHarvestsThenFillsSawdust(t *testing.T) {
+	e := setup(t)
+	pid := e.rancher()
+	e.ownMachine(pid, exploration.AutoCellar)
+
+	// 第一次執行建立菇房，木屑依序補（10 個：4、4、2、0）
+	e.give(pid, exploration.Sawdust, 10)
+	if note := e.run(pid); !strings.Contains(note, "自動菇房機投入 10 個木屑") || e.sawdust(pid) != 0 {
+		t.Fatal(note)
+	}
+	if note := e.run(pid); note != "" { // 沒長好、沒木屑：沒事做
+		t.Fatal(note)
+	}
+
+	// 長好了：先收成（依上方的草莓長金針菇／發光菇），再把菇床補滿
+	e.grow(pid, 1, "strawberry")
+	e.clock.Advance(mushroom.GrowSeconds)
+	e.give(pid, exploration.Sawdust, 20)
+	note := e.run(pid)
+	if !strings.Contains(note, "自動菇房機：") || !strings.Contains(note, "收成 4 個菇床") ||
+		!strings.Contains(note, "投入 16 個木屑") || e.sawdust(pid) != 4 {
+		t.Fatal(note)
+	}
+	for _, b := range e.cellar(pid).Beds {
+		if b.Sawdust != mushroom.MaxSawdust || b.Ready {
+			t.Fatalf("%+v", b)
+		}
+	}
+	if e.bpQty(pid, "enoki")+e.bpQty(pid, "glowcap") == 0 {
+		t.Fatal("沒有收到菇")
+	}
+}
+
+// ---------- 稀有種子作物 ----------
 
 func TestRareSeedsNotSoldButPlantable(t *testing.T) {
 	e := setup(t)
@@ -563,37 +619,6 @@ func TestRareSeedsNotSoldButPlantable(t *testing.T) {
 	r := e.ok(e.s.PlantAll(e.ctx, pid, "amber_melon"))
 	if !strings.Contains(r.Message, "在 2 格種下琥珀瓜") || !strings.Contains(r.Message, "種子不夠") || e.gold(pid) != 500 { // 沒有自動購買
 		t.Fatal(r.Message)
-	}
-}
-
-func TestIncubatorCreatesRareSeedOrder(t *testing.T) {
-	e := setup(t)
-	pid := e.explorer()
-	_, err := e.x.StartIncubation(e.ctx, pid, "incubate_amber", 1)
-	wantMsg(t, err, gameerr.Validation, "稀有作物培育器")
-	e.ownMachine(pid, "rare_incubator")
-	e.give(pid, "wheat", 10)
-	e.give(pid, "herb", 3)
-	if r := e.ok(e.x.StartIncubation(e.ctx, pid, "琥珀瓜", 1)); !strings.Contains(r.Message, "稀有作物培育器") {
-		t.Fatal(r.Message)
-	}
-	if e.bpQty(pid, "wheat") != 0 || e.bpQty(pid, "herb") != 0 {
-		t.Fatal("原料沒扣")
-	}
-	o := e.orders(pid, false)[0]
-	if o.BuildingName != "稀有作物培育器" || o.RecipeName != "琥珀瓜種子培育" {
-		t.Fatalf("%+v", o)
-	}
-	e.clock.Advance(4 * hour)
-	e.setFarm(pid, "warehouse_capacity", 1)
-	e.give(pid, "wheat", 1) // 倉庫全滿：稀有種子放素材背包，照樣可以領
-	e.ok(e.r.CollectCraft(e.ctx, pid, o.OrderID))
-	bp := must[Backpack](t)(e.s.GetBackpack(e.ctx, pid))
-	if e.bpQty(pid, exploration.AmberSeed) != 1 || bp.Used != 1 || bp.MaterialUsed != 1 {
-		t.Fatalf("%+v", bp)
-	}
-	if v := must[[]IncubatorRecipeView](t)(e.x.IncubatorRecipes(e.ctx)); v[0].Inputs["小麥"] != 10 || v[0].InputOrder[0] != "小麥" {
-		t.Fatalf("%+v", v[0])
 	}
 }
 

@@ -190,8 +190,8 @@ func TestMachineRecipesMatchRequirements(t *testing.T) {
 	}
 	check("auto_harvester", 5, map[string]int{"wood": 20, "iron_ore": 10, "gear": 5})
 	check("auto_processor", 8, map[string]int{"stone": 15, "copper_ore": 15, "iron_ore": 10, "machine_core": 1})
-	check("rare_incubator", 12, map[string]int{"wood": 20, "herb": 15, "crystal": 5, "ancient_core": 1})
-	check("seed_maker", 3, map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 3})
+	check(AutoCellar, 12, map[string]int{"wood": 20, "herb": 15, "crystal": 5, "ancient_core": 1})
+	check(AutoRanch, 3, map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 3})
 }
 
 func TestRuinsAreaUsesForestTemplate(t *testing.T) {

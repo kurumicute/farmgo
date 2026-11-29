@@ -212,70 +212,80 @@ func (r *RanchService) AddSawdust(ctx context.Context, playerID int64, bedNo, qu
 		if err != nil {
 			return ActionResult{}, err
 		}
-		have, err := inventory.GetQuantity(ctx, t, farm.ID, exploration.Sawdust, "normal", "none")
+		msg, total, err := r.addSawdust(ctx, t, farm, tool, beds, bedNo, quantity)
 		if err != nil {
 			return ActionResult{}, err
-		}
-		add := make([]int, len(beds))
-		total := 0
-		if bedNo > 0 {
-			b := beds[bedNo-1]
-			if b.Sawdust+quantity > mushroom.MaxSawdust {
-				return ActionResult{}, gameerr.Validationf("菇床 #%d 這一批已投入 %d 個木屑，最多 %d 個。", bedNo, b.Sawdust, mushroom.MaxSawdust)
-			}
-			add[bedNo-1], total = quantity, quantity
-		} else {
-			left := have
-			for i, b := range beds {
-				n := min(left, mushroom.MaxSawdust-b.Sawdust)
-				add[i] = n
-				left -= n
-				total += n
-			}
-			if total == 0 && have > 0 {
-				return ActionResult{}, gameerr.Validationf("每個菇床這一批都已投入 %d 個木屑了。", mushroom.MaxSawdust)
-			}
-		}
-		if have < total || total == 0 {
-			need := max(total, 1)
-			return ActionResult{}, gameerr.New(gameerr.InsufficientItems,
-				"木屑不足：需要 %d 個、只有 %d 個。木屑可以在每次探險取得（古老森林最多）。", need, have)
-		}
-		ok, err := inventory.Remove(ctx, t, farm.ID, exploration.Sawdust, total, "normal", "none")
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if !ok {
-			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "木屑不足。")
-		}
-		var parts []string
-		for i := range beds {
-			if add[i] == 0 {
-				continue
-			}
-			beds[i].Sawdust += add[i]
-			parts = append(parts, txf(ctx, "#%d +%d（%d/%d）", i+1, add[i], beds[i].Sawdust, mushroom.MaxSawdust))
-		}
-		if err := saveBeds(ctx, t, tool, beds); err != nil {
-			return ActionResult{}, err
-		}
-		text := txt(ctx, "地下菇房投入木屑：") + strings.Join(parts, txt(ctx, "、"))
-		if err := r.record(ctx, t, farm, rules.EvCraftStart, truncRunes(text, 200),
-			rec{ItemCode: exploration.Sawdust, Quantity: total}); err != nil {
-			return ActionResult{}, err
-		}
-		msg := txf(ctx, "%s，共 %d 個木屑。", text, total)
-		if bedNo == 0 {
-			short := 0
-			for _, b := range beds {
-				short += mushroom.MaxSawdust - b.Sawdust
-			}
-			if short > 0 { // 「全部補滿」時木屑不夠：依序補，先把前面的菇床補滿（投滿才有保底稀有菇）
-				msg += txf(ctx, "木屑用完了，其餘菇床還差 %d 個（全部補滿共需 %d 個）。", short, short+total)
-			}
 		}
 		return result(msg, farm.Gold, 0, exploration.Sawdust, total), nil
 	})
+}
+
+// addSawdust 已鎖定農場與菇房後投入木屑（bedNo = 0：依序把每個菇床補到上限）。回傳訊息與投入的數量。
+func (r *RanchService) addSawdust(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool, beds []mushroom.Bed,
+	bedNo, quantity int) (string, int, error) {
+	have, err := inventory.GetQuantity(ctx, t, farm.ID, exploration.Sawdust, "normal", "none")
+	if err != nil {
+		return "", 0, err
+	}
+	add := make([]int, len(beds))
+	total := 0
+	if bedNo > 0 {
+		b := beds[bedNo-1]
+		if b.Sawdust+quantity > mushroom.MaxSawdust {
+			return "", 0, gameerr.Validationf("菇床 #%d 這一批已投入 %d 個木屑，最多 %d 個。", bedNo, b.Sawdust, mushroom.MaxSawdust)
+		}
+		add[bedNo-1], total = quantity, quantity
+	} else {
+		left := have
+		for i, b := range beds {
+			n := min(left, mushroom.MaxSawdust-b.Sawdust)
+			add[i] = n
+			left -= n
+			total += n
+		}
+		if total == 0 && have > 0 {
+			return "", 0, gameerr.Validationf("每個菇床這一批都已投入 %d 個木屑了。", mushroom.MaxSawdust)
+		}
+	}
+	if have < total || total == 0 {
+		need := max(total, 1)
+		return "", 0, gameerr.New(gameerr.InsufficientItems,
+			"木屑不足：需要 %d 個、只有 %d 個。木屑可以在每次探險取得（古老森林最多）。", need, have)
+	}
+	ok, err := inventory.Remove(ctx, t, farm.ID, exploration.Sawdust, total, "normal", "none")
+	if err != nil {
+		return "", 0, err
+	}
+	if !ok {
+		return "", 0, gameerr.New(gameerr.InsufficientItems, "木屑不足。")
+	}
+	var parts []string
+	for i := range beds {
+		if add[i] == 0 {
+			continue
+		}
+		beds[i].Sawdust += add[i]
+		parts = append(parts, txf(ctx, "#%d +%d（%d/%d）", i+1, add[i], beds[i].Sawdust, mushroom.MaxSawdust))
+	}
+	if err := saveBeds(ctx, t, tool, beds); err != nil {
+		return "", 0, err
+	}
+	text := txt(ctx, "地下菇房投入木屑：") + strings.Join(parts, txt(ctx, "、"))
+	if err := r.record(ctx, t, farm, rules.EvCraftStart, truncRunes(text, 200),
+		rec{ItemCode: exploration.Sawdust, Quantity: total}); err != nil {
+		return "", 0, err
+	}
+	msg := txf(ctx, "%s，共 %d 個木屑。", text, total)
+	if bedNo == 0 {
+		short := 0
+		for _, b := range beds {
+			short += mushroom.MaxSawdust - b.Sawdust
+		}
+		if short > 0 { // 「全部補滿」時木屑不夠：依序補，先把前面的菇床補滿（投滿才有保底稀有菇）
+			msg += txf(ctx, "木屑用完了，其餘菇床還差 %d 個（全部補滿共需 %d 個）。", short, short+total)
+		}
+	}
+	return msg, total, nil
 }
 
 // HarvestMushrooms 收成所有長好的菇床：依上方農田目前的作物與投入的木屑擲骰，菇類放進倉庫，菇床立即開始下一批（木屑歸零）。
@@ -291,109 +301,119 @@ func (r *RanchService) HarvestMushrooms(ctx context.Context, playerID int64) (Ac
 		if err != nil {
 			return ActionResult{}, err
 		}
-		var ready []int
-		var next *time.Time
-		for i, b := range beds {
-			if b.Ready(now) {
-				ready = append(ready, i)
-			} else if at := b.ReadyAt(); next == nil || at.Before(*next) {
-				next = &at
-			}
-		}
-		if len(ready) == 0 {
-			return ActionResult{}, gameerr.Validationf("菇床還沒長好，還需要 %s。",
-				rules.FormatDuration(rules.RemainingSeconds(next, now)))
-		}
-		// 兔子（2026-11-18）：每個菇床收成數量 +X%（小數部分依機率多 1 朵）；幸運香包：稀有菇機率提高
-		rabbit, err := r.petPct(ctx, t, farm.ID, petrules.Rabbit)
+		msg, total, err := r.harvestMushrooms(ctx, t, farm, tool, beds, now)
 		if err != nil {
 			return ActionResult{}, err
-		}
-		sachet, err := r.boostActive(ctx, t, farm.ID, balance.ItemLuckySachet, now)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		extraRare := 0
-		if sachet {
-			extraRare = balance.SachetRarePct
-		}
-		// 天氣奇遇・連綿細雨（2026-11-20）：每床多收、稀有機率提高
-		drizzle := weather.HasLuck(now, weather.LuckDrizzle)
-		if drizzle {
-			extraRare += weather.DrizzleRarePct
-		}
-		yields := make([]int, len(ready))
-		for k := range ready {
-			yields[k] = mushroom.Yield() + petrules.BonusQuantity(mushroom.Yield(), rabbit, r.PetRng())
-			if drizzle {
-				yields[k] += weather.DrizzleExtraYield
-			}
-		}
-		// 倉庫空間：能收幾個菇床就收幾個
-		fit, need := 0, 0
-		var spaceErr error
-		for fit < len(ready) {
-			if err := r.ensureSpace(ctx, t, farm, need+yields[fit]); err != nil {
-				spaceErr = err
-				break
-			}
-			need += yields[fit]
-			fit++
-		}
-		if fit == 0 {
-			if gameerr.Is(spaceErr, gameerr.WarehouseFull) {
-				return ActionResult{}, gameerr.New(gameerr.WarehouseFull, "%s菇會留在菇床上，清出空間後再收成。", spaceErr.Error())
-			}
-			return ActionResult{}, spaceErr
-		}
-		crops, err := plantedCrops(ctx, t, farm.ID)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		mix := mushroom.Mix(crops)
-		got := map[string]int{}
-		rare := 0
-		for k, i := range ready[:fit] {
-			for _, code := range mushroom.RollWith(mix, beds[i].Sawdust, yields[k], extraRare, r.MushroomRng) {
-				got[code]++
-				if mushroom.SpeciesMap[code].Rare {
-					rare++
-				}
-			}
-			beds[i] = mushroom.Bed{StartedAt: now} // 立即開始下一批，木屑歸零
-		}
-		if err := saveBeds(ctx, t, tool, beds); err != nil {
-			return ActionResult{}, err
-		}
-		var parts []string
-		total := 0
-		for _, code := range mushroom.SpeciesOrder {
-			n := got[code]
-			if n == 0 {
-				continue
-			}
-			if err := inventory.Add(ctx, t, farm.ID, code, n, "normal", "none"); err != nil {
-				return ActionResult{}, err
-			}
-			// 每種菇各一筆交易紀錄（craft_collect 會登記圖鑑）
-			if err := r.record(ctx, t, farm, rules.EvCraftCollect, fmt.Sprintf("地下菇房收成 %d 個%s", n, mushroom.SpeciesName(code)),
-				rec{ItemCode: code, Quantity: n}); err != nil {
-				return ActionResult{}, err
-			}
-			parts = append(parts, fmt.Sprintf("%s ×%d", mushroom.SpeciesName(code), n))
-			total += n
-		}
-		msg := txf(ctx, "🍄 收成 %d 個菇床：%s", fit, strings.Join(parts, txt(ctx, "、")))
-		if rare > 0 {
-			msg += txf(ctx, "（✨ 稀有菇 %d 朵）", rare)
-		}
-		if drizzle {
-			msg += txf(ctx, "（🌧️ 連綿細雨：每床 +%d 朵、稀有 +%d%%）", weather.DrizzleExtraYield, weather.DrizzleRarePct)
-		}
-		msg += txt(ctx, "。菇床已開始長下一批。")
-		if fit < len(ready) {
-			msg += txf(ctx, "倉庫空間不足，還有 %d 個菇床沒收成。", len(ready)-fit)
 		}
 		return result(msg, farm.Gold, 0, "", total), nil
 	})
+}
+
+// harvestMushrooms 已鎖定農場與菇房後收成所有長好的菇床；沒有長好的菇床時回傳 Validation 錯誤。回傳訊息與收成的朵數。
+func (r *RanchService) harvestMushrooms(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool, beds []mushroom.Bed,
+	now time.Time) (string, int, error) {
+	var ready []int
+	var next *time.Time
+	for i, b := range beds {
+		if b.Ready(now) {
+			ready = append(ready, i)
+		} else if at := b.ReadyAt(); next == nil || at.Before(*next) {
+			next = &at
+		}
+	}
+	if len(ready) == 0 {
+		return "", 0, gameerr.Validationf("菇床還沒長好，還需要 %s。",
+			rules.FormatDuration(rules.RemainingSeconds(next, now)))
+	}
+	// 兔子（2026-11-18）：每個菇床收成數量 +X%（小數部分依機率多 1 朵）；幸運香包：稀有菇機率提高
+	rabbit, err := r.petPct(ctx, t, farm.ID, petrules.Rabbit)
+	if err != nil {
+		return "", 0, err
+	}
+	sachet, err := r.boostActive(ctx, t, farm.ID, balance.ItemLuckySachet, now)
+	if err != nil {
+		return "", 0, err
+	}
+	extraRare := 0
+	if sachet {
+		extraRare = balance.SachetRarePct
+	}
+	// 天氣奇遇・連綿細雨（2026-11-20）：每床多收、稀有機率提高
+	drizzle := weather.HasLuck(now, weather.LuckDrizzle)
+	if drizzle {
+		extraRare += weather.DrizzleRarePct
+	}
+	yields := make([]int, len(ready))
+	for k := range ready {
+		yields[k] = mushroom.Yield() + petrules.BonusQuantity(mushroom.Yield(), rabbit, r.PetRng())
+		if drizzle {
+			yields[k] += weather.DrizzleExtraYield
+		}
+	}
+	// 倉庫空間：能收幾個菇床就收幾個
+	fit, need := 0, 0
+	var spaceErr error
+	for fit < len(ready) {
+		if err := r.ensureSpace(ctx, t, farm, need+yields[fit]); err != nil {
+			spaceErr = err
+			break
+		}
+		need += yields[fit]
+		fit++
+	}
+	if fit == 0 {
+		if gameerr.Is(spaceErr, gameerr.WarehouseFull) {
+			return "", 0, gameerr.New(gameerr.WarehouseFull, "%s菇會留在菇床上，清出空間後再收成。", spaceErr.Error())
+		}
+		return "", 0, spaceErr
+	}
+	crops, err := plantedCrops(ctx, t, farm.ID)
+	if err != nil {
+		return "", 0, err
+	}
+	mix := mushroom.Mix(crops)
+	got := map[string]int{}
+	rare := 0
+	for k, i := range ready[:fit] {
+		for _, code := range mushroom.RollWith(mix, beds[i].Sawdust, yields[k], extraRare, r.MushroomRng) {
+			got[code]++
+			if mushroom.SpeciesMap[code].Rare {
+				rare++
+			}
+		}
+		beds[i] = mushroom.Bed{StartedAt: now} // 立即開始下一批，木屑歸零
+	}
+	if err := saveBeds(ctx, t, tool, beds); err != nil {
+		return "", 0, err
+	}
+	var parts []string
+	total := 0
+	for _, code := range mushroom.SpeciesOrder {
+		n := got[code]
+		if n == 0 {
+			continue
+		}
+		if err := inventory.Add(ctx, t, farm.ID, code, n, "normal", "none"); err != nil {
+			return "", 0, err
+		}
+		// 每種菇各一筆交易紀錄（craft_collect 會登記圖鑑）
+		if err := r.record(ctx, t, farm, rules.EvCraftCollect, fmt.Sprintf("地下菇房收成 %d 個%s", n, mushroom.SpeciesName(code)),
+			rec{ItemCode: code, Quantity: n}); err != nil {
+			return "", 0, err
+		}
+		parts = append(parts, fmt.Sprintf("%s ×%d", mushroom.SpeciesName(code), n))
+		total += n
+	}
+	msg := txf(ctx, "🍄 收成 %d 個菇床：%s", fit, strings.Join(parts, txt(ctx, "、")))
+	if rare > 0 {
+		msg += txf(ctx, "（✨ 稀有菇 %d 朵）", rare)
+	}
+	if drizzle {
+		msg += txf(ctx, "（🌧️ 連綿細雨：每床 +%d 朵、稀有 +%d%%）", weather.DrizzleExtraYield, weather.DrizzleRarePct)
+	}
+	msg += txt(ctx, "。菇床已開始長下一批。")
+	if fit < len(ready) {
+		msg += txf(ctx, "倉庫空間不足，還有 %d 個菇床沒收成。", len(ready)-fit)
+	}
+	return msg, total, nil
 }

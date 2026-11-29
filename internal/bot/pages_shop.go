@@ -513,7 +513,7 @@ func seedPriceText(c services.CropInfo) string {
 	case seedlab.IsHybrid(c.Code):
 		return "🧬 雜交作物（種子只能在種子實驗室培育）"
 	default:
-		return "🔒 商店不賣種子（山洞探險、每週特賣、稀有作物培育器）"
+		return "🔒 商店不賣種子（山洞探險、每週特賣）"
 	}
 }
 

@@ -158,8 +158,8 @@
     "advanced_expedition": "高級探索",
     "old_coin": "假幣",
     "old_coin_exchange": "假幣兌換",
-    "rare_crop_incubator": "稀有作物培育器",
-    "seed_maker": "種子製造機",
+    "auto_cellar": "自動菇房機",
+    "auto_ranch": "自動牧場機",
     "auto_crafter": "自動加工機"
   },
   "area": {
@@ -455,7 +455,6 @@
     "btn.cellar": "地下菇房",
     "btn.lab": "種子實驗室",
     "btn.decor": "庭院擺設",
-    "btn.seed_maker": "種子製造",
     "next.ready": "✅ {n} 格可收成",
     "next.waiting": "💧 {n} 格待澆水",
     "next.withered": "🥀 {n} 格乾枯",

@@ -38,9 +38,9 @@ var Materials = map[string]Material{
 	"copper_ore":   {"銅礦", "普通", "機器製作"},
 	"iron_ore":     {"鐵礦", "稀有", "機器製作"},
 	"resin":        {"樹脂", "普通", "機器製作"},
-	"herb":         {"藥草", "普通", "作物培育"},
+	"herb":         {"藥草", "普通", "機器製作、種子實驗室"},
 	"gear":         {"齒輪", "稀有", "自動化機器"},
-	"crystal":      {"水晶", "稀有", "稀有作物培育"},
+	"crystal":      {"水晶", "稀有", "高級機器製作、種子實驗室"},
 	"ancient_core": {"古木核心", "極稀有", "高級機器製作"},
 	"machine_core": {"機械核心", "極稀有", "高級機器製作"},
 	Sawdust:        {"木屑", "普通", "地下菇房"}, // Go 版新增（2026-11-12）
@@ -309,9 +309,10 @@ type Machine struct {
 }
 
 var Machines = map[string]Machine{
-	"seed_maker": {"seed_maker", "🌱", "種子製造機", 3,
+	// 自動牧場機（Go 版新增，2026-11-29，取代種子製造機：材料、解鎖等級相同）
+	AutoRanch: {AutoRanch, "🐄", "自動牧場機", 3,
 		map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 3}, []string{"wood", "stone", "copper_ore", "gear"},
-		"把收成的作物做成種子：1 個作物 = 2 顆對應種子（從「🌱 農田」→「🌱 種子製造」選作物與數量）"},
+		"開啟面板時自動收集動物的產物，再用金幣餵食待餵食的動物"},
 	"auto_harvester": {"auto_harvester", "🚜", "自動收割機", 5,
 		map[string]int{"wood": 20, "iron_ore": 10, "gear": 5}, []string{"wood", "iron_ore", "gear"},
 		"開啟面板時自動收成成熟的作物（含成熟後才乾枯的作物）"},
@@ -319,57 +320,32 @@ var Machines = map[string]Machine{
 		map[string]int{"stone": 15, "copper_ore": 15, "iron_ore": 10, "machine_core": 1},
 		[]string{"stone", "copper_ore", "iron_ore", "machine_core"},
 		"開啟面板時自動領取完成的加工品，並用背包原料開始設定的加工項目"},
-	"rare_incubator": {"rare_incubator", "🧬", "稀有作物培育器", 12,
+	// 自動菇房機（Go 版新增，2026-11-29，取代稀有作物培育器：材料、解鎖等級相同）
+	AutoCellar: {AutoCellar, "🍄", "自動菇房機", 12,
 		map[string]int{"wood": 20, "herb": 15, "crystal": 5, "ancient_core": 1},
 		[]string{"wood", "herb", "crystal", "ancient_core"},
-		"用普通作物與探索素材培育稀有作物種子"},
+		"開啟面板時自動收成長好的菇床，再用素材背包的木屑把菇床補滿"},
 }
 
-var MachineOrder = []string{"seed_maker", "auto_harvester", "auto_processor", "rare_incubator"}
-
-// 種子製造機：1 個作物 = 2 顆種子；只接受下列品質與突變（做出來的種子一律是普通種子）
+// 機器代碼（Go 版新增的兩台）。
 const (
-	SeedMakerRatio = 2
-	SeedMakerMax   = 999
+	AutoRanch  = "auto_ranch"
+	AutoCellar = "auto_cellar"
 )
 
-var (
-	// Go 版放寬（2026-11-14）：原本只接受普通品質、沒有突變的作物，玩家收成大多是優良，選單常常是空的；
-	// 品質開放到優良為止（稀有、傳說不行），突變不限
-	SeedMakerQualities = []string{"normal", "good"}
-	SeedMakerMutations = []string{"none", "giant", "golden", "fast", "variant"}
-	// SeedMakerRareCrops true：琥珀瓜、月光花等稀有作物也能製造種子（模組層級可變狀態，測試會修改）
-	SeedMakerRareCrops = false
-)
+var MachineOrder = []string{AutoRanch, "auto_harvester", "auto_processor", AutoCellar}
 
-// IncubatorRecipe 稀有作物培育器的配方（以加工訂單 craft_orders 執行，building_code = rare_incubator）。
-type IncubatorRecipe struct {
-	Name       string
-	Inputs     map[string]int
-	InputOrder []string
-	Output     string
-	OutputQty  int
-	Seconds    int
-	Aliases    []string
-}
-
-var IncubatorRecipeOrder = []string{"incubate_amber", "incubate_moon"}
-
-var IncubatorRecipes = map[string]IncubatorRecipe{
-	"incubate_amber": {"琥珀瓜種子培育", map[string]int{"wheat": 10, "herb": 3}, []string{"wheat", "herb"},
-		AmberSeed, 1, 4 * 3600, []string{"琥珀瓜", "琥珀"}},
-	"incubate_moon": {"月光花種子培育", map[string]int{"strawberry": 5, "herb": 5, "crystal": 1},
-		[]string{"strawberry", "herb", "crystal"}, MoonSeed, 1, 8 * 3600, []string{"月光花", "月光"}},
-}
-
-const IncubatorMaxQuantity = 5
+// RemovedMachines 已移除的機器（2026-11-29 使用者要求：種子製造機、稀有作物培育器很少用到）。
+// 正式環境持有種子製造機的農場由 Migration 0051 退還製作素材；稀有作物培育器沒有人製作過。
+// 舊的交易紀錄仍有這些代碼，所以名稱查詢與保留代碼繼續認得。
+var RemovedMachines = map[string]string{"seed_maker": "種子製造機", "rare_incubator": "稀有作物培育器"}
 
 // LevelUnlocks 等級解鎖總覽（介面顯示用；實際判斷以 UnlockLevel／MinLevel 為準）。
 var LevelUnlocks = []LevelNote{
-	{1, "青青草原"}, {2, "草原進階素材"}, {3, "種子製造機"}, {4, "草原稀有發現、古代遺跡（群組修復後）"},
+	{1, "青青草原"}, {2, "草原進階素材"}, {3, "自動牧場機"}, {4, "草原稀有發現、古代遺跡（群組修復後）"},
 	{5, "古老森林、自動收割機"}, {6, "森林進階素材"}, {7, "森林稀有發現"}, {8, "自動加工機"},
 	{9, "森林高級探索獎勵"}, {10, "神秘礦坑"},
-	{11, "礦坑進階素材"}, {12, "稀有作物培育器"}, {13, "礦坑稀有發現"}, {14, "高級機器素材"},
+	{11, "礦坑進階素材"}, {12, "自動菇房機"}, {13, "礦坑稀有發現"}, {14, "高級機器素材"},
 	{15, "極稀有探索事件"}, {16, "三個區域完整探索獎勵池"},
 }
 

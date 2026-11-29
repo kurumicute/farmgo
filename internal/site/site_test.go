@@ -278,7 +278,7 @@ func TestGuideFollowsGameSettingsWithoutPlayerData(t *testing.T) {
 	}
 	slices.Sort(machines)
 	if !slices.Equal(areas, []string{"青青草原", "古老森林", "神秘礦坑", "古代遺跡"}) ||
-		!slices.Equal(machines, []string{"稀有作物培育器", "種子製造機", "自動加工機", "自動收割機"}) {
+		!slices.Equal(machines, []string{"自動加工機", "自動收割機", "自動牧場機", "自動菇房機"}) {
 		t.Fatal(areas, machines)
 	}
 	for _, k := range []string{"normal", "advanced"} {

@@ -1,6 +1,6 @@
 package services
 
-// 山洞冒險：區域探索、古代遺跡（群組修復與守護者）、機器製作、假幣兌換、種子製造機、稀有作物培育器與自動收割／加工
+// 山洞冒險：區域探索、古代遺跡（群組修復與守護者）、機器製作、假幣兌換與自動機器
 // （對應 Python app/services/exploration_service.py）。
 //
 // 探險：出發時決定獎勵，探險時間結束後領取才放進背包，一次只能去一個區域。
@@ -23,7 +23,6 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
-	"farmgm/internal/game/genetics"
 	petrules "farmgm/internal/game/pets"
 	"farmgm/internal/game/ruins"
 	"farmgm/internal/game/rules"
@@ -42,8 +41,6 @@ import (
 	explrepo "farmgm/internal/repositories/exploration"
 	ruinsrepo "farmgm/internal/repositories/ruins"
 )
-
-const incubator = "rare_incubator"
 
 // ExplorationService = RanchService + 山洞冒險。
 type ExplorationService struct {
@@ -95,17 +92,6 @@ func FindMachine(key string) string {
 	key = strings.TrimSpace(key)
 	for _, code := range exploration.MachineOrder {
 		if strings.ToLower(key) == code || key == exploration.Machines[code].Name {
-			return code
-		}
-	}
-	return ""
-}
-
-func FindIncubatorRecipe(key string) string {
-	key = strings.TrimSpace(key)
-	for _, code := range exploration.IncubatorRecipeOrder {
-		r := exploration.IncubatorRecipes[code]
-		if strings.ToLower(key) == code || key == r.Name || slices.Contains(r.Aliases, key) {
 			return code
 		}
 	}
@@ -307,16 +293,6 @@ type MachineView struct {
 type MachinesStatus struct {
 	Level    int
 	Machines []MachineView
-}
-
-type IncubatorRecipeView struct {
-	Code           string
-	Name           string
-	Inputs         map[string]int // 名稱 → 數量
-	InputOrder     []string       // Inputs 的顯示順序（名稱）
-	OutputName     string
-	OutputQuantity int
-	Seconds        int
 }
 
 // ---------- 冒險總覽與探險 ----------
@@ -1356,122 +1332,10 @@ func (x *ExplorationService) SetProcessorRecipe(ctx context.Context, playerID in
 	})
 }
 
-// ---------- 種子製造機 ----------
+// ---------- 自動機器（開啟面板時執行） ----------
 
-// MakeSeeds quality 預設 "normal"，mutation 預設 "none"。
-func (x *ExplorationService) MakeSeeds(ctx context.Context, playerID int64, cropKey string, quantity int, quality, mutation string) (ActionResult, error) {
-	quantity, err := rules.ValidateQuantity(quantity)
-	if err != nil {
-		return ActionResult{}, err
-	}
-	if quantity > exploration.SeedMakerMax {
-		return ActionResult{}, gameerr.Validationf("一次最多使用 %d 個作物。", exploration.SeedMakerMax)
-	}
-	quality, mutation = genetics.ParseQuality(quality), genetics.ParseMutation(mutation)
-	if !slices.Contains(exploration.SeedMakerQualities, quality) || !slices.Contains(exploration.SeedMakerMutations, mutation) {
-		return ActionResult{}, gameerr.Validationf("種子製造機只能使用普通或優良品質的作物。")
-	}
-	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
-		farm, err := x.lockedFarm(ctx, t, playerID)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		// 種子製造機只在玩家手動使用時運作，不看啟用狀態（Go 版，2026-11-14 拿掉啟用／停用開關）
-		if _, err := x.machine(ctx, t, farm, "seed_maker", false); err != nil {
-			return ActionResult{}, err
-		}
-		crop, err := x.crop(ctx, t, cropKey, true)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if !crop.ShopBuyable && !exploration.SeedMakerRareCrops {
-			return ActionResult{}, gameerr.Validationf("%s是稀有作物，種子製造機無法製造它的種子。", crop.Name)
-		}
-		ok, err := inventory.Remove(ctx, t, farm.ID, crop.Code, quantity, quality, mutation)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if !ok {
-			have, err := inventory.GetQuantity(ctx, t, farm.ID, crop.Code, quality, mutation)
-			if err != nil {
-				return ActionResult{}, err
-			}
-			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "%s不足：需要 %d 個，背包只有 %d 個。", crop.Name, quantity, have)
-		}
-		seeds := quantity * exploration.SeedMakerRatio
-		item := rules.SeedItemCode(crop.Code)
-		// 扣作物後再檢查空間（稀有種子放素材背包）
-		if err := x.ensureItemSpace(ctx, t, farm, item, seeds); err != nil {
-			return ActionResult{}, err
-		}
-		if err := inventory.Add(ctx, t, farm.ID, item, seeds, "normal", "none"); err != nil {
-			return ActionResult{}, err
-		}
-		if err := x.record(ctx, t, farm, rules.EvMakeSeed,
-			fmt.Sprintf("種子製造機：%d 個%s → %d 顆%s種子", quantity, crop.Name, seeds, crop.Name),
-			rec{ItemCode: item, Quantity: seeds}); err != nil {
-			return ActionResult{}, err
-		}
-		auto, err := x.autoPlant(ctx, t, farm)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		return result(txf(ctx, "🌱 用 %d 個%s做出 %d 顆%s種子。%s", quantity, crop.Name, seeds, crop.Name, auto), farm.Gold, 0, item, seeds), nil
-	})
-}
-
-// ---------- 稀有作物培育器（以加工訂單執行） ----------
-
-func (x *ExplorationService) IncubatorRecipes(ctx context.Context) ([]IncubatorRecipeView, error) {
-	var codes []string
-	for _, r := range exploration.IncubatorRecipes {
-		codes = append(codes, r.InputOrder...)
-		codes = append(codes, r.Output)
-	}
-	names, err := inTx(ctx, x.GameService, func(t *db.Tx) (map[string]string, error) { return x.names(ctx, t, codes) })
-	if err != nil {
-		return nil, err
-	}
-	var out []IncubatorRecipeView
-	for _, code := range exploration.IncubatorRecipeOrder {
-		r := exploration.IncubatorRecipes[code]
-		v := IncubatorRecipeView{Code: code, Name: r.Name, Inputs: map[string]int{}, OutputName: names[r.Output],
-			OutputQuantity: r.OutputQty, Seconds: r.Seconds}
-		for _, c := range r.InputOrder {
-			v.Inputs[names[c]] = r.Inputs[c]
-			v.InputOrder = append(v.InputOrder, names[c])
-		}
-		out = append(out, v)
-	}
-	return out, nil
-}
-
-// StartIncubation quantity 預設 1（1–IncubatorMaxQuantity）。
-func (x *ExplorationService) StartIncubation(ctx context.Context, playerID int64, key string, quantity int) (ActionResult, error) {
-	code := FindIncubatorRecipe(key)
-	if code == "" {
-		return ActionResult{}, gameerr.NotFoundf("沒有「%s」這個培育配方。", key)
-	}
-	if quantity < 1 || quantity > exploration.IncubatorMaxQuantity {
-		return ActionResult{}, gameerr.Validationf("培育份數必須是 1–%d。", exploration.IncubatorMaxQuantity)
-	}
-	r := exploration.IncubatorRecipes[code]
-	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
-		farm, err := x.lockedFarm(ctx, t, playerID)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if _, err := x.machine(ctx, t, farm, incubator, true); err != nil {
-			return ActionResult{}, err
-		}
-		return x.startOrder(ctx, t, farm, craftSpec{code, r.Name, incubator, r.Inputs, r.InputOrder, r.Output, r.OutputQty, r.Seconds},
-			quantity, "")
-	})
-}
-
-// ---------- 自動收割機與自動加工機 ----------
-
-// RunMachines 執行已啟用的自動收割機與自動加工機（開啟面板時呼叫）；沒有機器時不鎖定農場、不寫入。回傳結果說明。
+// RunMachines 執行已啟用的自動機器（自動菇房機、自動收割機、自動牧場機、自動加工機；開啟面板時呼叫）；
+// 沒有機器時不鎖定農場、不寫入。回傳結果說明。
 func (x *ExplorationService) RunMachines(ctx context.Context, playerID int64) (string, error) {
 	return inTx(ctx, x.GameService, func(t *db.Tx) (string, error) {
 		farm, err := farms.GetByPlayer(ctx, t, playerID, false)
@@ -1488,7 +1352,7 @@ func (x *ExplorationService) RunMachines(ctx context.Context, playerID int64) (s
 				tools[list[i].ToolCode] = &list[i]
 			}
 		}
-		if tools["auto_harvester"] == nil && tools["auto_processor"] == nil {
+		if !slices.ContainsFunc(exploration.MachineOrder, func(code string) bool { return tools[code] != nil }) {
 			return "", nil
 		}
 		if !x.InBatch(ctx) {
@@ -1518,6 +1382,14 @@ func (x *ExplorationService) runMachineTools(ctx context.Context, t *db.Tx, play
 		return "", err
 	}
 	var notes []string
+	// 自動菇房機先執行：長出什麼菇看收成當下上方農田的作物，要在自動收割機清空農田之前收
+	if tools[exploration.AutoCellar] != nil {
+		n, err := x.autoCellar(ctx, t, farm)
+		if err != nil {
+			return "", err
+		}
+		notes = append(notes, n)
+	}
 	if tool := tools["auto_harvester"]; tool != nil {
 		n, err := x.autoHarvest(ctx, t, farm, tool)
 		if err != nil {
@@ -1529,6 +1401,14 @@ func (x *ExplorationService) runMachineTools(ctx context.Context, t *db.Tx, play
 				return "", err
 			}
 		}
+	}
+	// 自動牧場機在自動加工機之前：剛收集的雞蛋、牛奶可以直接拿去加工
+	if tools[exploration.AutoRanch] != nil {
+		n, err := x.autoRanch(ctx, t, farm)
+		if err != nil {
+			return "", err
+		}
+		notes = append(notes, n)
 	}
 	if tool := tools["auto_processor"]; tool != nil {
 		n, err := x.autoProcess(ctx, t, farm, tool)

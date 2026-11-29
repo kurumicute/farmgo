@@ -692,16 +692,6 @@ func buildExploration(names map[string]string) map[string]any {
 		machines = append(machines, map[string]any{"emoji": m.Emoji, "name": m.Name, "unlock_level": m.UnlockLevel,
 			"description": m.Description, "materials": mats})
 	}
-	incubator := []map[string]any{}
-	for _, code := range exploration.IncubatorRecipeOrder {
-		r := exploration.IncubatorRecipes[code]
-		inputs := []siteNameQty{}
-		for _, c := range r.InputOrder {
-			inputs = append(inputs, siteNameQty{name(c), r.Inputs[c]})
-		}
-		incubator = append(incubator, map[string]any{"name": r.Name, "inputs": inputs, "output": name(r.Output),
-			"output_quantity": r.OutputQty, "seconds": r.Seconds})
-	}
 	unlocks := []map[string]any{}
 	for _, n := range exploration.LevelUnlocks {
 		unlocks = append(unlocks, map[string]any{"level": n.Level, "text": n.Text})
@@ -712,8 +702,7 @@ func buildExploration(names map[string]string) map[string]any {
 		"material_bag_capacity": exploration.BagCapacity(),
 		"reward_types":          map[string]any{"normal": typePct("normal"), "advanced": typePct("advanced")},
 		"areas":                 areas, "materials": materials, "machines": machines,
-		"seed_maker_ratio": exploration.SeedMakerRatio, "incubator": incubator,
-		"incubator_max": exploration.IncubatorMaxQuantity, "level_unlocks": unlocks,
+		"level_unlocks": unlocks,
 	}
 }
 

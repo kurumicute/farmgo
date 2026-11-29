@@ -75,7 +75,6 @@ func (p *Panel) registerPages() {
 		"cave_result":     {p.loadCaveResult, p.buildCaveResult},
 		"cave_log":        {p.loadCaveLog, p.buildCaveLog},
 		"machines":        {p.loadMachines, p.buildMachines},
-		"seedmaker":       {p.loadSeedMaker, p.buildSeedMaker},
 		"log":             {p.loadLog, p.buildLog},
 		"shop_special":    {p.loadShopSpecial, p.buildShopSpecial},
 		"progress":        {p.loadProgress, p.buildProgress},
@@ -1061,8 +1060,8 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	// 2026-11-22 使用者要求：蜂箱入口與「收蜂蜜」從總覽移到農田頁。
-	// 元件最多 5 列，蚯蚓、化肥選單、特殊種子選單、種子製造機都出現時會放不下，所以依重要程度加入：
-	// 收蜂蜜（第 1 列放不下時自動換列）→ 菇房、實驗室、蜂箱、擺設、回總覽 → 種子製造（還有空位才放，山洞頁也進得去）。
+	// 元件最多 5 列，蚯蚓、化肥選單、特殊種子選單都出現時會放不下，所以依重要程度加入：
+	// 收蜂蜜（第 1 列放不下時自動換列）→ 菇房、實驗室、蜂箱、擺設、回總覽（種子製造機 2026-11-29 移除）。
 	// 連收蜂蜜都放不下時，蜂箱按鈕直接改成收蜂蜜（收完蜂蜜歸零，下次就會變回蜂箱入口）。
 	hive := s.Beehive
 	hiveOpen := s.Level >= beehive.UnlockLevel || hive != nil
@@ -1092,9 +1091,6 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	p.nav(p.t("ui.btn.decor"), "decor", btn{emoji: "🎨", row: 4})
 	p.navBack(4)
-	if bp.SeedMaker && p.freeButtonSlots() > 0 {
-		p.navFirstPage(p.t("ui.btn.seed_maker"), "seedmaker", &p.seedMakerPage, btn{emoji: "🌱", row: 4, style: ui.Primary})
-	}
 	return e, nil
 }
 
@@ -1364,7 +1360,7 @@ func caveHelpText() string {
 	return fmt.Sprintf("• 「⛰️ 山洞」探索%s，分別要 %s 小時\n"+
 		"• 一次只能去一個區域，回來領取獎勵後才能再出發\n"+
 		"• 帶回素材、🪵木屑、稀有種子與假幣（「🎒 背包」兌換，1 個 = %s 金）\n"+
-		"• 「⛰️ 山洞」→「🔧 機器」用素材製作種子製造機、自動收割機、自動加工機、稀有作物培育器",
+		"• 「⛰️ 山洞」→「🔧 機器」用素材製作自動牧場機、自動收割機、自動加工機、自動菇房機",
 		strings.Join(names, "、"), strings.Join(hours, "／"), money(exploration.FakeCoinRate()))
 }
 

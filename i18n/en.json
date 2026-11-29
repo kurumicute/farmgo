@@ -158,8 +158,8 @@
     "advanced_expedition": "Advanced Expedition",
     "old_coin": "Old Coin",
     "old_coin_exchange": "Old Coin Exchange",
-    "rare_crop_incubator": "Rare Crop Incubator",
-    "seed_maker": "Seed Maker",
+    "auto_cellar": "Auto-Cellar",
+    "auto_ranch": "Auto-Rancher",
     "auto_crafter": "Auto-Crafter"
   },
   "area": {
@@ -455,7 +455,6 @@
     "btn.cellar": "Mushroom Cellar",
     "btn.lab": "Seed Lab",
     "btn.decor": "Yard Decor",
-    "btn.seed_maker": "Seed Maker",
     "next.ready": "✅ {n} ready",
     "next.waiting": "💧 {n} need water",
     "next.withered": "🥀 {n} withered",

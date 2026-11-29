@@ -96,6 +96,11 @@ func ItemNames(ctx context.Context, t *db.Tx) (map[string]string, error) {
 			names[code] = exploration.Machines[code].Name
 		}
 	}
+	for code, name := range exploration.RemovedMachines {
+		if _, ok := names[code]; !ok {
+			names[code] = name
+		}
+	}
 	return names, nil
 }
 
@@ -138,7 +143,7 @@ func ReservedCodes(ctx context.Context, t *db.Tx) (map[string]bool, error) {
 	for code := range exploration.Machines {
 		codes[code] = true
 	}
-	for code := range exploration.IncubatorRecipes {
+	for code := range exploration.RemovedMachines {
 		codes[code] = true
 	}
 	return codes, nil

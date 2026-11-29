@@ -92,7 +92,7 @@ func ItemName(code string, names map[string]string) string {
 	return code
 }
 
-// FacilityName 加工設施名稱：建築（磨坊等）或機器（稀有作物培育器）。
+// FacilityName 加工設施名稱：建築（磨坊等）；不是建築時以機器名稱代替。
 func FacilityName(code string) string {
 	if b, ok := balance.Buildings[code]; ok {
 		return b.Name
@@ -105,9 +105,6 @@ func FacilityName(code string) string {
 
 func RecipeName(code string) string {
 	if r, ok := balance.Recipes[code]; ok {
-		return r.Name
-	}
-	if r, ok := exploration.IncubatorRecipes[code]; ok {
 		return r.Name
 	}
 	return code
@@ -741,34 +738,43 @@ func (r *RanchService) CollectAnimal(ctx context.Context, playerID int64, animal
 			left := rules.FormatDuration(rules.RemainingSeconds(a.ReadyAt, now))
 			return ActionResult{}, gameerr.Validationf("%s#%d 還在生產中，還需要 %s。", at.Name, animalNo, left)
 		}
-		qty := at.ProductQuantity
-		used, err := inventory.TotalQuantity(ctx, t, farm.ID)
+		qty, err := r.collect(ctx, t, farm, a, *at)
 		if err != nil {
-			return ActionResult{}, err
-		}
-		if used+qty > farm.WarehouseCapacity {
-			// 產品保留在動物身上，不會遺失
-			return ActionResult{}, gameerr.New(gameerr.WarehouseFull,
-				"背包空間不足：目前 %d/%d，需要 %d 格才能收集%s。請先販售或使用物品清出空間，產品會保留到你領取為止。",
-				used, farm.WarehouseCapacity, qty, at.ProductName)
-		}
-		if err := inventory.Add(ctx, t, farm.ID, at.ProductCode, qty, "normal", "none"); err != nil {
-			return ActionResult{}, err
-		}
-		a.FedAt, a.ReadyAt = nil, nil
-		a.CyclesCompleted++
-		if _, err := db.UpdateByID(ctx, t, models.TableFarmAnimal, a.ID, db.C("fed_at", nil), db.C("ready_at", nil),
-			db.C("cycles_completed", a.CyclesCompleted)); err != nil {
-			return ActionResult{}, err
-		}
-		if err := r.record(ctx, t, farm, rules.EvCollectAnimal,
-			fmt.Sprintf("從%s#%d 收集 %d 個%s", at.Name, animalNo, qty, at.ProductName),
-			rec{ItemCode: at.ProductCode, Quantity: qty}); err != nil {
 			return ActionResult{}, err
 		}
 		return result(txf(ctx, "從%s#%d 收集了 %d 個%s。記得再次餵食以開始下一個週期。", at.Name, animalNo, qty, at.ProductName),
 			farm.Gold, 0, at.ProductCode, qty), nil
 	})
+}
+
+// collect 收集一隻已鎖定、產物已經好了的動物（呼叫端已確認狀態）；背包放不下時回傳 WarehouseFull，產品留在動物身上。
+func (r *RanchService) collect(ctx context.Context, t *db.Tx, farm *models.Farm, a *models.FarmAnimal, at models.AnimalType) (int, error) {
+	qty := at.ProductQuantity
+	used, err := inventory.TotalQuantity(ctx, t, farm.ID)
+	if err != nil {
+		return 0, err
+	}
+	if used+qty > farm.WarehouseCapacity {
+		// 產品保留在動物身上，不會遺失
+		return 0, gameerr.New(gameerr.WarehouseFull,
+			"背包空間不足：目前 %d/%d，需要 %d 格才能收集%s。請先販售或使用物品清出空間，產品會保留到你領取為止。",
+			used, farm.WarehouseCapacity, qty, at.ProductName)
+	}
+	if err := inventory.Add(ctx, t, farm.ID, at.ProductCode, qty, "normal", "none"); err != nil {
+		return 0, err
+	}
+	a.FedAt, a.ReadyAt = nil, nil
+	a.CyclesCompleted++
+	if _, err := db.UpdateByID(ctx, t, models.TableFarmAnimal, a.ID, db.C("fed_at", nil), db.C("ready_at", nil),
+		db.C("cycles_completed", a.CyclesCompleted)); err != nil {
+		return 0, err
+	}
+	if err := r.record(ctx, t, farm, rules.EvCollectAnimal,
+		fmt.Sprintf("從%s#%d 收集 %d 個%s", at.Name, a.AnimalNo, qty, at.ProductName),
+		rec{ItemCode: at.ProductCode, Quantity: qty}); err != nil {
+		return 0, err
+	}
+	return qty, nil
 }
 
 // ReleaseAnimal 放生自己的一隻動物，空出畜舍欄位；不退款。產品還沒收集時不能放生（避免產品遺失）。

@@ -7,7 +7,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -81,17 +80,6 @@ func itemUsageLines(u usageItem) []string {
 		}
 		if n := rc.Inputs[u.code]; n > 0 {
 			uses = append(uses, fmt.Sprintf("%s（%s，每份 ×%d）", rc.Name, building, n))
-		}
-	}
-	incubators := make([]string, 0, len(exploration.IncubatorRecipes))
-	for code := range exploration.IncubatorRecipes {
-		incubators = append(incubators, code)
-	}
-	sort.Strings(incubators)
-	for _, code := range incubators {
-		rc := exploration.IncubatorRecipes[code]
-		if n := rc.Inputs[u.code]; n > 0 {
-			uses = append(uses, fmt.Sprintf("%s（稀有作物培育器，每份 ×%d）", rc.Name, n))
 		}
 	}
 	if len(uses) > 0 {

@@ -98,7 +98,7 @@ func (s *GameService) BuySeeds(ctx context.Context, playerID int64, cropKey stri
 			return ActionResult{}, err
 		}
 		if !crop.ShopBuyable {
-			return ActionResult{}, gameerr.Validationf("商店不販售%s種子，只能從山洞探索或稀有作物培育器取得。", crop.Name)
+			return ActionResult{}, gameerr.Validationf("商店不販售%s種子，只能從山洞探索或每週特賣取得。", crop.Name)
 		}
 		if !seasons.Available(crop.Seasons, nil, nil, s.now()) { // 商店只賣當季的種子（Go 版新增）
 			return ActionResult{}, gameerr.Validationf("現在不是%s的季節，商店沒有販售%s種子（%s）。", crop.Name, crop.Name,
