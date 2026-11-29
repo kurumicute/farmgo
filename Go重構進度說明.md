@@ -380,6 +380,8 @@
   - 「🥷 直接選擇要偷的作物」改成每位玩家的每種作物一個選項（`groupStealTargets`），選了偷這次能偷最多、剩最多的那一格；想挑格子就用第一個選單打開對方的農田。分頁也改以合併後的項目計算。
   - 測試：`TestStealFromPanelOnlySameGuild` 補上合併顯示的檢查。
 
+- **2026-11-29（使用者反映）**：**介紹網站加工配方的原料顯示成英文代碼**（milk、egg、wool、herb）：`/api/guide` 的 `recipes` 原本只查作物與加工品的名稱，動物產品與素材查不到就顯示代碼；改成查不到時再查完整的物品名稱（`catalog.ItemNames`）。測試：`TestGuideFollowsGameSettingsWithoutPlayerData` 檢查每個原料都不是代碼。
+
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
 - **自動販售機販售項目**：「🎒 背包」有自動販售機時多一個複選選單（第 4 列），勾選要自動賣的東西：每種一般作物、「雜交作物（全部）」（不個別列出，避免洩漏還沒發現的配方）、「自動釣魚機的魚」。設定記在 `farm_tools.settings.sell_only`（自動販售機那一列），沒有這個設定或全部勾選時全部都賣；沒勾的作物收成時放進倉庫（倉庫滿了不能收成），沒勾魚時自動釣魚機的魚放進魚簍。改設定前先結算自動釣魚。`services/autoseller.go`（`AutoSeller`、`SetAutoSellerItems`、`autoSells`）。
@@ -1177,7 +1179,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/seedlab.go` | `0548d953e51b78d6336e0a7ab9c3156bde24d7e1d0943f19cf8752ba1cbb13c9` |
 | `internal/services/seedlab_test.go` | `4792bac2d70ccb2d972524f8960c9bc1c53e0df9135120e8a8caeaf321538e02` |
 | `internal/services/service.go` | `515c25c4de34de75e7f7a17012d46c2cb42d58f81c7c7b6c78ab911d03cae97a` |
-| `internal/services/site.go` | `f38b53a05d86d6c2ecdc9e4ac8d395d2c604598d849ab837d2171b55baa2cb40` |
+| `internal/services/site.go` | `24d03333e0a49fb59006ae26da1d753d026859e000fa2c595815cb0aa0abeff4` |
 | `internal/services/social.go` | `831e3980bd679ee10ab924ad495d629c637b64330fe87deba2d02da764c0b7ae` |
 | `internal/services/social_test.go` | `4121c18ce6bdf8ceaa0fbae387f73a3190ee2bbc544cf81091b836a93012a51a` |
 | `internal/services/stress_test.go` | `a4aa847f169673c1d8af3656a9508f25c226415f50f465f141f546e025ec2e8f` |
@@ -1195,7 +1197,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/lang.go` | `638b8a19b15f23ad1f54edc209f4e06e43f0fed86417fbfc57b0daab16b7ea6d` |
 | `internal/site/lang_test.go` | `cadfcf39f169b75a30c98835d5ef303bdad7851fb0c5f09b776175d1bcf65743` |
 | `internal/site/site.go` | `dbbdf1a341fcc084c9b3e59b9232ff04f6af68d913a5d55779503f232ca1acaf` |
-| `internal/site/site_test.go` | `267eb9b49ea8c1c48ad7304d7091b2a79d3df7ed9cbf8c84181725fc4b01197f` |
+| `internal/site/site_test.go` | `cda3b34d799acb4929fafa79de886dcbeab4c3e2df8b40386b6ccc3ee746f476` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
 | `internal/site/static/index.html` | `1b0d1d73dab6f39e5efaccac1b1e91ceb9a5f818859ec93e83c1c4951cff9bd3` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |

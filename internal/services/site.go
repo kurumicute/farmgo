@@ -365,7 +365,7 @@ var guideKeys = []guideKey{
 		}
 		return rows, nil
 	}},
-	{"recipes", []func(*guideEnv) error{needCrops}, func(e *guideEnv) (any, error) {
+	{"recipes", []func(*guideEnv) error{needCrops, needItems}, func(e *guideEnv) (any, error) {
 		recipes := []map[string]any{}
 		prices, err := goodPrices(e.ctx, e.t, e.now) // 加工品是這一期的浮動售價
 		if err != nil {
@@ -375,7 +375,13 @@ var guideKeys = []guideKey{
 			rc := balance.Recipes[code]
 			inputs := []siteNameQty{}
 			for _, item := range rc.InputOrder {
-				inputs = append(inputs, siteNameQty{nameOr(e.names, item), rc.Inputs[item]})
+				// 原料除了作物、加工品，還有動物產品（雞蛋、牛奶、羊毛）與素材（藥草），要查完整的物品名稱
+				// （2026-11-29 修正：原本只查作物與加工品，這些原料在介紹網站顯示成 egg、milk 等代碼）
+				name := nameOr(e.names, item)
+				if name == item {
+					name = nameOr(e.itemNames, item)
+				}
+				inputs = append(inputs, siteNameQty{name, rc.Inputs[item]})
 			}
 			recipes = append(recipes, map[string]any{"name": rc.Name, "building": balance.BuildingOf(rc.Building).Name,
 				"building_price": balance.BuildingOf(rc.Building).Price, "inputs": inputs, "output_quantity": rc.OutputQty,

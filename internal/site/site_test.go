@@ -268,6 +268,14 @@ func TestGuideFollowsGameSettingsWithoutPlayerData(t *testing.T) {
 	if len(list(guide["recipes"])) == 0 || len(list(guide["defenses"])) == 0 || len(list(guide["items"])) == 0 {
 		t.Fatal("recipes／defenses／items")
 	}
+	// 原料一律顯示中文名稱（2026-11-29：雞蛋、牛奶、羊毛、藥草原本顯示成 egg、milk 等代碼）
+	for _, r := range list(guide["recipes"]) {
+		for _, in := range list(m(r)["inputs"]) {
+			if name := m(in)["name"].(string); regexp.MustCompile(`^[a-z_]+$`).MatchString(name) {
+				t.Fatal(m(r)["name"], name)
+			}
+		}
+	}
 	x := m(guide["exploration"])
 	var areas, machines []string
 	for _, a := range list(x["areas"]) {
