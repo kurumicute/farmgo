@@ -7,7 +7,7 @@ import (
 	"unicode"
 )
 
-// 群組小鎮（2026-11-29）：從「更多功能」進入；Lv.5 以上才能捐；捐款要先輸入金額再確認；繁榮榜與建設點商店。
+// 群組小鎮（2026-11-29）：從「更多功能」進入；Lv.2 以上才能捐；捐款要先輸入金額再確認；繁榮榜與建設點商店。
 func TestTownPanel(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "阿明")
@@ -18,7 +18,7 @@ func TestTownPanel(t *testing.T) {
 		t.Fatal(p.options("更多功能"))
 	}
 	p.choose("更多功能", "town")
-	contains(t, p.Text, "✦ 群組小鎮 ✦", "🟫 空地", "🔨 建造 Lv.1", "🔒 農場 Lv.5 以上才能捐款")
+	contains(t, p.Text, "✦ 群組小鎮 ✦", "🟫 空地", "🔨 建造 Lv.1", "🔒 農場 Lv.2 以上才能捐款")
 	if len(p.panel.files) == 0 {
 		t.Fatal("小鎮頁要有圖片")
 	}

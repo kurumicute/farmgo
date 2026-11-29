@@ -358,7 +358,7 @@
   - **小鎮繁榮榜**（跨群組）：依每週捐款總額排名，每週一結算上週（`town_prosperity_weeks`），前 3 名下一週有獎牌（小鎮圖插金／銀／銅旗），那週捐款的成員建設點加碼 20／10／5%；管理網站可以設定其他群組匿名顯示。
   - **背景結算**：`SettleTowns` 接在 `RunBackgroundSettlement` 的最後（繁榮榜、續約與自動捐款、停工與降級、目標重算），功能關閉時不結算。
   - **日報**：前一天建築蓋好、升級、停工、恢復、降級（`town_logs`），週日另外有本週繁榮榜前 3 名的名次；日報依群組與日期快取，所以一律用中文產生。
-  - **面板**（`bot/pages_town.go`）：總覽「🧭 更多功能」的「🏘️ 群組小鎮」；小鎮頁（小鎮圖、各建築狀態、捐款排行、最近動態；捐款先輸入金額再確認）、「🏆 繁榮榜」、「🎁 建設點商店」。Lv.5 以上才能捐，每天手動捐款上限 100 萬（自動捐款不算）。
+  - **面板**（`bot/pages_town.go`）：總覽「🧭 更多功能」的「🏘️ 群組小鎮」；小鎮頁（小鎮圖、各建築狀態、捐款排行、最近動態；捐款先輸入金額再確認）、「🏆 繁榮榜」、「🎁 建設點商店」。農場 Lv.2 以上才能捐（2026-11-29 使用者要求從 Lv.5 降為 Lv.2，正式環境沒存過設定，改預設值即可），每天手動捐款上限 100 萬（自動捐款不算）。
   - **圖片**（`farmimage/town.go`，素材 `farm/town/`：768×576 的地圖與 15 個物件，從使用者提供的 `p1.png`、`p2.png` 去背裁切）：空地、工地加募集進度條、每棟建築 3 種外觀（Lv.1～3／4～6／7～10）、停工轉灰加告示牌、獎牌三角旗由白旗染色；圖上不放文字，192 色，相同畫面共用快取。
   - **Migration 0050**（Python 專案）：新表 `town_buildings`、`town_donations`、`town_autopay`、`town_gains`、`farm_town_points`、`town_prosperity_weeks`、`town_logs`；交易類型 `town_donate`（加進 `ranking.NetGoldExcluded`，不算淨賺金幣）。降版刪除七張表、`town_donate` 改記 `admin_adjust`，捐出的金幣不退。`db.AlembicHead` 改為 0050。**Python 版不認得 `town_donate` 交易，也沒有建築加成；有玩家捐過小鎮後不能切回 Python 版 Bot**（和其他 Go 版新增的交易類型相同）。
   - **介紹網站**：首頁卡片、速查表一列、手冊「🏘️ 群組小鎮」（`/api/guide` 的 `town`：門檻、各級加成與最低建造費、費率、維護與建設點），中英文同步。
@@ -764,10 +764,11 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 453 列（2026-11-29 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 454 列（2026-11-29 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
+| `` | `` |
 | `.dockerignore` | `2c4d08e384b50727c6e2625aaf05baf0e2dab0673745fb76cf08cb86e138a3a0` |
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
@@ -870,7 +871,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
 | `internal/bot/panel_social_test.go` | `3aa94c269e73497f7425e5d8b667662ab17e83fecdc52e266c3c14ca938200bc` |
 | `internal/bot/panel_test.go` | `401805e0546c34432a5d4da680413a39239c09c0abe4230afff85bf847c2d3aa` |
-| `internal/bot/panel_town_test.go` | `86e8149d6807ec3a625404211e4b739bc94c4d744551ef10f3a63770631fe2ed` |
+| `internal/bot/panel_town_test.go` | `8b556210054cf07296438556ed4a5ed27f9da72867cf36a3e3939208fec36a9e` |
 | `internal/bot/panel_upgrade_test.go` | `5dee0df268c9c265b203ac94482d8ab3f8a71598275758eda3ca896cc284d4bd` |
 | `internal/bot/panel_weather_test.go` | `1e1beb4dcb3dad56bfc77798bac6041dfb5b3080857500e91ccb0954b0a8e3b5` |
 | `internal/bot/querycount_test.go` | `a86cf613acfc9d8a927c7d0a98adf7f5aac9cf0242aae524a1a11c55d101d47b` |
@@ -977,7 +978,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/seedlab/seedlab_test.go` | `3bb0cc86a078bbb03dddc96a405399c39601ab8435d3530d60c7c5f7a8c7d6ec` |
 | `internal/game/specialshop/specialshop.go` | `6b7038704070b38e78c482cd588f820d2aeb609ccd2d73a1ca658277e17d8ec9` |
 | `internal/game/specialshop/specialshop_test.go` | `b7dbccb2994dfdb8f2a49731b417eaa79c6249edad3a45fd0d480d2e81276590` |
-| `internal/game/town/config.go` | `f7e7fbb35c83a35ffb4e1b2fc6b8ad7f6d4f44d660f16cbc8d13b534a3a3a3de` |
+| `internal/game/town/config.go` | `7b276cb9063b52ca63eb1586d12e4e20d51c6d19503d2338505cdf27046eac16` |
 | `internal/game/town/town.go` | `43697f5633f3b3bce40d79a4ab3adfae7bb469c97f8ae3520a126cd88fc297c3` |
 | `internal/game/town/town_test.go` | `f41f656c6978df70dca9d401b59c2194cfe120c297d7b83cb5935355850edc9f` |
 | `internal/game/treasure/treasure.go` | `f6b1ac6ad64ce38224bf0b13f8aa131673ced445cf5514c3a8fc27d3e420f077` |
@@ -1173,7 +1174,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/town.go` | `304bcf0d1a6cb03e80acf838c9335ee7fec830c7776f3128fd7b8774e3b80ac4` |
 | `internal/services/town_admin.go` | `2be6167bb58abeb8acb15c1b31ce4b84b19265f5da6aaa362ba131c4bbe5b473` |
 | `internal/services/town_admin_test.go` | `bdbb9dda17f6b8e481a369843029351ccff99f127c1f2e928b74b60bb0705a19` |
-| `internal/services/town_test.go` | `35ce690d65a46a5576d5e80cf76d3fb05d788efb63df49942058e768258229fa` |
+| `internal/services/town_test.go` | `87431be0694215c9b65fe4aaf9ba50612efd5c4933b1e962755b503e5d8da68f` |
 | `internal/services/treasure.go` | `1b34acddf14a55cfad82eab19d322bb4d3438f48eb7c3e39884e2565809ff754` |
 | `internal/services/treasure_test.go` | `cdcca57827a0a620e5d0d84be4f545856fa564f68bcc7a141edd33a7f1079325` |
 | `internal/services/weather_test.go` | `ca98ebbc02be0aab4b3f63ab790f467fe397b9a3465eb7d016d95f30b6ede8db` |
@@ -1184,7 +1185,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `dbbdf1a341fcc084c9b3e59b9232ff04f6af68d913a5d55779503f232ca1acaf` |
 | `internal/site/site_test.go` | `c13aff426e7a1db3596832ff69592456761dfcd6c1a561415b5d9895668c706e` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `0c85da51e7e46ceaed61ac08750237cb366481ead2bae678471e492f02bb109a` |
+| `internal/site/static/index.html` | `e5acfac96db74743ff6c02a3bad8bf7684c71d980590fb75155c13546f3c483f` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
 | `internal/site/static/site.js` | `14e993206c155e89658d91c748230b7fdbf775b3606310cf617e9c5c357b3006` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
@@ -1217,7 +1218,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `新玩法六項_流程圖.md` | `bec5e99feb9369fa04e1cec95c7956a263cf4e9002a1c3afa2719028294174fb` |
 | `種子實驗室_作物素材需求.md` | `3706778fdc011485721ab039fdad9ddd1fa01a473f5628bc79177f1f9a03bfe2` |
 | `種子實驗室流程圖.md` | `f569ca792e01927818396db4d4a710f1bfd7b7a20a6649a879c1b0548c8b02b8` |
-| `群組小鎮_流程圖.md` | `99be3eb910fba75604e95a81c82df0b444a6c85e6517cd03176abe76cbe047c1` |
+| `群組小鎮_流程圖.md` | `7a0cddea9dbf751bae56eb246f76ac9c54854a339ec375a56fc73c209d08da04` |
 | `英文翻譯用語表_已填寫.md` | `fb6d67284a5a5ad70be2a0b2e152f22a2e51bd9db6b9cce8843edf055e9a4aa5` |
 | `金幣回收_外觀與擴充流程圖.md` | `642c2b938bb6205f2b745c5632d42ab92ebbc919ddababab53ebc32646424537` |
 | `魚塘_流程圖.md` | `ccf4d1ed76e53a222460ca721662026e0eb21cfc61d6d33032b3aa17fcfd5ea8` |

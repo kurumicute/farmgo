@@ -65,7 +65,7 @@ func defaultEffects(code string) []int {
 }
 
 func defaults() featurecfg.Value {
-	v := featurecfg.Value{"enabled": 1, "min_level": 5, "min_donation": 1_000, "daily_cap": 1_000_000,
+	v := featurecfg.Value{"enabled": 1, "min_level": 2, "min_donation": 1_000, "daily_cap": 1_000_000,
 		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 30, "run_days": 7, "fund_weeks": 2,
 		"stall_days": 14, "lock_days": 14, "gold_per_point": 10_000, "point_value": 1_000,
 		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0}

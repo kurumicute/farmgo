@@ -43,7 +43,7 @@ func TestTownDonateAndMarketBuff(t *testing.T) {
 	newbie := e.farmer("新手", home)
 	e.setGoldRecorded(newbie, 100_000)
 	_, err := e.s.DonateTown(e.ctx, newbie, town.Market, town.KindUpgrade, 5_000)
-	wantMsg(t, err, gameerr.Validation, "Lv.5 以上")
+	wantMsg(t, err, gameerr.Validation, "Lv.2 以上")
 	pid := e.townFarmer("阿明", home, 100_000)
 	_, err = e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 999)
 	wantMsg(t, err, gameerr.Validation, "最少")
