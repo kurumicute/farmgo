@@ -251,6 +251,7 @@
     [["news"], (g) => renderNews(g.news)],
     [["fishing"], (g) => renderFishing(g.fishing)],
     [["pond"], (g) => renderPond(g.pond)],
+    [["town"], (g) => renderTown(g.town)],
     [["cards"], (g) => renderCards(g.cards)],
   ];
 
@@ -505,6 +506,23 @@
       `在修復遺跡頁選素材攻擊：${dmg} 傷害（假幣不行）；每次探索遺跡也會自動造成 ${gd.expedition_damage} 傷害。`,
       `打倒後當週每次探索遺跡多 ${gd.bonus_rolls} 份獎勵；整週都沒打倒，遺跡崩塌回第三階段，要重新捐核心素材才能再進去。`,
     ].map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  }
+
+  // 群組小鎮（Go 版新增，2026-11-29）：捐款門檻、各級加成與最低建造費、費率、維護與建設點（管理網站可調整）
+  function renderTown(t) {
+    setText("g-town-level", `Lv.${t.min_level}`);
+    setText("g-town-lock", t.lock_days);
+    setText("g-town-run", t.run_days);
+    setText("g-town-run2", t.run_days);
+    setText("g-town-fund", t.fund_weeks);
+    setText("g-town-stall", t.stall_days);
+    setText("g-town-gpp", num.format(t.gold_per_point));
+    setText("g-town-pv", num.format(t.point_value));
+    setText("g-town-items", (t.redeem_items || []).join("、"));
+    setText("g-town-bonus", t.rank_bonus.map((b) => `${b}%`).join("／"));
+    fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, num.format(l.min_build)]));
+    const m = t.market, w = t.windmill, g = t.growth;
+    setText("g-town-rates", `建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）。`);
   }
 
   // 魚塘（Go 版新增，2026-11-25）：各級價格與倍率、成長、天氣、繁殖與魚飼料（管理網站可調整）

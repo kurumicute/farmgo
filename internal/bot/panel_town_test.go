@@ -1,0 +1,95 @@
+package bot
+
+import (
+	"slices"
+	"strings"
+	"testing"
+	"unicode"
+)
+
+// 群組小鎮（2026-11-29）：從「更多功能」進入；Lv.5 以上才能捐；捐款要先輸入金額再確認；繁榮榜與建設點商店。
+func TestTownPanel(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setGold(pid, 500_000)
+	p.goPage("main")
+	if !slices.Contains(p.options("更多功能"), "town") {
+		t.Fatal(p.options("更多功能"))
+	}
+	p.choose("更多功能", "town")
+	contains(t, p.Text, "✦ 群組小鎮 ✦", "🟫 空地", "🔨 建造 Lv.1", "🔒 農場 Lv.5 以上才能捐款")
+	if len(p.panel.files) == 0 {
+		t.Fatal("小鎮頁要有圖片")
+	}
+	e.exec("UPDATE farms SET level = 5 WHERE player_id = $1", pid)
+	p.goPage("town")
+	p.modal("捐款升級", "8,000")
+	contains(t, p.Text, "確認捐款", "**8,000** 金幣")
+	p.click("確認捐 8,000 金")
+	contains(t, p.Text, "市集蓋好了", "超過的 3,000 金幣沒有扣", "✅ 運轉中", "作物售價 +3%")
+	if !strings.Contains(p.Footer, "今天已捐 5,000") {
+		t.Fatal(p.Footer)
+	}
+	// 維護基金與自動捐款
+	p.modal("捐維護基金", "1500")
+	p.click("確認捐 1,500 金")
+	contains(t, p.Text, "維護基金 1,500")
+	p.modal("自動捐款", "2000")
+	contains(t, p.Text, "你的自動捐款：每週最多 2,000")
+	// 換建築
+	p.choose("選擇建築", "windmill")
+	contains(t, p.Text, "風車 Lv.0")
+	// 繁榮榜
+	p.click("繁榮榜")
+	contains(t, p.Text, "✦ 小鎮繁榮榜 ✦", "👈 你的群組", "捐款 6,500 金")
+	p.click("回群組小鎮")
+	p.click("建設點商店")
+	contains(t, p.Text, "✦ 建設點商店 ✦", "化肥")
+	// 捐獻紀錄：新的在前，可以只看自己的
+	p.click("回群組小鎮")
+	p.click("捐獻紀錄")
+	contains(t, p.Text, "✦ 小鎮捐獻紀錄 ✦", "市集", "維護基金", "**1,500** 金", "群組所有人的捐款")
+	if !strings.Contains(p.Footer, "共 2 筆") {
+		t.Fatal(p.Footer)
+	}
+	p.click("只看我的")
+	contains(t, p.Text, "只看你自己的捐款")
+	e.checkLedger()
+}
+
+// 英文介面：小鎮、繁榮榜、建設點商店與捐款結果都沒有中文（玩家與群組名稱除外）。
+func TestTownPanelEnglish(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setGold(pid, 500_000)
+	e.exec("UPDATE farms SET level = 5 WHERE player_id = $1", pid)
+	p.choose("更多功能", langToggle)
+	noChinese := func(text string) {
+		t.Helper()
+		for _, name := range []string{"阿明", "測試伺服器"} {
+			text = strings.ReplaceAll(text, name, "")
+		}
+		for _, r := range text {
+			if unicode.Is(unicode.Han, r) {
+				t.Fatal("英文介面還有中文：" + text)
+			}
+		}
+	}
+	p.goPage("town")
+	noChinese(p.Text + p.Footer)
+	p.modal("Donate to Upgrade", "8000")
+	p.click("8,000")
+	contains(t, p.Text, "Donated 5,000 Gold to the Market", "Market is built", "Crop sell price +3%")
+	noChinese(p.Text + p.Footer + strings.Join(p.labels(), " "))
+	p.goPage("town_board")
+	contains(t, p.Text, "Town Prosperity Board", "Your group")
+	noChinese(p.Text)
+	p.goPage("town_shop")
+	contains(t, p.Text, "Build Point Shop", "Fertilizer")
+	noChinese(p.Text)
+	p.goPage("town_records")
+	contains(t, p.Text, "Town Donation Log", "Market", "upgrade fund")
+	noChinese(p.Text + p.Footer + strings.Join(p.labels(), " "))
+}

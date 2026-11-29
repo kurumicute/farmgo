@@ -39,6 +39,7 @@ import (
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/town"
 	wb "farmgm/internal/game/worldboss"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/animals"
@@ -434,6 +435,7 @@ var guideKeys = []guideKey{
 	{"craft", nil, func(e *guideEnv) (any, error) { return guideOK(buildCraft()) }},
 	{"groups", nil, func(e *guideEnv) (any, error) { return guideOK(buildGroups()) }},
 	{"pond", nil, func(e *guideEnv) (any, error) { return guideOK(buildPond()) }},
+	{"town", nil, func(e *guideEnv) (any, error) { return guideOK(buildTown()) }},
 	{"cards", []func(*guideEnv) error{needCrops}, buildCards},
 }
 
@@ -461,6 +463,7 @@ var GuideParts = map[string][]string{
 	"progress":     {"progress"},
 	"rankings":     {"rankings"},
 	"pond":         {"pond"},
+	"town":         {"town"},
 }
 
 // buildGuide keys 為 nil 時建立全部欄位（完整 /api/guide），否則只建立指定的欄位（依 guideKeys 的順序）。
@@ -1211,6 +1214,34 @@ func decorGuide() []map[string]any {
 		if len(names) > 0 {
 			out = append(out, map[string]any{"emoji": tier.Emoji, "name": tier.Name, "price": price, "items": names})
 		}
+	}
+	return out
+}
+
+// buildTown 群組小鎮（Go 版新增，2026-11-29）：捐款門檻、各級加成與最低建造費、費率、維護與建設點（管理網站可調整）。
+func buildTown() map[string]any {
+	c := town.Current()
+	levels := make([]map[string]any, 0, town.MaxLevel)
+	for lv := 1; lv <= town.MaxLevel; lv++ {
+		levels = append(levels, map[string]any{"level": lv, "market": town.EffectOf(town.Market, lv),
+			"windmill": town.EffectOf(town.Windmill, lv), "min_build": town.MinBuild(lv)})
+	}
+	rate := func(code string) map[string]any {
+		b := c.Buildings[code]
+		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": b.UpkeepPct}
+	}
+	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_donation": c.MinDonation, "daily_cap": c.DailyCap,
+		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": c.MinUpkeepPct, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,
+		"stall_days": c.StallDays, "lock_days": c.LockDays, "gold_per_point": c.GoldPerPoint, "point_value": c.PointValue,
+		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "levels": levels,
+		"redeem_items": redeemNames(c.RedeemItems)}
+}
+
+// redeemNames 建設點商店道具的名稱（依顯示順序）。
+func redeemNames(codes []string) []string {
+	out := make([]string, 0, len(codes))
+	for _, code := range codes {
+		out = append(out, balance.ItemOf(code).Name)
 	}
 	return out
 }

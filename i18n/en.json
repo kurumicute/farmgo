@@ -536,6 +536,8 @@
     "more.beehive_desc": "[Production] Pollination boosts mutations, makes honey, stings thieves",
     "more.fair": "Fair",
     "more.fair_desc": "[Social] Weekly showcase: judges' scores + popular vote",
+    "more.town": "Group Town",
+    "more.town_desc": "[Social] Pool Gold to build the town — the whole group gets bonuses",
     "todo.honey_full": "🍯 Your beehive is full ({n} jars) — collect the honey",
     "todo.honey_some": "🍯 Your beehive has {n}/{cap} jars of honey ready to collect",
     "more.orders": "NPC Orders",

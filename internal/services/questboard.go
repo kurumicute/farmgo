@@ -8,6 +8,7 @@ import (
 	"farmgm/internal/db/models"
 	eventrules "farmgm/internal/game/events"
 	"farmgm/internal/game/questboard"
+	"farmgm/internal/game/town"
 	"farmgm/internal/game/treasure"
 )
 
@@ -67,13 +68,36 @@ func (s *GameService) EnsureWeeklyQuestBoards(ctx context.Context) (int, error) 
 
 type boardBuffKey struct{ groupID int64 }
 
-// boardBuffs 群組最近 BuffHours 小時內完成的委託帶來的增益（虛擬活動）；同一筆交易的 Bulk 中只查一次。
+// boardBuffs 群組的增益（虛擬活動）：最近 BuffHours 小時內完成的委託，以及運轉中的小鎮建築（2026-11-29）。
+// 兩種合成一條 SQL，不多查一次；同一筆交易的 Bulk 中只查一次。
 func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) ([]*eventrules.Event, error) {
 	return db.Memo(t, boardBuffKey{groupID}, func() ([]*eventrules.Event, error) {
-		creators, err := db.QueryValues[string](ctx, t, `SELECT DISTINCT created_by FROM quests
-			WHERE group_id = $1 AND status = 'completed' AND created_by LIKE 'questboard:%' AND completed_at > $2`,
-			groupID, s.now().Add(-questboard.BuffHours*time.Hour))
+		now := s.now()
+		rows, err := t.Query(ctx, `SELECT DISTINCT 'board' AS kind, created_by AS code, 0 AS level FROM quests
+			WHERE group_id = $1 AND status = 'completed' AND created_by LIKE 'questboard:%' AND completed_at > $2
+			UNION ALL
+			SELECT 'town', code, level::int FROM town_buildings WHERE group_id = $1 AND level > 0 AND active_until > $3`,
+			groupID, now.Add(-questboard.BuffHours*time.Hour), now)
 		if err != nil {
+			return nil, err
+		}
+		var creators []string
+		towns := map[string]int{}
+		for rows.Next() {
+			var kind, code string
+			var level int
+			if err := rows.Scan(&kind, &code, &level); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			if kind == "town" {
+				towns[code] = level
+			} else {
+				creators = append(creators, code)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 		var out []*eventrules.Event
@@ -82,6 +106,11 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 				if got, ok := questboard.TierOf(c); ok && got == tier {
 					out = append(out, questboard.Buffs[tier].Event(tier))
 				}
+			}
+		}
+		for _, d := range town.Defs { // 依建築的顯示順序
+			if e := townBuff(d.Code, towns[d.Code]); e != nil {
+				out = append(out, e)
 			}
 		}
 		return out, nil

@@ -145,19 +145,23 @@ type Panel struct {
 	shopTab  string
 	shopPage int
 	// 庭院擺設頁（2026-11-15）：要購買的裝飾、選取的位置
-	decorBuy      string
-	decorSlot     int
-	decorPage     int // 購買選單的頁碼（2026-11-19 裝飾超過 25 種）
-	decorPutPage  int // 擺放選單的頁碼
-	badgeBuy      string
-	looksBuy      string // 外觀頁確認購買的商品（theme:snow／hat:crown／color:pink）
-	looksPet      string // 外觀頁正在打扮的寵物
-	checkinNextAt time.Time
-	lastShareAt   time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
-	welcomed      bool
-	lastActiveAt  time.Time // 最後一次操作面板的時間：逾時時寫回「最後看到面板」（2026-11-18 離線摘要）
-	marks         *services.ProgressMarks
-	lang          string // 介面語言（i18n：玩家選的，或跟著 Discord 用戶端）
+	decorBuy       string
+	decorSlot      int
+	decorPage      int // 購買選單的頁碼（2026-11-19 裝飾超過 25 種）
+	decorPutPage   int // 擺放選單的頁碼
+	badgeBuy       string
+	looksBuy       string // 外觀頁確認購買的商品（theme:snow／hat:crown／color:pink）
+	looksPet       string // 外觀頁正在打扮的寵物
+	townSel        string // 群組小鎮頁選取的建築（2026-11-29）
+	townItem       string // 建設點商店選取的道具
+	townRecordPage int    // 小鎮捐獻紀錄的頁碼
+	townRecordMine bool   // 捐獻紀錄只看自己的
+	checkinNextAt  time.Time
+	lastShareAt    time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
+	welcomed       bool
+	lastActiveAt   time.Time // 最後一次操作面板的時間：逾時時寫回「最後看到面板」（2026-11-18 離線摘要）
+	marks          *services.ProgressMarks
+	lang           string // 介面語言（i18n：玩家選的，或跟著 Discord 用戶端）
 
 	// 圖片：本次畫面要附上的檔案與內容雜湊；面板訊息上目前掛著的圖的雜湊（相同時沿用，不重新上傳）
 	files       []ui.File

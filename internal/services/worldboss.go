@@ -1549,6 +1549,7 @@ type WorldBossSettlement struct {
 	Auctions         int // 這次結算的每週拍賣場數（2026-11-19）
 	QuestBoards      int // 這次新建立的委託板任務數（2026-11-20）
 	Fairs            int // 這次結算的品評會場數（2026-11-20）
+	Towns            int // 這次結算的群組小鎮建築數（續約、自動捐款、停工與降級；2026-11-29）
 }
 
 // RunBackgroundSettlement 排名獎勵、競賽與世界 Boss 的背景結算；取不到鎖時回傳 nil。
@@ -1570,7 +1571,10 @@ func (w *WorldBossService) RunBackgroundSettlement(ctx context.Context, actor st
 	if out.QuestBoards, err = w.EnsureWeeklyQuestBoards(ctx); err != nil { // 委託板：每週替活躍的群組出 3 張委託（2026-11-20）
 		return out, err
 	}
-	out.Fairs, err = w.SettleDueFairs(ctx) // 品評會：週日 20:00 後結算（2026-11-20）
+	if out.Fairs, err = w.SettleDueFairs(ctx); err != nil { // 品評會：週日 20:00 後結算（2026-11-20）
+		return out, err
+	}
+	out.Towns, err = w.SettleTowns(ctx) // 群組小鎮：繁榮榜、續約與自動捐款、停工與降級（2026-11-29）
 	return out, err
 }
 

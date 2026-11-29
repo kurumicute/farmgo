@@ -125,6 +125,8 @@ type DayData struct {
 	Badges     map[int64]string // farm_id → 裝備中名牌的 emoji（名字前面顯示）
 	Reputation []ReputationUp   // 當天聲望升級的農場（等級由高到低）
 	Auction    *AuctionWin      // 當天結標、由本群組玩家得標的每週拍賣
+	// 2026-11-29 群組小鎮：當天建築的升級、停工、降級，週日另外有這週繁榮榜的名次（服務層組好的句子）
+	Town []string
 }
 
 // AuctionWin 每週拍賣得標。
@@ -314,6 +316,7 @@ func Build(day time.Time, data DayData, seed string) News {
 		}
 		headlines = append(headlines, fmt.Sprintf("🏛️ %s 熱心捐款給農會，聲望升上 **Lv.%d**%s！", who(data, r.FarmID), r.Level, more))
 	}
+	headlines = append(headlines, data.Town...)
 
 	if gambles := sum(count["gamble"]); gambles != 0 {
 		mood := choice(rng, []string{"有人笑著離開", "莊家依然微笑", "骰子都快滾壞了"})

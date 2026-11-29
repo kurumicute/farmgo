@@ -150,6 +150,9 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		if data.Reputation, err = reputationUps(ctx, t, events, end); err != nil {
 			return err
 		}
+		if data.Town, err = townNews(ctx, t, groupID, start, end); err != nil { // 群組小鎮（2026-11-29）
+			return err
+		}
 		if data.ItemNames, err = catalog.ItemNames(ctx, t); err != nil {
 			return err
 		}

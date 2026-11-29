@@ -83,6 +83,10 @@ func (p *Panel) registerPages() {
 		"titles":          {p.loadTitles, p.buildTitles},
 		"badges":          {p.loadBadges, p.buildBadges},
 		"reputation":      {p.loadReputation, p.buildReputation},
+		"town":            {p.loadTown, p.buildTown}, // 群組小鎮（2026-11-29）
+		"town_board":      {p.loadTownBoard, p.buildTownBoard},
+		"town_shop":       {p.loadTownShop, p.buildTownShop},
+		"town_records":    {p.loadTownRecords, p.buildTownRecords},
 		"looks":           {p.loadLooks, p.buildLooks},
 		"auction":         {p.loadAuction, p.buildAuction},
 		"codex":           {p.loadCodex, p.buildCodex},
@@ -670,7 +674,8 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
 	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
 	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
-	{"fair", "品評會", "【社交】每週作品比賽：評審評分＋人氣投票", "🎀"}, // 2026-11-20
+	{"fair", "品評會", "【社交】每週作品比賽：評審評分＋人氣投票", "🎀"},   // 2026-11-20
+	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"}, // 2026-11-29
 	{"quests", "任務競賽", "【社交】群組任務與競賽", "📜"},
 	{"group", "群組", "【社交】所屬群組、轉移農場", "👥"},
 	{"board", "排行榜", "【紀錄】個人、伺服器、群組排行", "🏆"},

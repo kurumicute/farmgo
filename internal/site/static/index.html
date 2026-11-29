@@ -198,6 +198,12 @@
           <a class="card-more" href="#guide-groups">看手冊說明 →</a>
         </article>
         <article class="card">
+          <span class="card-icon" aria-hidden="true">🏘️</span>
+          <h3>群組小鎮</h3>
+          <p>同一個群組的玩家一起捐金幣蓋市集、風車，蓋好後全群組賣作物更賺、作物長得更快；每週還有跨群組的小鎮繁榮榜。</p>
+          <a class="card-more" href="#town">看手冊說明 →</a>
+        </article>
+        <article class="card">
           <span class="card-icon" aria-hidden="true">🏅</span>
           <h3>簽到、成就與圖鑑</h3>
           <p>每天打開農場自動簽到，連續 <span id="c-checkin-days">7</span> 天一輪；完成 <span id="c-achievements">43</span> 個成就領取道具與稱號，收集<span id="c-codex">作物、動物產品、加工品、山洞素材、魚類、菇類與特殊種子</span>圖鑑。</p>
@@ -266,6 +272,7 @@
                   <tr><td>看圖鑑</td><td>「🏅 成就圖鑑」→「📖 圖鑑」→ 選分類</td></tr>
                   <tr><td>看排行與獎勵</td><td>「🏆 排行榜」→ 切換範圍與期間；「🎁 排名獎勵」看發獎規則</td></tr>
                   <tr><td>任務與競賽</td><td>「📜 任務競賽」→ 看進度、領獎；「📚 已結算的競賽」看結果</td></tr>
+                  <tr><td>一起蓋群組小鎮</td><td>「🏘️ 群組小鎮」→ 選建築 →「🔨 捐款升級」或「🔧 捐維護基金」→ 輸入金額 → 確認</td></tr>
                   <tr><td>把農場搬到這個伺服器</td><td>「👥 群組」→「🔁 把農場轉移到這個伺服器」→ 再按一次確認</td></tr>
                   <tr><td>更改農場名稱</td><td>「❓ 說明」→「✏️ 更改農場名稱」→ 輸入新名稱送出（<b id="g-rename-quick">第 1 次免費，之後 1,000 金幣起每次加倍</b>）</td></tr>
                   <tr><td>給朋友看我的農場</td><td>總覽「📢 分享到頻道」</td></tr>
@@ -1098,6 +1105,42 @@
           </div>
         </details>
 
+        <details class="guide" data-part="town" id="town">
+          <summary>🏘️ 群組小鎮</summary>
+          <div class="guide-body">
+            <p>同一個群組（農場所屬的伺服器）的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。入口在總覽「🧭 更多功能」的「🏘️ 群組小鎮」。
+              農場 <b id="g-town-level">Lv.5</b> 以上才能捐款，捐出的金幣不會退還，也不算進「淨賺金幣」排行。</p>
+            <ol>
+              <li><b>建築</b>：🏪 市集（作物售價提高）、🌬️ 風車（澆水後生長時間縮短），各 Lv.1～10，加成見下表。和限時活動、天氣、委託增益一起計算，有總上限。</li>
+              <li><b>費用基準 S</b>：群組上週的作物銷售額，和最近 28 天的週平均取比較高的，每週一更新。群組越會賺，建築越貴。</li>
+              <li><b>升級</b>：選建築按「🔨 捐款升級」。第一筆捐款會鎖定這一級的目標金額 <span id="g-town-lock">14</span> 天，募集滿了就升級，並且先送 <span id="g-town-run">7</span> 天運轉。
+                超過目標的金額不會扣。</li>
+              <li><b>維護</b>：建築靠「維護基金」運轉，快到期時扣一次維護費、延長 <span id="g-town-run2">7</span> 天；基金最多存 <span id="g-town-fund">2</span> 次。
+                可以設定「🔁 自動捐款」：每週最多捐多少，只在快到期、基金不夠時才扣，和其他設定的玩家依金額比例分攤。</li>
+              <li><b>停工與降級</b>：到期時基金不夠就停工（加成暫停），補滿一週的維護費就恢復；連續停工 <span id="g-town-stall">14</span> 天降一級。</li>
+              <li><b>建設點</b>：每捐 <span id="g-town-gpp">10,000</span> 金得 1 點（自動捐款也算），在「🎁 建設點商店」1 點換價值約 <span id="g-town-pv">1,000</span> 金的道具（<span id="g-town-items">化肥、蚯蚓、加速沙漏、雨衣稻草人、灑水器、魚飼料</span>）。</li>
+              <li><b>小鎮繁榮榜</b>：所有群組依每週捐款總額排名，每週一結算；前 3 名下一週在小鎮插上金、銀、銅旗子，那一週有捐款的成員建設點加碼 <span id="g-town-bonus">20%／10%／5%</span>。</li>
+            </ol>
+            <div class="table-scroll">
+              <table class="guide-table">
+                <thead><tr><th>等級</th><th>🏪 市集（作物售價）</th><th>🌬️ 風車（生長時間）</th><th>最低建造費</th></tr></thead>
+                <tbody id="g-town-levels">
+                  <tr><td>Lv.1</td><td>+3%</td><td>-4%</td><td>5,000</td></tr>
+                  <tr><td>Lv.2</td><td>+5%</td><td>-7%</td><td>7,500</td></tr>
+                  <tr><td>Lv.3</td><td>+7%</td><td>-10%</td><td>11,250</td></tr>
+                  <tr><td>Lv.4</td><td>+8%</td><td>-11%</td><td>16,875</td></tr>
+                  <tr><td>Lv.5</td><td>+9%</td><td>-12%</td><td>25,313</td></tr>
+                  <tr><td>Lv.6</td><td>+10%</td><td>-13%</td><td>37,969</td></tr>
+                  <tr><td>Lv.7</td><td>+11%</td><td>-14%</td><td>56,953</td></tr>
+                  <tr><td>Lv.8</td><td>+12%</td><td>-15%</td><td>85,430</td></tr>
+                  <tr><td>Lv.9</td><td>+13%</td><td>-16%</td><td>128,145</td></tr>
+                  <tr><td>Lv.10</td><td>+14%</td><td>-17%</td><td>192,217</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="note" id="g-town-rates">建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%。維護費約是加成多賺的錢的 60%（市集）、40%（風車）。</p>
+          </div>
+        </details>
         <details class="guide" data-part="farm" id="guide-groups">
           <summary>👥 群組、轉移與紀錄</summary>
           <div class="guide-body">

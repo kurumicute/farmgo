@@ -536,6 +536,8 @@
     "more.beehive_desc": "【生產】授粉提高突變、產蜂蜜、叮小偷",
     "more.fair": "品評會",
     "more.fair_desc": "【社交】每週作品比賽：評審評分＋人氣投票",
+    "more.town": "群組小鎮",
+    "more.town_desc": "【社交】大家一起捐款蓋建築，全群組有加成",
     "todo.honey_full": "🍯 蜂箱的蜂蜜滿了（{n} 罐），快去收",
     "todo.honey_some": "🍯 蜂箱裡有 {n}／{cap} 罐蜂蜜，可以收了",
     "more.orders": "NPC 訂單",

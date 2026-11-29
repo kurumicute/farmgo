@@ -1,0 +1,423 @@
+package bot
+
+// 面板頁面：🏘️ 群組小鎮、小鎮繁榮榜、建設點商店（Go 版新增，2026-11-29，Migration 0050；從總覽的「🧭 更多功能」進入）。
+// 小鎮圖是 Embed 的大圖，所以貼近按鈕的只有 footer：操作結果由 placeNotice 接在 footer 下面，各建築的狀態放在欄位。
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"farmgm/internal/bot/farmimage"
+	"farmgm/internal/bot/ui"
+	"farmgm/internal/game/town"
+	"farmgm/internal/services"
+)
+
+func (p *Panel) loadTown(ctx context.Context) (any, error) { return p.svc().Town(ctx, p.playerID) }
+
+// townBuildingOf 目前選取的建築（沒選過或已不開放時用第一棟）。
+func (p *Panel) townBuildingOf(v services.TownView) (services.TownBuildingView, bool) {
+	for _, b := range v.Buildings {
+		if b.Code == p.townSel {
+			return b, true
+		}
+	}
+	if len(v.Buildings) == 0 {
+		return services.TownBuildingView{}, false
+	}
+	return v.Buildings[0], true
+}
+
+func (p *Panel) townStateText(b services.TownBuildingView) string {
+	switch b.State {
+	case "empty":
+		return p.s("🟫 空地")
+	case "funding":
+		return p.s("🏗️ 募集中")
+	case "active":
+		return p.s("✅ 運轉中")
+	}
+	return p.s("⚠️ 停工")
+}
+
+// townGainText 建築帶來的收益（市集：多賺的金幣；風車：省下的生長時間）。
+func (p *Panel) townGainText(b services.TownBuildingView) string {
+	if b.Code == town.Windmill {
+		if b.WeekSeconds == 0 && b.LastWeekSeconds == 0 {
+			return ""
+		}
+		return p.f("⏱️ 本週替群組省下 %s（你 %s）｜上週 %s", p.dur(false, b.WeekSeconds), p.dur(false, b.MySeconds), p.dur(false, b.LastWeekSeconds))
+	}
+	if b.WeekGold == 0 && b.LastWeekGold == 0 {
+		return ""
+	}
+	return p.f("📈 本週讓群組多賺 %s 金（你 %s）｜上週 %s", money(b.WeekGold), money(b.MyGold), money(b.LastWeekGold))
+}
+
+func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (string, string) {
+	name := p.f("%s %s Lv.%d　%s", b.Emoji, p.s(b.Name), b.Level, p.townStateText(b))
+	var lines []string
+	if b.Level == 0 {
+		lines = append(lines, p.s("蓋好後：")+p.s(b.EffectText))
+	} else {
+		lines = append(lines, "✨ "+p.s(b.EffectText))
+	}
+	switch b.State {
+	case "active":
+		lines = append(lines, p.f("運轉到 %s", ts(b.ActiveUntil)))
+	case "stalled":
+		lines = append(lines, p.f("維護基金不夠一週，加成暫停；%s降一級", ts(b.DowngradeAt)))
+	}
+	if b.Level > 0 {
+		lines = append(lines, p.f("🔧 維護基金 %s（每 7 天扣 %s，最多存 %s）", money(b.Fund), money(b.Upkeep), money(b.Fund+b.FundRoom)))
+	}
+	if b.Target > 0 {
+		head := p.f("🔨 升級 Lv.%d（%s）", b.Level+1, p.s(b.NextEffectText))
+		if b.Level == 0 {
+			head = p.s("🔨 建造 Lv.1")
+		}
+		locked := ""
+		if b.TargetLocked {
+			locked = p.f("，目標鎖定到 %s", ts(b.TargetUntil))
+		}
+		lines = append(lines, head, p.f("%s %s／%s%s", bar(b.Progress, b.Target, 10), money(b.Progress), money(b.Target), locked))
+	} else {
+		lines = append(lines, p.s("🏆 已是最高等級"))
+	}
+	if g := p.townGainText(b); g != "" {
+		lines = append(lines, g)
+	}
+	if b.Autopay > 0 {
+		lines = append(lines, p.f("🔁 你的自動捐款：每週最多 %s", money(b.Autopay)))
+	}
+	return name, strings.Join(lines, "\n")
+}
+
+var townMedals = map[int]string{1: "🥇", 2: "🥈", 3: "🥉"}
+
+func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.TownView)
+	e := &ui.Embed{Title: p.s("🏘️ ✦ 群組小鎮 ✦"), Color: Green}
+	switch {
+	case !v.Enabled:
+		e.Description = p.s("群組小鎮目前沒有開放。")
+		p.navBack(0)
+		return e, nil
+	case !v.HasGroup:
+		e.Description = p.s("你的農場沒有主群組，不能參加群組小鎮。到 Discord 伺服器中開啟面板就會設定。")
+		p.navBack(0)
+		return e, nil
+	}
+	group := escapeMD(v.GroupName)
+	if m := townMedals[v.Medal]; m != "" {
+		group = m + " " + group
+	}
+	e.Title += "　" + group
+	var donors []string
+	for _, d := range v.Donors {
+		name := escapeMD(d.Name)
+		if d.Badge != "" {
+			name = d.Badge + " " + name
+		}
+		mine := ""
+		if d.Mine {
+			mine = p.s("（你）")
+		}
+		donors = append(donors, p.f("%s **%s**%s　%s 金", medalOr(d.Rank, fmt.Sprintf("`%d.`", d.Rank)), name, mine, money(d.Amount)))
+	}
+	rank := p.s("本週還沒有人捐款")
+	if v.WeekRank > 0 {
+		rank = p.f("本週第 **%d** 名（群組捐款 %s 金）", v.WeekRank, money(v.WeekDonated))
+	}
+	var logs []string
+	for _, l := range v.Logs {
+		logs = append(logs, p.f("%s %s", ts(&l.At), p.townLogLine(l)))
+	}
+	e.Description = runes(sections(
+		p.s("群組的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。建築要靠維護基金運轉，每 7 天扣一次；基金不夠就停工，停工太久會降級。捐出的金幣不會退還。"),
+		p.f("📊 本週費用基準：群組作物銷售額 %s 金", money(v.BaseSales)),
+		Section{Title: p.s("🏆 小鎮繁榮榜（跨群組）"), Lines: []string{rank}},
+		Section{Title: p.s("本週捐款排行"), Lines: donors},
+		Section{Title: p.s("最近動態"), Lines: logs},
+	), 4000)
+	for _, b := range v.Buildings {
+		name, value := p.townField(v, b)
+		e.AddField(name, cut(value, 1024), false)
+	}
+	capText := p.s("不限")
+	if v.DailyCap > 0 {
+		capText = money(v.DailyCap)
+	}
+	e.Footer = p.f("💳 金幣 %s｜🎁 建設點 %d｜今天已捐 %s／%s", money(v.Gold), v.Points, money(v.DonatedToday), capText)
+	p.attachImage(e, p.image(p.s("群組小鎮"), func() ([]byte, error) {
+		return farmimage.TownPNG(farmimage.TownPlotsFromView(v), v.Medal)
+	}))
+
+	sel, ok := p.townBuildingOf(v)
+	if !ok {
+		p.navBack(1)
+		return e, nil
+	}
+	var options []option
+	for _, b := range v.Buildings {
+		options = append(options, option{p.f("%s Lv.%d", p.s(b.Name), b.Level), b.Code, p.townStateText(b), b.Emoji})
+	}
+	p.selectMenu(p.s("🏘️ 選擇建築…"), options, func(ctx context.Context, it ui.Interaction, code string) error {
+		p.townSel, p.confirm = code, ""
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, 0, sel.Code)
+
+	canDonate := v.FarmLevel >= v.MinLevel
+	if !canDonate {
+		e.Description += "\n\n" + p.f("🔒 農場 Lv.%d 以上才能捐款（目前 Lv.%d）。", v.MinLevel, v.FarmLevel)
+	}
+	if strings.HasPrefix(p.confirm, "town:") {
+		parts := strings.Split(p.confirm, ":")
+		if len(parts) == 4 {
+			kind, code := parts[1], parts[2]
+			amount, _ := strconv.Atoi(parts[3])
+			target := sel
+			for _, b := range v.Buildings {
+				if b.Code == code {
+					target = b
+				}
+			}
+			what := p.s("升級募集")
+			if kind == town.KindUpkeep {
+				what = p.s("維護基金")
+			}
+			e.AddField(p.s("🏘️ 確認捐款"), p.f("捐給%s **%s** 金幣（%s，不會退還；超過需要的部分不扣）", p.s(target.Name), money(amount), what), false)
+			p.button(p.f("確認捐 %s 金", money(amount)), func(ctx context.Context, it ui.Interaction) error {
+				p.confirm = ""
+				p.act(ctx, it, p.call("donate_town", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().DonateTown(ctx, p.playerID, code, kind, amount)
+				}), actOpts{})
+				return nil
+			}, btn{emoji: "✅", row: 3, style: ui.Danger})
+			p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
+				p.confirm = ""
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+				return nil
+			}, btn{emoji: "✖️", row: 3})
+		}
+	}
+	ask := func(kind, title, hint string) ui.Handler {
+		code := sel.Code
+		return func(ctx context.Context, it ui.Interaction) error {
+			return it.SendModal(ctx, &ui.Modal{
+				Title:  title,
+				Inputs: []ui.TextInput{{Label: p.s("捐款金額（金幣）"), Placeholder: hint, MaxLength: 12, Required: true}},
+				OnSubmit: func(ctx context.Context, mit ui.Interaction, values []string) error {
+					n, ok := parseDigits(strings.ReplaceAll(strings.TrimSpace(first(values)), ",", ""))
+					if !ok || n < 1 {
+						return mit.SendMessage(ctx, ui.Message{Content: ptr(p.s("請輸入正整數的金額。")), Ephemeral: true})
+					}
+					p.townSel, p.confirm = code, fmt.Sprintf("town:%s:%s:%d", kind, code, n)
+					p.refresh(ctx, mit, "", nil, p.s("重繪"), time.Time{})
+					return nil
+				},
+			})
+		}
+	}
+	room := max(0, sel.Target-sel.Progress)
+	p.button(p.s("捐款升級"), ask(town.KindUpgrade, p.f("升級%s", p.s(sel.Name)), p.f("還差 %s（至少 %s）", money(room), money(v.MinDonation))),
+		btn{emoji: "🔨", row: 1, style: ui.Primary, disabled: !canDonate || sel.Target == 0 || v.Gold < v.MinDonation})
+	p.button(p.s("捐維護基金"), ask(town.KindUpkeep, p.f("%s的維護基金", p.s(sel.Name)), p.f("最多還能存 %s", money(sel.FundRoom))),
+		btn{emoji: "🔧", row: 1, disabled: !canDonate || sel.Level == 0 || sel.FundRoom == 0 || v.Gold < v.MinDonation})
+	code := sel.Code
+	p.button(p.s("自動捐款"), func(ctx context.Context, it ui.Interaction) error {
+		return it.SendModal(ctx, &ui.Modal{
+			Title: p.f("%s每週自動捐款", p.s(sel.Name)),
+			Inputs: []ui.TextInput{{Label: p.s("每週最多捐多少（0 = 取消）"),
+				Placeholder: p.s("只在快到期、維護基金不夠時才扣"), MaxLength: 12, Required: true}},
+			OnSubmit: func(ctx context.Context, mit ui.Interaction, values []string) error {
+				n, ok := parseDigits(strings.ReplaceAll(strings.TrimSpace(first(values)), ",", ""))
+				if !ok {
+					return mit.SendMessage(ctx, ui.Message{Content: ptr(p.s("請輸入 0 或正整數的金額。")), Ephemeral: true})
+				}
+				p.act(ctx, mit, p.call("town_autopay", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().SetTownAutopay(ctx, p.playerID, code, n)
+				}), actOpts{noProgress: true})
+				return nil
+			},
+		})
+	}, btn{emoji: "🔁", row: 1, disabled: !canDonate && sel.Autopay == 0})
+	p.nav(p.s("繁榮榜"), "town_board", btn{emoji: "🏆", row: 2})
+	p.nav(p.s("建設點商店"), "town_shop", btn{emoji: "🎁", row: 2})
+	p.button(p.s("捐獻紀錄"), func(ctx context.Context, it ui.Interaction) error {
+		p.townRecordPage, p.townRecordMine = 0, false
+		p.goTo(ctx, it, "town_records", "")
+		return nil
+	}, btn{emoji: "📜", row: 2})
+	p.navBack(2)
+	return e, nil
+}
+
+func (p *Panel) townLogLine(l services.TownLogView) string {
+	name := l.Emoji + " " + p.s(l.Name)
+	switch l.Kind {
+	case town.LogBuilt:
+		return p.f("%s蓋好了", name)
+	case town.LogUpgrade:
+		return p.f("%s升到 Lv.%d", name, l.Level)
+	case town.LogStall:
+		return p.f("%s停工", name)
+	case town.LogRestart:
+		return p.f("%s恢復運轉", name)
+	case town.LogDowngrade:
+		return p.f("%s降為 Lv.%d", name, l.Level)
+	}
+	return name
+}
+
+// ---------- 🏆 小鎮繁榮榜 ----------
+
+func (p *Panel) loadTownBoard(ctx context.Context) (any, error) {
+	return p.svc().TownBoard(ctx, p.playerID)
+}
+
+func (p *Panel) townBoardLine(r services.TownBoardRow) string {
+	name := p.s("（匿名群組）")
+	if r.Name != "" {
+		name = escapeMD(r.Name)
+	}
+	mine := ""
+	if r.Mine {
+		mine = p.s("　👈 你的群組")
+	}
+	return p.f("%s **%s**　捐款 %s 金｜繁榮度 %d%s", medalOr(r.Rank, fmt.Sprintf("`%2d.`", r.Rank)), name, money(r.Donated), r.Levels, mine)
+}
+
+func (p *Panel) buildTownBoard(_ context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.TownBoardView)
+	var rows, last []string
+	for _, r := range v.Rows {
+		rows = append(rows, p.townBoardLine(r))
+	}
+	if v.Mine != nil && v.Mine.Rank > len(v.Rows) {
+		rows = append(rows, "…", p.townBoardLine(*v.Mine))
+	}
+	if len(rows) == 0 {
+		rows = []string{p.s("本週還沒有群組捐款。")}
+	}
+	for _, r := range v.LastWeek {
+		last = append(last, p.townBoardLine(r))
+	}
+	e := &ui.Embed{Title: p.s("🏆 ✦ 小鎮繁榮榜 ✦"), Color: Gold, Description: runes(sections(
+		p.f("所有群組依本週（台灣時間週一 00:00 起）捐給小鎮的金幣總額排名；繁榮度是所有建築的等級總和。每週一結算：前 3 名下一週在小鎮插上 🥇🥈🥉 旗子，那一週有捐款的成員建設點加碼 %d%%／%d%%／%d%%。",
+			v.Bonus[0], v.Bonus[1], v.Bonus[2]),
+		Section{Title: p.s("本週排名"), Lines: rows},
+		Section{Title: p.s("上週前 3 名"), Lines: last},
+	), 4000)}
+	p.nav(p.s("回群組小鎮"), "town", btn{emoji: "🏘️", row: 0, back: true})
+	p.navBack(0)
+	return e, nil
+}
+
+// ---------- 🎁 建設點商店 ----------
+
+func (p *Panel) loadTownShop(ctx context.Context) (any, error) {
+	return p.svc().TownShop(ctx, p.playerID)
+}
+
+func (p *Panel) buildTownShop(_ context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.TownShopView)
+	var lines []string
+	var options []option
+	var sel *services.TownShopItem
+	for i, it := range v.Items {
+		name := p.s(it.Name)
+		lines = append(lines, p.f("• **%s** ×%d　%d 點", name, it.Qty, it.Points))
+		options = append(options, option{p.f("%s ×%d（%d 點）", name, it.Qty, it.Points), it.Code, p.f("商店價 %s 金／個", money(it.Price)), "🎁"})
+		if it.Code == p.townItem {
+			sel = &v.Items[i]
+		}
+	}
+	e := &ui.Embed{Title: p.s("🎁 ✦ 建設點商店 ✦"), Color: Purple, Description: runes(sections(
+		p.f("捐款給小鎮時，每累計 %s 金得 1 點建設點（自動捐款也算）。1 點可以換價值約 %s 金的道具。", money(v.GoldPerPoint), money(v.PointValue)),
+		Section{Title: p.s("一份可以換"), Lines: lines},
+	), 4000), Footer: p.f("🎁 建設點 %d｜累計捐款 %s 金", v.Points, money(v.DonatedTotal))}
+	p.selectMenu(p.s("🎁 選擇要換的道具…"), options, func(ctx context.Context, it ui.Interaction, code string) error {
+		p.townItem = code
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, 0, p.townItem)
+	if sel != nil {
+		code, per := sel.Code, sel.Points
+		for _, n := range []int{1, 5, 10} {
+			bundles := n
+			p.button(p.f("換 %d 份（%d 點）", n, n*per), func(ctx context.Context, it ui.Interaction) error {
+				p.act(ctx, it, p.call("redeem_town", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().RedeemTownPoints(ctx, p.playerID, code, bundles)
+				}), actOpts{noProgress: true})
+				return nil
+			}, btn{emoji: "🎁", row: 1, disabled: v.Points < n*per})
+		}
+	}
+	p.nav(p.s("回群組小鎮"), "town", btn{emoji: "🏘️", row: 2, back: true})
+	p.navBack(2)
+	return e, nil
+}
+
+// ---------- 📜 捐獻紀錄 ----------
+
+func (p *Panel) loadTownRecords(ctx context.Context) (any, error) {
+	return p.svc().TownRecords(ctx, p.playerID, p.townRecordPage, p.townRecordMine)
+}
+
+func (p *Panel) buildTownRecords(_ context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.TownRecordsView)
+	p.townRecordPage = v.Page
+	e := &ui.Embed{Title: p.s("📜 ✦ 小鎮捐獻紀錄 ✦"), Color: Green}
+	if !v.HasGroup {
+		e.Description = p.s("你的農場沒有主群組，不能參加群組小鎮。到 Discord 伺服器中開啟面板就會設定。")
+		p.navBack(0)
+		return e, nil
+	}
+	var lines []string
+	for _, r := range v.Rows {
+		name := escapeMD(r.Name)
+		if r.Badge != "" {
+			name = r.Badge + " " + name
+		}
+		what := p.s("升級募集")
+		if r.Kind == town.KindUpkeep {
+			what = p.s("維護基金")
+		}
+		if r.Auto {
+			what += p.s("（自動）")
+		}
+		mine := ""
+		if r.Mine {
+			mine = p.s("（你）")
+		}
+		at := r.At
+		lines = append(lines, p.f("%s %s **%s**　%s　**%s** 金\n　└ %s%s", ts(&at, "f"), r.Emoji, p.s(r.What), what, money(r.Amount), name, mine))
+	}
+	if len(lines) == 0 {
+		lines = []string{p.s("還沒有捐款紀錄。")}
+	}
+	scope := p.s("群組所有人的捐款")
+	if v.MineOnly {
+		scope = p.s("只看你自己的捐款")
+	}
+	e.Description = runes(sections(p.f("🏘️ %s｜%s（新的在前）", escapeMD(v.GroupName), scope), strings.Join(lines, "\n")), 4000)
+	e.Footer = p.f("第 %d／%d 頁｜共 %d 筆｜你累計捐了 %s 金", v.Page+1, v.Pages, v.Total, money(v.MyTotal))
+	label, emoji := p.s("只看我的"), "🙋"
+	if v.MineOnly {
+		label, emoji = p.s("看全部"), "👥"
+	}
+	p.button(label, func(ctx context.Context, it ui.Interaction) error {
+		p.townRecordMine, p.townRecordPage = !p.townRecordMine, 0
+		p.goTo(ctx, it, "town_records", "")
+		return nil
+	}, btn{emoji: emoji, row: 0})
+	p.pageButtons("", &p.townRecordPage, v.Pages, 1, "town_records")
+	p.nav(p.s("回群組小鎮"), "town", btn{emoji: "🏘️", row: 2, back: true})
+	p.navBack(2)
+	return e, nil
+}

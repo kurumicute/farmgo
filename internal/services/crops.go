@@ -21,6 +21,7 @@ import (
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/town"
 	"farmgm/internal/game/weather"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/catalog"
@@ -453,6 +454,15 @@ func (s *GameService) water(ctx context.Context, t *db.Tx, farm *models.Farm, pl
 	if err := farms.Water(ctx, t, plot, now, rules.ReadyTime(now, seconds)); err != nil {
 		return 0, err
 	}
+	if mill, _ := town.Find(town.Windmill); appliedHas(grow, mill.EventID) { // 群組小鎮：風車省下的生長時間
+		without := g
+		without.active = withoutEvent(g.active, mill.EventID)
+		if plain, _ := without.seconds(crop, mutation, labPct); plain > seconds {
+			if err := s.addTownGain(ctx, t, farm, town.Windmill, 0, plain-seconds); err != nil {
+				return 0, err
+			}
+		}
+	}
 	extra := ""
 	if earthworm {
 		extra += "（蚯蚓加速）"
@@ -738,13 +748,24 @@ func (s *GameService) NoteSale(ctx context.Context, playerID int64, income int) 
 // sellPrice 目前的販售單價（含活動售價加成）與套用的活動。
 // farm 為 nil 時不含群組的委託增益（只用於估價）。
 func (s *GameService) sellPrice(ctx context.Context, t *db.Tx, farm *models.Farm, crop *models.CropType, base int) (int, eventrules.Bonus, error) {
+	price, sell, _, err := s.sellPriceTown(ctx, t, farm, crop, base)
+	return price, sell, err
+}
+
+// sellPriceTown 同 sellPrice，另外回傳不含群組小鎮市集時的單價（沒有市集加成時等於 price），用來記錄市集多賺多少。
+func (s *GameService) sellPriceTown(ctx context.Context, t *db.Tx, farm *models.Farm, crop *models.CropType, base int) (int, eventrules.Bonus, int, error) {
 	active, err := s.activeEvents(ctx, t, farm)
 	if err != nil {
-		return 0, eventrules.Bonus{}, err
+		return 0, eventrules.Bonus{}, 0, err
 	}
 	sell := eventrules.BonusOf(active, "sell_price_pct", &crop.ID)
 	base = seasons.SellPrice(base, crop.Seasons, s.now()) // 非當季物以稀為貴（Go 版新增）
-	return eventrules.ApplySellBonus(base, sell.Value), sell, nil
+	price := eventrules.ApplySellBonus(base, sell.Value)
+	noTown := price
+	if market, _ := town.Find(town.Market); appliedHas(sell, market.EventID) {
+		noTown = eventrules.ApplySellBonus(base, eventrules.BonusOf(withoutEvent(active, market.EventID), "sell_price_pct", &crop.ID).Value)
+	}
+	return price, sell, noTown, nil
 }
 
 // estimateValue 依目前價目（含活動售價加成）估計這批作物賣掉能拿多少金幣；只用於訊息，不改任何資料。
@@ -1201,13 +1222,16 @@ func (s *GameService) sellLocked(ctx context.Context, t *db.Tx, farm *models.Far
 	if err != nil {
 		return 0, 0, err
 	}
-	price, sell, err := s.sellPrice(ctx, t, farm, crop, genetics.UnitPrice(crop.Code, crop.SellPrice, quality, mutation, settings))
+	price, sell, noTown, err := s.sellPriceTown(ctx, t, farm, crop, genetics.UnitPrice(crop.Code, crop.SellPrice, quality, mutation, settings))
 	if err != nil {
 		return 0, 0, err
 	}
 	income := price * quantity
 	farm.Gold += income
 	if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+		return 0, 0, err
+	}
+	if err := s.addTownGain(ctx, t, farm, town.Market, (price-noTown)*quantity, 0); err != nil { // 群組小鎮：市集多賺的金幣
 		return 0, 0, err
 	}
 	applied := eventrules.MergeApplied(sell)

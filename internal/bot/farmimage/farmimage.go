@@ -158,6 +158,7 @@ func ResetCache() {
 	petCache = map[string][]byte{}
 	sceneMemo = map[string][]byte{}
 	cellarMemo = map[string][]byte{}
+	townMemo = map[string][]byte{}
 	decorCache = map[string][]byte{}
 	portraitMemo = map[string][]byte{}
 }

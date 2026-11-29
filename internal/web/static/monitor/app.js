@@ -125,6 +125,7 @@ if (typeof document !== "undefined") {
     ruins_guardian: "攻擊遺跡守護者", rumor_treasure: "傳聞寶藏",
     seed_lab: "種子實驗室", seed_share: "分享種子", aid_gift: "送禮", aid_water: "幫忙拔草",
     reputation_donate: "捐給農會", auction_bid: "拍賣出價", auction_refund: "拍賣退回", auction_win: "拍賣得標",
+    fair_entry: "品評會報名", fair_reward: "品評會獎金", town_donate: "捐給小鎮",
   };
 
   const state = {
@@ -258,6 +259,7 @@ if (typeof document !== "undefined") {
     overview: ["儀表板", "即時營運狀態・資料來源：PostgreSQL・台灣時間（UTC+8）"],
     farms: ["農場監控", "所有農場的土地、作物與倉庫狀態，點選一列查看詳情"],
     groups: ["群組", "Discord 群組與成員；群組建立與成員管理由 Discord 端處理"],
+    town: ["群組小鎮", "各群組的小鎮建築、捐款紀錄、自動捐款與動態；管理員可以調整建築"],
     players: ["玩家調整", "修改玩家金幣、等級、背包、土地、建築、動物，以及溫室、寵物、稱號、簽到、成就與圖鑑（需管理員）"],
     backpack: ["玩家背包", "查看玩家持有的種子、農產品、道具與限時效果"],
     crops: ["作物種類", "作物價格、生長時間、收成數量與停用狀態"],
@@ -1646,6 +1648,152 @@ if (typeof document !== "undefined") {
       $("group-detail").hidden = true;
       showError(`群組資料載入失敗：${err.message}`);
     }
+  }
+
+  // ---------- 群組小鎮（Go 版新增，2026-11-29）----------
+  const TOWN_STATES = { empty: "空地", funding: "募集中", active: "運轉中", stalled: "停工" };
+  const TOWN_STATE_TONES = { empty: "muted", funding: "neutral", active: "good", stalled: "bad" };
+  const TOWN_KINDS = { upgrade: "升級募集", upkeep: "維護基金" };
+  const TOWN_LOGS = { built: "蓋好", upgrade: "升級", stall: "停工", restart: "恢復運轉", downgrade: "降級" };
+  const town = { list: [], selected: null };
+  const townBuildingName = (list, code) => {
+    const b = (list || []).find((x) => x.code === code);
+    return b ? `${b.emoji} ${b.name}` : code;
+  };
+
+  async function loadTowns() {
+    try {
+      town.list = await fetchJson("/api/monitor/towns");
+    } catch (err) {
+      showError(`群組小鎮載入失敗：${err.message}`);
+      return;
+    }
+    renderTowns();
+    loadTownDetail();
+  }
+
+  function renderTowns() {
+    const rows = town.list.map((g) => {
+      const cell = (code) => {
+        const b = g.buildings.find((x) => x.code === code);
+        if (!b || (b.level === 0 && b.state === "empty")) return td("—");
+        return el("td", {}, [document.createTextNode(`Lv.${b.level} `), badge(TOWN_STATES[b.state], TOWN_STATE_TONES[b.state])]);
+      };
+      const tr = el("tr", { className: "clickable" }, [
+        td(g.group_id, "num"), td(g.name), cell("market"), cell("windmill"), cell("lab"), cell("shrine"),
+        td(g.levels, "num"), td(fmtNum(g.week_donated), "num"), td(g.week_rank || "—", "num"),
+        td(g.last_week_rank || "—", "num"), td(fmtNum(g.base_sales), "num"),
+      ]);
+      if (g.group_id === town.selected) tr.classList.add("selected");
+      tr.tabIndex = 0;
+      const pick = () => { town.selected = g.group_id; renderTowns(); loadTownDetail(); };
+      tr.addEventListener("click", pick);
+      tr.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
+      return tr;
+    });
+    replaceRows($("town-rows"), rows, "還沒有群組捐款蓋小鎮", 11);
+  }
+
+  async function loadTownDetail() {
+    const id = town.selected;
+    if (id === null) { $("town-detail").hidden = true; return; }
+    let d;
+    try {
+      d = await fetchJson(`/api/monitor/towns/${encodeURIComponent(id)}`);
+    } catch (err) {
+      if (err.status === 404) town.selected = null;
+      $("town-detail").hidden = true;
+      showError(`小鎮詳情載入失敗：${err.message}`);
+      return;
+    }
+    if (id !== town.selected) return;
+    $("town-detail").hidden = false;
+    $("town-detail-title").textContent = `#${d.group_id}「${d.name}」的小鎮`;
+    const buildings = plainTable(["建築", "玩家看得到", "等級", "狀態", "加成", "運轉到", "降級時間", "維護基金／每次維護費", "升級募集"],
+      d.buildings.map((b) => el("tr", {}, [
+        td(`${b.emoji} ${b.name}`), td(b.open ? "是" : "否（未開放）"), td(`Lv.${b.level}`),
+        el("td", {}, [badge(TOWN_STATES[b.state], TOWN_STATE_TONES[b.state])]), td(b.level ? b.effect_text : "—"),
+        td(fmtTime(b.active_until)), td(fmtTime(b.downgrade_at)), td(b.level ? `${fmtNum(b.fund)}／${fmtNum(b.upkeep)}` : "—"),
+        td(b.target ? `${fmtNum(b.progress)}／${fmtNum(b.target)}${b.target_locked ? `（鎖定到 ${fmtTime(b.target_until)}）` : "（估算）"}` : "已是最高等級"),
+      ])), "");
+    const autopay = plainTable(["農場", "建築", "每週上限"], d.autopay.map((a) => el("tr", {}, [
+      td(`#${a.farm_id} ${a.farm_name}`), td(townBuildingName(d.buildings, a.code)), td(fmtNum(a.weekly_max), "num"),
+    ])), "沒有人設定自動捐款");
+    const records = plainTable(["時間", "農場", "建築", "用途", "金額", "自動"], d.records.map((r) => el("tr", {}, [
+      td(fmtTime(r.created_at)), td(`#${r.farm_id} ${r.farm_name}`), td(townBuildingName(d.buildings, r.code)),
+      td(TOWN_KINDS[r.kind] || r.kind), td(fmtNum(r.amount), "num"), td(r.auto ? "是" : ""),
+    ])), "還沒有捐款");
+    const logs = plainTable(["時間", "建築", "動態", "等級"], d.logs.map((l) => el("tr", {}, [
+      td(fmtTime(l.created_at)), td(townBuildingName(d.buildings, l.code)), td(TOWN_LOGS[l.kind] || l.kind), td(`Lv.${l.level}`, "num"),
+    ])), "還沒有動態");
+    $("town-detail-body").replaceChildren(
+      infoLine([["繁榮度", String(d.levels)], ["本週捐款", fmtNum(d.week_donated)], ["本週名次", d.week_rank ? `第 ${d.week_rank} 名` : "—"],
+        ["上週名次", d.last_week_rank ? `第 ${d.last_week_rank} 名` : "—"], ["基準銷售額 S", fmtNum(d.base_sales)]]),
+      buildings,
+      townAdjustForm(d),
+      el("h3", { text: "🔁 自動捐款設定" }), autopay,
+      el("h3", { text: `📜 捐款紀錄（最近 ${d.records.length} 筆，共 ${fmtNum(d.records_total)} 筆）` }), records,
+      el("h3", { text: "📰 建築動態（最近 50 筆）" }), logs,
+    );
+  }
+
+  // 管理員調整建築：留空的欄位不改；送出前顯示調整前後並要求填寫原因
+  function townAdjustForm(d) {
+    if (!extra.admin.loggedIn) return el("p", { className: "muted", text: "登入管理員後可以調整建築的等級、運轉時間、維護基金與募集進度。" });
+    const pick = el("select");
+    d.buildings.forEach((b) => { const o = el("option", { text: `${b.emoji} ${b.name}（Lv.${b.level}）` }); o.value = b.code; pick.append(o); });
+    const field = (placeholder, min, max, step) => {
+      const x = el("input");
+      x.type = "number"; x.min = String(min); x.max = String(max); x.step = step || "1"; x.placeholder = placeholder;
+      return x;
+    };
+    const level = field("不改", 0, 10), hours = field("不改", 0, 8760, "any"), fund = field("不改", 0, 1000000000000), progress = field("不改", 0, 1000000000000);
+    const current = () => d.buildings.find((b) => b.code === pick.value);
+    const hint = el("p", { className: "muted small" });
+    const showHint = () => {
+      const b = current();
+      hint.textContent = `目前：Lv.${b.level}、${TOWN_STATES[b.state]}、運轉到 ${fmtTime(b.active_until)}、維護基金 ${fmtNum(b.fund)}、升級募集 ${fmtNum(b.progress)}。` +
+        "運轉時間是「從現在起幾小時」，填 0 會立刻停工並從現在開始算降級；改等級會清除鎖定的升級目標（進度保留）。";
+    };
+    pick.addEventListener("change", showHint);
+    showHint();
+    const save = el("button", { className: "primary", text: "調整建築" });
+    save.type = "button";
+    save.addEventListener("click", async () => {
+      const b = current();
+      const body = {};
+      const diff = [];
+      const take = (input, key, label, now, show) => {
+        if (input.value.trim() === "") return;
+        body[key] = Number(input.value);
+        diff.push([label, now, show(body[key])]);
+      };
+      take(level, "level", "等級", `Lv.${b.level}`, (v) => `Lv.${v}`);
+      take(hours, "run_hours", "運轉到", fmtTime(b.active_until), (v) => (v === 0 ? "立刻停工" : `現在起 ${v} 小時`));
+      take(fund, "fund", "維護基金", fmtNum(b.fund), fmtNum);
+      take(progress, "progress", "升級募集進度", fmtNum(b.progress), fmtNum);
+      if (!diff.length) { toast("沒有要調整的項目。", "warn"); return; }
+      const answer = await confirmDialog({
+        title: `調整 #${d.group_id}「${d.name}」的${b.emoji} ${b.name}`, diff, confirmText: "確認調整",
+        reason: { label: "調整原因（會寫進管理紀錄）", min: 1, max: 200 },
+      });
+      if (!answer.ok) return;
+      body.reason = answer.reason;
+      try {
+        await sendAdminRequest("PUT", `/api/admin/towns/${encodeURIComponent(d.group_id)}/buildings/${encodeURIComponent(b.code)}`, body);
+        toast(`已調整${b.name}。`, "good");
+        [level, hours, fund, progress].forEach((x) => { x.value = ""; });
+        loadTowns();
+      } catch (err) {
+        toast(`調整失敗：${err.message}`, "bad");
+      }
+    });
+    return el("div", { className: "subpanel" }, [
+      el("h3", { text: "🛠️ 調整建築（管理員）" }),
+      el("div", { className: "controls" }, [labeled("建築", pick), labeled("等級（0–10）", level), labeled("運轉時間（小時）", hours),
+        labeled("維護基金", fund), labeled("升級募集進度", progress), save]),
+      hint,
+    ]);
   }
 
   const LB_PERIODS = { all: "全部期間", day: "本日", week: "本週", month: "本月" };
@@ -5281,12 +5429,86 @@ if (typeof document !== "undefined") {
     });
   }
 
+  // ----- 群組小鎮（Go 版新增，2026-11-29）-----
+  const TOWN_FIELDS = [
+    ["min_level", "農場幾級以上才能捐", 1, 100], ["min_donation", "一次最少捐多少", 1, 1000000000],
+    ["daily_cap", "每天手動捐款上限（0 = 不限）", 0, 1000000000000], ["growth_pct", "建造費每級倍率（%）", 100, 500],
+    ["min_build", "Lv.1 最低建造費", 1, 1000000000], ["min_upkeep_pct", "最低維護費（最低建造費的 %）", 0, 1000],
+    ["run_days", "每次續約運轉幾天", 1, 60], ["fund_weeks", "維護基金最多存幾次的維護費", 1, 52],
+    ["stall_days", "連續停工幾天降一級", 1, 365], ["lock_days", "升級目標鎖定幾天", 1, 365],
+    ["gold_per_point", "捐多少金幣得 1 點建設點", 1, 1000000000], ["point_value", "1 點建設點換價值多少金幣的道具", 1, 1000000000],
+    ["rank_bonus_1", "繁榮榜第 1 名建設點加碼（%）", 0, 1000], ["rank_bonus_2", "第 2 名加碼（%）", 0, 1000],
+    ["rank_bonus_3", "第 3 名加碼（%）", 0, 1000],
+  ];
+  const TOWN_BUILDINGS = [
+    ["market", "🏪 市集", "售價 %", 200], ["windmill", "🌬️ 風車", "生長時間 -%", 75],
+    ["lab", "🔬 研究所（第二版）", "品質萬分比", 3000], ["shrine", "⛩️ 豐收祭壇（第二版）", "突變萬分比", 3000],
+  ];
+  function townCard() {
+    const c = featureKey("town").current;
+    const check = (on) => { const x = el("input"); x.type = "checkbox"; x.checked = !!on; return x; };
+    const enabled = check(c.enabled), anonymous = check(c.anonymous);
+    const redeem = textInput((c.redeem_items || []).join(", "), 500, "道具代碼，逗號分隔，例如 fertilizer, earthworm, hourglass");
+    redeem.classList.add("reason-input");
+    const redeemNames = (list) => (list || []).map((x) => itemName(x)).join("、");
+    const inputs = TOWN_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
+    const rows = TOWN_BUILDINGS.map(([code, name, unit, max]) => {
+      const effects = textInput((c[code + "_effects"] || []).join(", "), 200, "10 級，例如 3, 5, 7, 8, 9, 10, 11, 12, 13, 14");
+      effects.classList.add("reason-input");
+      return {
+        code, name, unit, max, effects,
+        open: code === "lab" || code === "shrine" ? check(c["open_" + code]) : null,
+        bp: numInput(null, c[code + "_build_bp"], 1, 1000000),
+        upkeep: numInput(null, c[code + "_upkeep_pct"], 0, 1000),
+      };
+    });
+    const body = el("div", {}, [
+      el("div", { className: "controls" }, [labeled("開放群組小鎮", enabled), labeled("繁榮榜匿名顯示其他群組", anonymous)]),
+      el("div", { className: "controls" }, [labeled("建設點商店的道具（顯示順序）", redeem)]),
+      el("p", { className: "muted small", text: `目前：${redeemNames(c.redeem_items)}。只能放消耗型道具（化肥 fertilizer、蚯蚓 earthworm、加速沙漏 hourglass、雨衣稻草人 storm_guard、灑水器 sprinkler、魚飼料 fish_feed、巡查券 patrol_ticket 等），最多 25 種、不能重複；1 份換多少依「1 點建設點換價值多少金幣的道具」和道具目前的商店價計算。` }),
+      el("div", { className: "controls" }, TOWN_FIELDS.map(([, label], i) => labeled(label, inputs[i]))),
+      ...rows.map((r) => el("div", { className: "controls" }, [
+        el("b", { text: r.name + " " }),
+        ...(r.open ? [labeled("開放", r.open)] : []),
+        labeled(`每級加成（${r.unit}，10 級）`, r.effects),
+        labeled("建造費率（S 的萬分比）", r.bp),
+        labeled("維護比例（加成收入的 %）", r.upkeep),
+      ])),
+      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成)。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所與豐收祭壇是第二版，打開後玩家就看得到。" }),
+    ]);
+    return featureCard("town", "🏘️ 群組小鎮", body, () => {
+      const value = { enabled: enabled.checked ? 1 : 0, anonymous: anonymous.checked ? 1 : 0 };
+      value.redeem_items = redeem.value.split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean);
+      if (!value.redeem_items.length) throw new Error("建設點商店至少要有 1 種道具。");
+      TOWN_FIELDS.forEach(([key, label, low, high], i) => { value[key] = intIn(inputs[i], label, low, high); });
+      rows.forEach((r) => {
+        value[r.code + "_effects"] = listIn(r.effects, `${r.name}每級加成`, 1, r.max, 10, 10);
+        value[r.code + "_build_bp"] = intIn(r.bp, `${r.name}建造費率`, 1, 1000000);
+        value[r.code + "_upkeep_pct"] = intIn(r.upkeep, `${r.name}維護比例`, 0, 1000);
+        if (r.open) value["open_" + r.code] = r.open.checked ? 1 : 0;
+      });
+      const flag = (v) => (v ? "是" : "否");
+      return [value, [
+        diffRow("開放群組小鎮", flag(c.enabled), flag(value.enabled)),
+        diffRow("繁榮榜匿名", flag(c.anonymous), flag(value.anonymous)),
+        diffRow("建設點商店的道具", redeemNames(c.redeem_items), redeemNames(value.redeem_items)),
+        ...TOWN_FIELDS.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))),
+        ...rows.flatMap((r) => [
+          diffRow(`${r.name}每級加成`, listText(c[r.code + "_effects"]), listText(value[r.code + "_effects"])),
+          diffRow(`${r.name}建造費率`, fmtNum(c[r.code + "_build_bp"]), fmtNum(value[r.code + "_build_bp"])),
+          diffRow(`${r.name}維護比例`, fmtNum(c[r.code + "_upkeep_pct"]), fmtNum(value[r.code + "_upkeep_pct"])),
+          ...(r.open ? [diffRow(`${r.name}開放`, flag(c["open_" + r.code]), flag(value["open_" + r.code]))] : []),
+        ]),
+      ].filter(Boolean)];
+    });
+  }
+
   const FEATURE_CARDS = [["checkin", checkinCard], ["pets", petsCard], ["special_shop", specialShopCard],
     ["achievements", achievementsCard], ["exploration", explorationCard], ["mushroom", mushroomCard],
     ["seedlab", seedlabCard], ["autofish", autofishCard], ["hourglass", hourglassCard], ["aid", aidCard],
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
-    ["fish_pond", pondCard], ["daily_price", dailyPriceCard]];
+    ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard]];
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.map(([, build]) => build()));
@@ -5496,6 +5718,7 @@ if (typeof document !== "undefined") {
   const TAB_LOADERS = {
     overview: [loadOverview],
     groups: [loadGroupDetail],
+    town: [loadTowns],
     leaderboard: [loadLeaderboard],
     steals: [loadSteals, loadDefenses],
     ranch: [loadRanch],

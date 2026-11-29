@@ -1,0 +1,287 @@
+package town
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"farmgm/internal/clock"
+	"farmgm/internal/game/balance"
+	"farmgm/internal/game/events"
+	"farmgm/internal/game/featurecfg"
+)
+
+var t0 = time.Date(2026, 11, 30, 12, 0, 0, 0, clock.TaipeiTZ) // 週一
+
+func TestDefaultsValid(t *testing.T) {
+	v, err := ValidateConfig(defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := parse(v); err != nil {
+		t.Fatal(err)
+	}
+	bad := defaults()
+	bad["market_effects"] = toAny([]int{3, 2, 7, 8, 9, 10, 11, 12, 13, 14})
+	if _, err := ValidateConfig(bad); err == nil {
+		t.Fatal("加成遞減要擋下")
+	}
+	bad = defaults()
+	bad["market_effects"] = toAny([]int{3, 5})
+	if _, err := ValidateConfig(bad); err == nil {
+		t.Fatal("要有 10 級")
+	}
+	open := Open()
+	if len(open) != 2 || open[0].Code != Market || open[1].Code != Windmill {
+		t.Fatal(open)
+	}
+}
+
+// 設計稿第 2 節的數值（S = 300 萬）。
+func TestCosts(t *testing.T) {
+	const s = 3_000_000
+	want := []int{120_000, 180_000, 270_000, 405_000, 607_500}
+	for i, w := range want {
+		if got := BuildCost(Market, i+1, s); got != w {
+			t.Fatalf("Lv.%d %d", i+1, got)
+		}
+	}
+	if got := BuildCost(Market, 10, s); got != 4_613_203 {
+		t.Fatal(got)
+	}
+	for lv, w := range map[int]int{1: 54_000, 2: 90_000, 3: 126_000, 4: 144_000, 10: 252_000} {
+		if got := Upkeep(Market, lv, s); got != w {
+			t.Fatalf("維護 Lv.%d %d", lv, got)
+		}
+	}
+	if got := Upkeep(Windmill, 1, s); got != 48_000 { // 3,000,000 × 40% × 4%
+		t.Fatal(got)
+	}
+	if got := BuildCost(Windmill, 1, s); got != 90_000 {
+		t.Fatal(got)
+	}
+	// 最低金額：S 很小時
+	if BuildCost(Market, 1, 55_166) != 5_000 || Upkeep(Market, 1, 55_166) != 1_500 || BuildCost(Market, 3, 0) != 11_250 {
+		t.Fatal(BuildCost(Market, 1, 55_166), Upkeep(Market, 1, 55_166), BuildCost(Market, 3, 0))
+	}
+	if MinBuild(10) != 192_217 || Upkeep(Market, 0, s) != 0 {
+		t.Fatal(MinBuild(10))
+	}
+	if BaseSales(3_124_037, 3_894_424) != 3_124_037 || BaseSales(100, 4_000) != 1_000 {
+		t.Fatal("S 取大的")
+	}
+}
+
+func TestEvent(t *testing.T) {
+	m, _ := Find(Market)
+	w, _ := Find(Windmill)
+	evs := []*events.Event{m.Event(3), w.Event(1)}
+	if b := events.BonusOf(evs, "sell_price_pct", nil); b.Value != 7 || b.Applied[0].ID != -10 {
+		t.Fatal(b)
+	}
+	if b := events.BonusOf(evs, "grow_reduction_pct", nil); b.Value != 4 {
+		t.Fatal(b)
+	}
+	if m.Event(3).Name != "群組小鎮・市集 Lv.3" || m.Event(3).Description != "作物售價 +7%" {
+		t.Fatal(m.Event(3))
+	}
+	if EffectText(Shrine, 30) != "種下的作物突變機率 +0.3%" || EffectText(Lab, 100) != "種下的作物品質機率 +1%" {
+		t.Fatal(EffectText(Shrine, 30))
+	}
+}
+
+func at(d time.Duration) time.Time { return t0.Add(d) }
+
+const day = 24 * time.Hour
+
+// 募集、蓋好、續約、停工、恢復、降級的完整流程。
+func TestLifecycle(t *testing.T) {
+	b := &Building{Code: Market, BaseSales: 3_000_000}
+	// 第一筆升級捐款鎖定目標 12 萬
+	took, logs := ApplyDonation(b, KindUpgrade, 50_000, t0)
+	if took != 50_000 || len(logs) != 0 || b.Target != 120_000 || b.Level != 0 || !b.TargetUntil.Equal(at(14*day)) {
+		t.Fatalf("%+v %v", b, logs)
+	}
+	// 超過剩餘目標的部分不收
+	took, logs = ApplyDonation(b, KindUpgrade, 100_000, at(time.Hour))
+	if took != 70_000 || b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || !b.ActiveUntil.Equal(at(time.Hour+7*day)) {
+		t.Fatalf("%d %+v %v", took, b, logs)
+	}
+	if b.Progress != 0 || b.Target != 0 || !b.Active(at(2*day)) {
+		t.Fatalf("%+v", b)
+	}
+	// Lv.0 不能存維護基金；Lv.1 最多 2 週
+	if took, _ := ApplyDonation(&Building{Code: Market}, KindUpkeep, 1_000, t0); took != 0 {
+		t.Fatal(took)
+	}
+	took, _ = ApplyDonation(b, KindUpkeep, 200_000, at(2*day))
+	if took != 108_000 || b.Fund != 108_000 {
+		t.Fatal(took, b.Fund)
+	}
+	// 剩超過 24 小時不續約
+	if logs := Settle(b, at(5*day)); len(logs) != 0 || b.Fund != 108_000 {
+		t.Fatal(logs, b.Fund)
+	}
+	// 剩不到 24 小時：扣一週，從原本的到期時間接下去
+	if logs := Settle(b, at(6*day+2*time.Hour)); len(logs) != 0 || b.Fund != 54_000 || !b.ActiveUntil.Equal(at(time.Hour+14*day)) {
+		t.Fatal(logs, b.Fund, b.ActiveUntil)
+	}
+	Settle(b, at(13*day+2*time.Hour))
+	if b.Fund != 0 || !b.ActiveUntil.Equal(at(time.Hour+21*day)) {
+		t.Fatal(b.Fund, b.ActiveUntil)
+	}
+	// 基金用完：到期就停工，停工從到期時間算
+	end := at(time.Hour + 21*day)
+	logs = Settle(b, end.Add(3*day))
+	if len(logs) != 1 || logs[0].Kind != LogStall || !logs[0].At.Equal(end) || !b.Stalled(end.Add(3*day)) {
+		t.Fatal(logs)
+	}
+	if !b.DowngradeAt(end.Add(3 * day)).Equal(end.Add(14 * day)) {
+		t.Fatal(b.DowngradeAt(end.Add(3 * day)))
+	}
+	// 停工中補滿一週：從現在起運轉 7 天（不補停工的時間）
+	now := end.Add(5 * day)
+	took, logs = ApplyDonation(b, KindUpkeep, 60_000, now)
+	if took != 60_000 || len(logs) != 1 || logs[0].Kind != LogRestart || b.Fund != 6_000 || !b.ActiveUntil.Equal(now.Add(7*day)) || b.StallFrom != nil {
+		t.Fatalf("%d %v %+v", took, logs, b)
+	}
+	// 再停工滿 14 天降一級，降到 Lv.0
+	stop := now.Add(7 * day)
+	logs = Settle(b, stop.Add(14*day))
+	if b.Level != 0 || len(logs) != 2 || logs[1].Kind != LogDowngrade || logs[1].Level != 0 || !logs[1].At.Equal(stop.Add(14*day)) ||
+		b.ActiveUntil != nil || b.StallFrom != nil || b.Fund != 6_000 {
+		t.Fatalf("%v %+v", logs, b)
+	}
+}
+
+func TestDowngradeSteps(t *testing.T) {
+	end := t0
+	b := &Building{Code: Windmill, Level: 3, ActiveUntil: &end, BaseSales: 1_000_000}
+	logs := Settle(b, end.Add(29*day))
+	kinds := []string{}
+	for _, l := range logs {
+		kinds = append(kinds, l.Kind)
+	}
+	if b.Level != 1 || !slices.Equal(kinds, []string{LogStall, LogDowngrade, LogDowngrade}) || !b.StallFrom.Equal(end.Add(28*day)) {
+		t.Fatal(b.Level, kinds, b.StallFrom)
+	}
+	// 降級後基金夠新等級的維護費：直接恢復運轉
+	b.Fund = Upkeep(Windmill, 1, b.BaseSales)
+	logs = Settle(b, end.Add(30*day))
+	if len(logs) != 1 || logs[0].Kind != LogRestart || b.Fund != 0 {
+		t.Fatal(logs)
+	}
+}
+
+// 鎖定期限到了還沒蓋完：依新的 S 重算，進度保留；新目標比進度低時直接蓋完。
+func TestTargetRelock(t *testing.T) {
+	b := &Building{Code: Market, BaseSales: 3_000_000}
+	ApplyDonation(b, KindUpgrade, 100_000, t0)
+	b.BaseSales = 1_000_000 // 銷售額下降
+	if logs := Settle(b, at(13*day)); len(logs) != 0 || b.Target != 120_000 {
+		t.Fatal(b.Target)
+	}
+	logs := Settle(b, at(14*day))
+	if b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || b.Progress != 60_000 {
+		t.Fatalf("%+v %v", b, logs)
+	}
+	b.BaseSales = 10_000_000
+	ApplyDonation(b, KindUpgrade, 1_000, at(15*day))
+	if b.Target != 600_000 || b.Progress != 61_000 {
+		t.Fatalf("%+v", b)
+	}
+	full := &Building{Code: Market, Level: MaxLevel}
+	if took, _ := ApplyDonation(full, KindUpgrade, 1_000, t0); took != 0 || full.NextTarget() != 0 {
+		t.Fatal(took)
+	}
+}
+
+func TestSplit(t *testing.T) {
+	for _, c := range []struct {
+		need int
+		caps []int
+		want []int
+	}{
+		{100, []int{60, 0, 20}, []int{60, 0, 20}}, // 額度不夠：每人扣滿
+		{100, []int{100, 100}, []int{50, 50}},
+		{100, []int{200, 100}, []int{67, 33}},
+		{10, []int{1, 1, 1, 100}, []int{0, 0, 0, 10}}, // 100/103 × 10 ≈ 9.7，餘數給小數最大的
+		{0, []int{5}, []int{0}},
+	} {
+		got := Split(c.need, c.caps)
+		sum := 0
+		for i, g := range got {
+			sum += g
+			if g > max(c.caps[i], 0) {
+				t.Fatal(c, got)
+			}
+		}
+		if !slices.Equal(got, c.want) {
+			t.Fatal(c, got)
+		}
+	}
+}
+
+func TestPointsAndBundle(t *testing.T) {
+	if Points(125_000, 3, 5) != 10 || Points(9_999, 0, 0) != 0 {
+		t.Fatal(Points(125_000, 3, 5))
+	}
+	if p, q := Bundle(30); p != 1 || q != 33 {
+		t.Fatal(p, q)
+	}
+	if p, q := Bundle(2_800); p != 3 || q != 1 {
+		t.Fatal(p, q)
+	}
+	if p, q := Bundle(balance.Items[balance.ItemEarthworm].Price); p != 1 || q != 3 {
+		t.Fatal(p, q)
+	}
+	if RankBonusPct(1) != 20 || RankBonusPct(3) != 5 || RankBonusPct(4) != 0 {
+		t.Fatal(RankBonusPct(1))
+	}
+}
+
+func TestWeekStart(t *testing.T) {
+	sun := time.Date(2026, 12, 6, 23, 59, 0, 0, clock.TaipeiTZ)
+	if !WeekStart(sun).Equal(time.Date(2026, 11, 30, 0, 0, 0, 0, clock.TaipeiTZ)) || !WeekStart(t0).Equal(WeekStart(sun)) {
+		t.Fatal(WeekStart(sun))
+	}
+}
+
+// 管理網站存過的設定會生效。
+func TestCurrentFollowsSettings(t *testing.T) {
+	t.Cleanup(featurecfg.Reset)
+	v := defaults()
+	v["open_lab"] = 1
+	v["min_build"] = 8_000
+	featurecfg.SetCurrent(ConfigKey, v)
+	if !IsOpen(Lab) || MinBuild(1) != 8_000 || len(Open()) != 3 {
+		t.Fatal(Open())
+	}
+}
+
+// 建設點商店的道具清單可以在管理網站設定：只能是消耗型道具、不能重複；舊設定沒有這個欄位時用預設清單。
+func TestRedeemItemsConfig(t *testing.T) {
+	t.Cleanup(featurecfg.Reset)
+	v := defaults()
+	v["redeem_items"] = toAnyStrings([]string{balance.ItemPatrolTicket, balance.ItemFertilizer})
+	out, err := ValidateConfig(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	featurecfg.SetCurrent(ConfigKey, out)
+	if got := RedeemItems(); !slices.Equal(got, []string{balance.ItemPatrolTicket, balance.ItemFertilizer}) {
+		t.Fatal(got)
+	}
+	for _, bad := range [][]string{{balance.ToolAutoWaterer}, {balance.ItemFertilizer, balance.ItemFertilizer}, {"nope"}, {}} {
+		v["redeem_items"] = toAnyStrings(bad)
+		if _, err := ValidateConfig(v); err == nil {
+			t.Fatal("要擋下", bad)
+		}
+	}
+	old := defaults()
+	delete(old, "redeem_items")
+	c, err := parse(old)
+	if err != nil || !slices.Equal(c.RedeemItems, DefaultRedeemItems) {
+		t.Fatal(err, c.RedeemItems)
+	}
+}

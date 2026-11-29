@@ -58,6 +58,7 @@
         <button type="button" data-tab="overview" title="儀表板"><svg class="icon"><use href="#i-dashboard"/></svg><span>儀表板</span></button>
         <button type="button" data-tab="farms" title="農場監控"><svg class="icon"><use href="#i-barn"/></svg><span>農場監控</span></button>
         <button type="button" data-tab="groups" title="群組"><svg class="icon"><use href="#i-users"/></svg><span>群組</span></button>
+        <button type="button" data-tab="town" title="群組小鎮"><svg class="icon"><use href="#i-barn"/></svg><span>群組小鎮</span></button>
 
         <p class="nav-group">遊戲管理</p>
         <button type="button" data-tab="players" title="玩家調整"><svg class="icon"><use href="#i-user-cog"/></svg><span>玩家調整</span></button>
@@ -296,6 +297,29 @@
               </table>
             </div>
             <div id="group-extras"></div>
+          </section>
+        </div>
+
+        <!-- ===== 群組小鎮（2026-11-29）===== -->
+        <div class="tab-panel" data-tab-panel="town" hidden>
+          <section class="panel" aria-labelledby="town-title">
+            <div class="panel-head">
+              <h2 id="town-title">各群組的小鎮</h2>
+            </div>
+            <p class="muted small">只列出有人捐過款的群組。點選一列查看建築、捐款紀錄、自動捐款與動態；登入管理員後可以調整建築。數值設定在「新功能設定 → 群組小鎮」。</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th class="num">ID</th><th>群組</th><th>🏪 市集</th><th>🌬️ 風車</th><th>🔬 研究所</th><th>⛩️ 豐收祭壇</th>
+                  <th class="num">繁榮度</th><th class="num">本週捐款</th><th class="num">本週名次</th><th class="num">上週名次</th><th class="num">基準銷售額 S</th></tr></thead>
+                <tbody id="town-rows" data-page-size="20" data-filter="篩選群組名稱或 ID"><tr><td colspan="11" class="empty is-loading">載入中…</td></tr></tbody>
+              </table>
+            </div>
+          </section>
+          <section id="town-detail" class="panel" hidden>
+            <div class="panel-head">
+              <h2 id="town-detail-title">小鎮詳情</h2>
+            </div>
+            <div id="town-detail-body"></div>
           </section>
         </div>
 
