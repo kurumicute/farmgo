@@ -113,6 +113,7 @@ var bossItemCode = str("鍵").length(2, 64).pattern(catalogCodeRe)
 func bossSettingsFields() []field {
 	return []field{
 		bossInt("base_damage_per_hour"), bossInt("instant_damage_per_point"), bossInt("gold_per_point"),
+		bossInt("special_crop_gold_per_point").opt(50), // Go 版新增（2026-11-29）；預設同 worldboss.DefaultSpecialCropGoldPerPoint
 		enum("crop_supply", supplies...), enum("fish_supply", supplies...),
 		model("supply_targets", bossInt("food"), bossInt("medical"), bossInt("combat"), bossInt("equipment")),
 		model("effects", bossInt("ratio_cap_pct"), bossInt("base_uptime_pct"), bossInt("medical_recovery_pct"),

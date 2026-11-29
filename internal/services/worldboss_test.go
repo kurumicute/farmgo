@@ -11,7 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/genetics"
 
 	wb "farmgm/internal/game/worldboss"
 )
@@ -854,5 +856,48 @@ func TestDonateMushrooms(t *testing.T) {
 	v := e.bossView(&home, pid, nil)
 	if supplyRow(v, "food").Progress != 40 || supplyRow(v, "medical").Progress != 52 {
 		t.Fatalf("%+v", v.Supplies)
+	}
+}
+
+// 特殊作物（2026-11-29 新增）：雜交作物（含珍稀變種）與夜光／豐收／水晶突變的作物每 50 金幣換 1 積分，一般作物維持 10；
+// 之前建立、設定裡沒有這個欄位的活動也用 50。
+func TestDonateSpecialCrops(t *testing.T) {
+	e := setup(t)
+	home := e.group("主群組")
+	pid := e.farmer("阿明", home)
+	eid := e.boss(home, bossOpt{})
+	gs := balance.DefaultGenetics()
+	type stack struct{ code, crop, mutation string }
+	stacks := []stack{{"wheat", "wheat", "none"}, {"wheat", "wheat", "glow"}, {"wheat", "wheat", "bountiful"},
+		{"golden_grain", "golden_grain", "none"}, {"sun_grain", "golden_grain", "variant"}, {"starry_night_flower", "starry_night_flower", "crystal"}}
+	want := map[string]int{}
+	for _, s := range stacks {
+		e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
+			SELECT id, $2, 'normal', $3, 5 FROM farms WHERE player_id = $1`, pid, s.code, s.mutation)
+		price := genetics.UnitPrice(s.crop, e.scalar("SELECT sell_price FROM crop_types WHERE code = $1", s.crop), "normal", s.mutation, gs)
+		gpp := 50
+		if s.code == "wheat" && s.mutation == "none" {
+			gpp = 10
+		}
+		want[s.code+"|"+s.mutation] = wb.PricePoints(price, gpp)
+	}
+	check := func(label string) {
+		t.Helper()
+		got := map[string]int{}
+		for _, o := range must[[]BossDonationOption](t)(e.wb.BossDonationOptions(e.ctx, &home, pid, eid, "crop")) {
+			got[o.Code+"|"+o.Mutation] = o.PointsMin
+		}
+		for k, v := range want {
+			if got[k] != v {
+				t.Fatalf("%s %s：%d，預期 %d（%v）", label, k, got[k], v, got)
+			}
+		}
+	}
+	check("預設")
+	// 舊活動：設定裡沒有 special_crop_gold_per_point
+	e.exec(`UPDATE world_boss_events SET settings = (settings::jsonb - 'special_crop_gold_per_point')::json WHERE id = $1`, eid)
+	check("舊活動")
+	if r := e.mustDonate(&home, pid, eid, "crop", "golden_grain", 3); r.Points != 3*want["golden_grain|none"] {
+		t.Fatal(r.Points)
 	}
 }

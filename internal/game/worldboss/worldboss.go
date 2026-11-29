@@ -25,6 +25,7 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/seedlab"
 	"farmgm/internal/numfmt"
 )
 
@@ -101,13 +102,16 @@ type Settings struct {
 	// 每 1 積分捐獻時立即造成的傷害（再乘攻擊倍率），讓捐獻馬上看得到效果
 	InstantDamagePerPoint int `json:"instant_damage_per_point"`
 	// 作物與魚依「單價 ÷ 此值」換算積分（無條件進位，至少 1 分）；指定物品用 items 的固定積分
-	GoldPerPoint  int                  `json:"gold_per_point"`
-	CropSupply    string               `json:"crop_supply"`
-	FishSupply    string               `json:"fish_supply"`
-	SupplyTargets map[string]int       `json:"supply_targets"` // 各補給的目標積分
-	Effects       Effects              `json:"effects"`
-	Limits        Limits               `json:"limits"`
-	Items         map[string]ItemEntry `json:"items"` // 作物代碼寫在這裡時改用固定積分
+	GoldPerPoint int `json:"gold_per_point"`
+	// 特殊作物（只能從特殊種子種出來的雜交作物，或帶有夜光／豐收／水晶突變的作物）改用這個值換算積分。
+	// Go 版新增（2026-11-29，使用者要求）；之前建立、沒有這個欄位的活動視為預設值（見 CropGoldPerPoint）
+	SpecialCropGoldPerPoint int                  `json:"special_crop_gold_per_point"`
+	CropSupply              string               `json:"crop_supply"`
+	FishSupply              string               `json:"fish_supply"`
+	SupplyTargets           map[string]int       `json:"supply_targets"` // 各補給的目標積分
+	Effects                 Effects              `json:"effects"`
+	Limits                  Limits               `json:"limits"`
+	Items                   map[string]ItemEntry `json:"items"` // 作物代碼寫在這裡時改用固定積分
 }
 
 // Reward 一份獎勵。
@@ -149,12 +153,13 @@ var DefaultItemOrder = []string{
 // DefaultSettings 預設設定（每次回傳新的副本）。
 func DefaultSettings() Settings {
 	return Settings{
-		BaseDamagePerHour:     1500,
-		InstantDamagePerPoint: 2,
-		GoldPerPoint:          10,
-		CropSupply:            "food",
-		FishSupply:            "combat",
-		SupplyTargets:         map[string]int{"food": 2000, "medical": 800, "combat": 1200, "equipment": 800},
+		BaseDamagePerHour:       1500,
+		InstantDamagePerPoint:   2,
+		GoldPerPoint:            10,
+		SpecialCropGoldPerPoint: DefaultSpecialCropGoldPerPoint,
+		CropSupply:              "food",
+		FishSupply:              "combat",
+		SupplyTargets:           map[string]int{"food": 2000, "medical": 800, "combat": 1200, "equipment": 800},
 		Effects: Effects{
 			RatioCapPct: 150, BaseUptimePct: 30, MedicalRecoveryPct: 50, CombatAttackPct: 100, EquipmentAttackPct: 50,
 		},
@@ -436,6 +441,10 @@ func ValidateSettings(raw map[string]any, itemCategory func(code string) (string
 	if out.GoldPerPoint, err = IntValue(get(raw, "gold_per_point", base["gold_per_point"]), "每積分金幣價值", 1, 100_000); err != nil {
 		return Settings{}, err
 	}
+	if out.SpecialCropGoldPerPoint, err = IntValue(get(raw, "special_crop_gold_per_point", base["special_crop_gold_per_point"]),
+		"特殊作物每積分金幣價值", 1, 100_000); err != nil {
+		return Settings{}, err
+	}
 	for _, f := range []struct {
 		key, label string
 		dst        *string
@@ -602,6 +611,36 @@ func ValidateRewards(raw map[string]any, validItem func(string) bool) (Rewards, 
 // ---------- 積分 ----------
 
 // PricePoints 作物與魚：依單價換算每個的積分（無條件進位，至少 1 分）。
+// DefaultSpecialCropGoldPerPoint 特殊作物預設每 50 金幣售價換 1 積分（一般作物 10）。
+const DefaultSpecialCropGoldPerPoint = 50
+
+// specialMutations 只有種子實驗室的突變研究才會出現的突變。
+var specialMutations = []string{"glow", "bountiful", "crystal"}
+
+// IsSpecialCrop 特殊作物：雜交作物（code 是作物或珍稀變種的農產品代碼），或帶有實驗室專屬突變的作物。
+func IsSpecialCrop(code, mutation string) bool {
+	if slices.Contains(specialMutations, mutation) {
+		return true
+	}
+	return slices.ContainsFunc(seedlab.HybridCrops, func(c seedlab.CropSpec) bool { return c.Code == code || c.VariantCode == code })
+}
+
+// CropGoldPerPoint 這個作物換算積分用的「每積分金幣」：特殊作物用 SpecialCropGoldPerPoint（舊活動沒有這個欄位時用預設值）。
+func (s Settings) CropGoldPerPoint(code, mutation string) int {
+	if !IsSpecialCrop(code, mutation) {
+		return s.GoldPerPoint
+	}
+	return s.SpecialGoldPerPoint()
+}
+
+// SpecialGoldPerPoint 特殊作物的「每積分金幣」（舊活動沒有這個欄位時用預設值）。
+func (s Settings) SpecialGoldPerPoint() int {
+	if s.SpecialCropGoldPerPoint <= 0 {
+		return DefaultSpecialCropGoldPerPoint
+	}
+	return s.SpecialCropGoldPerPoint
+}
+
 func PricePoints(unitPrice, goldPerPoint int) int {
 	return max(1, int(math.Ceil(float64(max(0, unitPrice))/float64(goldPerPoint))))
 }

@@ -344,6 +344,7 @@ func orderedBossSettings(s wb.Settings) *OrderedMap {
 	}
 	return NewOrderedMap().Set("base_damage_per_hour", s.BaseDamagePerHour).
 		Set("instant_damage_per_point", s.InstantDamagePerPoint).Set("gold_per_point", s.GoldPerPoint).
+		Set("special_crop_gold_per_point", s.SpecialGoldPerPoint()).
 		Set("crop_supply", s.CropSupply).Set("fish_supply", s.FishSupply).Set("supply_targets", targets).
 		Set("effects", s.Effects).Set("limits", s.Limits).Set("items", items)
 }

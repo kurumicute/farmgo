@@ -1002,7 +1002,7 @@ func buildWorldBoss(ctx context.Context, t *db.Tx, names map[string]string, now 
 	}
 	return map[string]any{
 		"source": src.source, "current": current, "supplies": supplies, "categories": categories, "items": items,
-		"gold_per_point": s.GoldPerPoint, "base_damage_per_hour": s.BaseDamagePerHour,
+		"gold_per_point": s.GoldPerPoint, "special_crop_gold_per_point": s.SpecialGoldPerPoint(), "base_damage_per_hour": s.BaseDamagePerHour,
 		"instant_damage_per_point": s.InstantDamagePerPoint, "ratio_cap_pct": eff.RatioCapPct, "limits": s.Limits,
 		"duration_hours":   wb.DefaultDurationHours, // 管理員手動建立活動的預設時長
 		"duration_minutes": src.minutes,             // 本場（或排程）的持續時間

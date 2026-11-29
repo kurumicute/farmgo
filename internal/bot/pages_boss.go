@@ -714,11 +714,12 @@ func (p *Panel) buildBossHelp(_ context.Context, data any) (*ui.Embed, error) {
 		p.s("3️⃣ 前線依四種補給的達成率**自動作戰**，每小時扣 Boss HP；每次捐獻也會立即造成一次傷害。\n") +
 		p.s("4️⃣ 活動結束（擊敗 Boss 或時間到）後，按「🎁 領取獎勵」。每人每場只能領一次。")
 	rules := p.f("🌾 作物與 🐟 魚：每 %s 金幣售價換 1 積分（無條件進位）\n"+
+		"🧬 特殊作物（雜交作物、夜光／豐收／水晶突變）：每 %s 金幣售價換 1 積分\n"+
 		"⚙️ 素材、🍲 加工品與 🧪 特殊材料：依活動指定的固定積分\n"+
 		"📦 單次最多 %d 個；每種物品每場最多 %d 個\n"+
 		"📈 補給最多算到目標的 %d%%；沒有糧食時出勤率只有 %d%%\n"+
 		"⚔️ 戰鬥補給滿額傷害 +%d%%、🛡️ 裝備補給滿額 +%d%%、🩹 醫療補給滿額救回 %d%% 缺勤時間",
-		money(s.GoldPerPoint), lim.PerActionMax, lim.PerItemMax, eff.RatioCapPct, eff.BaseUptimePct, eff.CombatAttackPct, eff.EquipmentAttackPct, eff.MedicalRecoveryPct)
+		money(s.GoldPerPoint), money(s.SpecialGoldPerPoint()), lim.PerActionMax, lim.PerItemMax, eff.RatioCapPct, eff.BaseUptimePct, eff.CombatAttackPct, eff.EquipmentAttackPct, eff.MedicalRecoveryPct)
 	e := &ui.Embed{Title: p.s("📖 世界 Boss 活動說明"), Color: BossPurple, Description: how,
 		Footer: p.s("只有捐獻過的玩家可以領獎；所有紀錄存在資料庫，Bot 重啟也不會遺失。")}
 	p.attachImage(e, p.bossImage())

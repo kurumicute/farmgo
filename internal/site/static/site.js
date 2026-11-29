@@ -439,6 +439,7 @@
     setText("g-boss-dph", num.format(b.base_damage_per_hour));
     setText("g-boss-instant", String(b.instant_damage_per_point));
     setText("g-boss-gpp", String(b.gold_per_point));
+    setText("g-boss-sgpp", String(b.special_crop_gold_per_point));
     setText("g-boss-action", String(b.limits.per_action_max));
     setText("g-boss-item", String(b.limits.per_item_max));
     setText("g-boss-cap", `${b.ratio_cap_pct}%`);

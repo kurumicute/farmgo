@@ -118,7 +118,7 @@ func itemUsageLines(u usageItem) []string {
 	if it, ok := s.Items[u.code]; ok {
 		supply, points = it.Supply, it.Points
 	} else if u.crop {
-		supply, points = s.CropSupply, wb.PricePoints(u.price, s.GoldPerPoint)
+		supply, points = s.CropSupply, wb.PricePoints(u.price, s.CropGoldPerPoint(u.code, "none"))
 	}
 	if info, ok := wb.SupplyInfos[supply]; ok {
 		pts := ""

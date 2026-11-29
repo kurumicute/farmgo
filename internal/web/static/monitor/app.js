@@ -3796,6 +3796,7 @@ if (typeof document !== "undefined") {
     $("wbs-dph").value = s.base_damage_per_hour;
     $("wbs-instant").value = s.instant_damage_per_point;
     $("wbs-gpp").value = s.gold_per_point;
+    $("wbs-sgpp").value = s.special_crop_gold_per_point ?? 50;
     $("wbs-crop").value = s.crop_supply;
     $("wbs-fish").value = s.fish_supply;
     for (const code of BOSS_SUPPLIES) $(`wbs-t-${code}`).value = s.supply_targets[code];
@@ -3851,6 +3852,7 @@ if (typeof document !== "undefined") {
     const num = (id) => Number($(id).value);
     return {
       base_damage_per_hour: num("wbs-dph"), instant_damage_per_point: num("wbs-instant"), gold_per_point: num("wbs-gpp"),
+      special_crop_gold_per_point: num("wbs-sgpp"),
       crop_supply: $("wbs-crop").value, fish_supply: $("wbs-fish").value,
       supply_targets: Object.fromEntries(BOSS_SUPPLIES.map((c) => [c, num(`wbs-t-${c}`)])),
       effects: {
