@@ -359,6 +359,26 @@ func TestMachinesPageBuildAutoRanch(t *testing.T) {
 	e.checkLedger()
 }
 
+func TestMachinesPageCellarSawdustToggle(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	e.setLevel(pid, 12)
+	for item, n := range map[string]int{"wood": 20, "herb": 15, "crystal": 5, "ancient_core": 1} {
+		e.setInventory(pid, item, n)
+	}
+	p.goPage("machines")
+	if slices.Contains(p.labels(), "自動菇房機：改成不使用木屑") { // 還沒有機器時沒有設定按鈕
+		t.Fatal(p.labels())
+	}
+	p.choose("製作機器", "auto_cellar")
+	contains(t, p.Text, "自動菇房機製作完成", "木屑：收成後自動補滿")
+	p.click("自動菇房機：改成不使用木屑")
+	contains(t, p.Text, "自動菇房機改成只收成", "木屑：不使用（只收成）")
+	p.click("自動菇房機：改成自動補木屑")
+	contains(t, p.Text, "木屑：收成後自動補滿")
+}
+
 func TestLogPageListsRecentTransactions(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "玩家")

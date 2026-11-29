@@ -92,8 +92,18 @@ func (x *ExplorationService) autoRanch(ctx context.Context, t *db.Tx, farm *mode
 	return strings.Join(notes, " "), nil
 }
 
-// autoCellar 收成長好的菇床（倉庫放不下就留著），再用素材背包的木屑把每個菇床補到上限（木屑不夠時能補多少補多少）。
-func (x *ExplorationService) autoCellar(ctx context.Context, t *db.Tx, farm *models.Farm) (string, error) {
+// CellarSawdustOff 自動菇房機的設定（farm_tools.settings）：true 表示不使用木屑，只收成（2026-11-29 使用者要求）。
+const CellarSawdustOff = "no_sawdust"
+
+// cellarUsesSawdust 自動菇房機是否自動投入木屑（預設會）。
+func cellarUsesSawdust(tool *models.FarmTool) bool {
+	off, _ := tool.Settings[CellarSawdustOff].(bool)
+	return !off
+}
+
+// autoCellar 收成長好的菇床（倉庫放不下就留著），再用素材背包的木屑把每個菇床補到上限（木屑不夠時能補多少補多少；
+// 設定成不使用木屑時只收成）。
+func (x *ExplorationService) autoCellar(ctx context.Context, t *db.Tx, farm *models.Farm, machine *models.FarmTool) (string, error) {
 	if farm.Level < mushroom.Unlock() {
 		return "", nil
 	}
@@ -118,6 +128,9 @@ func (x *ExplorationService) autoCellar(ctx context.Context, t *db.Tx, farm *mod
 			notes = append(notes, txt(ctx, "自動菇房機：")+msg)
 		}
 	}
+	if !cellarUsesSawdust(machine) {
+		return strings.Join(notes, " "), nil
+	}
 	room := 0
 	for _, b := range beds {
 		room += mushroom.MaxSawdust - b.Sawdust
@@ -134,4 +147,31 @@ func (x *ExplorationService) autoCellar(ctx context.Context, t *db.Tx, farm *mod
 		notes = append(notes, txf(ctx, "🍄 自動菇房機投入 %d 個木屑。", total))
 	}
 	return strings.Join(notes, " "), nil
+}
+
+// SetCellarSawdust 設定自動菇房機是否自動投入木屑。
+func (x *ExplorationService) SetCellarSawdust(ctx context.Context, playerID int64, use bool) (ActionResult, error) {
+	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := x.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		tool, err := x.machine(ctx, t, farm, exploration.AutoCellar, false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		settings := map[string]any{}
+		for k, v := range tool.Settings {
+			settings[k] = v
+		}
+		settings[CellarSawdustOff] = !use
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "自動菇房機改成只收成，不再自動投入木屑。")
+		if use {
+			msg = txt(ctx, "自動菇房機收成後會用素材背包的木屑把菇床補滿。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
 }

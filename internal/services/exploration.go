@@ -1383,8 +1383,8 @@ func (x *ExplorationService) runMachineTools(ctx context.Context, t *db.Tx, play
 	}
 	var notes []string
 	// 自動菇房機先執行：長出什麼菇看收成當下上方農田的作物，要在自動收割機清空農田之前收
-	if tools[exploration.AutoCellar] != nil {
-		n, err := x.autoCellar(ctx, t, farm)
+	if tool := tools[exploration.AutoCellar]; tool != nil {
+		n, err := x.autoCellar(ctx, t, farm, tool)
 		if err != nil {
 			return "", err
 		}

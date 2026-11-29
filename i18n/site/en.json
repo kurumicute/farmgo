@@ -1361,7 +1361,7 @@
  "所有機器都在你打開": "All machines run automatically whenever you open the",
  "面板時自動運作，不想用的時候可以停用。": "panel; disable any you don't need.",
  "：先收集雞蛋、牛奶、羊毛，再用金幣餵食待餵食的動物（倉庫滿了或金幣不夠就停）。": ": Collects eggs, milk and wool first, then spends Gold to feed hungry animals (stops when storage is full or Gold runs out).",
- "：收成長好的菇床，再用素材背包的木屑把每個菇床補到上限（木屑不夠時能補多少補多少）。": ": Harvests grown mushroom beds, then tops every bed up with Sawdust from your material bag (as far as your Sawdust goes).",
+ "：收成長好的菇床，再用素材背包的木屑把每個菇床補到上限（木屑不夠時能補多少補多少）；也可以在機器頁設定不使用木屑、只收成。": ": Harvests grown mushroom beds, then tops every bed up with Sawdust from your material bag (as far as your Sawdust goes); you can also turn Sawdust off on the Machines page so it only harvests.",
  "開啟面板時自動收集動物的產物，再用金幣餵食待餵食的動物": "Automatically collects animal products when you open the panel, then spends Gold to feed hungry animals",
  "開啟面板時自動收成長好的菇床，再用素材背包的木屑把菇床補滿": "Automatically harvests grown mushroom beds when you open the panel, then tops the beds up with Sawdust from your material bag"
 }

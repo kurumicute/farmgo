@@ -3940,5 +3940,12 @@
  "%s ×%d 格": "%s ×%d plots",
  "🥷 **%s**　%s｜每次最多偷 ×%d": "🥷 **%s**  %s | steal up to ×%d each time",
  "👀 用第一個選單選一位玩家，可以打開他的農田畫面，再選要偷哪一格；或用第二個選單直接偷。": "👀 Pick a player in the first menu to open their plots and choose which plot to steal from, or steal directly with the second menu.",
- "%d 格可偷｜偷 #%d（剩 %d，這次偷 %d 個）": "%d plots stealable | steal #%d (%d left, taking %d)"
+ "%d 格可偷｜偷 #%d（剩 %d，這次偷 %d 個）": "%d plots stealable | steal #%d (%d left, taking %d)",
+ "\n　⚙️ 木屑：": "\n　⚙️ Sawdust: ",
+ "收成後自動補滿": "Top up after harvesting",
+ "不使用（只收成）": "Off (harvest only)",
+ "自動菇房機：改成不使用木屑": "Auto-Cellar: stop using Sawdust",
+ "自動菇房機：改成自動補木屑": "Auto-Cellar: top up Sawdust",
+ "自動菇房機改成只收成，不再自動投入木屑。": "The Auto-Cellar now only harvests and no longer adds Sawdust.",
+ "自動菇房機收成後會用素材背包的木屑把菇床補滿。": "After harvesting, the Auto-Cellar tops up the beds with Sawdust from your material bag."
 }

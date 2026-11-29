@@ -599,6 +599,23 @@ func TestAutoCellarHarvestsThenFillsSawdust(t *testing.T) {
 	if e.bpQty(pid, "enoki")+e.bpQty(pid, "glowcap") == 0 {
 		t.Fatal("沒有收到菇")
 	}
+
+	// 設定成不使用木屑（2026-11-29）：只收成，背包的木屑不動
+	e.ok(e.x.SetCellarSawdust(e.ctx, pid, false))
+	e.clock.Advance(mushroom.GrowSeconds)
+	note = e.run(pid)
+	if !strings.Contains(note, "收成 4 個菇床") || strings.Contains(note, "投入") || e.sawdust(pid) != 4 {
+		t.Fatal(note, e.sawdust(pid))
+	}
+	for _, b := range e.cellar(pid).Beds {
+		if b.Sawdust != 0 {
+			t.Fatalf("%+v", b)
+		}
+	}
+	e.ok(e.x.SetCellarSawdust(e.ctx, pid, true)) // 改回來就照常補
+	if note := e.run(pid); !strings.Contains(note, "投入 4 個木屑") {
+		t.Fatal(note)
+	}
 }
 
 // ---------- 稀有種子作物 ----------

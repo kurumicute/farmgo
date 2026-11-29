@@ -459,6 +459,9 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			}
 			block += p.s("\n　⚙️ 加工項目：") + name
 		}
+		if m.Code == exploration.AutoCellar && m.Owned {
+			block += p.s("\n　⚙️ 木屑：") + p.s(cellarSawdustLabel(m))
+		}
 		blocks = append(blocks, block)
 	}
 	e := &ui.Embed{Title: p.s("🔧 ✦ 機器 ✦"), Color: Blue, Description: sections(
@@ -483,6 +486,19 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, 0, "")
 
+	if m := machines[exploration.AutoCellar]; m.Owned { // 2026-11-29 使用者要求：可以設定不使用木屑
+		use := !cellarUsesSawdust(m)
+		label := p.s("自動菇房機：改成不使用木屑")
+		if use {
+			label = p.s("自動菇房機：改成自動補木屑")
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("set_cellar_sawdust", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetCellarSawdust(ctx, p.playerID, use)
+			}), actOpts{})
+			return nil
+		}, btn{emoji: "🪵", row: 1})
+	}
 	if m := machines["auto_processor"]; m.Owned {
 		current, _ := m.Settings["recipe"].(string)
 		procs := []option{{p.s("不自動開單"), "none", p.s("只自動領取完成的加工品"), "⏸️"}}
@@ -587,4 +603,17 @@ func areaStatusShort(a services.AreaView, trip *services.TripView) string {
 	default:
 		return strings.TrimPrefix(areaStatus(a, trip), "✅ ")
 	}
+}
+
+// cellarUsesSawdust 自動菇房機是否自動投入木屑（設定 services.CellarSawdustOff，預設會）。
+func cellarUsesSawdust(m services.MachineView) bool {
+	off, _ := m.Settings[services.CellarSawdustOff].(bool)
+	return !off
+}
+
+func cellarSawdustLabel(m services.MachineView) string {
+	if cellarUsesSawdust(m) {
+		return "收成後自動補滿"
+	}
+	return "不使用（只收成）"
 }
