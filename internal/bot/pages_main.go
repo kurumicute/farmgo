@@ -984,8 +984,18 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		// 2026-11-16 超過 25 顆時選單內翻頁（第一項「上一頁」、最後一項「下一頁」），以前只列前 25 顆，後面的種子種不到
 		// 2026-11-17 同作物排在一起；預設直接列出全部種子可以勾選，選單第一項「🔎 篩選作物」切換成作物清單（同一列），
 		// 選了作物只列那種作物的種子（原本一定要先選作物，不能直接種，使用者要求改回）
+		// 2026-11-30 使用者要求和種子庫一樣：種子選單下面另外一列作物篩選選單（不用先選「🔎 篩選作物」把選單換掉）。
+		// 化肥選單佔掉第 2 列時元件列不夠，才退回原本「種子選單第一項篩選」的做法。
 		codes, _, _ := seedCrops(d.labSeeds)
-		picking := len(codes) > 1 && p.plotSeedCrop == cropFilterPick
+		separate := len(codes) > 1 && p.rowEmpty(2) && p.rowEmpty(3)
+		seedRow := 3
+		if separate {
+			seedRow = 2
+			if p.plotSeedCrop == cropFilterPick {
+				p.plotSeedCrop = ""
+			}
+		}
+		picking := !separate && len(codes) > 1 && p.plotSeedCrop == cropFilterPick
 		seeds := sortSeedsByCrop(d.labSeeds)
 		if !picking {
 			if seeds = filterSeeds(seeds, p.plotSeedCrop); len(seeds) == 0 {
@@ -1005,7 +1015,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 				}, 3, "")
 		} else {
 			all := make([]option, 0, len(seeds)+1)
-			if len(codes) > 1 {
+			if len(codes) > 1 && !separate {
 				filterLabel := p.t("ui.plots.lab_filter")
 				if name := cropFilterName(d.labSeeds, p.plotSeedCrop); name != "" {
 					filterLabel = p.t("ui.plots.lab_filter_change", "crop", name)
@@ -1026,7 +1036,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 			if pages > 1 {
 				holder = p.t("ui.plots.lab_placeholder_paged", "empty", empty, "page", page+1, "pages", pages)
 			}
-			multi := &ui.Select{Placeholder: holder, Row: 3, MinValues: 1, MaxValues: min(len(opts), empty),
+			multi := &ui.Select{Placeholder: holder, Row: seedRow, MinValues: 1, MaxValues: min(len(opts), empty),
 				OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
 					ids := make([]int64, 0, len(values))
 					turn := ""
@@ -1057,6 +1067,10 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 					Emoji: o.emoji, Description: cut(o.desc, 100)})
 			}
 			p.add(multi)
+			if separate {
+				p.cropFilterMenu(d.labSeeds, &p.plotSeedCrop, &p.plotSeedFilterPage, &p.plotSeedPage, p.t("ui.plots.lab_filter_all"), 3,
+					p.goToFn("plots"))
+			}
 		}
 	}
 	// 2026-11-22 使用者要求：蜂箱入口與「收蜂蜜」從總覽移到農田頁。

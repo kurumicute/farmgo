@@ -111,6 +111,9 @@ var defaultHybrids = map[string]HybridSetting{
 //
 // 2026-11-15 育苗改版（使用者要求）：只要金幣就能育苗，藥草改成選用；每次得到 1–3 顆（2 顆以上 30%、3 顆 10%，
 // 加藥草各 +20% → 50%、30%；平均 1.4 顆 → 1.8 顆）；一次可以排程 1–10 次（費用、時間 × 次數，最後一起領取）。
+//
+// 2026-11-30 種子庫擴充 4 級 → 10 級（使用者要求加更多升級，MaxLibraryLevel 本來就是 10，不用 Migration）：
+// 後 6 級 12 萬／16 萬／20 萬／25 萬／30 萬／40 萬。正式環境已存過設定快照，要在管理網站「種子實驗室」補上價格才會生效。
 func DefaultConfig() *Config {
 	c := &Config{
 		UnlockLevel: 5, BuildGold: 5000, LibraryCapacity: 25,
@@ -127,7 +130,7 @@ func DefaultConfig() *Config {
 		ExpIdentify: 2, ExpCross: 10, ExpCrossFail: 15, ExpMutate: 8, ExpClone: 3,
 		LevelExp:    [MaxLevel + 1]int{0, 0, 100, 300},
 		Hybrids:     map[string]HybridSetting{},
-		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000}, ExtraSlotPrices: []int{100_000},
+		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000}, ExtraSlotPrices: []int{100_000},
 	}
 	for code, h := range defaultHybrids {
 		c.Hybrids[code] = h

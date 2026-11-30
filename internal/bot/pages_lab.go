@@ -38,8 +38,10 @@ type labState struct {
 	// 種子庫頁的作物篩選（"" / cropFilterAll = 全部）與篩選選單的頁碼（2026-11-17）
 	filter     string
 	filterPage int
-	// 雜交頁母本、父本選單的作物篩選（"" / cropFilterAll = 全部、cropFilterPick = 正在選作物；2026-11-17）
+	// 雜交頁母本、父本選單的作物篩選（"" / cropFilterAll = 全部；2026-11-17）與篩選選單的頁碼
+	// （2026-11-30 改成種子庫的獨立篩選選單，一次只顯示正在選的那一個，所以共用頁碼）
 	motherCrop, fatherCrop string
+	crossFilterPage        int
 	// 丟棄頁（2026-11-20）：勾選要丟棄的種子（跨頁保留）、作物篩選、清單與篩選選單的頁碼
 	discard                        []int64
 	discardCrop                    string
@@ -563,21 +565,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		p.goTo(ctx, it, "lab_seeds", "")
 		return nil
 	}, 0, selected)
-	if codes, _, _ := seedCrops(v.Seeds); sel == nil && len(codes) > 1 {
+	if sel == nil {
 		// 作物篩選（2026-11-17）：選了種子之後這一列給「種下」選單，按「取消選取」回來改篩選
-		opts, fpage, fpages := pagedOptions(cropFilterOptions(v.Seeds, p.s("種子庫顯示所有種子")), p.lab.filterPage)
-		p.lab.filterPage = fpage
-		holder := p.s("🔎 篩選作物：全部")
-		if name := cropFilterName(v.Seeds, p.lab.filter); name != "" {
-			holder = p.s("🔎 篩選作物：只看 ") + name
-		}
-		p.selectMenu(holder+p.s("（選擇要看的作物）…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
-			if !turnPage(value, &p.lab.filterPage, fpages) {
-				p.lab.filter, p.lab.seedPage = strings.TrimPrefix(value, cropFilterPrefix), 0
-			}
-			p.goTo(ctx, it, "lab_seeds", "")
-			return nil
-		}, 1, "")
+		p.cropFilterMenu(v.Seeds, &p.lab.filter, &p.lab.filterPage, &p.lab.seedPage, p.s("種子庫顯示所有種子"), 1, p.goToFn("lab_seeds"))
 	}
 	if sel != nil {
 		p.button(p.s("取消選取／篩選"), func(ctx context.Context, it ui.Interaction) error {
@@ -915,7 +905,21 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 				return option{seedOptionLabel(s), fmt.Sprint(s.ID), "→ " + result + p.s("　") + seedOptionDesc(s), cropEmoji(s.CropCode)}
 			}, func(id int64) { st.father = id }, "lab_cross")
 	}
-	if v.Materials[seedlab.MatCrystal] > 0 {
+	// 作物篩選（2026-11-30 改成和種子庫一樣的獨立選單）：放在正在選的那個選單下面；
+	// 母本、父本都選好後這一列讓給水晶催化劑，按「取消選取／篩選」回來改篩選
+	switch {
+	case mother == nil:
+		p.cropFilterMenu(mothers, &st.motherCrop, &st.crossFilterPage, &st.motherPage, p.s("所有作物的種子一起列出"), 1, p.goToFn("lab_cross"))
+	case father == nil:
+		var fathers []services.LabSeedView
+		for _, s := range mothers {
+			if s.ID != mother.ID {
+				fathers = append(fathers, s)
+			}
+		}
+		p.cropFilterMenu(fathers, &st.fatherCrop, &st.crossFilterPage, &st.fatherPage, p.s("所有作物的種子一起列出"), 2, p.goToFn("lab_cross"))
+	}
+	if mother != nil && father != nil && v.Materials[seedlab.MatCrystal] > 0 {
 		cat := []option{{p.s("不使用水晶催化劑"), "none", "", "⬜"}}
 		for _, g := range seedlab.GeneOrder {
 			cat = append(cat, option{p.f("水晶催化%s基因", seedlab.GeneNames[g]), g,
@@ -955,6 +959,19 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 		}), actOpts{page: "lab", noProgress: true})
 		return nil
 	}, btn{emoji: "🧬", style: ui.Success, row: 3, disabled: mother == nil || father == nil || v.FreeSlots == 0})
+	if mother != nil {
+		// 先取消父本（回到選父本、可以篩選），再按一次取消母本
+		p.button(p.s("取消選取／篩選"), func(ctx context.Context, it ui.Interaction) error {
+			if st.father != 0 {
+				st.father = 0
+			} else {
+				st.mother = 0
+			}
+			st.crossFilterPage = 0
+			p.goTo(ctx, it, "lab_cross", "")
+			return nil
+		}, btn{emoji: "🔎", row: 3})
+	}
 	p.labNav(4)
 	return e, nil
 }
@@ -1031,41 +1048,47 @@ const (
 	cropFilterPick   = "?" // 農田頁：正在選要篩選的作物
 )
 
-// seedSelect 單選的種子選單，可以在選單內篩選作物（2026-11-17，雜交頁的母本、父本）：
-// 種子有兩種以上作物時第一項是「🔎 篩選作物」，選了會把這個選單換成作物清單，選好作物後只列那種作物的種子。
-// filter：""／cropFilterAll = 全部、cropFilterPick = 正在選作物、其他為作物代碼。超過 25 項時選單內翻頁。
-// 回傳修正後的頁碼與總頁數。
+// cropFilterMenu 依作物篩選特殊種子的獨立選單（種子庫的做法；2026-11-30 使用者要求雜交頁、農田頁也改成這樣，
+// 原本是種子選單第一項「🔎 篩選作物」，選了才把同一個選單換成作物清單）。
+// 種子有兩種以上作物時才顯示：第一項「全部作物」，接著每種作物一項，超過 25 項時選單內翻頁。
+// 選了作物後 filter 設成作物代碼（cropFilterAll = 全部）、種子清單的頁碼 listPage 歸零，再呼叫 reload 重畫。
+// 回傳有沒有加上選單。
+func (p *Panel) cropFilterMenu(seeds []services.LabSeedView, filter *string, fpage, listPage *int, allDesc string, row int,
+	reload func(ctx context.Context, it ui.Interaction)) bool {
+	if codes, _, _ := seedCrops(seeds); len(codes) <= 1 {
+		return false
+	}
+	opts, pg, pages := pagedOptions(cropFilterOptions(seeds, allDesc), *fpage)
+	*fpage = pg
+	holder := p.s("🔎 篩選作物：全部")
+	if name := cropFilterName(seeds, *filter); name != "" {
+		holder = p.s("🔎 篩選作物：只看 ") + name
+	}
+	p.selectMenu(holder+p.s("（選擇要看的作物）…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
+		if !turnPage(value, fpage, pages) {
+			*filter, *listPage = strings.TrimPrefix(value, cropFilterPrefix), 0
+		}
+		reload(ctx, it)
+		return nil
+	}, row, "")
+	return true
+}
+
+// goToFn 重新整理到 page 的函式（給 cropFilterMenu 用）。
+func (p *Panel) goToFn(page string) func(ctx context.Context, it ui.Interaction) {
+	return func(ctx context.Context, it ui.Interaction) { p.goTo(ctx, it, page, "") }
+}
+
+// seedSelect 單選的種子選單（雜交頁的母本、父本）：同作物排在一起，只列 filter 這種作物的種子
+// （""／cropFilterAll = 全部；篩選的作物已經沒有種子時回到全部）。作物篩選是另外一個選單（cropFilterMenu）。
+// 超過 25 項時選單內翻頁。回傳修正後的頁碼與總頁數。
 func (p *Panel) seedSelect(holder string, seeds []services.LabSeedView, filter *string, page *int, row int, selected string,
 	opt func(services.LabSeedView) option, pick func(id int64), reload string) (int, int) {
-	codes, _, _ := seedCrops(seeds)
-	if len(codes) <= 1 && *filter == cropFilterPick {
-		*filter = ""
-	}
-	if *filter == cropFilterPick {
-		opts, pg, pages := pagedOptions(cropFilterOptions(seeds, "所有作物的種子一起列出"), *page)
-		*page = pg
-		p.selectMenu(fmt.Sprintf("🔎 %s：先選擇要看的作物（共 %d 顆）…", strings.TrimLeft(holder, "♀♂ "), len(seeds)), opts,
-			func(ctx context.Context, it ui.Interaction, value string) error {
-				if !turnPage(value, page, pages) {
-					*filter, *page = strings.TrimPrefix(value, cropFilterPrefix), 0
-				}
-				p.goTo(ctx, it, reload, "")
-				return nil
-			}, row, "")
-		return pg, pages
-	}
 	shown := filterSeeds(sortSeedsByCrop(seeds), *filter)
 	if len(shown) == 0 {
 		*filter, shown = "", sortSeedsByCrop(seeds)
 	}
-	var all []option
-	if len(codes) > 1 {
-		label := "🔎 篩選作物（只看某種作物）"
-		if name := cropFilterName(seeds, *filter); name != "" {
-			label = "🔎 改選其他作物（目前只看" + name + "）"
-		}
-		all = append(all, option{label, cropFilterPrefix, "選這項會打開作物清單", "🔎"})
-	}
+	all := make([]option, 0, len(shown))
 	for _, s := range shown {
 		all = append(all, opt(s))
 	}
@@ -1073,17 +1096,13 @@ func (p *Panel) seedSelect(holder string, seeds []services.LabSeedView, filter *
 	*page = pg
 	h := holder
 	if name := cropFilterName(seeds, *filter); name != "" {
-		h += "（只看" + name + "）"
+		h += p.s("（只看") + name + p.s("）")
 	}
 	if pages > 1 {
-		h += fmt.Sprintf("（第 %d/%d 頁）", pg+1, pages)
+		h += p.f("（第 %d/%d 頁）", pg+1, pages)
 	}
 	p.selectMenu(h+"…", opts, func(ctx context.Context, it ui.Interaction, value string) error {
-		switch {
-		case value == cropFilterPrefix:
-			*filter, *page = cropFilterPick, 0
-		case turnPage(value, page, pages):
-		default:
+		if !turnPage(value, page, pages) {
 			id, _ := strconv.ParseInt(value, 10, 64)
 			pick(id)
 		}
@@ -1226,21 +1245,8 @@ func (p *Panel) buildLabDiscard(_ context.Context, data any) (*ui.Embed, error) 
 		}
 		p.add(multi)
 	}
-	if codes, _, _ := seedCrops(stored); len(codes) > 1 {
-		opts, fpage, fpages := pagedOptions(cropFilterOptions(stored, p.s("列出所有種子")), p.lab.discardFilterPage)
-		p.lab.discardFilterPage = fpage
-		holder := p.s("🔎 篩選作物：全部")
-		if name := cropFilterName(stored, p.lab.discardCrop); name != "" {
-			holder = p.s("🔎 篩選作物：只看 ") + name
-		}
-		p.selectMenu(holder+p.s("（選擇要看的作物）…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
-			if !turnPage(value, &p.lab.discardFilterPage, fpages) {
-				p.lab.discardCrop, p.lab.discardPage = strings.TrimPrefix(value, cropFilterPrefix), 0
-			}
-			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
-			return nil
-		}, 1, "")
-	}
+	p.cropFilterMenu(stored, &p.lab.discardCrop, &p.lab.discardFilterPage, &p.lab.discardPage, p.s("列出所有種子"), 1,
+		func(ctx context.Context, it ui.Interaction) { p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{}) })
 	p.pageButtons("", &p.lab.discardPage, pages, 2, "lab_discard")
 	confirming := p.confirm == "lab_discard"
 	label, style := p.f("丟棄 %d 顆", len(p.lab.discard)), ui.Danger

@@ -71,8 +71,9 @@ func TestHourglassOnLabAndCellar(t *testing.T) {
 func TestSeedLibraryAndLabSlotExpansion(t *testing.T) {
 	e := setup(t)
 	pid := e.labOwner("阿明", e.group("主群組"))
+	e.setGoldRecorded(pid, 2_000_000) // 10 級擴充共 158 萬
 	base := seedlab.Current().LibraryCapacity
-	for i, price := range []int{10_000, 20_000, 40_000, 80_000} {
+	for i, price := range []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000} {
 		v := e.lab(pid)
 		if v.NextLibraryPrice != price || v.Capacity != base+10*i {
 			t.Fatalf("第 %d 次：%+v", i+1, v)
@@ -83,14 +84,14 @@ func TestSeedLibraryAndLabSlotExpansion(t *testing.T) {
 			t.Fatal(e.gold(pid))
 		}
 	}
-	if v := e.lab(pid); v.Capacity != base+40 || v.NextLibraryPrice != 0 {
+	if v := e.lab(pid); v.Capacity != base+100 || v.NextLibraryPrice != 0 {
 		t.Fatalf("%+v", v)
 	}
 	_, err := e.s.ExpandSeedLibrary(e.ctx, pid)
 	wantMsg(t, err, gameerr.Validation, "最大")
-	// 擴充後的容量真的能放：先放到 base+39 顆，再鑑定 1 顆剛好滿
+	// 擴充後的容量真的能放：先放到 base+99 顆，再鑑定 1 顆剛好滿
 	e.exec(`INSERT INTO lab_seeds (farm_id, breeder_farm_id, crop_code, gene_growth, gene_yield, gene_quality, gene_mutation)
-		SELECT id, id, 'wheat', 1, 1, 1, 1 FROM farms, generate_series(1, $2) WHERE player_id = $1`, pid, base+39)
+		SELECT id, id, 'wheat', 1, 1, 1, 1 FROM farms, generate_series(1, $2) WHERE player_id = $1`, pid, base+99)
 	e.identify(pid, "wheat")
 	e.give(pid, "seed_wheat", 1)
 	_, err = e.s.IdentifySeed(e.ctx, pid, "wheat")

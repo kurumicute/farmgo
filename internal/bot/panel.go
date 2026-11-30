@@ -141,6 +141,7 @@ type Panel struct {
 	pricePage, logPage, labRecordPage int
 	plotSeedPage                      int    // 農田頁特殊種子選單的頁碼（超過 25 顆時選單內翻頁）
 	plotSeedCrop                      string // 農田頁特殊種子的作物篩選（"" / cropFilterAll = 全部，cropFilterPick = 正在選作物；2026-11-17）
+	plotSeedFilterPage                int    // 農田頁特殊種子作物篩選選單的頁碼（2026-11-30 改成獨立的篩選選單）
 	// 農場商店的分類與種子頁碼（2026-11-15）
 	shopTab  string
 	shopPage int
@@ -1011,4 +1012,14 @@ func first(values []string) string {
 		return ""
 	}
 	return values[0]
+}
+
+// rowEmpty 第 row 列目前沒有任何元件。
+func (p *Panel) rowEmpty(row int) bool {
+	for _, x := range p.View.Items() {
+		if x.ItemRow() == row {
+			return false
+		}
+	}
+	return true
 }

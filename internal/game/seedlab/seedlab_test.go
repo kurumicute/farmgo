@@ -130,13 +130,13 @@ func TestExpansions(t *testing.T) {
 	featurecfg.Reset()
 	defer featurecfg.Reset()
 	base := Current().LibraryCapacity
-	if LibraryCap(0) != base || LibraryCap(2) != base+20 || LibraryCap(99) != base+40 {
+	if LibraryCap(0) != base || LibraryCap(2) != base+20 || LibraryCap(99) != base+100 {
 		t.Fatal(LibraryCap(0), LibraryCap(2), LibraryCap(99))
 	}
-	if p, ok := NextLibrary(3); !ok || p != 80_000 {
+	if p, ok := NextLibrary(9); !ok || p != 400_000 {
 		t.Fatal(p, ok)
 	}
-	if _, ok := NextLibrary(4); ok {
+	if _, ok := NextLibrary(10); ok {
 		t.Fatal("滿級")
 	}
 	if SlotsFor(3, 0) != 3 || SlotsFor(3, 1) != 4 || SlotsFor(3, 5) != 4 || SlotsFor(1, 1) != 2 {
@@ -150,7 +150,7 @@ func TestExpansions(t *testing.T) {
 		t.Fatal(err)
 	}
 	featurecfg.SetCurrent(ConfigKey, v)
-	if p, ok := NextExtraSlot(1); !ok || p != 200_000 || SlotsFor(3, 2) != 5 || len(Current().LibraryPrices) != 4 {
+	if p, ok := NextExtraSlot(1); !ok || p != 200_000 || SlotsFor(3, 2) != 5 || len(Current().LibraryPrices) != 10 {
 		t.Fatal(p, ok)
 	}
 	raw["extra_slot_prices"] = []any{1, 2, 3, 4, 5, 6}

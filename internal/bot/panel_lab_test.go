@@ -58,26 +58,36 @@ func TestLabPageFlow(t *testing.T) {
 	if strings.Contains(p.Text, "黃金穀物") {
 		t.Fatal("沒發現的配方不應該顯示：" + p.Text)
 	}
-	// 兩種以上作物時，選單第一項是「🔎 篩選作物」（2026-11-17）
+	// 兩種以上作物時，母本選單下面是獨立的「🔎 篩選作物」選單（2026-11-30 改成和種子庫一樣）
 	mothers := p.options("選擇母本")
-	if len(mothers) != 4 || mothers[0] != cropFilterPrefix {
+	if len(mothers) != 3 || p.selectMenu("篩選作物") == nil {
 		t.Fatal(mothers)
 	}
-	mothers = mothers[1:]
-	// 篩選：母本選單換成作物清單，選玉米後只列玉米
-	p.choose("選擇母本", cropFilterPrefix)
-	p.choose("先選擇要看的作物", cropFilterPrefix+"corn")
-	if got := p.options("選擇母本（只看玉米）"); len(got) != 2 || got[0] != cropFilterPrefix || got[1] != mothers[2] {
+	p.choose("篩選作物", cropFilterPrefix+"corn")
+	if got := p.options("選擇母本（只看玉米）"); len(got) != 1 || got[0] != mothers[2] {
 		t.Fatal(got)
 	}
-	p.choose("選擇母本", cropFilterPrefix)
-	p.choose("先選擇要看的作物", cropFilterPrefix+cropFilterAll)
+	p.choose("篩選作物", cropFilterPrefix+cropFilterAll)
 	p.choose("選擇母本", mothers[0])
+	// 選了母本：篩選選單換到父本選單下面
 	fathers := p.options("選擇父本")
-	if len(fathers) != 3 || fathers[0] != cropFilterPrefix {
+	if len(fathers) != 2 || p.selectMenu("篩選作物") == nil {
 		t.Fatal(fathers)
 	}
+	p.choose("篩選作物", cropFilterPrefix+"corn")
+	if got := p.options("選擇父本（只看玉米）"); len(got) != 1 || got[0] != mothers[2] {
+		t.Fatal(got)
+	}
 	p.choose("選擇父本", mothers[2]) // 玉米
+	if p.selectMenu("篩選作物") != nil {
+		t.Fatal("母本、父本都選好後篩選選單讓位")
+	}
+	// 取消選取：先取消父本，回到可以篩選
+	p.click("取消選取／篩選")
+	if p.selectMenu("篩選作物") == nil || len(p.options("選擇母本")) != 3 {
+		t.Fatal("取消父本後回到篩選")
+	}
+	p.choose("選擇父本", mothers[2])
 	contains(t, p.Text, "➡️ 試驗雜交：**❔ 結果未知**")
 	p.click("開始培育")
 	contains(t, p.Text, "開始試驗雜交：小麥 × 玉米 → ❔ 結果未知", "研究槽")
@@ -205,6 +215,31 @@ func TestFertilizerMultiSelect(t *testing.T) {
 	e.checkLedger()
 }
 
+// TestPlotsLabFilterFallback 農田頁同時有化肥選單時元件列不夠，特殊種子的作物篩選退回種子選單的第一項（2026-11-30）。
+func TestPlotsLabFilterFallback(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.waterWheat(p)
+	e.exec(`UPDATE farm_plots SET crop_type_id = NULL, planted_at = NULL, watered_at = NULL, ready_at = NULL,
+		remaining_quantity = NULL, quality = NULL, mutation = NULL
+		WHERE plot_number = 3 AND farm_id = (SELECT id FROM farms WHERE player_id = $1)`, pid)
+	e.exec(`INSERT INTO lab_seeds (farm_id, breeder_farm_id, crop_code, gene_growth, gene_yield, gene_quality, gene_mutation)
+		SELECT id, id, c, 3, 3, 3, 1 FROM farms, unnest(ARRAY['wheat', 'corn']) c WHERE player_id = $1`, pid)
+	p.goPage("plots")
+	if p.selectMenu("篩選作物") == nil || p.selectMenu("勾選要施化肥的農田") != nil {
+		t.Fatal("沒有化肥選單時用獨立的篩選選單")
+	}
+	e.setInventory(pid, "fertilizer", 2)
+	p.goPage("plots")
+	if p.selectMenu("勾選要施化肥的農田") == nil || p.selectMenu("篩選作物") != nil {
+		t.Fatal("有化肥選單時篩選放回種子選單")
+	}
+	if got := p.options("勾選特殊種子"); len(got) != 3 || got[0] != cropFilterPrefix {
+		t.Fatal(got)
+	}
+}
+
 func mustInt(t *testing.T, s string) int64 {
 	t.Helper()
 	var n int64
@@ -318,22 +353,20 @@ func TestPlantLabSeedsFromPlots(t *testing.T) {
 	e.exec(`INSERT INTO lab_seeds (farm_id, breeder_farm_id, crop_code, gene_growth, gene_yield, gene_quality, gene_mutation, status)
 		SELECT id, id, 'wheat', 1, 1, 1, 1, 'busy' FROM farms WHERE player_id = $1`, pid)
 	p.goPage("plots")
-	// 有兩種作物：直接列出全部種子，第一項可以切換成作物清單篩選（2026-11-17），培育中的種子不算
-	p.chooseMany("勾選特殊種子", []string{cropFilterPrefix})
-	if c := p.selectMenu("選擇要看的作物"); c == nil || len(c.Options) != 3 || !strings.Contains(c.Options[1].Label, "小麥（1 顆）") {
+	// 有兩種作物：直接列出全部種子，下面另外一列作物篩選選單（2026-11-30 改成和種子庫一樣），培育中的種子不算
+	if c := p.selectMenu("篩選作物"); c == nil || len(c.Options) != 3 || !strings.Contains(c.Options[1].Label, "小麥（1 顆）") {
 		t.Fatalf("%+v", c)
 	}
-	p.choose("選擇要看的作物", cropFilterPrefix+"corn")
-	if s := p.selectMenu("勾選特殊種子"); s == nil || len(s.Options) != 2 || !strings.Contains(s.Options[0].Label, "目前只看玉米") {
+	p.choose("篩選作物", cropFilterPrefix+"corn")
+	if s := p.selectMenu("勾選特殊種子"); s == nil || len(s.Options) != 1 || !strings.Contains(p.selectMenu("篩選作物").Placeholder, "只看 玉米") {
 		t.Fatalf("%+v", s)
 	}
-	p.chooseMany("勾選特殊種子", []string{cropFilterPrefix})
-	p.choose("選擇要看的作物", cropFilterPrefix+cropFilterAll)
+	p.choose("篩選作物", cropFilterPrefix+cropFilterAll)
 	s := p.selectMenu("勾選特殊種子")
-	if s == nil || len(s.Options) != 3 || s.Options[0].Value != cropFilterPrefix || s.MaxValues != 3 {
+	if s == nil || len(s.Options) != 2 || s.MaxValues != 2 {
 		t.Fatalf("培育中的種子不列出：%+v", s)
 	}
-	p.chooseMany("勾選特殊種子", []string{s.Options[1].Value, s.Options[2].Value})
+	p.chooseMany("勾選特殊種子", []string{s.Options[0].Value, s.Options[1].Value})
 	contains(t, p.Text, "種下 2 顆特殊種子", "已在第 1 格種下特殊小麥種子", "已在第 2 格種下特殊玉米種子")
 	p.goPage("plots")
 	if p.selectMenu("勾選特殊種子") != nil {
