@@ -1068,7 +1068,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 			}
 			p.add(multi)
 			if separate {
-				p.cropFilterMenu(d.labSeeds, &p.plotSeedCrop, &p.plotSeedFilterPage, &p.plotSeedPage, p.t("ui.plots.lab_filter_all"), 3,
+				p.cropFilterMenu("", d.labSeeds, &p.plotSeedCrop, &p.plotSeedFilterPage, &p.plotSeedPage, p.t("ui.plots.lab_filter_all"), 3,
 					p.goToFn("plots"))
 			}
 		}

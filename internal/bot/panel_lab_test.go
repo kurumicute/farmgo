@@ -58,35 +58,44 @@ func TestLabPageFlow(t *testing.T) {
 	if strings.Contains(p.Text, "黃金穀物") {
 		t.Fatal("沒發現的配方不應該顯示：" + p.Text)
 	}
-	// 兩種以上作物時，母本選單下面是獨立的「🔎 篩選作物」選單（2026-11-30 改成和種子庫一樣）
+	// 兩種以上作物時，母本選單下面是獨立的「♀ 🔎 篩選作物」選單（2026-11-30 改成和種子庫一樣）
 	mothers := p.options("選擇母本")
-	if len(mothers) != 3 || p.selectMenu("篩選作物") == nil {
+	if len(mothers) != 3 || p.selectMenu("♀ 🔎 篩選作物") == nil || p.selectMenu("♂ 🔎 篩選作物") != nil {
 		t.Fatal(mothers)
 	}
-	p.choose("篩選作物", cropFilterPrefix+"corn")
+	p.choose("♀ 🔎 篩選作物", cropFilterPrefix+"corn")
 	if got := p.options("選擇母本（只看玉米）"); len(got) != 1 || got[0] != mothers[2] {
 		t.Fatal(got)
 	}
-	p.choose("篩選作物", cropFilterPrefix+cropFilterAll)
+	p.choose("♀ 🔎 篩選作物", cropFilterPrefix+cropFilterAll)
 	p.choose("選擇母本", mothers[0])
-	// 選了母本：篩選選單換到父本選單下面
+	// 選了母本：父本選單下面另外一個篩選，母本的篩選還在，可以隨時改
 	fathers := p.options("選擇父本")
-	if len(fathers) != 2 || p.selectMenu("篩選作物") == nil {
+	if len(fathers) != 2 || p.selectMenu("♂ 🔎 篩選作物") == nil || p.selectMenu("♀ 🔎 篩選作物") == nil {
 		t.Fatal(fathers)
 	}
-	p.choose("篩選作物", cropFilterPrefix+"corn")
+	p.choose("♂ 🔎 篩選作物", cropFilterPrefix+"corn")
 	if got := p.options("選擇父本（只看玉米）"); len(got) != 1 || got[0] != mothers[2] {
 		t.Fatal(got)
 	}
 	p.choose("選擇父本", mothers[2]) // 玉米
-	if p.selectMenu("篩選作物") != nil {
-		t.Fatal("母本、父本都選好後篩選選單讓位")
+	// 母本、父本都選好後還能改母本的篩選與母本（父本的篩選不受影響）
+	p.choose("♀ 🔎 篩選作物", cropFilterPrefix+"wheat")
+	if got := p.options("選擇母本（只看小麥）"); len(got) != 2 || p.selectMenu("選擇父本（只看玉米）") == nil {
+		t.Fatal(got)
 	}
-	// 取消選取：先取消父本，回到可以篩選
-	p.click("取消選取／篩選")
-	if p.selectMenu("篩選作物") == nil || len(p.options("選擇母本")) != 3 {
-		t.Fatal("取消父本後回到篩選")
+	p.choose("選擇母本", mothers[1])
+	p.choose("選擇母本", mothers[0])
+	// 水晶催化劑是最後一列的切換按鈕，每按一次換下一個基因
+	e.setInventory(pid, "crystal", 1)
+	p.goPage("lab_cross")
+	p.click("不使用水晶催化劑")
+	contains(t, p.button("✓ 水晶催化").Label, "生長")
+	contains(t, p.Text, "💎 水晶催化生長基因")
+	for range seedlab.GeneOrder {
+		p.click("水晶催化")
 	}
+	p.button("不使用水晶催化劑")
 	p.choose("選擇父本", mothers[2])
 	contains(t, p.Text, "➡️ 試驗雜交：**❔ 結果未知**")
 	p.click("開始培育")

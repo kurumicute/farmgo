@@ -171,7 +171,7 @@
     - 種子庫：沒選種子時第 2 列是「🔎 篩選作物」選單（全部／只看某作物，超過 25 項時選單內翻頁）。選了種子後這一列讓給「種下」選單，按「🔎 取消選取／篩選」回來。
     - 2026-11-30 使用者要求農田頁、雜交頁都改成種子庫的做法（`Panel.cropFilterMenu`，種子庫、丟棄頁也共用）：種子選單下面另外一列「🔎 篩選作物」選單，不用先選篩選項把種子選單換掉。
     - 農田頁：「🧬」選單照常直接列出全部種子可以勾選（改到第 3 列），篩選選單在下面一列。化肥選單佔掉第 3 列時元件列不夠，才退回舊做法：種子選單第一項「🔎 篩選作物」把這一列換成作物清單（測試 `TestPlotsLabFilterFallback`）。篩選一律選用，不篩選也能直接種。
-    - 雜交頁：篩選選單放在正在選的那個選單下面：還沒選母本時在母本選單下面，選了母本後換到父本選單下面；母本、父本都選好後這一列讓給水晶催化劑（催化劑選單改成選好兩顆種子才出現）。第 4 列多一個「🔎 取消選取／篩選」：先取消父本，再按一次取消母本。母本、父本各自記住篩選的作物。
+    - 雜交頁：母本、父本各自一個篩選選單（「♀ 🔎 篩選作物」「♂ 🔎 篩選作物」），放在各自的選單下面，選好之後也一直顯示，隨時可以改篩選、改選其他種子（當天第一版只顯示正在選的那一個，使用者反映選完母本就不能換）。5 列分別是母本、母本篩選、父本、父本篩選、按鈕，所以水晶催化劑從選單改成最後一列的切換按鈕（`nextCatalyst`：不使用 → 生長 → 產量 → 品質 → 突變 → 不使用）。
   - **加工設施升級（Migration 0043：`farm_buildings.level` 0–3）**：磨坊、烘焙坊、果醬工坊在「🏗️ 建造設施」頁各可升 3 級（`balance.BuildingUpgradePrices` 15,000／50,000／100,000 金），加工時間 -15%／-40%／-60%（`balance.CraftSeconds`，整張訂單的秒數無條件進位）。
     - 選了設施後要再按「確認升級」才扣錢。升級記為 `build` 交易，計入「農場建設」任務與發展點數。
     - 升級後新開的訂單（含自動加工機開的訂單）才縮短，已經排隊的訂單時間不變。加工頁的設施狀態與配方時間依等級顯示。畜舍不能升級。
@@ -861,8 +861,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_fair.go` | `b932ca3a597d0000e4609fb71e61889d3e3bdf20921e68ef299845eb8d257154` |
 | `internal/bot/pages_fishing.go` | `0e0858a58412b6878ecc0ff194dd1f5c5b64fca93a0a9fff2b3407eebf4321dd` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
-| `internal/bot/pages_lab.go` | `03a43172da3096368c2de364a5104f92ed763a2ed8553423812fa423f3ad02bc` |
-| `internal/bot/pages_main.go` | `371add4bc3e7ab4c1f225dda2a5fae64575d49fc0a3a2da1f662beb155974d86` |
+| `internal/bot/pages_lab.go` | `7034498c9772ff53fb14639e0885e9b8ac527ac9caf0b88404e6684cb6e0496f` |
+| `internal/bot/pages_main.go` | `28913502fd34495236f1dc4adc4cb59aaccfe132db8afe14f3fb382a62f8e1ff` |
 | `internal/bot/pages_npc.go` | `d0be2eeed78671475994a0f5f6354a175552ae81c431bac81c21be47d10c4d4d` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
 | `internal/bot/pages_progress.go` | `fadc91f0ab16b968d2c0bc739ebeefa997c0fcbb07775ff748d73d4b5f1f0ba1` |
@@ -879,7 +879,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_expansions_test.go` | `c468078d50a3681d34cc5ca3c88c3377f2629fb532bc679ca6d182f63ec2ea50` |
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
-| `internal/bot/panel_lab_test.go` | `47fb7af6d2df457f977fb20c2f3e56e40121f928ead9449650fd8b8c455fbc0a` |
+| `internal/bot/panel_lab_test.go` | `04d27356f4c1d679bdc6da24502b2086e6bb335212d7d2b58ffd7d76f3ac01bb` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |

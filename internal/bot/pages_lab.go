@@ -39,9 +39,9 @@ type labState struct {
 	filter     string
 	filterPage int
 	// 雜交頁母本、父本選單的作物篩選（"" / cropFilterAll = 全部；2026-11-17）與篩選選單的頁碼
-	// （2026-11-30 改成種子庫的獨立篩選選單，一次只顯示正在選的那一個，所以共用頁碼）
-	motherCrop, fatherCrop string
-	crossFilterPage        int
+	// （2026-11-30 改成種子庫的獨立篩選選單，母本、父本各一個）
+	motherCrop, fatherCrop             string
+	motherFilterPage, fatherFilterPage int
 	// 丟棄頁（2026-11-20）：勾選要丟棄的種子（跨頁保留）、作物篩選、清單與篩選選單的頁碼
 	discard                        []int64
 	discardCrop                    string
@@ -567,7 +567,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 	}, 0, selected)
 	if sel == nil {
 		// 作物篩選（2026-11-17）：選了種子之後這一列給「種下」選單，按「取消選取」回來改篩選
-		p.cropFilterMenu(v.Seeds, &p.lab.filter, &p.lab.filterPage, &p.lab.seedPage, p.s("種子庫顯示所有種子"), 1, p.goToFn("lab_seeds"))
+		p.cropFilterMenu("", v.Seeds, &p.lab.filter, &p.lab.filterPage, &p.lab.seedPage, p.s("種子庫顯示所有種子"), 1, p.goToFn("lab_seeds"))
 	}
 	if sel != nil {
 		p.button(p.s("取消選取／篩選"), func(ctx context.Context, it ui.Interaction) error {
@@ -893,7 +893,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 		if len(fathers) == 0 {
 			e.Description += p.s("\n\n⚠️ 種子庫沒有其他可以配對的種子。")
 		}
-		p.seedSelect(p.s("♂ 選擇父本"), fathers, &st.fatherCrop, &st.fatherPage, 1, fsel,
+		p.seedSelect(p.s("♂ 選擇父本"), fathers, &st.fatherCrop, &st.fatherPage, 2, fsel,
 			func(s services.LabSeedView) option {
 				result := p.s("改良") + name(mother.CropCode)
 				if s.CropCode != mother.CropCode {
@@ -905,38 +905,18 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 				return option{seedOptionLabel(s), fmt.Sprint(s.ID), "→ " + result + p.s("　") + seedOptionDesc(s), cropEmoji(s.CropCode)}
 			}, func(id int64) { st.father = id }, "lab_cross")
 	}
-	// 作物篩選（2026-11-30 改成和種子庫一樣的獨立選單）：放在正在選的那個選單下面；
-	// 母本、父本都選好後這一列讓給水晶催化劑，按「取消選取／篩選」回來改篩選
-	switch {
-	case mother == nil:
-		p.cropFilterMenu(mothers, &st.motherCrop, &st.crossFilterPage, &st.motherPage, p.s("所有作物的種子一起列出"), 1, p.goToFn("lab_cross"))
-	case father == nil:
+	// 作物篩選（2026-11-30 改成和種子庫一樣的獨立選單）：母本、父本各自一個篩選選單，放在各自的選單下面，
+	// 選好之後也一直顯示，隨時可以改篩選、改選其他種子（使用者要求分開，不然選完母本就不能換）。
+	// 5 列都給種子選單與篩選用，水晶催化劑改成最後一列的切換按鈕。
+	p.cropFilterMenu("♀ ", mothers, &st.motherCrop, &st.motherFilterPage, &st.motherPage, p.s("所有作物的種子一起列出"), 1, p.goToFn("lab_cross"))
+	if mother != nil {
 		var fathers []services.LabSeedView
 		for _, s := range mothers {
 			if s.ID != mother.ID {
 				fathers = append(fathers, s)
 			}
 		}
-		p.cropFilterMenu(fathers, &st.fatherCrop, &st.crossFilterPage, &st.fatherPage, p.s("所有作物的種子一起列出"), 2, p.goToFn("lab_cross"))
-	}
-	if mother != nil && father != nil && v.Materials[seedlab.MatCrystal] > 0 {
-		cat := []option{{p.s("不使用水晶催化劑"), "none", "", "⬜"}}
-		for _, g := range seedlab.GeneOrder {
-			cat = append(cat, option{p.f("水晶催化%s基因", seedlab.GeneNames[g]), g,
-				p.f("這個基因升級機率 +%s%%（消耗 1 個水晶）", bpPct(seedlab.Current().CatalystUpBP)), seedlab.GeneEmoji[g]})
-		}
-		csel := st.catalyst
-		if csel == "" {
-			csel = "none"
-		}
-		p.selectMenu(p.s("💎 水晶催化劑…"), cat, func(ctx context.Context, it ui.Interaction, value string) error {
-			st.catalyst = value
-			if value == "none" {
-				st.catalyst = ""
-			}
-			p.goTo(ctx, it, "lab_cross", "")
-			return nil
-		}, 2, csel)
+		p.cropFilterMenu("♂ ", fathers, &st.fatherCrop, &st.fatherFilterPage, &st.fatherPage, p.s("所有作物的種子一起列出"), 3, p.goToFn("lab_cross"))
 	}
 	toggle := func(label, emoji string, on *bool, have int) {
 		style := ui.Secondary
@@ -947,10 +927,22 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			*on = !*on
 			p.goTo(ctx, it, "lab_cross", "")
 			return nil
-		}, btn{emoji: emoji, style: style, row: 3, disabled: have == 0 && !*on})
+		}, btn{emoji: emoji, style: style, row: 4, disabled: have == 0 && !*on})
 	}
 	toggle(p.f("樹脂（%d）", v.Materials[seedlab.MatResin]), "🍯", &st.resin, v.Materials[seedlab.MatResin])
 	toggle(p.f("藥草（%d）", v.Materials[seedlab.MatHerb]), "🌿", &st.herb, v.Materials[seedlab.MatHerb])
+	if v.Materials[seedlab.MatCrystal] > 0 {
+		// 水晶催化劑：每按一次換下一個基因（不使用 → 生長 → 產量 → 品質 → 突變 → 不使用）
+		label, style := p.s("不使用水晶催化劑"), ui.Secondary
+		if st.catalyst != "" {
+			label, style = "✓ "+p.f("水晶催化%s基因", seedlab.GeneNames[st.catalyst]), ui.Success
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			st.catalyst = nextCatalyst(st.catalyst)
+			p.goTo(ctx, it, "lab_cross", "")
+			return nil
+		}, btn{emoji: "💎", style: style, row: 4})
+	}
 	p.button(p.s("開始培育"), func(ctx context.Context, it ui.Interaction) error {
 		m, f, resin, herb, cat := st.mother, st.father, st.resin, st.herb, st.catalyst
 		p.lab = labState{}
@@ -958,20 +950,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			return p.svc().StartCross(ctx, p.playerID, m, f, resin, herb, cat)
 		}), actOpts{page: "lab", noProgress: true})
 		return nil
-	}, btn{emoji: "🧬", style: ui.Success, row: 3, disabled: mother == nil || father == nil || v.FreeSlots == 0})
-	if mother != nil {
-		// 先取消父本（回到選父本、可以篩選），再按一次取消母本
-		p.button(p.s("取消選取／篩選"), func(ctx context.Context, it ui.Interaction) error {
-			if st.father != 0 {
-				st.father = 0
-			} else {
-				st.mother = 0
-			}
-			st.crossFilterPage = 0
-			p.goTo(ctx, it, "lab_cross", "")
-			return nil
-		}, btn{emoji: "🔎", row: 3})
-	}
+	}, btn{emoji: "🧬", style: ui.Success, row: 4, disabled: mother == nil || father == nil || v.FreeSlots == 0})
 	p.labNav(4)
 	return e, nil
 }
@@ -1052,17 +1031,17 @@ const (
 // 原本是種子選單第一項「🔎 篩選作物」，選了才把同一個選單換成作物清單）。
 // 種子有兩種以上作物時才顯示：第一項「全部作物」，接著每種作物一項，超過 25 項時選單內翻頁。
 // 選了作物後 filter 設成作物代碼（cropFilterAll = 全部）、種子清單的頁碼 listPage 歸零，再呼叫 reload 重畫。
-// 回傳有沒有加上選單。
-func (p *Panel) cropFilterMenu(seeds []services.LabSeedView, filter *string, fpage, listPage *int, allDesc string, row int,
+// tag 放在選單文字最前面（雜交頁用 ♀／♂ 區分母本、父本的篩選）。回傳有沒有加上選單。
+func (p *Panel) cropFilterMenu(tag string, seeds []services.LabSeedView, filter *string, fpage, listPage *int, allDesc string, row int,
 	reload func(ctx context.Context, it ui.Interaction)) bool {
 	if codes, _, _ := seedCrops(seeds); len(codes) <= 1 {
 		return false
 	}
 	opts, pg, pages := pagedOptions(cropFilterOptions(seeds, allDesc), *fpage)
 	*fpage = pg
-	holder := p.s("🔎 篩選作物：全部")
+	holder := tag + p.s("🔎 篩選作物：全部")
 	if name := cropFilterName(seeds, *filter); name != "" {
-		holder = p.s("🔎 篩選作物：只看 ") + name
+		holder = tag + p.s("🔎 篩選作物：只看 ") + name
 	}
 	p.selectMenu(holder+p.s("（選擇要看的作物）…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
 		if !turnPage(value, fpage, pages) {
@@ -1072,6 +1051,17 @@ func (p *Panel) cropFilterMenu(seeds []services.LabSeedView, filter *string, fpa
 		return nil
 	}, row, "")
 	return true
+}
+
+// nextCatalyst 雜交頁水晶催化劑的下一個選擇（"" = 不使用，依 seedlab.GeneOrder 循環）。
+func nextCatalyst(cur string) string {
+	if cur == "" {
+		return seedlab.GeneOrder[0]
+	}
+	if i := slices.Index(seedlab.GeneOrder, cur); i >= 0 && i+1 < len(seedlab.GeneOrder) {
+		return seedlab.GeneOrder[i+1]
+	}
+	return ""
 }
 
 // goToFn 重新整理到 page 的函式（給 cropFilterMenu 用）。
@@ -1245,7 +1235,7 @@ func (p *Panel) buildLabDiscard(_ context.Context, data any) (*ui.Embed, error) 
 		}
 		p.add(multi)
 	}
-	p.cropFilterMenu(stored, &p.lab.discardCrop, &p.lab.discardFilterPage, &p.lab.discardPage, p.s("列出所有種子"), 1,
+	p.cropFilterMenu("", stored, &p.lab.discardCrop, &p.lab.discardFilterPage, &p.lab.discardPage, p.s("列出所有種子"), 1,
 		func(ctx context.Context, it ui.Interaction) { p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{}) })
 	p.pageButtons("", &p.lab.discardPage, pages, 2, "lab_discard")
 	confirming := p.confirm == "lab_discard"
