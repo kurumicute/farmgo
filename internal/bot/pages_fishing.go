@@ -933,7 +933,7 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 		label := i.Emoji + " " + p.s(i.Name)
 		if i.Kind == "bait" {
 			pk = &Picker{Key: key, Label: label, PriceText: p.f("每個 %s 金", money(i.Price)), Verb: p.s("買"),
-				Max: max(1, min(fishing.BaitMaxBuy, d.Gold/max(1, i.Price))), Short: shortOf(d.Gold, i.Price), Presets: []int{1, 10, 50}, Keep: true, Run: buy}
+				Max: max(1, min(fishing.BaitMaxBuy, d.Gold/max(1, i.Price))), Short: shortOf(d.Gold, i.Price), Presets: []int{1, 10, 50, 100}, Keep: true, Run: buy}
 		} else {
 			pk = &Picker{Key: key, Label: label, PriceText: money(i.Price) + p.s(" 金"), Confirm: true, Max: 1, Short: shortOf(d.Gold, i.Price), Run: buy}
 		}

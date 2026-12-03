@@ -139,8 +139,14 @@ func TestExpansions(t *testing.T) {
 	if _, ok := NextLibrary(10); ok {
 		t.Fatal("滿級")
 	}
-	if SlotsFor(3, 0) != 3 || SlotsFor(3, 1) != 4 || SlotsFor(3, 5) != 4 || SlotsFor(1, 1) != 2 {
+	if SlotsFor(3, 0) != 3 || SlotsFor(3, 1) != 4 || SlotsFor(3, 5) != 8 || SlotsFor(3, 9) != 8 || SlotsFor(1, 1) != 2 {
 		t.Fatal(SlotsFor(3, 1))
+	}
+	if p, ok := NextExtraSlot(4); !ok || p != 500_000 {
+		t.Fatal(p, ok)
+	}
+	if _, ok := NextExtraSlot(5); ok {
+		t.Fatal("研究槽已買滿")
 	}
 	raw, _ := featurecfg.DeepCopy(DefaultValue())
 	delete(raw, "library_prices") // 舊快照沒有：用預設值

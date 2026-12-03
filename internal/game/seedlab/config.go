@@ -130,7 +130,7 @@ func DefaultConfig() *Config {
 		ExpIdentify: 2, ExpCross: 10, ExpCrossFail: 15, ExpMutate: 8, ExpClone: 3,
 		LevelExp:    [MaxLevel + 1]int{0, 0, 100, 300},
 		Hybrids:     map[string]HybridSetting{},
-		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000}, ExtraSlotPrices: []int{100_000},
+		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000}, ExtraSlotPrices: []int{100_000, 200_000, 300_000, 400_000, 500_000},
 	}
 	for code, h := range defaultHybrids {
 		c.Hybrids[code] = h

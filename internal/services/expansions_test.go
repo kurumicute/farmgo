@@ -97,7 +97,7 @@ func TestSeedLibraryAndLabSlotExpansion(t *testing.T) {
 	_, err = e.s.IdentifySeed(e.ctx, pid, "wheat")
 	wantMsg(t, err, gameerr.Validation, "種子庫已滿")
 
-	// 研究槽：研究 Lv.3 才能買，預設只有 1 個（10 萬）
+	// 研究槽：研究 Lv.3 才能買，預設 5 個（10 萬～50 萬；2026-12-03 從 1 個增加）
 	_, err = e.s.BuyLabSlot(e.ctx, pid)
 	wantMsg(t, err, gameerr.Validation, "Lv.3")
 	if v := e.lab(pid); v.NextSlotPrice != 0 {
@@ -111,7 +111,11 @@ func TestSeedLibraryAndLabSlotExpansion(t *testing.T) {
 	if !strings.Contains(r.Message, "3 → **4** 個") {
 		t.Fatal(r.Message)
 	}
-	if v := e.lab(pid); v.Slots != 4 || v.FreeSlots != 4 || v.NextSlotPrice != 0 {
+	if v := e.lab(pid); v.Slots != 4 || v.FreeSlots != 4 || v.NextSlotPrice != 200_000 {
+		t.Fatalf("%+v", v)
+	}
+	e.exec("UPDATE seed_labs SET extra_slots = 5 WHERE farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid)
+	if v := e.lab(pid); v.Slots != 8 || v.NextSlotPrice != 0 {
 		t.Fatalf("%+v", v)
 	}
 	_, err = e.s.BuyLabSlot(e.ctx, pid)

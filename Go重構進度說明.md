@@ -113,7 +113,7 @@
   - **自動釣魚機加速**（`farm_tools.settings.speed_level`；`autofish.SpeedIntervals`／`SpeedPrices`，預設 4 分鐘 50,000、3 分鐘 120,000）：釣魚中心的「⚡ 釣魚機加速」（按兩次確認），加速前先用原本的速度結算。
   - **⏳ 加速沙漏**（`balance.ItemHourglass`，新設定 key `hourglass`：價格 500、剩餘時間 -50%、剩不到 60 秒不能用）：實驗室主頁的「使用加速沙漏」選單（研究槽的雜交、突變研究、育苗）與地下菇房的「加速沙漏」按鈕（所有生長中的菇床，開始時間往前移）。道具價格可調的做法改成 `balance.RegisterPrice`／`ItemPrice`（自動釣魚機也改用這個）。
   - **種子庫擴充**（`seed_labs.library_level`；`seedlab.LibraryStep` 10 格、`LibraryPrices` 10,000／20,000／40,000／80,000，2026-11-30 加到 10 級：再加 120,000／160,000／200,000／250,000／300,000／400,000；`MaxLibraryLevel` 本來就是 10，不需要 Migration。正式環境已存過設定快照，要在管理網站「種子實驗室」補上後 6 級價格才會生效）：種子庫頁的「種子庫 +10 格」；容量一律經 `seedlab.LibraryCap`／`GameService.libraryCap`。
-  - **研究槽擴充**（`seed_labs.extra_slots`；`seedlab.ExtraSlotPrices` 預設 100,000 一個，最多 5 個）：研究 Lv.3 後實驗室主頁出現「研究槽擴充」；研究槽數一律經 `seedlab.SlotsFor`。
+  - **研究槽擴充**（`seed_labs.extra_slots`；`seedlab.ExtraSlotPrices` 預設 100,000 一個，最多 5 個；2026-12-03 預設改成 5 個：100,000～500,000）：研究 Lv.3 後實驗室主頁出現「研究槽擴充」；研究槽數一律經 `seedlab.SlotsFor`。
   - **🎨 農場裝飾**（`game/decor`，24 種：普通 5,000（原本素材裡沒用到的 11 種）、精緻 20,000、稀有 100,000、節慶 50,000；價格固定在程式裡）：新表 `farm_decorations`，「🌱 農田」→「🎨 庭院擺設」購買與擺放（6 個位置：左上、左中、左下、右上、右中、右下，新買的自動擺到第一個空位）。農田圖有擺裝飾時，左右各加 96 像素的草地（點綴花叢），左邊放 1–3 號、右邊放 4–6 號，上方一律加寵物帶高度的草地，圖片接近正方形（16 格 704×602；`farmimage.FarmPNGWithDecor`，版面在 manifest 的 `decor_sides`）。沒有擺時圖片與之前完全相同。13 種新裝飾由使用者提供的 `農場花園像素裝飾素材表.png` 裁切（背景本來就是透明的，透明度 < 128 的光暈去掉），縮成 64×64（底部對齊）。（同日第一版是畫在農田下方的一條，使用者覺得位置抽象、圖片太長，改成左右兩側。）效能（i5-12400F 實測）：有擺設時每張農田圖多約 6 毫秒（約 18 → 24 毫秒），PNG 約 70 → 120 KB；命中預先產生的農田圖時依「農田圖、寵物、擺設」快取（`decorCache`，最多 256 張，超過清空），第二次起約 0.006 毫秒。
   - 農場狀態多讀一次庭院擺設，面板 SQL 次數上限 145 → 150（`bot/querycount_test.go`）。
   - **Migration 0042**（Python 專案）：`seed_labs.library_level`（0–10）、`seed_labs.extra_slots`（0–5）、新表 `farm_decorations`。`db.AlembicHead` 改為 0042。
@@ -382,6 +382,10 @@
   - 測試：`TestStealFromPanelOnlySameGuild` 補上合併顯示的檢查。
 
 - **2026-11-29（使用者反映）**：**介紹網站加工配方的原料顯示成英文代碼**（milk、egg、wool、herb）：`/api/guide` 的 `recipes` 原本只查作物與加工品的名稱，動物產品與素材查不到就顯示代碼；改成查不到時再查完整的物品名稱（`catalog.ItemNames`）。測試：`TestGuideFollowsGameSettingsWithoutPlayerData` 檢查每個原料都不是代碼。
+- **2026-12-03（使用者要求，Go 版新增）**：不需要 Migration。
+  - **種子庫的上一頁、下一頁放進種子選單**：種子超過 25 顆時，和雜交頁一樣每頁 23 顆，選單第一項「上一頁」、最後一項「下一頁」（新函式 `pageNavOptions`，`pagedOptions` 也改用它），不再佔第 4 列的翻頁按鈕。測試 `TestLabSeedPages`。
+  - **研究槽擴充從 1 個增加到 5 個**：`seedlab.ExtraSlotPrices` 預設改成 100,000／200,000／300,000／400,000／500,000（`MaxExtraSlots` 與資料庫 CHECK 本來就是 5），研究 Lv.3 最多 8 個研究槽。**正式環境已存過設定快照（只有 100,000 一項），要在管理網站「種子實驗室」的研究槽擴充價格補上後 4 個價格才會生效。**測試 `TestExpansions`、`TestSeedLibraryAndLabSlotExpansion`。
+  - **魚餌一次可以買到持有上限**（與 Python 版不同）：`fishing.BaitMaxBuy` 從 99 改成 `BaitMaxHold`（999），持有上限不變；釣具商店的數量按鈕多「買 100」。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -780,7 +784,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 453 列（2026-11-30 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 453 列（2026-12-03 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -859,9 +863,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_craftprices.go` | `b5165f28b38c1a2bea678a24ec9ef50e46a9f22a82363a4614fcb06bd669b6e0` |
 | `internal/bot/pages_decor.go` | `6a9edb218404dd3721287ff3f5de404109a65647c2962df0d40da0e606622e49` |
 | `internal/bot/pages_fair.go` | `b932ca3a597d0000e4609fb71e61889d3e3bdf20921e68ef299845eb8d257154` |
-| `internal/bot/pages_fishing.go` | `0e0858a58412b6878ecc0ff194dd1f5c5b64fca93a0a9fff2b3407eebf4321dd` |
+| `internal/bot/pages_fishing.go` | `6822de71b77f4b809f796f6b1f1d4c511846c8f043420fa25a72462669b59276` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
-| `internal/bot/pages_lab.go` | `7034498c9772ff53fb14639e0885e9b8ac527ac9caf0b88404e6684cb6e0496f` |
+| `internal/bot/pages_lab.go` | `bed615e50f637db31e3e1ef2e49bdcdbe225f5f822effebe0403160e3213caff` |
 | `internal/bot/pages_main.go` | `28913502fd34495236f1dc4adc4cb59aaccfe132db8afe14f3fb382a62f8e1ff` |
 | `internal/bot/pages_npc.go` | `d0be2eeed78671475994a0f5f6354a175552ae81c431bac81c21be47d10c4d4d` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
@@ -879,7 +883,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_expansions_test.go` | `c468078d50a3681d34cc5ca3c88c3377f2629fb532bc679ca6d182f63ec2ea50` |
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
-| `internal/bot/panel_lab_test.go` | `04d27356f4c1d679bdc6da24502b2086e6bb335212d7d2b58ffd7d76f3ac01bb` |
+| `internal/bot/panel_lab_test.go` | `7db2749e1eb8f7f6929f382f8b70bc792b214b0513e6488eff10ccd395c92e41` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -954,7 +958,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/fair/fair.go` | `8a0222a865a872a191da86ee1b2fa6579b4ddd7f9769e15156e695fe3e57c561` |
 | `internal/game/fair/fair_test.go` | `484e5238142b1843909540d9c89f372ab263969eade6e49d8e747151bd7069bf` |
 | `internal/game/featurecfg/featurecfg.go` | `9df670e9c365358bf783f89ea724663a69053f6390cb846ad8c80af317b28c80` |
-| `internal/game/fishing/fishing.go` | `ccf6d406c80a53e116c03f88a405502e9b6e52f835a0f9c1fdb5a864fd94d385` |
+| `internal/game/fishing/fishing.go` | `a22c5c19244a7a51a0296392ecb327453752e901b41f7a85e50a2b71790da202` |
 | `internal/game/fishing/fishing_test.go` | `f14fd8ebcee3a92b186c95b34ab1108faf7a3555a7c35fadca6f99b723ed1338` |
 | `internal/game/fishing/json_test.go` | `7613db59ac20e6f4336bbe131c006a6acbaa7289e43ed46d41072f2dcc5ff470` |
 | `internal/game/gameerr/errors.go` | `8ef4a9f3fbd7885be1b743753fa0747b3b8d63b059b0396a66e5cae77cb6d873` |
@@ -987,9 +991,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/rules/rules_test.go` | `15a50ff32878f023b6ef40aba46da086e51defd5ad01d0b2e95dc1a8c7af76e2` |
 | `internal/game/seasons/seasons.go` | `2581153d954715629f19303427397ecbff227b536980859d662a8717ad2ed62f` |
 | `internal/game/seasons/seasons_test.go` | `2c73b7e80242a2d8da08b16ab7a3bafb72d5a1e3c456b43b2a44ff4e110a5f32` |
-| `internal/game/seedlab/config.go` | `910de4344fd8767c6bdf65aa28d439cb63b0380f47c9661235d12557f3fe705a` |
+| `internal/game/seedlab/config.go` | `bd06feed3d806a3b92977a7c098ccd48a50abfdecf39b98e467e0e4177fc3039` |
 | `internal/game/seedlab/seedlab.go` | `fab576b9244d775eb6cd50d6524677c0a69e8519b027b9ebf7d9da1dfd122db3` |
-| `internal/game/seedlab/seedlab_test.go` | `1e580a5e6200486300425603333c8af43b23047a2e75d7f0d256a6185362f8c6` |
+| `internal/game/seedlab/seedlab_test.go` | `5f090ff5769841ca2b7e635d1f885d05df4997c06e1b01beba1cb5c5ea59b63d` |
 | `internal/game/specialshop/specialshop.go` | `6b7038704070b38e78c482cd588f820d2aeb609ccd2d73a1ca658277e17d8ec9` |
 | `internal/game/specialshop/specialshop_test.go` | `b7dbccb2994dfdb8f2a49731b417eaa79c6249edad3a45fd0d480d2e81276590` |
 | `internal/game/town/config.go` | `7b276cb9063b52ca63eb1586d12e4e20d51c6d19503d2338505cdf27046eac16` |
@@ -1123,7 +1127,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/defense_test.go` | `40887047a6e2c1fc9158ce4a9cf0795c270842dde5ce7fbe76c498a0fbf1ecf8` |
 | `internal/services/dto.go` | `77225430d85c629fdad0e72348edf093cc67c6df05783ec11c6519713e281f6f` |
 | `internal/services/expansion_test.go` | `3c3470294b254770a2d4d4c4bac1dfda3797c10e91516d7eddf931a9fa1bb075` |
-| `internal/services/expansions_test.go` | `82f91f3d8c2cc6c2cd904ee39168629549bf5029f2591621cf021240f88364e3` |
+| `internal/services/expansions_test.go` | `230e4e9f09f764a17837ffdae13245666073a6aed886db3907aead728f777d66` |
 | `internal/services/exploration.go` | `ae8d97205a955a63d8c32196cf03d273d4e422b7599e0ed5e6685336e2db8ef4` |
 | `internal/services/exploration_test.go` | `999c6536a062bac0c2c47dd44e5b52d2168edef9102a79641e12f0ffd43bd72d` |
 | `internal/services/fair.go` | `dbd53069de122e5e0aedd4d41c6105f5ba67b90b2211f488f487965a6bd4b64f` |

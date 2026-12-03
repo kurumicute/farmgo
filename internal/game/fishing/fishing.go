@@ -356,7 +356,7 @@ var (
 
 const (
 	BaitMaxHold          = 999
-	BaitMaxBuy           = 99
+	BaitMaxBuy           = BaitMaxHold // 2026-12-03 使用者要求開放：一次最多買到持有上限（Python 版 99）
 	SellMaxPerAction     = 200
 	ShareCooldownSeconds = 10 // 同一隻魚連續分享的最短間隔（避免洗版）
 )

@@ -281,12 +281,13 @@ func TestLabSeedPages(t *testing.T) {
 	contains(t, p.Text, "鑑定完成：30 顆小麥種子")
 	p.goPage("lab_seeds")
 	contains(t, p.Text, "特殊種子 30／30（第 1/2 頁）")
-	if got := p.options("選擇種子"); len(got) != 25 {
-		t.Fatal(len(got))
+	// 2026-12-03：翻頁改放在種子選單裡（每頁 23 顆＋上一頁、下一頁）
+	if got := p.options("選擇種子"); len(got) != 25 || got[0] != pagePrev || got[24] != pageNext {
+		t.Fatal(got)
 	}
-	p.click("上一頁（1/2）")
+	p.choose("選擇種子", pagePrev)
 	contains(t, p.Text, "（第 2/2 頁）")
-	if got := p.options("選擇種子"); len(got) != 5 {
+	if got := p.options("選擇種子"); len(got) != 9 { // 30 − 23 = 7 顆＋2 個翻頁選項
 		t.Fatal(len(got))
 	}
 	// 雜交頁：翻頁放在選單裡（每頁 23 顆，加上第一項「上一頁」、最後一項「下一頁」）

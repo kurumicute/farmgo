@@ -67,13 +67,19 @@ func pagedOptions(all []option, page int) ([]option, int, int) {
 	if len(all) <= ui.MaxOptions {
 		return all, 0, 1
 	}
-	size := ui.MaxOptions - 2
-	pages := pageCount(len(all), size)
-	page = max(0, min(page, pages-1))
+	items, page, pages := pageSlice(all, page, ui.MaxOptions-2)
+	return pageNavOptions(items, page, pages), page, pages
+}
+
+// pageNavOptions 在這一頁的選項前後加上「上一頁」「下一頁」（只有一頁時不加；每頁最多 23 項）。
+func pageNavOptions(items []option, page, pages int) []option {
+	if pages <= 1 {
+		return items
+	}
 	prev, next := (page-1+pages)%pages+1, (page+1)%pages+1
 	out := []option{{fmt.Sprintf("上一頁：翻到第 %d 頁（目前第 %d/%d 頁）", prev, page+1, pages), pagePrev, "選這項只會翻頁", "◀️"}}
-	out = append(out, all[page*size:min(len(all), (page+1)*size)]...)
-	return append(out, option{fmt.Sprintf("下一頁：翻到第 %d 頁（目前第 %d/%d 頁）", next, page+1, pages), pageNext, "選這項只會翻頁", "▶️"}), page, pages
+	out = append(out, items...)
+	return append(out, option{fmt.Sprintf("下一頁：翻到第 %d 頁（目前第 %d/%d 頁）", next, page+1, pages), pageNext, "選這項只會翻頁", "▶️"})
 }
 
 // turnPage 選到選單內的翻頁選項時更新頁碼（循環）並回傳 true。
@@ -493,8 +499,13 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 	if len(seeds) == 0 {
 		p.lab.filter, seeds = "", sortSeedsByCrop(v.Seeds)
 	}
-	// 種子超過 25 顆時分頁：清單與選單都只顯示這一頁
-	pageSeeds, page, pages := pageOf(seeds, p.lab.seedPage)
+	// 種子超過 25 顆時分頁：清單與選單都只顯示這一頁。翻頁放在種子選單裡（2026-12-03 使用者要求；每頁 23 顆，
+	// 第一項「上一頁」、最後一項「下一頁」，不用另外佔一列按鈕）
+	size := ui.MaxOptions
+	if len(seeds) > ui.MaxOptions {
+		size = ui.MaxOptions - 2
+	}
+	pageSeeds, page, pages := pageSlice(seeds, p.lab.seedPage, size)
 	p.lab.seedPage = page
 	var lines []string
 	for _, s := range pageSeeds {
@@ -551,6 +562,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}
 		options = append(options, option{seedOptionLabel(s), fmt.Sprint(s.ID), seedOptionDesc(s), cropEmoji(s.CropCode)})
 	}
+	options = pageNavOptions(options, page, pages)
 	selected := ""
 	if sel != nil {
 		selected = fmt.Sprint(sel.ID)
@@ -560,8 +572,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		placeholder = p.f("🌰 選擇種子（第 %d/%d 頁）…", page+1, pages)
 	}
 	p.selectMenu(placeholder, options, func(ctx context.Context, it ui.Interaction, value string) error {
-		id, _ := strconv.ParseInt(value, 10, 64)
-		p.lab.seed = id
+		if !turnPage(value, &p.lab.seedPage, pages) {
+			id, _ := strconv.ParseInt(value, 10, 64)
+			p.lab.seed = id
+		}
 		p.goTo(ctx, it, "lab_seeds", "")
 		return nil
 	}, 0, selected)
@@ -664,7 +678,6 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			return nil
 		}, btn{emoji: "🗑️", row: row})
 	}
-	p.pageButtons("", &p.lab.seedPage, pages, 3, "lab_seeds")
 	p.labNav(4)
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4})
 	// 種子庫擴充（2026-11-15）：按兩次確認
