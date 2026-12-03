@@ -384,7 +384,7 @@
 - **2026-11-29（使用者反映）**：**介紹網站加工配方的原料顯示成英文代碼**（milk、egg、wool、herb）：`/api/guide` 的 `recipes` 原本只查作物與加工品的名稱，動物產品與素材查不到就顯示代碼；改成查不到時再查完整的物品名稱（`catalog.ItemNames`）。測試：`TestGuideFollowsGameSettingsWithoutPlayerData` 檢查每個原料都不是代碼。
 - **2026-12-03（使用者要求，Go 版新增）**：不需要 Migration。
   - **種子庫的上一頁、下一頁放進種子選單**：種子超過 25 顆時，和雜交頁一樣每頁 23 顆，選單第一項「上一頁」、最後一項「下一頁」（新函式 `pageNavOptions`，`pagedOptions` 也改用它），不再佔第 4 列的翻頁按鈕。測試 `TestLabSeedPages`。
-  - **研究槽擴充從 1 個增加到 5 個**：`seedlab.ExtraSlotPrices` 預設改成 100,000／200,000／300,000／400,000／500,000（`MaxExtraSlots` 與資料庫 CHECK 本來就是 5），研究 Lv.3 最多 8 個研究槽。**正式環境已存過設定快照（只有 100,000 一項），要在管理網站「種子實驗室」的研究槽擴充價格補上後 4 個價格才會生效。**測試 `TestExpansions`、`TestSeedLibraryAndLabSlotExpansion`。
+  - **研究槽擴充從 1 個增加到 5 個**：`seedlab.ExtraSlotPrices` 預設改成 100,000／200,000／300,000／400,000／500,000（`MaxExtraSlots` 與資料庫 CHECK 本來就是 5），研究 Lv.3 最多 8 個研究槽。正式環境已存過設定快照（原本只有 100,000 一項），2026-12-03 部署後已把 `feature_settings` 的 `seedlab.extra_slot_prices` 改成 5 個價格。測試 `TestExpansions`、`TestSeedLibraryAndLabSlotExpansion`。
   - **魚餌一次可以買到持有上限**（與 Python 版不同）：`fishing.BaitMaxBuy` 從 99 改成 `BaitMaxHold`（999），持有上限不變；釣具商店的數量按鈕多「買 100」。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
