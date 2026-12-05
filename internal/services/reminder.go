@@ -233,8 +233,8 @@ type farmTime struct {
 	At     time.Time `db:"at"`
 }
 
-func groupTimes(ctx context.Context, t *db.Tx, sql string, ids []int64) (map[int64][]time.Time, error) {
-	rows, err := db.QueryStructs[farmTime](ctx, t, sql, ids)
+func groupTimes(ctx context.Context, t *db.Tx, sql string, args ...any) (map[int64][]time.Time, error) {
+	rows, err := db.QueryStructs[farmTime](ctx, t, sql, args...)
 	out := map[int64][]time.Time{}
 	for _, r := range rows {
 		out[r.FarmID] = append(out[r.FarmID], r.At)
@@ -282,6 +282,14 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
+		// 世界 Boss（2026-12-06）：全服活動與農場主人所在群組的活動，還沒結束、沒暫停、還沒打倒（開始時間可能還沒到）
+		boss, err := groupTimes(ctx, t, `SELECT f.id AS farm_id, e.starts_at AS at FROM farms f
+			JOIN world_boss_events e ON e.status = 'active' AND e.defeated_at IS NULL AND e.ends_at > $2
+				AND (e.group_id IS NULL OR EXISTS (SELECT 1 FROM group_members m WHERE m.group_id = e.group_id AND m.player_id = f.player_id))
+			WHERE f.id = ANY($1)`, ids, now)
+		if err != nil {
+			return out{}, err
+		}
 		var (
 			uID    []int64
 			uNext  []time.Time
@@ -301,7 +309,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 				st.Sent = map[string]string{}
 			}
 			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
-				OrdersAt: orders[r.FarmID]}
+				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
 			}

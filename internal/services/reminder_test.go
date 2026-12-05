@@ -115,3 +115,41 @@ func TestReminderNpcOrders(t *testing.T) {
 		t.Fatal("同一批只提醒一次", jobs)
 	}
 }
+
+// 世界 Boss 開始提醒（2026-12-06 使用者要求）：全服與自己群組的活動開始時提醒，其他群組的不提醒，同一場只提醒一次。
+func TestReminderWorldBoss(t *testing.T) {
+	e := setup(t)
+	g, other := e.group("主群組"), e.group("別的群組")
+	a := e.farmer("阿明", g)
+	who := ReminderWho{DiscordUserID: "u1", GuildID: "g1", ChannelID: "c1", Lang: "zh-TW"}
+	on := true
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{QuietOff: true}))
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{Enable: &on}))
+	for _, k := range []string{"ready", "wither", "explore", "boss"} { // 只留世界 Boss
+		e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{ToggleKind: k}))
+	}
+	claim := func() []ReminderJob {
+		e.exec("UPDATE farm_reminders SET next_check_at = $1, last_dm_at = NULL", e.clock.Now())
+		jobs, _ := must2(t)(e.s.ClaimDueReminders(e.ctx, 500))
+		return jobs
+	}
+	e.boss(other, bossOpt{}) // 別的群組：看不到
+	e.boss(g, bossOpt{startIn: 3600})
+	if jobs := claim(); len(jobs) != 0 {
+		t.Fatal("自己群組的還沒開始、別的群組不提醒", jobs)
+	}
+	e.clock.Advance(3600)
+	jobs := claim()
+	if len(jobs) != 1 || !strings.Contains(strings.Join(jobs[0].Lines, "\n"), "世界 Boss") {
+		t.Fatal("開始了", jobs)
+	}
+	must[bool](t)(true, e.s.ReminderDelivered(e.ctx, jobs[0].FarmID, "dm1"))
+	if jobs := claim(); len(jobs) != 0 {
+		t.Fatal("同一場只提醒一次", jobs)
+	}
+	e.clock.Advance(60)
+	e.boss(g, bossOpt{global: true})
+	if jobs := claim(); len(jobs) != 1 {
+		t.Fatal("全服活動開始", jobs)
+	}
+}

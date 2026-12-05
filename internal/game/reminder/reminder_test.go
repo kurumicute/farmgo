@@ -177,3 +177,24 @@ func TestNpcOrdersReminder(t *testing.T) {
 		t.Fatal("還沒到補單時間", d)
 	}
 }
+
+// 世界 Boss 開始（2026-12-06）：開始了才提醒，同一場只提醒一次；又有新的一場開始時再提醒。
+func TestWorldBossReminder(t *testing.T) {
+	c := cfg(t)
+	started, later := noon.Add(-time.Minute), noon.Add(time.Hour)
+	d := Decide(c, st(KindBoss), Snapshot{BossAt: []time.Time{started, later}}, noon)
+	if len(d.Send) != 1 || d.Send[0].Kind != KindBoss || !strings.Contains(Text("zh-TW", d.Send[0]), "世界 Boss") || d.Next.After(later) {
+		t.Fatal(d)
+	}
+	sent := st(KindBoss)
+	sent.Sent = d.Sent
+	if d := Decide(c, sent, Snapshot{BossAt: []time.Time{started, later}}, noon.Add(10*time.Minute)); len(d.Send) != 0 {
+		t.Fatal("同一場只提醒一次", d)
+	}
+	if d := Decide(c, sent, Snapshot{BossAt: []time.Time{started, later}}, later); len(d.Send) != 1 {
+		t.Fatal("下一場開始", d)
+	}
+	if d := Decide(c, st(KindBoss), Snapshot{BossAt: []time.Time{later}}, noon); len(d.Send) != 0 || d.Next.After(later) {
+		t.Fatal("還沒開始", d)
+	}
+}
