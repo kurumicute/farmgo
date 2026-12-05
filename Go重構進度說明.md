@@ -386,6 +386,10 @@
   - **種子庫的上一頁、下一頁放進種子選單**：種子超過 25 顆時，和雜交頁一樣每頁 23 顆，選單第一項「上一頁」、最後一項「下一頁」（新函式 `pageNavOptions`，`pagedOptions` 也改用它），不再佔第 4 列的翻頁按鈕。測試 `TestLabSeedPages`。
   - **研究槽擴充從 1 個增加到 5 個**：`seedlab.ExtraSlotPrices` 預設改成 100,000／200,000／300,000／400,000／500,000（`MaxExtraSlots` 與資料庫 CHECK 本來就是 5），研究 Lv.3 最多 8 個研究槽。正式環境已存過設定快照（原本只有 100,000 一項），2026-12-03 部署後已把 `feature_settings` 的 `seedlab.extra_slot_prices` 改成 5 個價格。測試 `TestExpansions`、`TestSeedLibraryAndLabSlotExpansion`。
   - **魚餌一次可以買到持有上限**（與 Python 版不同）：`fishing.BaitMaxBuy` 從 99 改成 `BaitMaxHold`（999），持有上限不變；釣具商店的數量按鈕多「買 100」。
+- **2026-12-05（使用者要求，Go 版新增）**：不需要 Migration。
+  - **加工品售價表的說明改成「本期市場消息」**：原本只寫「每 3 天抽一次，範圍 -50%～+100%」太直白。新檔 `game/craftprice/news.go`：每一期依期數雜湊抽一則消息（`NewsOf`，共 15 則：市場風平浪靜、小鎮婚禮季、養生風潮、商店週年慶特價、颱風、小麥豐收、水果盛產、麵包店爆紅、夜間嘉年華、露營熱潮、寵物博覽會、乳牛豐產、寒流、美食節目介紹菇料理、觀光旺季；不用真實節日，避免和實際日期對不上）。
+  - 消息提到的加工品這一期真的偏漲或偏跌：`Price` 對偏漲的只在「總成本～上限」、偏跌的只在「下限～總成本」之間抽，其他加工品照舊在整個範圍抽；範圍本身不變，同一期所有程序算出的價格仍一樣。消息的順序會影響每期抽到哪一則，新增時加在 `NewsList` 最後。
+  - 售價表最下面顯示「📰 本期市場消息：標題」與內文，下一行「🎲 行情每 3 天變一次（括號內是可能的範圍），下一波行情：時間」。英文翻譯一併補上。測試 `TestNewsBiasesPrices`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -784,7 +788,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 453 列（2026-12-03 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 454 列（2026-12-05 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -812,7 +816,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `57fff2606d2e1ed7ed9f91d4933e6be9a516a7f713d459f85cf6c3c46153e3ed` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `45270c5938ed79273161fd908f23d8a92acb7af6ff59c0f6ed4abefe200037dd` |
-| `i18n/en.text.json` | `094212331361618d33f64abf0ca9aedccdfb0b4e340e820a5bfc047697b3565c` |
+| `i18n/en.text.json` | `78113b8e4a609f0ce44c780db0583319a82248497b0b07431c4e3354b30a7f3b` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
 | `i18n/site/en.json` | `6bc170ca9943bb117226bc3b09e1d764c30279a8b0b840f42ce3d07c5f06b187` |
@@ -860,7 +864,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_boss.go` | `a8ec566c186334bb6f3a84588b1c32392b5c0a2ef055987b154ad60cbe4448c1` |
 | `internal/bot/pages_cave.go` | `88d8669f456e14d9a1132aa6909d05cb3638c84e30ba9d74b8ff1a287b3dd6e5` |
 | `internal/bot/pages_cellar.go` | `a3103f5649b7673299dc146b415eeaea33b5f2d45b80a0d0c90c8b480adc722e` |
-| `internal/bot/pages_craftprices.go` | `b5165f28b38c1a2bea678a24ec9ef50e46a9f22a82363a4614fcb06bd669b6e0` |
+| `internal/bot/pages_craftprices.go` | `1de1472d01029d185da6a68902094c166299ae3693789cdad07a91777f99992c` |
 | `internal/bot/pages_decor.go` | `6a9edb218404dd3721287ff3f5de404109a65647c2962df0d40da0e606622e49` |
 | `internal/bot/pages_fair.go` | `b932ca3a597d0000e4609fb71e61889d3e3bdf20921e68ef299845eb8d257154` |
 | `internal/bot/pages_fishing.go` | `6822de71b77f4b809f796f6b1f1d4c511846c8f043420fa25a72462669b59276` |
@@ -887,7 +891,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
-| `internal/bot/panel_social_test.go` | `bc677c942ae4f6462ee388436b4ee92aeacb235d82a8db089defb7cee3e6ff35` |
+| `internal/bot/panel_social_test.go` | `fa50e180ec45af83d0cf9f8ef0464e8430d0c7f099b04d92bb51cb837c71e3df` |
 | `internal/bot/panel_test.go` | `401805e0546c34432a5d4da680413a39239c09c0abe4230afff85bf847c2d3aa` |
 | `internal/bot/panel_town_test.go` | `8b556210054cf07296438556ed4a5ed27f9da72867cf36a3e3939208fec36a9e` |
 | `internal/bot/panel_upgrade_test.go` | `5dee0df268c9c265b203ac94482d8ab3f8a71598275758eda3ca896cc284d4bd` |
@@ -942,8 +946,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/checkin/checkin.go` | `7f48d4457a07a7cea8f8ca487c385bd9a8719e833345cb8236ed76506e740d17` |
 | `internal/game/checkin/checkin_test.go` | `0ca089b008745912db964774e892ac603c79494cda262f90196b07c23d72c860` |
 | `internal/game/cosmetics/cosmetics.go` | `5b559c8cc09619d004e14ea52d3a36cd862b74bbd1db951bf94ef2613f528e34` |
-| `internal/game/craftprice/craftprice.go` | `30cac7bce4b2370076e0492cfb6e53d1320dba40189a2159afba6081297b62e7` |
-| `internal/game/craftprice/craftprice_test.go` | `896124957284dc8abd745d7d443f21f7dae1857fd7ceec7e46ec73bfbcba3e30` |
+| `internal/game/craftprice/craftprice.go` | `d4a22a219d6e33422f3f6d0c0d9cf789c25edfd7d39bbc7e2e3e9ea5bcf5d3c4` |
+| `internal/game/craftprice/craftprice_test.go` | `7d8fc5044a3f587f4bb060c143ee03a648e55e92cbb8feb55110e80c2ea434c0` |
+| `internal/game/craftprice/news.go` | `b6ea0bdd9ad7935b2cf762b75bee406237023de44642519931bed8559cd2f32d` |
 | `internal/game/dailyprice/dailyprice.go` | `6509383b93eea8b408de94d28678d73e1e5bb6c2d9292bcb52831b63d7742a36` |
 | `internal/game/dailyprice/dailyprice_test.go` | `1b714ebffa403b99c7ac8ceec85c40ed84271ff775430abe61cf98c1a35433e7` |
 | `internal/game/decor/decor.go` | `2b5ee814ab630f996e95bda377ad0f0050b4317d85982c92406470b7355153b1` |

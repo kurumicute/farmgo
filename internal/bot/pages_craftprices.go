@@ -3,11 +3,13 @@ package bot
 // 加工品售價表（Go 版新增，2026-11-19 使用者要求）：加工頁的「📋 售價表」按鈕，依設施列出所有加工品的
 // 原料、時間、售價，以及和原料直接賣掉相比的損益（沒建造的設施也列出，方便規劃要先蓋哪一座）。
 // 2026-11-19：加工品售價每 3 天抽一次（總成本 -50%～+100%），售價後面附上浮動範圍與下次換價時間。
+// 2026-12-05：說明改成「本期市場消息」（craftprice.NewsOf），消息提到的加工品這一期真的偏漲／偏跌。
 
 import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/clock"
@@ -71,8 +73,10 @@ func (p *Panel) buildCraftPrices(_ context.Context, data any) (*ui.Embed, error)
 	parts = append(parts, p.s("📈／📉 是和「原料直接賣掉」相比的損益（普通品質、目前季節的價格）；售價是一份成品的價格。"))
 	for _, r := range recipes {
 		if !r.PriceUntil.IsZero() {
-			parts = append(parts, p.f("🎲 加工品售價每 %d 天抽一次，範圍是總成本 -%d%%～+%d%%（括號內）；下次換價：%s（台灣時間）。",
-				craftprice.PeriodDays, craftprice.DownPct, craftprice.UpPct, r.PriceUntil.In(clock.TaipeiTZ).Format("01-02 15:04")))
+			n := craftprice.NewsOf(craftprice.Period(r.PriceUntil.Add(-time.Minute)))
+			parts = append(parts, p.f("📰 **本期市場消息：%s**\n%s", p.s(n.Title), p.s(n.Body)),
+				p.f("🎲 行情每 %d 天變一次（括號內是可能的範圍），下一波行情：%s（台灣時間）。",
+					craftprice.PeriodDays, r.PriceUntil.In(clock.TaipeiTZ).Format("01-02 15:04")))
 			break
 		}
 	}

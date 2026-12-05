@@ -93,9 +93,16 @@ func Range(cost int) (low, high int) {
 	return low, high
 }
 
-// Price 某一期的售價：在 Range(cost) 之間依雜湊均勻抽一個整數。
+// Price 某一期的售價：在 Range(cost) 之間依雜湊均勻抽一個整數；
+// 這一期的市場消息（NewsOf）偏漲的只在 總成本～上限、偏跌的只在 下限～總成本 之間抽。
 func Price(code string, cost int, period int64) int {
 	low, high := Range(cost)
+	switch NewsOf(period).bias(code) {
+	case 1:
+		low = min(max(low, cost), high)
+	case -1:
+		high = max(min(high, cost), low)
+	}
 	h := fnv.New64a()
 	_, _ = h.Write([]byte("craftprice:" + code + ":" + strconv.FormatInt(period, 10)))
 	return low + int(h.Sum64()%uint64(high-low+1))

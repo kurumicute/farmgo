@@ -82,6 +82,37 @@ func TestPriceWithinRangeAndStable(t *testing.T) {
 	}
 }
 
+func TestNewsBiasesPrices(t *testing.T) {
+	for _, n := range NewsList {
+		for _, code := range append(append([]string{}, n.Up...), n.Down...) {
+			if !IsCrafted(code) {
+				t.Fatalf("%s 的 %s 不是加工品", n.Title, code)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for period := int64(0); period < 500; period++ {
+		n := NewsOf(period)
+		seen[n.Title] = true
+		for code := range byOutput {
+			p := Price(code, 200, period)
+			switch n.bias(code) {
+			case 1:
+				if p < 200 || p > 400 {
+					t.Fatalf("%s 期間 %s 應偏漲：%d", n.Title, code, p)
+				}
+			case -1:
+				if p < 100 || p > 200 {
+					t.Fatalf("%s 期間 %s 應偏跌：%d", n.Title, code, p)
+				}
+			}
+		}
+	}
+	if len(seen) != len(NewsList) {
+		t.Fatal("每則消息都應該抽得到", len(seen))
+	}
+}
+
 func TestQuotes(t *testing.T) {
 	base := map[string]int{"wheat": 10}
 	q := Quotes(base, tpe(2026, 11, 19, 12))
