@@ -442,6 +442,7 @@ var guideKeys = []guideKey{
 	{"groups", nil, func(e *guideEnv) (any, error) { return guideOK(buildGroups()) }},
 	{"pond", nil, func(e *guideEnv) (any, error) { return guideOK(buildPond()) }},
 	{"town", nil, func(e *guideEnv) (any, error) { return guideOK(buildTown()) }},
+	{"engage", nil, func(e *guideEnv) (any, error) { return guideOK(buildEngage()) }},
 	{"cards", []func(*guideEnv) error{needCrops}, buildCards},
 }
 
@@ -470,6 +471,7 @@ var GuideParts = map[string][]string{
 	"rankings":     {"rankings"},
 	"pond":         {"pond"},
 	"town":         {"town"},
+	"engage":       {"engage"}, // 上線動機五項（2026-12-04）
 }
 
 // buildGuide keys 為 nil 時建立全部欄位（完整 /api/guide），否則只建立指定的欄位（依 guideKeys 的順序）。

@@ -1,0 +1,134 @@
+package services
+
+// 週末釣魚大賽（Go 版新增，2026-12-04）：只算比賽期間、在伺服器裡手動釣到的指定魚，成績只往上；週一結算可以重跑。
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"farmgm/internal/clock"
+	"farmgm/internal/db/models"
+	"farmgm/internal/game/fishing"
+)
+
+func TestFishingCup(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	pids := []int64{e.farmer("阿明", g), e.farmer("小美", g), e.farmer("小華", g)}
+	e.setFishingSettings(successPct(100))
+	e.fisher(7)
+	thu := time.Date(2026, 12, 3, 10, 0, 0, 0, clock.TaipeiTZ)
+	e.clock.Set(thu)
+	cup := e.fov(pids[0]).Cup
+	if cup == nil || cup.Running || cup.Fish.Code == "" || !cup.StartsAt.Equal(time.Date(2026, 12, 5, 0, 0, 0, 0, clock.TaipeiTZ)) {
+		t.Fatalf("週四只有預告：%+v", cup)
+	}
+	target := cup.Fish.Code
+	old := pickFish
+	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG) (models.FishType, bool) {
+		for _, list := range pools {
+			for _, f := range list {
+				if f.Code == target {
+					return f, true
+				}
+			}
+		}
+		return models.FishType{}, false
+	}
+	defer func() { pickFish = old }()
+
+	gf := e.f.InGroupContext(&g)
+	land := func(pid int64) FishingView {
+		t.Helper()
+		v := e.view(gf.StartFishing(e.ctx, pid))
+		e.clock.Set(v.BiteAt)
+		r := e.fight(pid, e.view(gf.HookFish(e.ctx, pid, v.ID)))
+		if r.Status != "landed" {
+			t.Fatal(r.Status)
+		}
+		return r
+	}
+	for _, pid := range pids {
+		e.setGoldRecorded(pid, 10_000) // 有交易紀錄（equipStarter 直接改金幣），最後才能檢查金幣與交易紀錄一致
+		e.ok(e.f.BuyFishingGear(e.ctx, pid, "bamboo_rod", 1))
+		e.ok(e.f.BuyFishingGear(e.ctx, pid, "basic_line", 1))
+		e.ok(e.f.BuyFishingGear(e.ctx, pid, "worm_bait", 20))
+	}
+	// 比賽期間外不算
+	if r := land(pids[0]); r.CupNote != "" {
+		t.Fatal("週四不算：", r.CupNote)
+	}
+	e.clock.Set(time.Date(2026, 12, 5, 9, 0, 0, 0, clock.TaipeiTZ))
+	for _, pid := range pids {
+		if r := land(pid); !strings.Contains(r.CupNote, "釣魚大賽") {
+			t.Fatal(r.CupNote)
+		}
+	}
+	// 沒有在伺服器裡釣（沒有群組）不算
+	v := e.view(e.f.StartFishing(e.ctx, pids[0]))
+	e.clock.Set(v.BiteAt)
+	if r := e.fight(pids[0], e.view(e.f.HookFish(e.ctx, pids[0], v.ID))); r.CupNote != "" {
+		t.Fatal("私訊裡釣的不算", r.CupNote)
+	}
+	land(pids[0])
+	if e.scalar("SELECT count(*) FROM fishing_cup_entries") != 3 || e.scalar("SELECT catches FROM fishing_cup_entries e JOIN farms f ON f.id = e.farm_id WHERE f.player_id = $1", pids[0]) != 2 {
+		t.Fatal("每人一列，次數累加")
+	}
+	if e.scalar("SELECT count(*) FROM fishing_cup_entries e JOIN farm_fish f ON f.id = e.best_fish_id WHERE f.weight_g = e.best_weight_g") != 3 {
+		t.Fatal("最佳成績指向最重的那條魚")
+	}
+	st := must[FishingOverview](t)(gf.FishingOverview(e.ctx, pids[1])).Cup
+	if !st.Running || !st.HasGroup || st.Participants != 3 || st.Mine == nil || len(st.Top) != 3 {
+		t.Fatalf("%+v", st)
+	}
+	board := must[CupBoard](t)(gf.FishingCupBoard(e.ctx, pids[1], 1))
+	if len(board.Rows) != 3 || board.Rows[0].WeightG < board.Rows[2].WeightG || board.Mine == nil {
+		t.Fatalf("%+v", board)
+	}
+
+	// 週一結算：前三名 5,000／3,000／1,000＋參加獎 100；冠軍名牌；重跑不重複發
+	e.clock.Set(time.Date(2026, 12, 7, 1, 0, 0, 0, clock.TaipeiTZ))
+	before := map[int64]int{}
+	for _, pid := range pids {
+		before[pid] = e.gold(pid)
+	}
+	if n := must[int](t)(e.wb.SettleFishingCups(e.ctx)); n != 1 {
+		t.Fatal(n)
+	}
+	if n := must[int](t)(e.wb.SettleFishingCups(e.ctx)); n != 0 {
+		t.Fatal("重跑不重複", n)
+	}
+	got := map[int]bool{}
+	for _, pid := range pids {
+		got[e.gold(pid)-before[pid]] = true
+	}
+	if !got[5_100] || !got[3_100] || !got[1_100] {
+		t.Fatal(got)
+	}
+	if e.scalar("SELECT count(*) FROM farm_cosmetics WHERE code = 'fish_champion'") != 1 ||
+		e.scalar("SELECT participants FROM fishing_cups") != 3 {
+		t.Fatal("名牌與結果")
+	}
+	// 8 週後清掉成績
+	e.clock.Set(time.Date(2027, 2, 8, 1, 0, 0, 0, clock.TaipeiTZ))
+	must[int](t)(e.wb.SettleFishingCups(e.ctx))
+	if e.scalar("SELECT count(*) FROM fishing_cup_entries") != 0 {
+		t.Fatal("清除舊成績")
+	}
+	e.invariant()
+}
+
+func TestFishingCupNeedsThree(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a, b := e.farmer("阿明", g), e.farmer("小美", g)
+	e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
+		SELECT '2026-12-05', $1, id, 100 + id, '2026-12-05 10:00+08' FROM farms`, g)
+	e.clock.Set(time.Date(2026, 12, 8, 9, 0, 0, 0, clock.TaipeiTZ))
+	ga, gb := e.gold(a), e.gold(b)
+	must[int](t)(e.wb.SettleFishingCups(e.ctx))
+	if e.gold(a)-ga != 100 || e.gold(b)-gb != 100 {
+		t.Fatal("不到 3 人只發參加獎", e.gold(a)-ga, e.gold(b)-gb)
+	}
+}

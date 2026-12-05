@@ -22,10 +22,12 @@ import (
 	"net/http"
 	"path"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
 	"farmgm/i18n"
+	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/services"
 )
@@ -158,6 +160,8 @@ func New(opt Options) *App {
 	a.mux.HandleFunc("GET /static/{file...}", func(w http.ResponseWriter, r *http.Request) {
 		a.serveStatic(w, r, r.PathValue("file"))
 	})
+	// 面板的固定場景圖（2026-12-04）：Bot 設定 PANEL_IMAGE_BASE_URL 時在訊息裡放這個網址，Discord 抓一次就快取，不必每次上傳
+	a.mux.HandleFunc("GET /img/scene/{file}", serveSceneImage)
 	a.mux.HandleFunc("GET /favicon.ico", func(w http.ResponseWriter, r *http.Request) {
 		a.serveStatic(w, r, "favicon.svg")
 	})
@@ -189,6 +193,29 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 	a.mux.ServeHTTP(w, r)
+}
+
+// serveSceneImage 送出固定場景圖「/img/scene/名稱.png?v=版本」。只接受 manifest 裡的場景名稱，而且版本要和這個程序的圖相同
+// （不同代表網站與 Bot 的美術不一致，回 404，避免 Discord 把舊圖快取在新網址上）。圖只有公開的遊戲美術，不含玩家資料；
+// 網址含版本，所以可以讓瀏覽器、Cloudflare、Discord 長期快取。
+func serveSceneImage(w http.ResponseWriter, r *http.Request) {
+	name, ok := strings.CutSuffix(r.PathValue("file"), ".png")
+	var data []byte
+	if ok {
+		data, ok = farmimage.SceneFile(name, r.URL.Query().Get("v"))
+	}
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"detail": "沒有這張圖。"})
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "image/png")
+	h.Set("Content-Length", strconv.Itoa(len(data)))
+	h.Set("Cache-Control", "public, max-age=31536000, immutable")
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(data)
+	}
 }
 
 // InviteURL Bot 的邀請連結；applicationID 為 0 時回傳 nil。

@@ -6,6 +6,7 @@ package site
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/game/achievements"
@@ -855,5 +857,44 @@ func TestGuideHasDecorTiers(t *testing.T) {
 	// 拍賣限定 4 件不列出
 	if n != len(decor.Catalog)-4 || m(tiers[0])["name"] != decor.Common.Name || num(m(tiers[0])["price"]) != float64(decor.Catalog[0].Price) {
 		t.Fatal(tiers)
+	}
+}
+
+// 上線動機五項（2026-12-04）：手冊有五個欄位，數值來自管理網站可調整的設定。
+func TestGuideHasEngageFeatures(t *testing.T) {
+	e := setup(t)
+	a := e.app(Options{})
+	page := get(t, a, "/").Body.String()
+	for _, id := range []string{`id="fresh"`, `id="comeback"`, `id="visit"`, `id="fish-cup"`, `id="reminder"`} {
+		if !strings.Contains(page, id) {
+			t.Error(id)
+		}
+	}
+	g := m(getJSON(t, a, "/api/guide/engage")["engage"])
+	if num(m(g["fresh"])["window_minutes"]) != 60 || len(list(m(g["comeback"])["tiers"])) != 3 ||
+		num(m(g["visit"])["likes_per_day"]) != 5 || len(list(m(g["fishcup"])["prizes"])) != 3 ||
+		len(list(m(g["reminder"])["kinds"])) != 7 {
+		t.Fatal(g)
+	}
+}
+
+// 面板的固定場景圖（2026-12-04）：名稱與版本都對才送出，可以長期快取；其他一律 404。
+func TestSceneImage(t *testing.T) {
+	a := New(Options{})
+	shop, err := farmimage.ShopPNG()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := farmimage.SceneOf(sha256.Sum256(shop))
+	rec := get(t, a, path)
+	if rec.Code != 200 || rec.Header().Get("Content-Type") != "image/png" || !bytes.Equal(rec.Body.Bytes(), shop) ||
+		!strings.Contains(rec.Header().Get("Cache-Control"), "immutable") || rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatal(rec.Code, rec.Header())
+	}
+	for _, bad := range []string{"/img/scene/shop.png", "/img/scene/shop.png?v=0000000000000000", "/img/scene/shop?v=" + path[len(path)-16:],
+		"/img/scene/..%2Ffarm%2Fmanifest.json", "/img/scene/nope.png?v=1", "/img/scene/"} {
+		if rec := get(t, a, bad); rec.Code != 404 {
+			t.Fatal(bad, rec.Code)
+		}
 	}
 }

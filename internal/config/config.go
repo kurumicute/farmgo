@@ -13,6 +13,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -62,6 +63,9 @@ type Settings struct {
 	SiteHost       string
 	SitePort       int
 	SiteSupportURL string
+	// PanelImageBaseURL 選用（2026-12-04）：介紹網站對外的 https 網址（例如 https://farm.example.com，結尾不加 /）。
+	// 設定時面板的固定場景圖（山洞、商店、賭場、世界 Boss、寶藏）改用「網址/img/scene/…」，不必每次上傳；沒設定時照舊上傳。
+	PanelImageBaseURL string
 
 	// 音樂（Python 版執行；介紹網站只顯示這些設定值）。MUSIC_BOT_TOKEN 只記錄有沒有設定，不保存 Token。
 	MusicEnabled        bool
@@ -192,6 +196,7 @@ func FromLookup(get func(string) string) (Settings, error) {
 		SiteHost:                     p.str("SITE_HOST", "127.0.0.1"),
 		SitePort:                     p.int("SITE_PORT", 24444, 1, 65535),
 		SiteSupportURL:               p.str("SITE_SUPPORT_URL", ""),
+		PanelImageBaseURL:            p.httpsBase("PANEL_IMAGE_BASE_URL"),
 		MusicEnabled:                 p.bool("MUSIC_ENABLED", true),
 		MusicBotConfigured:           p.get("MUSIC_BOT_TOKEN") != "",
 		MusicApplicationID:           p.int64("MUSIC_APPLICATION_ID"),
@@ -289,6 +294,21 @@ func (p *parser) bool(key string, def bool) bool {
 	}
 	p.errs = append(p.errs, key+" 必須是 true／false")
 	return def
+}
+
+// httpsBase 對外的 https 網址前綴（只有 https://主機[:port][/路徑]，不可有帳密、查詢字串、#）；結尾的 / 會去掉。
+func (p *parser) httpsBase(key string) string {
+	v := p.get(key)
+	if v == "" {
+		return ""
+	}
+	u, err := url.Parse(v)
+	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" ||
+		strings.HasSuffix(v, "?") || strings.HasSuffix(v, "#") {
+		p.errs = append(p.errs, key+" 必須是 https:// 開頭的網址（例如 https://farm.example.com），不可有帳密、? 或 #")
+		return ""
+	}
+	return strings.TrimRight(v, "/")
 }
 
 func (p *parser) choice(key, def string, options ...string) string {

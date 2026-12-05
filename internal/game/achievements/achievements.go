@@ -43,6 +43,8 @@ var MetricOrder = []string{
 	"best_streak", "codex_crop_pct", "codex_fish_pct", "codex_pct",
 	// 地下菇房與種子實驗室（Go 版新增）
 	"mushrooms", "codex_mushroom_pct", "lab_built", "lab_crosses", "lab_mutations", "lab_hybrids", "lab_shares", "codex_lab_pct",
+	// 參觀農場（Go 版新增，2026-12-04）
+	"popularity",
 }
 
 var Metrics = map[string]Metric{
@@ -76,6 +78,7 @@ var Metrics = map[string]Metric{
 	"lab_hybrids":        {"雜交作物種子", "種"},
 	"lab_shares":         {"分享特殊種子", "顆"},
 	"codex_lab_pct":      {"特殊種子圖鑑", "%"},
+	"popularity":         {"參觀人氣", "個讚"},
 }
 
 // Category 成就分類。
@@ -196,6 +199,10 @@ var BaseAchievements = []Achievement{
 	ach("steal_20", "social", "🥷", "神偷", "steals", 20, 0, it{p: 3}, "神偷"),
 	ach("defend_10", "social", "🛡️", "守護者", "defended", 10, 0, it{p: 3}, "守護者"),
 	ach("gamble_50", "social", "🎰", "幸運兒", "gambles", 50, 200, nil, "幸運兒"),
+	// 參觀農場收到的讚（Go 版新增，2026-12-04）
+	ach("pop_10", "social", "❤️", "小有名氣", "popularity", 10, 300, nil, ""),
+	ach("pop_100", "social", "💖", "人氣農場", "popularity", 100, 0, it{e: 2}, "人氣農場"),
+	ach("pop_500", "social", "🌟", "網紅農場", "popularity", 500, 3_000, nil, "網紅農場"),
 	// 世界 Boss
 	ach("boss_join", "boss", "📦", "後勤新兵", "boss_joined", 1, 300, nil, ""),
 	ach("boss_win_1", "boss", "⚔️", "屠龍者", "boss_won", 1, 0, it{e: 1}, "屠龍者"),

@@ -1,0 +1,80 @@
+package services
+
+// 提醒私訊（Go 版新增，2026-12-04）：開啟設定、認領到期的提醒、同一件事只提醒一次、送信失敗退回、對方關閉私訊、暫停。
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"farmgm/internal/game/gameerr"
+)
+
+func TestReminderClaim(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a := e.farmer("阿明", g)
+	who := ReminderWho{DiscordUserID: "u1", GuildID: "g1", ChannelID: "c1", Lang: "zh-TW"}
+	_, err := e.s.UpdateReminder(e.ctx, a, ReminderWho{}, ReminderChange{QuietOff: true})
+	wantMsg(t, err, gameerr.Validation, "Discord")
+	if v := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); v.Exists || v.Enabled || len(v.Kinds) != 3 {
+		t.Fatalf("還沒開啟：%+v", v)
+	}
+	on := true
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{QuietOff: true})) // 測試不受時鐘落在安靜時段影響
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{Enable: &on}))
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{ToggleKind: "lab"}))
+	if v := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); !v.Enabled || len(v.Kinds) != 4 || v.QuietStart != nil {
+		t.Fatalf("%+v", v)
+	}
+	if _, n := must2(t)(e.s.ClaimDueReminders(e.ctx, 500)); n != 1 {
+		t.Fatal("剛開啟會檢查一次", n)
+	}
+	e.grow(a, 1, "strawberry")
+	e.clock.Advance(3 * day) // 推進時鐘，再把成熟時間改成 40 分鐘前（熟了超過 30 分鐘、還沒乾枯）
+	e.exec("UPDATE farm_plots SET ready_at = $1 WHERE crop_type_id IS NOT NULL", e.clock.Now().Add(-40*time.Minute))
+	e.exec("UPDATE farm_reminders SET next_check_at = $1", e.clock.Now())
+	jobs, n := must2(t)(e.s.ClaimDueReminders(e.ctx, 500))
+	if n != 1 || len(jobs) != 1 || !strings.Contains(strings.Join(jobs[0].Lines, "\n"), "成熟") || jobs[0].GuildID != "g1" {
+		t.Fatalf("%d %+v", n, jobs)
+	}
+	// 同一件事只提醒一次
+	e.exec("UPDATE farm_reminders SET next_check_at = $1", e.clock.Now())
+	if jobs2, _ := must2(t)(e.s.ClaimDueReminders(e.ctx, 500)); len(jobs2) != 0 {
+		t.Fatal("已提醒過", jobs2)
+	}
+	// 暫時失敗：退回標記，稍後重試
+	must[bool](t)(true, e.s.ReminderFailed(e.ctx, jobs[0], false))
+	e.clock.Advance(120)
+	jobs, _ = must2(t)(e.s.ClaimDueReminders(e.ctx, 500))
+	if len(jobs) != 1 || jobs[0].FailCount != 1 {
+		t.Fatal("退回後再送一次", jobs)
+	}
+	must[bool](t)(true, e.s.ReminderDelivered(e.ctx, jobs[0].FarmID, "dm1"))
+	if e.scalar("SELECT fail_count FROM farm_reminders") != 0 {
+		t.Fatal("送出後清除失敗次數")
+	}
+	// 對方關閉私訊：自動關閉，面板說明
+	must[bool](t)(true, e.s.ReminderFailed(e.ctx, jobs[0], true))
+	if v := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); v.Enabled || v.DisabledReason != "dm_closed" {
+		t.Fatalf("%+v", v)
+	}
+	// 重新開啟、私訊裡的暫停
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{Enable: &on}))
+	until := must[time.Time](t)(e.s.PauseRemindersByDiscord(e.ctx, "u1"))
+	if v := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); v.PausedUntil == nil || !v.PausedUntil.Equal(until) || v.DisabledReason != "" {
+		t.Fatalf("%+v", v)
+	}
+	_, err = e.s.PauseRemindersByDiscord(e.ctx, "nobody")
+	wantMsg(t, err, gameerr.NotFound, "找不到")
+}
+
+func must2(t *testing.T) func([]ReminderJob, int, error) ([]ReminderJob, int) {
+	return func(j []ReminderJob, n int, err error) ([]ReminderJob, int) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return j, n
+	}
+}

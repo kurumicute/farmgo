@@ -1,0 +1,27 @@
+# 資料庫 Migration（2026-12-04 起由 Go 專案執行，不必再把 migrations 複製到 Python 專案）。
+#
+# 和其他覆寫檔一樣，在 Python 專案目錄（/opt/farmgm）執行，加上這個檔案：
+#
+#   docker compose -f docker-compose.yml -f ../fmgonew/deploy/docker-compose.go-web.yml \
+#     -f ../fmgonew/deploy/docker-compose.go-bot.yml -f ../fmgonew/deploy/docker-compose.redis.yml \
+#     -f ../fmgonew/deploy/docker-compose.migrate.yml run --rm --build migrate            # 升級到最新（upgrade head）
+#   …同上… run --rm migrate current          # 看目前版本
+#   …同上… run --rm migrate downgrade 0051   # 降版（會刪資料表，先備份）
+#
+# 注意：
+# - 執行前一律先備份資料庫（pg_dump）。
+# - migrate 放在 profile「migrate」：平常的 up -d 不會啟動它，只有明確 run 才會執行。
+# - 沿用 .env 的 DATABASE_URL（VPS 上是 127.0.0.1:5434，資料庫容器只綁本機），所以用主機網路（network_mode: host）
+#   才連得到；這個容器不開任何 Port，執行完就刪除。映像內沒有任何機密。
+# - Python 版的 migrations 不再更新：資料庫升到 Go 版新增的版本後，Python 版的 alembic 找不到該版本，
+#   要改回 Python 版之前先用這裡的 downgrade 降回 Python 版最後的版本。
+services:
+  migrate:
+    build:
+      context: ../fmgonew/migrations
+      dockerfile: Dockerfile
+    image: farmgm-migrate:latest
+    profiles: ["migrate"]
+    env_file: .env
+    restart: "no"
+    network_mode: host

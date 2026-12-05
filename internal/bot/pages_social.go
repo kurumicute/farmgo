@@ -291,6 +291,7 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 	}, 0, "")
 	p.nav(p.s("重新整理"), "steal_farm", btn{emoji: "🔄", row: 1})
 	p.nav(p.s("換一位玩家"), "steal", btn{emoji: "👀", row: 1})
+	p.button(p.s("參觀"), p.visitPlayer(victim), btn{emoji: "🏡", row: 1})
 	p.navBack(1)
 	p.attachImage(e, p.farmImage(services.FarmStatus{Plots: d.view.Plots, Now: d.view.Now})) // 圖片在交易外產生
 	return e, nil

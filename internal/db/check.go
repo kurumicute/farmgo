@@ -11,7 +11,7 @@ import (
 )
 
 // AlembicHead Go 版程式對應的 Alembic 版本。
-const AlembicHead = "0051" // 0051：移除種子製造機、稀有作物培育器並退還素材（2026-11-29）
+const AlembicHead = "0052" // 0052：提醒私訊、參觀農場與按讚、週末釣魚大賽（2026-12-04）
 
 // StartupCheckError 啟動檢查失敗。
 type StartupCheckError struct{ Msg string }

@@ -597,13 +597,14 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		return nil, err
 	}
 	// 種子實驗室（Go 版新增）
-	var labBuilt, labCrosses, labMutations, labShares int
+	var labBuilt, labCrosses, labMutations, labShares, popularity int
 	if err := t.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM seed_labs WHERE farm_id = $1),
 			(SELECT count(*) FROM lab_records WHERE farm_id = $1 AND kind = 'cross' AND success),
 			(SELECT count(*) FROM lab_records WHERE farm_id = $1 AND kind = 'mutate' AND success),
-			(SELECT count(*) FROM lab_seed_shares WHERE sender_farm_id = $1)`, farm.ID).
-		Scan(&labBuilt, &labCrosses, &labMutations, &labShares); err != nil {
+			(SELECT count(*) FROM lab_seed_shares WHERE sender_farm_id = $1),
+			(SELECT coalesce(max(total), 0) FROM farm_popularity WHERE farm_id = $1)`, farm.ID).
+		Scan(&labBuilt, &labCrosses, &labMutations, &labShares, &popularity); err != nil {
 		return nil, err
 	}
 	labHybrids := 0
@@ -618,6 +619,7 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		"lab_mutations":      labMutations,
 		"lab_hybrids":        labHybrids,
 		"lab_shares":         labShares,
+		"popularity":         popularity, // 參觀農場收到的讚（Go 版新增）
 		"mushrooms":          sumQty(cats["mushroom"].Entries),
 		"codex_mushroom_pct": pct(cats["mushroom"].Discovered, cats["mushroom"].Total),
 		"codex_lab_pct":      pct(cats["lab"].Discovered, cats["lab"].Total),
@@ -778,7 +780,12 @@ func (p *ProgressService) WelcomeBack(ctx context.Context, playerID int64) (Welc
 		if err != nil {
 			return WelcomeBack{}, err
 		}
-		prev, err := feedback.TouchSeen(ctx, t, farm.ID, now)
+		prev, records, err := feedback.TouchSeen(ctx, t, farm.ID, now)
+		if err != nil {
+			return WelcomeBack{}, err
+		}
+		// 回歸禮包與回歸 7 日禮（2026-12-04）：在離線摘要之前，乾枯作物已經整理掉，摘要不會再提示清除
+		gift, err := p.comebackLines(ctx, t, playerID, farm, prev, records, now)
 		if err != nil {
 			return WelcomeBack{}, err
 		}
@@ -792,16 +799,23 @@ func (p *ProgressService) WelcomeBack(ctx context.Context, playerID int64) (Welc
 				return WelcomeBack{}, err
 			}
 		}
-		return WelcomeBack{Lines: lines, Marks: marks}, nil
+		return WelcomeBack{Lines: append(gift, lines...), Marks: marks}, nil
 	})
 }
 
 func awayLines(ctx context.Context, t *db.Tx, farm *models.Farm, since, now time.Time, marks ProgressMarks) ([]string, error) {
+	visited, err := visitAwayLine(ctx, t, farm.ID) // 參觀按讚（2026-12-04）：讀出並歸零還沒看到的讚
+	if err != nil {
+		return nil, err
+	}
 	s, err := feedback.StealsAgainst(ctx, t, farm.PlayerID, since)
 	if err != nil {
 		return nil, err
 	}
 	var lines []string
+	if visited != "" {
+		lines = append(lines, visited)
+	}
 	if s.StolenTimes != 0 {
 		lines = append(lines, txf(ctx, "🥷 被偷了 %d 次，共 %d 個作物（%s）", s.StolenTimes, s.StolenQuantity, strings.Join(s.Thieves, "、")))
 	}

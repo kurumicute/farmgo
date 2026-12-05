@@ -117,6 +117,9 @@ func (it *Interaction) Locale() string { return string(it.i.Locale) }
 // GuildID 伺服器 ID（私訊為 ""）。
 func (it *Interaction) GuildID() string { return it.i.GuildID }
 
+// ChannelID 互動所在的頻道（ui.Channeler）。
+func (it *Interaction) ChannelID() string { return it.i.ChannelID }
+
 // GuildName 伺服器名稱，取自連線狀態的快取（discord.py interaction.guild.name；不在快取時為 ""）。
 func (it *Interaction) GuildName() string {
 	if it.i.GuildID == "" || it.c.s.State == nil {

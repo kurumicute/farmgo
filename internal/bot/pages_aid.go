@@ -154,6 +154,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "🌿", style: ui.Primary, row: 2, disabled: !canWeed})
+		p.button(p.s("參觀農場"), p.visitPlayer(victim), btn{emoji: "🏡", row: 2})
 	}
 	p.nav(p.s("重新整理"), "aid", btn{emoji: "🔄", row: 3})
 	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 3})

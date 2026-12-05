@@ -131,6 +131,10 @@ type Panel struct {
 	pondSellIDs       []int64 // 魚塘頁勾選出售的魚（2026-11-24）
 	pondPage          int
 	fishRankGlobal    bool
+	cupPage           int    // 釣魚大賽排名的頁碼（0 起算）
+	visitPage         int    // 參觀清單的頁碼（0 起算，2026-12-04）
+	visitQuery        string // 參觀清單的搜尋字
+	visitFarm         *int64 // 正在參觀的農場
 	confirm           string
 	helpTopic         string       // 說明頁選取的主題（HelpEmbed 欄位索引；"" = 主題清單）
 	recentPages       []string     // 總覽「更多功能」最近用過的頁面（最新的在前，最多 3 個）
@@ -170,6 +174,9 @@ type Panel struct {
 	sentDigest  []byte
 	imageSize   int
 	carried     bool // 這一頁沒有自己的圖，沿用訊息上的舊圖當縮圖
+	// imageURL 這一頁的圖改用網址（固定場景圖，2026-12-04；SceneLinks）；沒有圖或沿用附件時為 ""。
+	// 下一頁沒有圖時一樣留成右上角縮圖（網址一直有效，不必像附件一樣確認訊息上還有那張圖）。
+	imageURL string
 }
 
 // NewPanel 建立面板（Python FarmPanel.__init__）。
@@ -246,8 +253,8 @@ func logUnexpected(err error, msg string, args ...any) {
 // render 讀取目前頁面的資料並重建元件；讀取失敗時顯示錯誤並提供回總覽按鈕。pre 不為 nil 且頁面相同時使用預先讀好的資料。
 func (p *Panel) render(ctx context.Context, notice string, pre *prepared) *ui.Embed {
 	p.View.Clear()
-	prevFiles, prevDigest, prevSize := p.files, p.imageDigest, p.imageSize
-	p.files, p.imageDigest, p.carried = nil, nil, false // 換頁時舊圖片也要移除
+	prevFiles, prevDigest, prevSize, prevURL := p.files, p.imageDigest, p.imageSize, p.imageURL
+	p.files, p.imageDigest, p.carried, p.imageURL = nil, nil, false, "" // 換頁時舊圖片也要移除
 	embed, err := func() (e *ui.Embed, err error) {
 		defer func() {
 			if r := recover(); r != nil {
@@ -295,6 +302,8 @@ func (p *Panel) render(ctx context.Context, notice string, pre *prepared) *ui.Em
 		// 附件沒被 Embed 引用的話 Discord 會另外顯示在訊息下方，所以一定要掛在 thumbnail。
 		p.files, p.imageDigest, p.imageSize, p.carried = prevFiles, prevDigest, prevSize, true
 		embed.Thumbnail = "attachment://" + FarmImage
+	} else if len(p.files) == 0 && embed.Image == "" && embed.Thumbnail == "" && !noThumbnailPages[p.Page] && prevURL != "" {
+		p.imageURL, embed.Thumbnail = prevURL, prevURL // 上一頁的固定場景圖（網址）留成縮圖
 	}
 	if notice != "" {
 		placeNotice(p.lang, embed, notice)
@@ -614,8 +623,12 @@ func (p *Panel) attachImage(e *ui.Embed, png []byte) {
 	if len(png) == 0 {
 		return
 	}
-	p.files = []ui.File{{Name: FarmImage, Data: png}}
 	sum := sha256.Sum256(png)
+	if u := p.cmds.Scenes.URL(sum); u != "" { // 固定場景圖：放介紹網站的網址，不上傳（2026-12-04）
+		p.imageURL, e.Image = u, u
+		return
+	}
+	p.files = []ui.File{{Name: FarmImage, Data: png}}
 	p.imageDigest = sum[:16]
 	p.imageSize = len(png)
 	e.Image = "attachment://" + FarmImage

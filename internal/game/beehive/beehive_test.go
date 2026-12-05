@@ -110,3 +110,24 @@ func TestConfigurable(t *testing.T) {
 		t.Fatalf("上限 5 罐：%+v", s)
 	}
 }
+
+func TestFullAt(t *testing.T) {
+	last := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)
+	if (State{}).FullAt() != nil {
+		t.Fatal("沒有蜂箱")
+	}
+	full := State{Plot: 1, Level: 1, Honey: Capacity(), Last: last}
+	if at := full.FullAt(); at == nil || !at.Equal(last) {
+		t.Fatal("已經滿了", at)
+	}
+	s := State{Plot: 1, Level: 1, Honey: 0, Last: last}
+	at := s.FullAt()
+	need := (Capacity() + HoneyPerInterval() - 1) / HoneyPerInterval()
+	if at == nil || !at.Equal(last.Add(time.Duration(need*IntervalSeconds())*time.Second)) {
+		t.Fatal(at)
+	}
+	s.Accrue(*at) // 到了存滿的時間，結算後確實是滿的
+	if s.Honey < Capacity() {
+		t.Fatal(s.Honey)
+	}
+}

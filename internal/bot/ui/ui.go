@@ -193,6 +193,17 @@ type SentMessage interface {
 // Localer 能提供 Discord 用戶端語言的互動（選用介面：測試用的互動不一定有）。
 type Localer interface{ Locale() string }
 
+// Channeler 可以取得互動所在頻道的互動（discordio 實作；提醒私訊的「回到農場」連結用，2026-12-04）。
+type Channeler interface{ ChannelID() string }
+
+// ChannelOf 互動所在的頻道 ID（沒有時為 ""）。
+func ChannelOf(it Interaction) string {
+	if c, ok := it.(Channeler); ok {
+		return c.ChannelID()
+	}
+	return ""
+}
+
 // LocaleOf 互動的用戶端語言（沒有時為 ""）。
 func LocaleOf(it Interaction) string {
 	if l, ok := it.(Localer); ok {

@@ -6,6 +6,8 @@ import (
 	"context"
 	"farmgm/i18n"
 	"fmt"
+	"math/rand/v2"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +17,7 @@ import (
 	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/freshness"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/genetics"
 	"farmgm/internal/game/rules"
@@ -574,7 +577,7 @@ func (s *GameService) HarvestCrop(ctx context.Context, playerID int64, plotNumbe
 			return ActionResult{}, gameerr.New(gameerr.PlotWithered, "第 %d 格的%s已經乾枯，請用 clear %d 清除。", plotNumber, crop.Name, plotNumber)
 		}
 		var details []HarvestDetail
-		message, quantity, item, err := s.harvestLocked(ctx, t, farm, plot, crop, &details)
+		message, quantity, item, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, true)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -593,8 +596,9 @@ func (s *GameService) HarvestCrop(ctx context.Context, playerID int64, plotNumbe
 
 // harvestLocked 收成一格已成熟、已鎖定的土地；倉庫不足時在修改任何資料前回傳 WarehouseFull 錯誤。
 // details：要產生結果摘要時傳入，收成成功後加入這格的明細。
+// manual：玩家手動收成（單格、一鍵收成、收成並重種）；自動收割機傳 false，沒有新鮮收成加成（2026-12-04）。
 func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.Farm, plot *models.FarmPlot,
-	crop *models.CropType, details *[]HarvestDetail) (string, int, string, error) {
+	crop *models.CropType, details *[]HarvestDetail, manual bool) (string, int, string, error) {
 	active, err := s.activeEvents(ctx, t, farm)
 	if err != nil {
 		return "", 0, "", err
@@ -629,6 +633,14 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	catBonus := petrules.BonusQuantity(quantity, catPct, s.PetRng())
 	quantity += catBonus
 	quality, mutation := deref(plot.Quality), deref(plot.Mutation)
+	// 新鮮收成（2026-12-04）：成熟後一段時間內手動收成，X% 機率品質提升一級；和刺蝟分開擲骰，兩個都中可以升兩級
+	fresh, freshUp := false, false
+	if manual && plot.ReadyAt != nil {
+		if fc := freshness.Current(); fc.Fresh(crop.GrowSeconds, *plot.ReadyAt, s.now()) {
+			fresh = true
+			quality, freshUp = petrules.UpgradeQuality(quality, fc.UpgradePct, s.freshRng())
+		}
+	}
 	// 刺蝟吃掉害蟲（2026-11-22）：每格 X% 機率品質提升一級（只有主人收成時）
 	hedgehogPct, err := s.petPct(ctx, t, farm.ID, petrules.Hedgehog)
 	if err != nil {
@@ -683,6 +695,14 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	if catBonus > 0 {
 		note += fmt.Sprintf("（🐱 貓咪趕走老鼠 +%d 個）", catBonus)
 	}
+	switch {
+	case freshUp && upgraded: // 兩個都中：新鮮先升一級、刺蝟再升一級，訊息寫中間那一級
+		note += fmt.Sprintf("（🌿 新鮮收成，品質提升為%s）", balance.Qualities[balance.QualityOrder[max(0, slices.Index(balance.QualityOrder, quality)-1)]])
+	case freshUp:
+		note += fmt.Sprintf("（🌿 新鮮收成，品質提升為%s）", balance.Qualities[quality])
+	case fresh:
+		note += "（🌿 新鮮收成）"
+	}
 	if upgraded {
 		note += fmt.Sprintf("（🦔 刺蝟吃掉害蟲，品質提升為%s）", balance.Qualities[quality])
 	}
@@ -714,7 +734,8 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		if lang := i18n.LangOf(ctx); lang != i18n.Default {
 			shown = ProduceNameLang(lang, crop.Code, crop.Name, crop.VariantCode, crop.VariantName, mutation) + GeneticsLabelLang(lang, quality, mutation)
 		}
-		*details = append(*details, HarvestDetail{shown, quantity, quality, mutation, catBonus, upgraded, stolen, lost, value, autoSell})
+		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus,
+			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp})
 	}
 	return message, quantity, item, nil
 }
@@ -1015,7 +1036,7 @@ func (s *GameService) harvestAll(ctx context.Context, playerID int64, replant bo
 					return err
 				}
 				fromLab := plot.LabSeedID != nil // 收成會清掉土地，先記下是不是特殊種子種的
-				_, quantity, _, err := s.harvestLocked(ctx, t, farm, plot, crop, &details)
+				_, quantity, _, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, true)
 				if gameerr.Is(err, gameerr.WarehouseFull) {
 					stopped = tr(ctx, "svc.harvest.stopped", "n", len(plots)-done, "reason", err.Error())
 					break
@@ -1428,4 +1449,12 @@ func (s *GameService) plotGuards(ctx context.Context, t *db.Tx, farmID int64, pl
 		}
 	}
 	return len(covering), nil
+}
+
+// freshRng 新鮮收成的擲骰（FreshRng 沒有指定時用全域亂數）。
+func (s *GameService) freshRng() float64 {
+	if s.FreshRng == nil {
+		return rand.Float64()
+	}
+	return s.FreshRng()
 }

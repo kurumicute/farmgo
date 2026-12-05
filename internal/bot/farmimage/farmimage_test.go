@@ -224,11 +224,21 @@ func workshop(barn, mill, bakery, jam int, busy map[string]*services.OrderView) 
 	return services.WorkshopStatus{Counts: map[string]int{"barn": barn, "mill": mill, "bakery": bakery, "jam_workshop": jam}, Busy: busy}
 }
 
+// yardBase 建築畫面的底圖：沿用檔案內容，但轉成 YardColors 色（第一次轉換後快取）。
+func yardBase(t *testing.T, rel string) []byte {
+	t.Helper()
+	out, again := must(t)(yardBasePNG(rel)), must(t)(yardBasePNG(rel))
+	if &out[0] != &again[0] || colorsOf(t, out) > YardColors || len(out) >= len(must(t)(FilePNG(rel))) { // 快取，且比 64 色小
+		t.Fatalf("%s：%d 色、%d bytes", rel, colorsOf(t, out), len(out))
+	}
+	return out
+}
+
 func TestIdleYardUsesBaseFile(t *testing.T) {
-	if !bytes.Equal(must(t)(YardPNG(workshop(0, 0, 0, 0, nil), nil)), preset(t, "yard/base_0_000.png")) {
+	if !bytes.Equal(must(t)(YardPNG(workshop(0, 0, 0, 0, nil), nil)), yardBase(t, "yard/base_0_000.png")) {
 		t.Fatal("base_0_000")
 	}
-	if !bytes.Equal(must(t)(YardPNG(workshop(2, 1, 0, 1, nil), nil)), preset(t, "yard/base_2_101.png")) {
+	if !bytes.Equal(must(t)(YardPNG(workshop(2, 1, 0, 1, nil), nil)), yardBase(t, "yard/base_2_101.png")) {
 		t.Fatal("base_2_101")
 	}
 }
@@ -241,7 +251,7 @@ func TestYardDairy(t *testing.T) {
 		t.Fatal(key, err)
 	}
 	idle := must(t)(YardPNG(ws, nil))
-	if !bytes.Equal(idle, preset(t, "yard/base_1_1001.png")) {
+	if !bytes.Equal(idle, yardBase(t, "yard/base_1_1001.png")) {
 		t.Fatal("base_1_1001")
 	}
 	ws.Busy = map[string]*services.OrderView{"dairy": {State: "in_progress", OutputCode: "cheese"}}

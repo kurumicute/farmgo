@@ -8,7 +8,9 @@ package farmimage
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +18,7 @@ import (
 	"image/png"
 	"io/fs"
 	"maps"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -144,6 +147,8 @@ var (
 	fileCache = map[string][]byte{}
 	petCache  = map[string][]byte{}
 	sceneMemo = map[string][]byte{}
+	// sceneBySum 產生過的固定場景圖：SHA-256 → 場景名稱（SceneOf 用，2026-12-04）
+	sceneBySum = map[[32]byte]string{}
 	// decorCache 預先產生的農田圖 + 寵物 + 庭院擺設（Go 版新增）；組合可能很多，超過 decorCacheMax 筆時清空重來
 	decorCache = map[string][]byte{}
 )
@@ -157,9 +162,11 @@ func ResetCache() {
 	fileCache = map[string][]byte{}
 	petCache = map[string][]byte{}
 	sceneMemo = map[string][]byte{}
+	sceneBySum = map[[32]byte]string{}
 	cellarMemo = map[string][]byte{}
 	townMemo = map[string][]byte{}
 	decorCache = map[string][]byte{}
+	visitCache = map[string][]byte{}
 	portraitMemo = map[string][]byte{}
 }
 
@@ -877,10 +884,25 @@ func YardPNG(ws services.WorkshopStatus, animals []services.AnimalView) ([]byte,
 		return nil, err
 	}
 	if canvas == nil {
-		return FilePNG(base) // 沒有動物、機器都閒置：直接用底圖
+		return yardBasePNG(base) // 沒有動物、機器都閒置：直接用底圖
 	}
-	return encodePaletteDynamic(canvas, PanelColors)
+	return encodePaletteDynamic(canvas, YardColors)
 }
+
+// yardBasePNG 建築畫面的底圖（素材檔為 256 色）轉成 YardColors 色後快取；每個檔案只轉一次（約 165 KB → 100 KB）。
+func yardBasePNG(rel string) ([]byte, error) {
+	return memo(&fileCache, "yard:"+rel, func() ([]byte, error) {
+		src, err := img(rel)
+		if err != nil {
+			return nil, err
+		}
+		return encodePalette(src, YardColors)
+	})
+}
+
+// YardColors 建築畫面（動物、製作、建築頁）的色數（2026-12-04 從 PanelColors 64 色降到 48 色）：
+// 草地的細節在 64 色時被分成很多相近的顏色，48 色肉眼看不出差別，檔案小約 1/3（640×640 約 160 KB → 107 KB），上傳比較快。
+const YardColors = 48
 
 // ---------- 固定場景 ----------
 
@@ -907,11 +929,49 @@ func ScenePNG(name string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if len(out) < len(raw) {
-			return out, nil
+		if len(out) >= len(raw) {
+			out = raw
 		}
-		return raw, nil
+		sum := sha256.Sum256(out)
+		mu.Lock()
+		sceneBySum[sum] = name
+		mu.Unlock()
+		return out, nil
 	})
+}
+
+// sceneNameRe 可以放進網址的場景名稱（manifest 的 scenes 都是小寫英數與底線）。
+var sceneNameRe = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+// SceneVersion 場景圖的版本（內容 SHA-256 的前 8 位元組）：放在網址上，美術更新後網址跟著變，Discord 才不會沿用舊圖。
+func SceneVersion(sum [32]byte) string { return hex.EncodeToString(sum[:8]) }
+
+// SceneOf 這張圖（sum = 整個 PNG 的 SHA-256）如果是 ScenePNG 產生的固定場景圖，回傳它在介紹網站上的路徑
+// 「/img/scene/名稱.png?v=版本」，否則回傳 ""（2026-12-04：固定場景圖改用網址，不必每次上傳）。
+func SceneOf(sum [32]byte) string {
+	mu.Lock()
+	name, ok := sceneBySum[sum]
+	mu.Unlock()
+	if !ok || !sceneNameRe.MatchString(name) {
+		return ""
+	}
+	return "/img/scene/" + name + ".png?v=" + SceneVersion(sum)
+}
+
+// SceneFile 介紹網站送出的場景圖：名稱必須是 manifest 裡的場景、版本必須和目前的圖相同（版本不同代表網站與 Bot
+// 的美術不一致，回傳 false，避免 Discord 把舊圖快取在新網址上）。
+func SceneFile(name, version string) ([]byte, bool) {
+	if !sceneNameRe.MatchString(name) {
+		return nil, false
+	}
+	data, err := ScenePNG(name)
+	if err != nil || len(data) == 0 {
+		return nil, false
+	}
+	if SceneVersion(sha256.Sum256(data)) != version {
+		return nil, false
+	}
+	return data, true
 }
 
 func ShopPNG() ([]byte, error)      { return ScenePNG("shop") }

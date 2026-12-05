@@ -163,6 +163,9 @@ func autoSettle(ctx context.Context, log *slog.Logger, svc settler, interval tim
 			log.Info("已自動結算", "rankings", settled.Rankings, "competitions", settled.Competitions,
 				"world_boss", settled.WorldBoss, "world_boss_spawned", settled.WorldBossSpawned)
 		}
+		if settled != nil && (settled.FishCups > 0 || settled.Popular > 0) { // 週末釣魚大賽、人氣王（2026-12-04）
+			log.Info("已結算每週活動", "fish_cup_groups", settled.FishCups, "popular_badges", settled.Popular)
+		}
 		t := time.NewTimer(interval)
 		select {
 		case <-ctx.Done():

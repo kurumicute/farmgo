@@ -5503,12 +5503,161 @@ if (typeof document !== "undefined") {
     });
   }
 
+  // ----- 新鮮收成（Go 版新增，2026-12-04）-----
+  function freshnessCard() {
+    const c = featureKey("freshness").current;
+    const flag = (v) => (v ? "是" : "否");
+    const check = (on) => { const x = el("input"); x.type = "checkbox"; x.checked = !!on; return x; };
+    const enabled = check(c.enabled);
+    const win = numInput(null, c.window_minutes, 1, 1440);
+    const pct = numInput(null, c.upgrade_pct, 0, 100);
+    const minGrow = numInput(null, c.min_grow_minutes, 0, 10080);
+    const body = el("div", {}, [
+      el("div", { className: "controls" }, [
+        labeled("開放新鮮收成", enabled),
+        el("label", { className: "inline", text: "新鮮期（成熟後幾分鐘） " }, [win]),
+        el("label", { className: "inline", text: "品質提升一級機率 % " }, [pct]),
+        el("label", { className: "inline", text: "作物基本生長時間至少幾分鐘 " }, [minGrow]),
+      ]),
+      el("p", { className: "muted small", text: "只有玩家手動收成（單格、一鍵收成、收成並重種）才算；自動收割機、偷菜不算。和刺蝟分開擲骰，兩個都中可以升兩級。" }),
+    ]);
+    return featureCard("freshness", "作物成熟後一段時間內手動收成，有機率品質提升一級", body, () => {
+      const value = { enabled: enabled.checked ? 1 : 0, window_minutes: intIn(win, "新鮮期", 1, 1440),
+        upgrade_pct: intIn(pct, "品質提升機率", 0, 100), min_grow_minutes: intIn(minGrow, "最短生長時間", 0, 10080) };
+      return [value, [
+        diffRow("開放新鮮收成", flag(c.enabled), flag(value.enabled)),
+        diffRow("新鮮期（分鐘）", String(c.window_minutes), String(value.window_minutes)),
+        diffRow("品質提升機率", `${c.upgrade_pct}%`, `${value.upgrade_pct}%`),
+        diffRow("最短生長時間（分鐘）", String(c.min_grow_minutes), String(value.min_grow_minutes)),
+      ].filter(Boolean)];
+    });
+  }
+
+  // ----- 回歸禮包（Go 版新增，2026-12-04）-----
+  function comebackCard() {
+    const c = featureKey("comeback").current;
+    const flag = (v) => (v ? "是" : "否");
+    const check = (on) => { const x = el("input"); x.type = "checkbox"; x.checked = !!on; return x; };
+    const enabled = check(c.enabled), refund = check(c.refund_withered);
+    const minLevel = numInput(null, c.min_level, 1, 100);
+    const minDays = numInput(null, c.min_farm_days, 0, 3650);
+    const minCheckins = numInput(null, c.min_checkins, 0, 3650);
+    const cooldown = numInput(null, c.cooldown_days, 1, 3650);
+    const trackWindow = numInput(null, c.track_window_days, 1, 60);
+    const jsonArea = (value) => {
+      const x = el("textarea");
+      x.value = JSON.stringify(value, null, 1);
+      x.rows = 10;
+      x.classList.add("reason-input");
+      return x;
+    };
+    const tiers = jsonArea(c.tiers), track = jsonArea(c.track);
+    const parseJSON = (area, label) => {
+      try { return JSON.parse(area.value); } catch (e) { throw fieldError(`${label}不是正確的 JSON。`, area); }
+    };
+    const body = el("div", {}, [
+      el("div", { className: "controls" }, [labeled("開放回歸禮包", enabled), labeled("乾枯作物退種子", refund)]),
+      el("div", { className: "controls" }, [
+        el("label", { className: "inline", text: "農場等級門檻 " }, [minLevel]),
+        el("label", { className: "inline", text: "農場至少建立幾天 " }, [minDays]),
+        el("label", { className: "inline", text: "累計簽到至少幾天 " }, [minCheckins]),
+        el("label", { className: "inline", text: "兩次禮包至少間隔幾天 " }, [cooldown]),
+        el("label", { className: "inline", text: "7 日禮期限（天） " }, [trackWindow]),
+      ]),
+      el("p", { className: "muted small", text: "禮包（tiers）：days 離開幾天、gold 固定金幣、gold_per_level 每一農場等級加的金幣、items 道具 {代碼: 數量}、fragments 藏寶圖碎片、rare_seeds 琥珀瓜與月光花種子各幾顆、boost_hours 灑水器＋雨衣稻草人效果、treat_hours 寵物零食效果、sachet_hours 幸運香包效果（小時）、badge 1 = 第一次送名牌「🕊️ 歸來者」。7 日禮（track）每一格的欄位相同（沒有 days、gold_per_level）。" }),
+      labeled("禮包（JSON）", tiers),
+      labeled("回歸 7 日禮（JSON）", track),
+    ]);
+    return featureCard("comeback", "很久沒上線的玩家回來時送禮包，之後每天再領一格回歸 7 日禮", body, () => {
+      const value = { enabled: enabled.checked ? 1 : 0, refund_withered: refund.checked ? 1 : 0,
+        min_level: intIn(minLevel, "農場等級門檻", 1, 100), min_farm_days: intIn(minDays, "農場建立天數", 0, 3650),
+        min_checkins: intIn(minCheckins, "累計簽到天數", 0, 3650), cooldown_days: intIn(cooldown, "間隔天數", 1, 3650),
+        track_window_days: intIn(trackWindow, "7 日禮期限", 1, 60),
+        tiers: parseJSON(tiers, "禮包"), track: parseJSON(track, "回歸 7 日禮") };
+      return [value, [
+        diffRow("開放回歸禮包", flag(c.enabled), flag(value.enabled)),
+        diffRow("乾枯作物退種子", flag(c.refund_withered), flag(value.refund_withered)),
+        diffRow("農場等級門檻", String(c.min_level), String(value.min_level)),
+        diffRow("農場至少建立幾天", String(c.min_farm_days), String(value.min_farm_days)),
+        diffRow("累計簽到至少幾天", String(c.min_checkins), String(value.min_checkins)),
+        diffRow("兩次禮包至少間隔幾天", String(c.cooldown_days), String(value.cooldown_days)),
+        diffRow("7 日禮期限", String(c.track_window_days), String(value.track_window_days)),
+        diffRow("禮包內容", JSON.stringify(c.tiers), JSON.stringify(value.tiers)),
+        diffRow("回歸 7 日禮內容", JSON.stringify(c.track), JSON.stringify(value.track)),
+      ].filter(Boolean)];
+    });
+  }
+
+  // ----- 只有開關與整數欄位的設定（Go 版新增，2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊）-----
+  function intFieldsCard(key, enabledLabel, desc, note, fields) {
+    const c = featureKey(key).current;
+    const flag = (v) => (v ? "是" : "否");
+    const enabled = el("input");
+    enabled.type = "checkbox";
+    enabled.checked = !!c.enabled;
+    const inputs = fields.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
+    const body = el("div", {}, [
+      el("div", { className: "controls" }, [labeled(enabledLabel, enabled),
+        ...fields.map(([, label], i) => el("label", { className: "inline", text: label + " " }, [inputs[i]]))]),
+      el("p", { className: "muted small", text: note }),
+    ]);
+    return featureCard(key, desc, body, () => {
+      const value = { enabled: enabled.checked ? 1 : 0 };
+      fields.forEach(([k, label, lo, hi], i) => { value[k] = intIn(inputs[i], label, lo, hi); });
+      return [value, [diffRow(enabledLabel, flag(c.enabled), flag(value.enabled)),
+        ...fields.map(([k, label]) => diffRow(label, String(c[k]), String(value[k])))].filter(Boolean)];
+    });
+  }
+
+  function fishcupCard() {
+    return intFieldsCard("fishcup", "開放週末釣魚大賽", "每週六、日各伺服器自動舉辦，比指定魚種手動釣到的最重一條",
+      "指定魚種每週由程式決定（普通或稀有、不需要特定魚餌、沒有時段限制、整個週末都在季節內）。每週一背景結算，獎金記成「競賽獎勵」。" +
+      "一個伺服器一週最多發出：冠亞季軍獎金合計＋參加人數 × 參加獎金幣。",
+      [["prize_1", "冠軍獎金", 0, 100000], ["prize_2", "亞軍獎金", 0, 100000], ["prize_3", "季軍獎金", 0, 100000],
+        ["min_participants", "頒發前三名的最低人數", 1, 100], ["participation_gold", "參加獎金幣", 0, 10000],
+        ["fragments", "參加獎藏寶圖碎片", 0, 5], ["max_groups", "每輪最多結算幾個伺服器", 1, 5000]]);
+  }
+
+  function visitCard() {
+    return intFieldsCard("visit", "開放參觀按讚", "參觀同伺服器玩家的完整農場、按讚，每週人氣王名牌",
+      "被讚的人只加人氣、不給金幣（避免開小號互刷）。按讚的金幣記成「參觀按讚」，不算淨賺金幣。按讚明細保留 35 天。",
+      [["min_level", "按讚的最低農場等級", 1, 100], ["min_days", "農場建立滿幾天才能按讚", 0, 365],
+        ["likes_per_day", "每天最多按讚幾次", 1, 50], ["like_gold", "每次按讚得到的金幣", 0, 1000],
+        ["king_min_likers", "人氣王最少要幾人按讚", 1, 100]]);
+  }
+
+  function reminderCard() {
+    const card = reminderSettingsCard();
+    // 目前狀態（唯讀統計；卡片重建時重新讀取）
+    const stats = el("p", { className: "muted small", text: "提醒統計載入中…" });
+    card.querySelector("summary").nextElementSibling.after(stats);
+    fetchJson("/api/monitor/reminders").then((s) => {
+      stats.textContent = `目前狀態：開啟中 ${fmtNum(s.enabled)} 人（暫停 ${fmtNum(s.paused)}、送信失敗等待重試 ${fmtNum(s.failing)}）・` +
+        `今天送出 ${fmtNum(s.sent_today)} 則・最近 7 天收到私訊 ${fmtNum(s.sent_week)} 人・已到檢查時間還沒處理 ${fmtNum(s.due)} 座農場・` +
+        `自動關閉：對方關閉私訊 ${fmtNum(s.dm_closed)} 人、連續送信失敗 ${fmtNum(s.dm_failed)} 人`;
+    }).catch((err) => {
+      stats.textContent = `提醒統計載入失敗：${err.message}`;
+      stats.classList.add("is-error");
+    });
+    return card;
+  }
+
+  function reminderSettingsCard() {
+    return intFieldsCard("reminder", "開放提醒私訊", "作物成熟、快乾枯、探險回來等事件時私訊玩家（玩家自己開啟）",
+      "關閉時 Bot 不再檢查、也不送私訊（玩家的設定保留）。Discord 會監控大量發私訊的 Bot，送信速度與每人每天上限請保守設定。",
+      [["batch_size", "每批幾座農場", 50, 2000], ["max_per_round", "每分鐘最多檢查幾座農場", 50, 50000],
+        ["max_interval_minutes", "同一座農場最久多久檢查一次（分鐘）", 5, 240], ["min_gap_minutes", "兩則私訊最短間隔（分鐘）", 0, 1440],
+        ["daily_max", "每人每天最多幾則", 1, 50], ["online_minutes", "幾分鐘內有上線就不提醒", 0, 120],
+        ["rate_per_sec", "全 Bot 每秒最多送幾則", 1, 40]]);
+  }
+
   const FEATURE_CARDS = [["checkin", checkinCard], ["pets", petsCard], ["special_shop", specialShopCard],
     ["achievements", achievementsCard], ["exploration", explorationCard], ["mushroom", mushroomCard],
     ["seedlab", seedlabCard], ["autofish", autofishCard], ["hourglass", hourglassCard], ["aid", aidCard],
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
-    ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard]];
+    ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
+    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard]];
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.map(([, build]) => build()));

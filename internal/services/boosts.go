@@ -99,24 +99,7 @@ func (s *GameService) UseBoost(ctx context.Context, playerID int64, code string)
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "沒有%s。", name)
 		}
 		now := s.now()
-		e, err := items.GetEffect(ctx, t, farm.ID, code)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		action := "啟用"
-		switch {
-		case e != nil && !now.Before(e.StartedAt) && now.Before(e.ExpiresAt):
-			e.ExpiresAt = e.ExpiresAt.Add(duration)
-			action = "延長"
-			_, err = db.UpdateByID(ctx, t, models.TableFarmEffect, e.ID, db.C("expires_at", e.ExpiresAt))
-		case e != nil:
-			e.StartedAt, e.ExpiresAt = now, now.Add(duration)
-			_, err = db.UpdateByID(ctx, t, models.TableFarmEffect, e.ID, db.C("started_at", e.StartedAt), db.C("expires_at", e.ExpiresAt))
-		default:
-			e = &models.FarmEffect{FarmID: farm.ID, EffectCode: code, Multiplier: 1, StartedAt: now, ExpiresAt: now.Add(duration)}
-			e.ID, err = db.InsertReturningID(ctx, t, models.TableFarmEffect, db.C("farm_id", e.FarmID), db.C("effect_code", e.EffectCode),
-				db.C("multiplier", e.Multiplier), db.C("started_at", e.StartedAt), db.C("expires_at", e.ExpiresAt))
-		}
+		e, action, err := extendEffect(ctx, t, farm.ID, code, duration, now)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -128,6 +111,30 @@ func (s *GameService) UseBoost(ctx context.Context, playerID int64, code string)
 		left := LongDuration(rules.RemainingSeconds(&e.ExpiresAt, now))
 		return result(txf(ctx, "已%s%s：%s。效果剩餘 %s（到 %s）。", action, name, b.Desc, left, until), farm.Gold, 0, code, 1), nil
 	})
+}
+
+// extendEffect 啟用限時效果：生效中時延長 duration，否則從現在起算（UseBoost 與回歸禮包共用；farm 必須已鎖定）。
+// 回傳效果與動作（「啟用」或「延長」）。
+func extendEffect(ctx context.Context, t *db.Tx, farmID int64, code string, duration time.Duration, now time.Time) (*models.FarmEffect, string, error) {
+	e, err := items.GetEffect(ctx, t, farmID, code)
+	if err != nil {
+		return nil, "", err
+	}
+	action := "啟用"
+	switch {
+	case e != nil && !now.Before(e.StartedAt) && now.Before(e.ExpiresAt):
+		e.ExpiresAt = e.ExpiresAt.Add(duration)
+		action = "延長"
+		_, err = db.UpdateByID(ctx, t, models.TableFarmEffect, e.ID, db.C("expires_at", e.ExpiresAt))
+	case e != nil:
+		e.StartedAt, e.ExpiresAt = now, now.Add(duration)
+		_, err = db.UpdateByID(ctx, t, models.TableFarmEffect, e.ID, db.C("started_at", e.StartedAt), db.C("expires_at", e.ExpiresAt))
+	default:
+		e = &models.FarmEffect{FarmID: farmID, EffectCode: code, Multiplier: 1, StartedAt: now, ExpiresAt: now.Add(duration)}
+		e.ID, err = db.InsertReturningID(ctx, t, models.TableFarmEffect, db.C("farm_id", e.FarmID), db.C("effect_code", e.EffectCode),
+			db.C("multiplier", e.Multiplier), db.C("started_at", e.StartedAt), db.C("expires_at", e.ExpiresAt))
+	}
+	return e, action, err
 }
 
 // boostActive 增益道具的效果是否生效中（同一筆交易的逐格迴圈中只查一次）。

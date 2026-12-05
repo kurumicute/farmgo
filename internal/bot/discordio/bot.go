@@ -90,7 +90,8 @@ func (b *Bot) Run(ctx context.Context) error {
 	}
 	defer b.S.Close()
 	var wg sync.WaitGroup
-	loops := []func(context.Context){func(ctx context.Context) { b.Reg.Run(ctx, SweepInterval) }, b.latencyLoop, b.memberSweepLoop, b.topggLoop}
+	loops := []func(context.Context){func(ctx context.Context) { b.Reg.Run(ctx, SweepInterval) }, b.latencyLoop, b.memberSweepLoop, b.topggLoop,
+		b.reminderLoop} // 提醒私訊只有 Bot 能發，不論背景結算由誰執行（2026-12-04）
 	if b.Settings.BackgroundTasksRunner == "bot" {
 		b.Log.Info("背景結算由 Bot 執行", "interval_seconds", b.Settings.RankingSettleIntervalSeconds)
 		loops = append(loops, b.settleLoop)
@@ -292,6 +293,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, ic *discordgo.InteractionCreat
 		b.Cmds.Handle(ctx, it, name)
 	case discordgo.InteractionMessageComponent:
 		d := i.MessageComponentData()
+		if d.CustomID == ReminderPauseID { // 提醒私訊的「暫停 24 小時」（私訊沒有面板，2026-12-04）
+			b.onReminderPause(ctx, it)
+			return
+		}
 		// 找不到元件（Bot 重新啟動、面板已逾時）：私密的農場面板直接重開，其他訊息回覆按鈕已失效；
 		// 原本不回應，Discord 會顯示「交互失敗」（2026-11-17）
 		if !b.Reg.DispatchComponent(ctx, it, d.CustomID, d.Values) {
@@ -368,6 +373,9 @@ func (b *Bot) settleLoop(ctx context.Context) {
 			b.Log.Warn("自動結算失敗", "type", fmt.Sprintf("%T", err))
 		case settled != nil && (len(settled.Rankings) > 0 || len(settled.Competitions) > 0 || len(settled.WorldBoss) > 0):
 			b.Log.Info("已自動結算", "rankings", settled.Rankings, "competitions", settled.Competitions, "world_boss", settled.WorldBoss)
+		}
+		if settled != nil && (settled.FishCups > 0 || settled.Popular > 0) { // 週末釣魚大賽、人氣王（2026-12-04）
+			b.Log.Info("已結算每週活動", "fish_cup_groups", settled.FishCups, "popular_badges", settled.Popular)
 		}
 		if !sleep(ctx, interval) {
 			return

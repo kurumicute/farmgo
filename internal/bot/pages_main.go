@@ -103,6 +103,10 @@ func (p *Panel) registerPages() {
 		"fish_detail":     {p.loadFishDetail, p.buildFishDetail},
 		"fish_codex":      {p.loadFishCodex, p.buildFishCodex},
 		"fish_rank":       {p.loadFishRank, p.buildFishRank},
+		"fish_cup":        {p.loadFishCup, p.buildFishCup},     // 週末釣魚大賽（2026-12-04）
+		"visit":           {p.loadVisit, p.buildVisit},         // 參觀農場（2026-12-04）
+		"visit_farm":      {p.loadVisitFarm, p.buildVisitFarm}, // 參觀一座農場（2026-12-04）
+		"reminder":        {p.loadReminder, p.buildReminder},   // 提醒設定（2026-12-04）
 		"fish_shop":       {p.loadFishShop, p.buildFishShop},
 		"help":            {p.loadHelp, p.buildHelp},
 	}
@@ -214,6 +218,9 @@ func (p *Panel) farmNextStep(plots []services.PlotInfo, plotsPage bool) string {
 	if n := countState(plots, rules.PlotReady); n > 0 {
 		parts = append(parts, p.t("ui.next.ready", "n", n))
 	}
+	if line := p.freshLine(plots); line != "" {
+		parts = append(parts, line)
+	}
 	if n := countState(plots, rules.PlotWaitingWater); n > 0 {
 		parts = append(parts, p.t("ui.next.waiting", "n", n))
 	}
@@ -242,6 +249,29 @@ func (p *Panel) farmNextStep(plots []services.PlotInfo, plotsPage bool) string {
 		return p.t("ui.next.all_good")
 	}
 	return strings.Join(parts, p.t("ui.next.sep"))
+}
+
+// freshLine 新鮮收成（2026-12-04）：還在新鮮期的土地（最多列 8 格）與最短的剩餘時間；沒有時回傳 ""。
+func (p *Panel) freshLine(plots []services.PlotInfo) string {
+	var nums []string
+	least := 0
+	for _, pl := range plots {
+		if pl.FreshLeft <= 0 {
+			continue
+		}
+		nums = append(nums, fmt.Sprint(pl.PlotNumber))
+		if least == 0 || pl.FreshLeft < least {
+			least = pl.FreshLeft
+		}
+	}
+	if len(nums) == 0 {
+		return ""
+	}
+	shown := strings.Join(nums[:min(8, len(nums))], p.t("svc.list_sep"))
+	if len(nums) > 8 {
+		shown += "…"
+	}
+	return p.t("ui.next.fresh", "plots", shown, "time", services.DurationLang(p.lang, least, true))
 }
 
 func countState(plots []services.PlotInfo, s rules.PlotState) int {
@@ -673,6 +703,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
 	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
 	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
+	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},  // 2026-12-04
 	{"fair", "品評會", "【社交】每週作品比賽：評審評分＋人氣投票", "🎀"},   // 2026-11-20
 	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"}, // 2026-11-29
 	{"quests", "任務競賽", "【社交】群組任務與競賽", "📜"},
@@ -680,6 +711,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"board", "排行榜", "【紀錄】個人、伺服器、群組排行", "🏆"},
 	{"progress", "成就圖鑑", "【紀錄】成就、稱號、簽到、圖鑑", "🏅"},
 	{"log", "紀錄", "【紀錄】最近的操作紀錄", "🧾"},
+	{"reminder", "提醒設定", "【紀錄】作物成熟、探險回來時私訊提醒你", "🔔"}, // 2026-12-04
 }
 
 // moreMenu 「更多功能」選單：選了就換頁（作物價格、紀錄從第 1 頁開始）。

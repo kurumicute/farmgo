@@ -311,4 +311,9 @@ func (a *App) monitorRoutes3() {
 		v, err := a.monitor.WorldBossDetail(ctxOf(r), id)
 		respond(w, r, v, err, "找不到這場世界 Boss 活動。")
 	})
+	// 提醒私訊統計（Go 版新增，2026-12-04）
+	m.HandleFunc("GET /api/monitor/reminders", func(w http.ResponseWriter, r *http.Request) {
+		v, err := a.monitor.ReminderStats(ctxOf(r))
+		respondValue(w, r, v, err)
+	})
 }

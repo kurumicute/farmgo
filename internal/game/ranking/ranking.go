@@ -46,6 +46,7 @@ var (
 		// 捐給農會、拍賣出價／退回／得標（Go 版新增，2026-11-19）：純消費，不扣「淨賺金幣」
 		"reputation_donate", "auction_bid", "auction_refund", "auction_win",
 		"town_donate", // 捐給群組小鎮（2026-11-29）：純消費，不扣「淨賺金幣」
+		"visit_like",  // 參觀按讚的小額金幣（2026-12-04）：互動獎勵，不算經營所得
 	}
 )
 

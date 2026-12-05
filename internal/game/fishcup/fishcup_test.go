@@ -1,0 +1,91 @@
+package fishcup
+
+import (
+	"slices"
+	"testing"
+	"time"
+
+	"farmgm/internal/clock"
+	"farmgm/internal/game/featurecfg"
+)
+
+func at(y int, m time.Month, d, h int) time.Time {
+	return time.Date(y, m, d, h, 0, 0, 0, clock.TaipeiTZ)
+}
+
+func TestWeek(t *testing.T) {
+	sat := at(2026, 12, 5, 0) // 2026-12-05 是週六
+	for _, c := range []struct {
+		now     time.Time
+		start   time.Time
+		running bool
+	}{
+		{at(2026, 12, 5, 0), sat, true},
+		{at(2026, 12, 6, 23), sat, true},
+		{at(2026, 12, 7, 0), sat, false}, // 週一 00:00 結束
+		{at(2026, 12, 11, 23), sat, false},
+		{at(2026, 12, 12, 1), sat.AddDate(0, 0, 7), true},
+	} {
+		if got := WeekStart(c.now); !got.Equal(c.start) || Running(c.now) != c.running {
+			t.Fatal(c.now, got, Running(c.now))
+		}
+	}
+	if WeekKey(sat) != "2026-12-05" {
+		t.Fatal(WeekKey(sat))
+	}
+	if !NextStart(at(2026, 12, 8, 9)).Equal(at(2026, 12, 12, 0)) || !NextStart(at(2026, 12, 6, 9)).Equal(sat) {
+		t.Fatal("NextStart")
+	}
+	if !LastFinished(at(2026, 12, 8, 9)).Equal(sat) || !LastFinished(at(2026, 12, 6, 9)).Equal(sat.AddDate(0, 0, -7)) {
+		t.Fatal("LastFinished")
+	}
+}
+
+func TestPick(t *testing.T) {
+	h := func(v int) *int { return &v }
+	list := []Fish{
+		{Code: "tilapia", Rarity: "common"},
+		{Code: "sea_bass", Rarity: "rare"},
+		{Code: "salmon", Rarity: "epic"},                                    // 史詩不算
+		{Code: "eel", Rarity: "rare", HourStart: h(18), HourEnd: h(6)},      // 有時段限制
+		{Code: "bait_fish", Rarity: "common", RequiredBaits: []string{"x"}}, // 要指定魚餌
+		{Code: "pond_smelt", Rarity: "common", Seasons: []string{"winter"}},
+	}
+	// 2026-12-12（週六）是春季最後一天，週日換成夏季：只有冬季的魚不算；11-21 的週末整個在冬季
+	week := at(2026, 12, 12, 0)
+	for range 3 {
+		if got := Pick(list, week); got != "tilapia" && got != "sea_bass" {
+			t.Fatal(got)
+		}
+	}
+	if a, b := Pick(list, week), Pick(slices.Clone(list), week); a != b {
+		t.Fatal("同一週要選到同一種魚")
+	}
+	if Eligible(list[5], week) || !Eligible(list[5], at(2026, 11, 21, 0)) {
+		t.Fatal("跨季的週末要兩個季節都有")
+	}
+	if Pick(list[2:4], week) != "" {
+		t.Fatal("沒有符合的魚")
+	}
+}
+
+func TestRankAndPrize(t *testing.T) {
+	base := at(2026, 12, 5, 10)
+	got := Rank([]Entry{{1, 500, base}, {2, 900, base.Add(time.Minute)}, {3, 900, base}, {4, 900, base}})
+	if got[0].FarmID != 3 || got[1].FarmID != 4 || got[2].FarmID != 2 || got[3].FarmID != 1 {
+		t.Fatal(got)
+	}
+	c, err := parse(defaults())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Prize(1, 3) != 5_000 || c.Prize(3, 3) != 1_000 || c.Prize(4, 10) != 0 || c.Prize(1, 2) != 0 {
+		t.Fatal("獎金")
+	}
+	if c.MaxPayout(10) != 9_000+1_000 || c.MaxPayout(2) != 200 {
+		t.Fatal(c.MaxPayout(10))
+	}
+	if _, err := ValidateConfig(featurecfg.Value{"prize_1": 100, "prize_2": 200}); err == nil {
+		t.Fatal("獎金要遞減")
+	}
+}

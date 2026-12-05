@@ -73,6 +73,8 @@ var EventTypes = []string{
 	"fair_reward",
 	// 0050 群組小鎮（Go 版新增）
 	"town_donate",
+	// 0052 參觀農場＋按讚（Go 版新增）
+	"visit_like",
 }
 
 // QualityCodes 作物品質代碼（inventory_items／farm_plots 等的 quality CHECK）。

@@ -136,6 +136,24 @@ func (s *State) Accrue(now time.Time) int {
 	return max(0, s.Honey-before)
 }
 
+// FullAt 存滿的時間（沒有蜂箱或狀態不完整時 nil；已經滿了時是上次結算的時間）。提醒私訊用（2026-12-04）。
+func (s State) FullAt() *time.Time {
+	if !s.Placed() || s.Last.IsZero() {
+		return nil
+	}
+	capacity, per := Capacity(), HoneyPerInterval()
+	if s.Honey >= capacity {
+		t := s.Last
+		return &t
+	}
+	if per <= 0 {
+		return nil
+	}
+	need := (capacity - s.Honey + per - 1) / per
+	t := s.Last.Add(time.Duration(need*IntervalSeconds()) * time.Second)
+	return &t
+}
+
 // NextAt 下一次產蜜的時間（存量滿了或沒有蜂箱時為 nil）。
 func (s State) NextAt() *time.Time {
 	if !s.Placed() || s.Honey >= Capacity() {

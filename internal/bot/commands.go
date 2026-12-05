@@ -58,6 +58,8 @@ type Commands struct {
 	AutoCheckin bool
 	// Now 面板判斷「今天已簽到」用的時間（Python datetime.now(UTC)）；nil 為系統時間
 	Now func() time.Time
+	// Scenes 固定場景圖改用介紹網站的網址（2026-12-04，PANEL_IMAGE_BASE_URL）；nil 時照舊上傳
+	Scenes *SceneLinks
 
 	onPanel func(*Panel)  // 測試用：取得剛開啟的面板
 	images  chan struct{} // 同時產生圖片的上限（CPU 核心數）

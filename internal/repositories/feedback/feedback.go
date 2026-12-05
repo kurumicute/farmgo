@@ -16,13 +16,24 @@ import (
 const touchSQL = "WITH old AS (SELECT last_seen_at FROM farm_feedback WHERE farm_id = $1) " +
 	"INSERT INTO farm_feedback (farm_id, last_seen_at, records) VALUES ($1, $2, '{}') " +
 	"ON CONFLICT (farm_id) DO UPDATE SET last_seen_at = EXCLUDED.last_seen_at " +
-	"RETURNING (SELECT last_seen_at FROM old)"
+	"RETURNING (SELECT last_seen_at FROM old), records"
 
-// TouchSeen 記錄這次打開面板的時間，回傳上一次的時間（第一次為 nil）。
-func TouchSeen(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (*time.Time, error) {
+// TouchSeen 記錄這次打開面板的時間，回傳上一次的時間（第一次為 nil）與 records（回歸禮包的狀態存在這裡，2026-12-04；
+// 同一條 SQL 讀回，打開面板不多查詢）。這一列在交易結束前保持鎖定，同一座農場同時打開兩個面板會依序執行。
+func TouchSeen(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (*time.Time, map[string]int, error) {
 	var prev *time.Time
-	err := t.QueryRow(ctx, touchSQL, farmID, now).Scan(&prev)
-	return prev, err
+	var records map[string]int
+	err := t.QueryRow(ctx, touchSQL, farmID, now).Scan(&prev, &records)
+	if records == nil {
+		records = map[string]int{}
+	}
+	return prev, records, err
+}
+
+// SetRecords 整份寫回 records（呼叫端必須已在同一筆交易用 TouchSeen 或 FOR UPDATE 鎖定這一列）。
+func SetRecords(ctx context.Context, t *db.Tx, farmID int64, records map[string]int) error {
+	_, err := db.UpdateWhere(ctx, t, models.TableFarmFeedback, []db.Col{db.C("records", records)}, "farm_id", farmID)
+	return err
 }
 
 // BumpRecord value 超過目前紀錄時更新並回傳舊紀錄（第一次記錄回傳 nil）；沒有破紀錄回傳 nil。

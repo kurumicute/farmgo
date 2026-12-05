@@ -1448,7 +1448,7 @@ func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *mo
 	done, total, stopped := 0, 0, ""
 	var details []HarvestDetail
 	for _, p := range targets {
-		_, qty, _, err := x.harvestLocked(ctx, t, farm, &p.FarmPlot, p.Crop, &details)
+		_, qty, _, err := x.harvestLocked(ctx, t, farm, &p.FarmPlot, p.Crop, &details, false)
 		if gameerr.Is(err, gameerr.WarehouseFull) {
 			stopped = txf(ctx, "倉庫已滿，還有 %d 格沒收。", len(targets)-done)
 			break

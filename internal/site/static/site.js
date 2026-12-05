@@ -252,6 +252,7 @@
     [["fishing"], (g) => renderFishing(g.fishing)],
     [["pond"], (g) => renderPond(g.pond)],
     [["town"], (g) => renderTown(g.town)],
+    [["engage"], (g) => renderEngage(g.engage)],
     [["cards"], (g) => renderCards(g.cards)],
   ];
 
@@ -523,6 +524,48 @@
     fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, num.format(l.min_build)]));
     const m = t.market, w = t.windmill, g = t.growth;
     setText("g-town-rates", `建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）。`);
+  }
+
+  // 上線動機五項（Go 版新增，2026-12-04）：新鮮收成、回歸禮包、參觀按讚、週末釣魚大賽、提醒私訊（管理網站可調整）
+  function renderEngage(e) {
+    const f = e.fresh, c = e.comeback, v = e.visit, cup = e.fishcup, r = e.reminder;
+    setText("g-fresh-window", f.window_minutes);
+    setText("g-fresh-pct", `${f.upgrade_pct}%`);
+    setText("g-fresh-min", f.min_grow_minutes);
+    setText("g-cb-level", `Lv.${c.min_level}`);
+    setText("g-cb-days", c.min_farm_days);
+    setText("g-cb-checkins", c.min_checkins);
+    setText("g-cb-cooldown", c.cooldown_days);
+    setText("g-cb-track", c.track_days);
+    setText("g-cb-track-gold", num.format(c.track_gold));
+    setText("g-cb-window", c.track_window_days);
+    if (!c.refund_withered) setText("g-cb-refund", "離開期間乾枯的作物不會自動清掉，回來後到「🌱 農田」按「🥀 清除乾枯」。");
+    fillRows("g-cb-tiers", c.tiers.map((t) => {
+      const extra = [];
+      if (t.fragments) extra.push(`藏寶圖碎片 ×${t.fragments}`);
+      if (t.boost_hours) extra.push(`灑水器＋雨衣稻草人 ${t.boost_hours} 小時`);
+      if (t.treat_hours) extra.push(`寵物零食 ${t.treat_hours} 小時`);
+      if (t.sachet_hours) extra.push(`幸運香包 ${t.sachet_hours} 小時`);
+      if (t.badge) extra.push("第一次送名牌「🕊️ 歸來者」");
+      const gold = t.gold_per_level ? `${num.format(t.gold)}＋農場等級 × ${num.format(t.gold_per_level)}` : num.format(t.gold);
+      return [`${t.days} 天以上`, gold, t.items.map((i) => `${i.name} ×${i.qty}`).join("、") || "—", extra.join("、") || "—"];
+    }));
+    setText("g-visit-likes", v.likes_per_day);
+    setText("g-visit-gold", num.format(v.like_gold));
+    setText("g-visit-level", `Lv.${v.min_level}`);
+    setText("g-visit-days", v.min_days);
+    setText("g-visit-king", v.king_min_likers);
+    setText("g-cup-min", cup.min_participants);
+    setText("g-cup-prizes", cup.prizes.map((x) => num.format(x)).join("／"));
+    setText("g-cup-gold", num.format(cup.participation_gold));
+    setText("g-cup-frag", cup.fragments);
+    setList("g-rm-kinds", r.kinds);
+    setText("g-rm-ready", r.ready_delay_minutes);
+    setText("g-rm-wither", r.wither_notice_hours);
+    setText("g-rm-online", r.online_minutes);
+    setText("g-rm-gap", r.min_gap_minutes);
+    setText("g-rm-daily", r.daily_max);
+    setText("g-rm-pause", r.pause_hours);
   }
 
   // 魚塘（Go 版新增，2026-11-25）：各級價格與倍率、成長、天氣、繁殖與魚飼料（管理網站可調整）

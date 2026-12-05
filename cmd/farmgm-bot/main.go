@@ -66,6 +66,10 @@ func run(ctx context.Context, envFile string) error {
 
 	svc := services.NewAdminService(d, services.Options{})
 	cmds := bot.NewCommands(svc, bot.NewRunner(workers), ui.NewRegistry())
+	if settings.PanelImageBaseURL != "" { // 選用：固定場景圖改用介紹網站的網址（確認網站正常後才使用，否則照舊上傳）
+		cmds.Scenes = bot.NewSceneLinks(settings.PanelImageBaseURL)
+		go cmds.Scenes.Run(ctx)
+	}
 	b, err := discordio.New(settings, cmds, svc)
 	if err != nil {
 		return err

@@ -97,6 +97,8 @@ const (
 	EvFairReward EventType = "fair_reward" // 名次獎金，或流會時退回報名費
 	// 群組小鎮（Go 版新增，Migration 0050）
 	EvTownDonate EventType = "town_donate" // 捐給小鎮建築（升級募集或維護基金）
+	// 參觀農場＋按讚（Go 版新增，Migration 0052）
+	EvVisitLike EventType = "visit_like" // 按讚的人得到的金幣
 )
 
 // EventTypeOrder 事件類型的定義順序（Python EventType 列舉順序）。
@@ -108,6 +110,7 @@ var EventTypeOrder = []EventType{
 	EvReleaseAnimal, EvBossDonate, EvBossReward, EvRenameFarm, EvCheckinReward, EvAchievementReward, EvRuinsDonate,
 	EvRuinsGuardian, EvRumorTreasure, EvSeedLab, EvSeedShare, EvAidGift, EvAidWater,
 	EvReputationDonate, EvAuctionBid, EvAuctionRefund, EvAuctionWin, EvFairEntry, EvFairReward, EvTownDonate,
+	EvVisitLike,
 }
 
 var EventTypeLabels = map[EventType]string{
@@ -164,6 +167,7 @@ var EventTypeLabels = map[EventType]string{
 	EvFairEntry:         "品評會報名",
 	EvFairReward:        "品評會獎金",
 	EvTownDonate:        "捐給小鎮",
+	EvVisitLike:         "參觀按讚",
 	EvAidWater:          "幫忙拔草",
 }
 

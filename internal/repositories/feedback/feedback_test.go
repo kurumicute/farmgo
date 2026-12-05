@@ -12,11 +12,11 @@ func TestTouchAndRecords(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	inTx(t, d, func(tx *db.Tx) error {
 		_, fid := mkFarm(t, tx, "甲", nil)
-		prev, err := TouchSeen(ctx, tx, fid, now)
+		prev, _, err := TouchSeen(ctx, tx, fid, now)
 		if err != nil || prev != nil {
 			t.Fatal(prev, err)
 		}
-		prev, _ = TouchSeen(ctx, tx, fid, now.Add(time.Hour))
+		prev, _, _ = TouchSeen(ctx, tx, fid, now.Add(time.Hour))
 		if prev == nil || !prev.Equal(now) {
 			t.Fatal(prev)
 		}

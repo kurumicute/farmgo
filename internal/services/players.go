@@ -12,6 +12,7 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/expansion"
+	"farmgm/internal/game/freshness"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
@@ -498,6 +499,10 @@ func (s *GameService) status(ctx context.Context, t *db.Tx, farm *models.Farm, p
 		}
 		if p.Crop != nil {
 			info.CropCode, info.CropName = &p.Crop.Code, &p.Crop.Name
+			// 新鮮收成（2026-12-04）：成熟後新鮮期還剩幾秒（不新鮮為 0），農田頁最下方顯示
+			if info.State == rules.PlotReady && p.ReadyAt != nil {
+				info.FreshLeft = int(freshness.Current().Left(p.Crop.GrowSeconds, *p.ReadyAt, now).Seconds())
+			}
 		}
 		infos[i] = info
 	}

@@ -83,8 +83,9 @@ var townMemo = map[string][]byte{}
 
 const townMemoMax = 256
 
-// townColors 小鎮圖的色數（細節比菇房多，用 PanelColors 會有明顯的色塊）。
-const townColors = 192
+// townColors 小鎮圖的色數。原本 192 色（約 220 KB，因為 64 色時有明顯色塊）；2026-12-04 改成 48 色（約 113 KB）：
+// 實際比對畫面只有角落的光暈多一點色階，檔案小一半，上傳快很多。
+const townColors = 48
 
 // TownPNG 群組小鎮圖片（medal：上週繁榮榜名次，1～3 時插旗）。相同畫面只產生一次。
 func TownPNG(plots []TownPlot, medal int) ([]byte, error) {

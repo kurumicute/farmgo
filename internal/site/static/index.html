@@ -204,6 +204,36 @@
           <a class="card-more" href="#town">看手冊說明 →</a>
         </article>
         <article class="card">
+          <span class="card-icon" aria-hidden="true">🏡</span>
+          <h3>參觀農場與按讚</h3>
+          <p>逛逛同伺服器玩家的完整農場（擺設、主題、寵物都看得到），按 👍 讚、🌸 好漂亮、🤩 好強幫他加人氣；每週人氣第 1 名拿到「💖 人氣王」名牌。</p>
+          <a class="card-more" href="#visit">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🏅</span>
+          <h3>週末釣魚大賽</h3>
+          <p>每週六、日，每個伺服器比同一種指定魚，手動釣到最重的一條就是你的成績；週一結算，前三名拿獎金與「🎣 釣魚冠軍」名牌，有參加就有參加獎。</p>
+          <a class="card-more" href="#fish-cup">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🔔</span>
+          <h3>提醒私訊</h3>
+          <p>作物熟了、快乾枯、探險隊回來時，Bot 私訊提醒你。自己開啟、自己選項目，可以設安靜時段，私訊裡一按就暫停。</p>
+          <a class="card-more" href="#reminder">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🕊️</span>
+          <h3>回歸禮包</h3>
+          <p>好一陣子沒上線？回來打開農場就送回歸禮包，之後每天再領一格「回歸 7 日禮」；離開期間乾枯的作物也會退回種子。</p>
+          <a class="card-more" href="#comeback">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">✨</span>
+          <h3>新鮮收成</h3>
+          <p>作物剛成熟的一段時間內親手收成，有機會讓品質提升一級。準時上線收菜，就有更好的作物可以賣。</p>
+          <a class="card-more" href="#fresh">看手冊說明 →</a>
+        </article>
+        <article class="card">
           <span class="card-icon" aria-hidden="true">🏅</span>
           <h3>簽到、成就與圖鑑</h3>
           <p>每天打開農場自動簽到，連續 <span id="c-checkin-days">7</span> 天一輪；完成 <span id="c-achievements">43</span> 個成就領取道具與稱號，收集<span id="c-codex">作物、動物產品、加工品、山洞素材、魚類、菇類與特殊種子</span>圖鑑。</p>
@@ -272,6 +302,10 @@
                   <tr><td>看圖鑑</td><td>「🏅 成就圖鑑」→「📖 圖鑑」→ 選分類</td></tr>
                   <tr><td>看排行與獎勵</td><td>「🏆 排行榜」→ 切換範圍與期間；「🎁 排名獎勵」看發獎規則</td></tr>
                   <tr><td>任務與競賽</td><td>「📜 任務競賽」→ 看進度、領獎；「📚 已結算的競賽」看結果</td></tr>
+                  <tr><td>參觀別人的農場、按讚</td><td>「🏡 參觀農場」→ 從選單選一座農場或「🎲 隨機參觀」→ 按 👍／🌸／🤩；偷菜頁、送禮互助頁也有「🏡 參觀」按鈕</td></tr>
+                  <tr><td>參加週末釣魚大賽</td><td>週六、日在伺服器裡打開 <code>/farm</code>，照常「🎣 釣魚」，釣到指定魚自動記成績；「🎣 釣魚」→「🏅 釣魚大賽」看排名</td></tr>
+                  <tr><td>開啟提醒私訊</td><td>「🔔 提醒設定」→「🔔 開啟提醒」→ 用選單勾選要提醒的項目、選安靜時段</td></tr>
+                  <tr><td>不想讓別人參觀</td><td>「🏡 參觀農場」→「關閉參觀」（隨時可以再開放）</td></tr>
                   <tr><td>一起蓋群組小鎮</td><td>「🏘️ 群組小鎮」→ 選建築 →「🔨 捐款升級」或「🔧 捐維護基金」→ 輸入金額 → 確認</td></tr>
                   <tr><td>把農場搬到這個伺服器</td><td>「👥 群組」→「🔁 把農場轉移到這個伺服器」→ 再按一次確認</td></tr>
                   <tr><td>更改農場名稱</td><td>「❓ 說明」→「✏️ 更改農場名稱」→ 輸入新名稱送出（<b id="g-rename-quick">第 1 次免費，之後 1,000 金幣起每次加倍</b>）</td></tr>
@@ -1130,6 +1164,74 @@
               </table>
             </div>
             <p class="note" id="g-town-rates">建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%。維護費約是加成多賺的錢的 60%（市集）、40%（風車）。</p>
+          </div>
+        </details>
+        <details class="guide" data-part="engage" id="fresh">
+          <summary>✨ 新鮮收成</summary>
+          <div class="guide-body">
+            <ul>
+              <li>作物成熟後 <b id="g-fresh-window">60</b> 分鐘內<b>親手</b>收成（「🧺 全部收成」或單格收成都算），有 <b id="g-fresh-pct">20%</b> 機率品質提升一級（和刺蝟的效果分開計算）。</li>
+              <li>生長時間至少 <span id="g-fresh-min">30</span> 分鐘的作物才有新鮮加成；自動收割機收成、偷來的作物不算。</li>
+              <li>總覽和農田頁最下面會列出還在新鮮期的土地與剩餘時間，準時上線收菜最划算。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" data-part="engage" id="comeback">
+          <summary>🕊️ 回歸禮包與回歸 7 日禮</summary>
+          <div class="guide-body">
+            <ul>
+              <li>離開一段時間後回來打開 <code>/farm</code>，符合條件就自動送回歸禮包：農場 <b id="g-cb-level">Lv.5</b> 以上、建立滿 <span id="g-cb-days">21</span> 天、累計簽到至少 <span id="g-cb-checkins">10</span> 天；兩次禮包至少間隔 <span id="g-cb-cooldown">45</span> 天。</li>
+              <li>離開越久禮包越大，金幣還會依農場等級加碼（見下表）。限時效果從領到時開始計算。</li>
+              <li><b>回歸 7 日禮</b>：回來的隔天起，每天（台灣日期）第一次打開面板自動領下一格，共 <span id="g-cb-track">7</span> 格（金幣合計 <span id="g-cb-track-gold">6,000</span>，還有化肥、加速沙漏、藏寶圖碎片與稀有種子）。中間斷掉不會重來，但要在回來後 <span id="g-cb-window">14</span> 天內領完。</li>
+              <li id="g-cb-refund">離開期間乾枯的作物會自動清掉並退回種子，回來就能直接重新種。</li>
+            </ul>
+            <div class="table-scroll">
+              <table class="guide-table">
+                <thead><tr><th>離開天數</th><th>金幣</th><th>道具</th><th>其他</th></tr></thead>
+                <tbody id="g-cb-tiers">
+                  <tr><td>7 天以上</td><td>3,000＋農場等級 × 100</td><td>人工養殖蚯蚓 ×3、化肥 ×10、加速沙漏 ×3</td><td>藏寶圖碎片 ×1、灑水器＋雨衣稻草人 72 小時</td></tr>
+                  <tr><td>14 天以上</td><td>6,000＋農場等級 × 200</td><td>人工養殖蚯蚓 ×5、化肥 ×20、加速沙漏 ×5</td><td>藏寶圖碎片 ×2、灑水器＋雨衣稻草人 120 小時、寵物零食 24 小時</td></tr>
+                  <tr><td>30 天以上</td><td>10,000＋農場等級 × 300</td><td>人工養殖蚯蚓 ×8、化肥 ×30、加速沙漏 ×8</td><td>藏寶圖碎片 ×3、灑水器＋雨衣稻草人 168 小時、寵物零食 48 小時、幸運香包 12 小時、第一次送名牌「🕊️ 歸來者」</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </details>
+        <details class="guide" data-part="engage" id="visit">
+          <summary>🏡 參觀農場、按讚與人氣</summary>
+          <div class="guide-body">
+            <ul>
+              <li>入口在總覽「🧭 更多功能」的「🏡 參觀農場」。清單列出同一個伺服器的玩家，可以翻頁、「🔍 搜尋名字」或「🎲 隨機參觀」（只挑最近 7 天有上線的人）；偷菜頁和送禮互助頁也能直接按「🏡 參觀」。</li>
+              <li>參觀時看到的是對方完整的農場圖（庭院擺設、主題、寵物造型）。只能看，不能動對方的東西。</li>
+              <li>按 👍 讚、🌸 好漂亮、🤩 好強都算 1 個人氣。每天最多按 <b id="g-visit-likes">5</b> 次、同一座農場每天一次，每按一次你得到 <b id="g-visit-gold">10</b> 金幣（不算進「淨賺金幣」排行）；被讚的人只加人氣、不給金幣。</li>
+              <li>農場 <span id="g-visit-level">Lv.5</span> 以上、建立滿 <span id="g-visit-days">3</span> 天才能按讚。</li>
+              <li>離開一陣子再回來，總覽會告訴你這段時間收到幾個讚。</li>
+              <li><b>人氣王</b>：每週一頒發上週各伺服器收到最多讚的農場「💖 人氣王」名牌（至少要有 <span id="g-visit-king">3</span> 人按讚）。人氣累積到 10／100／500 還有成就（「小有名氣」「人氣農場」「網紅農場」）。</li>
+              <li>不想被參觀：在參觀頁按「關閉參觀」，別人就看不到你的農場，也不會出現在清單裡。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" data-part="engage" id="fish-cup">
+          <summary>🏅 週末釣魚大賽</summary>
+          <div class="guide-body">
+            <ul>
+              <li>每週六 00:00 到週日 24:00（台灣時間），每個伺服器自動舉辦。每週指定一種魚（不需要特殊魚餌、整個週末都釣得到），週五的農場日報會先預告。</li>
+              <li>在伺服器裡打開 <code>/farm</code> 照常「🎣 釣魚」，<b>手動</b>釣到指定魚就自動記成績，只算你最重的一條（一樣重時先釣到的排前面）。私訊裡釣的、自動釣魚機釣的不算。</li>
+              <li>釣魚中心會顯示前三名和你目前的名次；「🏅 釣魚大賽」看完整排名。週一的日報會公布前三名。</li>
+              <li>週一自動結算：參加人數至少 <span id="g-cup-min">3</span> 人時，前三名獎金 <b id="g-cup-prizes">5,000／3,000／1,000</b> 金幣，冠軍再得「🎣 釣魚冠軍」名牌；每位參加者都有參加獎 <span id="g-cup-gold">100</span> 金幣＋藏寶圖碎片 ×<span id="g-cup-frag">1</span>。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" data-part="engage" id="reminder">
+          <summary>🔔 提醒私訊</summary>
+          <div class="guide-body">
+            <ul>
+              <li>入口在總覽「🧭 更多功能」的「🔔 提醒設定」，按「🔔 開啟提醒」後 Bot 會在事情發生時私訊你。預設不開啟，要自己打開。</li>
+              <li>可以提醒的項目：<span id="g-rm-kinds">🌾 作物成熟、🥀 作物快乾枯、⛰️ 探險隊回來、🧪 研究完成、🍄 菇床長好、🍯 蜂蜜滿了、🎣 釣魚大賽開始</span>（第一次開啟時預設勾選前三項）。</li>
+              <li>作物最早熟的那格熟了 <span id="g-rm-ready">30</span> 分鐘還沒收才提醒；快乾枯在乾枯前 <span id="g-rm-wither">2</span> 小時提醒。同一件事只提醒一次。</li>
+              <li>不會吵你：最近 <span id="g-rm-online">10</span> 分鐘有打開面板就不提醒；兩則私訊至少間隔 <span id="g-rm-gap">60</span> 分鐘（快乾枯除外），每天最多 <span id="g-rm-daily">8</span> 則。預設安靜時段是台灣時間 00:00～08:00，可以改時段或不設。</li>
+              <li>私訊裡有「暫停 <span id="g-rm-pause">24</span> 小時」按鈕；如果你關閉了伺服器成員的私訊，Bot 會自動停止提醒，打開私訊後再到提醒設定重新開啟即可。</li>
+            </ul>
           </div>
         </details>
         <details class="guide" data-part="farm" id="guide-groups">

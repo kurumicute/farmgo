@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"farmgm/internal/bot/ui"
+	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/seasons"
@@ -173,7 +174,8 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 			"🎲 這次魚餌的出現機率：%s\n✅ 基礎成功率 **%d%%**（稀有度只影響拉扯難度）\n"+
 			"📊 你的紀錄：釣魚 %d 次｜成功 %d（%s）｜🟡 傳說 %d\n%s\n🌊 目前狀態：**%s**",
 		seasons.NowTextLang(p.lang, time.Now()), Line, gearText(o.Rod), gearText(o.Line), bait, o.Basket, o.BasketCapacity, autoFishLine(o.AutoFish),
-		strings.Join(chances, p.s("　")), o.BaseSuccessPct, st.Sessions, st.Landed, rate, st.Legendary, Line, status)}
+		// 週末釣魚大賽（2026-12-04）：放在分隔線上方，目前狀態仍是最後一行
+		strings.Join(chances, p.s("　")), o.BaseSuccessPct, st.Sessions, st.Landed, rate, st.Legendary, p.cupLine(o.Cup)+Line, status)}
 	// 目前狀態（下一步要做什麼）放在最後一行，緊貼按鈕；拉扯規則在搏鬥畫面第 1 回合顯示
 	if o.Active {
 		p.button(p.s("繼續釣魚"), func(ctx context.Context, it ui.Interaction) error {
@@ -194,6 +196,9 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 	p.nav(p.s("魚塘"), "pond", btn{emoji: "🐟", row: 0}) // 2026-11-24
 	p.nav(p.s("釣具商店"), "fish_shop", btn{emoji: "🛒", row: 1})
 	p.nav(p.s("釣魚排行榜"), "fish_rank", btn{emoji: "🏆", row: 1})
+	if o.Cup != nil {
+		p.nav(p.s("釣魚大賽"), "fish_cup", btn{emoji: "🏅", row: 1})
+	}
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 1})
 	// 自動釣魚機加速（2026-11-15）：有機器而且還沒滿級時顯示，按兩次確認
 	if a := o.AutoFish; a.Owned && a.NextSpeedMinutes > 0 {
@@ -432,6 +437,9 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 			Line, p.s(fish.Name), fish.RarityEmoji, p.s(fish.RarityName), fish.WeightText, money(fish.Price), record, Line, celebrate[fish.Rarity])}
 		if v.Fragment != "" { // 藏寶圖碎片（2026-11-20）
 			e.Description += "\n" + v.Fragment
+		}
+		if v.CupNote != "" { // 週末釣魚大賽（2026-12-04）
+			e.Description += "\n" + v.CupNote
 		}
 		id := fish.ID
 		p.fishSelected = &id
@@ -972,5 +980,74 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 	p.shopTabs(3, shopTabFish)
 	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 4})
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 4})
+	return e, nil
+}
+
+// ======================================================================
+// 週末釣魚大賽（Go 版新增，2026-12-04）
+// ======================================================================
+
+// cupLine 釣魚中心的大賽狀態（"" = 關閉；不是空字串時結尾有換行）。
+func (p *Panel) cupLine(c *services.CupStatus) string {
+	if c == nil {
+		return ""
+	}
+	fish := c.Fish.Emoji + " " + p.s(c.Fish.Name)
+	if !c.Running {
+		return p.f("🏅 週末釣魚大賽：%s 開始，指定魚種 %s\n", ts(&c.StartsAt), fish)
+	}
+	line := p.f("🏅 **釣魚大賽進行中**（%s 結束）：指定魚種 %s", ts(&c.EndsAt), fish)
+	switch {
+	case !c.HasGroup:
+		line += p.s("｜在伺服器裡釣才算成績")
+	case c.Mine != nil:
+		line += p.f("｜我的最佳 **%s**，第 **%d** / %d 名", fishing.WeightText(c.Mine.WeightG), c.Mine.Rank, c.Participants)
+		if len(c.Top) > 0 && c.Top[0].FarmID != c.Mine.FarmID {
+			line += p.f("（冠軍 %s）", fishing.WeightText(c.Top[0].WeightG))
+		}
+	case len(c.Top) > 0:
+		line += p.f("｜目前冠軍 %s，你還沒釣到", fishing.WeightText(c.Top[0].WeightG))
+	default:
+		line += p.s("｜還沒有人釣到，搶頭香！")
+	}
+	return line + "\n"
+}
+
+func (p *Panel) loadFishCup(ctx context.Context) (any, error) {
+	return p.svc().FishingCupBoard(ctx, p.playerID, p.cupPage+1)
+}
+
+func (p *Panel) buildFishCup(_ context.Context, data any) (*ui.Embed, error) {
+	b := data.(services.CupBoard)
+	p.cupPage = b.Page - 1
+	cfg := fishcup.Current()
+	fish := b.Fish.Emoji + " " + p.s(b.Fish.Name)
+	head := p.f("指定魚種：%s（%s～%s）\n只算在這個伺服器「手動」釣到的指定魚，比最重的一條；同重量先釣到的贏。",
+		fish, ts(&b.StartsAt, "f"), ts(&b.EndsAt, "f"))
+	if !b.Running {
+		head = p.f("上一場結果（%s）\n下一場：%s 開始", fish, ts(ptr(fishcup.NextStart(time.Now()))))
+	}
+	prizes := p.f("🥇 %s 金　🥈 %s 金　🥉 %s 金（至少 %d 人參加才頒發）\n🎁 參加獎：%s 金＋藏寶圖碎片 ×%d；冠軍第一次得到名牌「🎣 釣魚冠軍」",
+		money(cfg.Prizes[0]), money(cfg.Prizes[1]), money(cfg.Prizes[2]), cfg.MinParticipants, money(cfg.ParticipationGold), cfg.Fragments)
+	var rows []string
+	for _, r := range b.Rows {
+		rows = append(rows, p.f("%s **%s**　%s", medalOr(r.Rank, fmt.Sprintf("`%2d`", r.Rank)), escapeMD(r.Name), fishing.WeightText(r.WeightG)))
+	}
+	body := p.s("還沒有人釣到指定魚。")
+	switch {
+	case !b.HasGroup:
+		body = p.s("要在伺服器裡打開面板才看得到這個伺服器的排名。")
+	case len(rows) > 0:
+		body = strings.Join(rows, "\n")
+	}
+	mine := ""
+	if b.Mine != nil {
+		mine = p.f("\n%s\n🎣 我的成績：第 **%d** 名，%s", Line, b.Mine.Rank, fishing.WeightText(b.Mine.WeightG))
+	}
+	e := &ui.Embed{Title: p.s("🏅 週末釣魚大賽"), Color: Sea, Description: runes(
+		head+"\n"+prizes+"\n"+Line+"\n"+p.f("**排名**（%d 人參加）\n", b.Participants)+body+mine, 4000)}
+	p.pageButtons("", &p.cupPage, b.Pages, 0, "fish_cup")
+	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 1})
+	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 1})
 	return e, nil
 }

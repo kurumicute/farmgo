@@ -27,6 +27,25 @@ func TestParseDotEnvAndDefaults(t *testing.T) {
 	}
 }
 
+func TestPanelImageBaseURL(t *testing.T) {
+	load := func(v string) (Settings, error) {
+		env := map[string]string{"DATABASE_URL": "postgresql://x", "PANEL_IMAGE_BASE_URL": v}
+		return FromLookup(func(k string) string { return env[k] })
+	}
+	for in, want := range map[string]string{"": "", "https://farm.example.com/": "https://farm.example.com",
+		"https://farm.example.com": "https://farm.example.com", "https://a.example.com:8443/farm": "https://a.example.com:8443/farm"} {
+		if s, err := load(in); err != nil || s.PanelImageBaseURL != want {
+			t.Fatal(in, s.PanelImageBaseURL, err)
+		}
+	}
+	for _, bad := range []string{"http://farm.example.com", "farm.example.com", "https://", "https://u:p@farm.example.com",
+		"https://farm.example.com/?a=1", "https://farm.example.com/#x", "javascript:alert(1)"} {
+		if _, err := load(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}
+
 func TestMusicSettings(t *testing.T) {
 	env := map[string]string{"DATABASE_URL": "postgresql://x", "MUSIC_BOT_TOKEN": "secret-token", "MUSIC_PREFIX": "？？",
 		"MUSIC_ENABLED": "false", "MUSIC_APPLICATION_ID": "42"}

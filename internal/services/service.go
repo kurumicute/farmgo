@@ -79,6 +79,8 @@ type GameService struct {
 	TreasureRng func() float64
 	// 魚塘的繁殖（Go 版新增，2026-11-24）；測試可直接指定
 	PondRng func() float64
+	// 新鮮收成的品質提升擲骰（Go 版新增，2026-12-04）；測試可直接指定
+	FreshRng func() float64
 
 	contextGroupID *int64
 }
@@ -100,6 +102,7 @@ func NewGameService(d *db.DB, opt Options) *GameService {
 		AutoFishRng: rand.Float64,
 		TreasureRng: rand.Float64,
 		PondRng:     rand.Float64,
+		FreshRng:    rand.Float64,
 	}
 	if s.clock == nil {
 		s.clock = clock.System{}

@@ -12,6 +12,7 @@ import (
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
+	"farmgm/internal/game/freshness"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/weather"
 	"farmgm/internal/repositories/featuresettings"
@@ -38,6 +39,7 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 	d := repotest.Setup(t)
 	exploration.ResetRareCrops()
 	weather.Fixed = weather.Cloudy // 每日天氣固定為沒有效果的陰天，結果不隨測試日期改變（天氣的測試會自己指定）
+	freshness.TestOff = true       // 新鮮收成（2026-12-04）：既有收成測試的品質不隨機改變（新鮮收成的測試自己關掉）
 	featurecfg.Apply(nil)
 	featuresettings.Invalidate()
 	oldTTL := db.CatalogTTL

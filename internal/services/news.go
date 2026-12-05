@@ -43,8 +43,9 @@ var (
 	makeRumor = newsrules.MakeRumor
 )
 
-// ClearNewsCache 測試重設資料庫後呼叫。
+// ClearNewsCache 測試重設資料庫後呼叫（也清掉釣魚大賽前三名的快取）。
 func ClearNewsCache() {
+	clearCupTop()
 	newsCacheMu.Lock()
 	defer newsCacheMu.Unlock()
 	clear(newsCache)
@@ -153,6 +154,11 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		if data.Town, err = townNews(ctx, t, groupID, start, end); err != nil { // 群組小鎮（2026-11-29）
 			return err
 		}
+		cup, err := cupNews(ctx, t, groupID, start) // 週末釣魚大賽：週五看到預告、週一看到前三名（2026-12-04）
+		if err != nil {
+			return err
+		}
+		data.Town = append(cup, data.Town...)
 		if data.ItemNames, err = catalog.ItemNames(ctx, t); err != nil {
 			return err
 		}

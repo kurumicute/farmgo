@@ -309,6 +309,7 @@ type FishingView struct {
 	PullsLeft      int    // 還要拉幾下
 	Stale          bool   // 畫面已經更新過（重複點擊），這次操作沒有執行
 	Fragment       string // 這次釣到魚時撿到的藏寶圖碎片（"" = 沒有，2026-11-20）
+	CupNote        string // 這次釣到的魚算進週末釣魚大賽的成績行（"" = 不算，2026-12-04）
 
 	// 人機確認
 	Note        string
@@ -345,6 +346,7 @@ type FishingOverview struct {
 	SettingsVersion int
 	BaseSuccessPct  int
 	Chances         map[string]float64
+	Cup             *CupStatus // 週末釣魚大賽（2026-12-04）；關閉時 nil
 }
 
 type FishingShop struct {
@@ -630,7 +632,10 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		if ov.Basket, err = fishrepo.BasketCount(ctx, t, farm.ID); err != nil {
 			return FishingOverview{}, err
 		}
-		ov.Stats, err = fishrepo.PlayerSessionStats(ctx, t, farm.ID)
+		if ov.Stats, err = fishrepo.PlayerSessionStats(ctx, t, farm.ID); err != nil {
+			return FishingOverview{}, err
+		}
+		ov.Cup, err = f.cupStatus(ctx, t, farm, now)
 		return ov, err
 	})
 }
@@ -1207,7 +1212,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 		if err != nil {
 			return FishingView{}, err
 		}
-		stale, fragment := false, ""
+		stale, fragment, cup := false, "", ""
 		if row != nil {
 			active, err := expire(ctx, t, row, now)
 			if err != nil {
@@ -1223,20 +1228,20 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 				}
 				if state.Turn != turn {
 					stale = true // 畫面已經更新過（重複點擊），不重複執行
-				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now); err != nil {
+				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup); err != nil {
 					return FishingView{}, err
 				}
 			}
 		}
 		v, err := f.target(ctx, t, farm, row, now)
-		v.Stale, v.Fragment = stale, fragment
+		v.Stale, v.Fragment, v.CupNote = stale, fragment, cup
 		return v, err
 	})
 }
 
-// applyAction 回傳釣到魚時撿到的藏寶圖碎片文字（"" = 沒有）。
+// applyAction 回傳釣到魚時撿到的藏寶圖碎片文字（"" = 沒有）；cup 填入釣魚大賽的成績行。
 func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession,
-	state fishing.State, action string, now time.Time) (string, error) {
+	state fishing.State, action string, now time.Time, cup *string) (string, error) {
 	settings, err := decodeSettings(row.Settings)
 	if err != nil {
 		return "", err
@@ -1284,9 +1289,14 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		return "", err
 	}
 	if res == "landed" { // session_id 唯一：同一次釣魚不會發兩隻魚
-		if err := db.Insert(ctx, t, "farm_fish", db.C("farm_id", farm.ID), db.C("session_id", row.ID),
+		sql, args := db.InsertSQL("farm_fish", []db.Col{db.C("farm_id", farm.ID), db.C("session_id", row.ID),
 			db.C("fish_code", row.FishCode), db.C("rarity", row.Rarity), db.C("weight_g", row.WeightG),
-			db.C("price", row.Price), db.C("caught_at", now)); err != nil {
+			db.C("price", row.Price), db.C("caught_at", now)}, "id")
+		var fishID int64
+		if err := t.QueryRow(ctx, sql, args...).Scan(&fishID); err != nil {
+			return "", err
+		}
+		if *cup, err = f.cupCatch(ctx, t, farm, row, fishID, now); err != nil { // 週末釣魚大賽（2026-12-04）
 			return "", err
 		}
 		return f.grantFragment(ctx, t, farm, treasure.SourceFish) // 藏寶圖碎片（2026-11-20；自動釣魚機不掉）

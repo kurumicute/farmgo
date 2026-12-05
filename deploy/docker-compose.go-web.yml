@@ -9,7 +9,7 @@
 #
 # 注意：
 # - 資料庫必須已是 Go 版對應的 Migration 版本（db.AlembicHead），否則 farmgm-web 會拒絕啟動（只檢查，不會升級）。
-#   有新 Migration 時一樣先備份，再用 Python 映像執行 alembic upgrade head。
+#   有新 Migration 時一樣先備份，再用 docker-compose.migrate.yml 的 migrate 服務升級（2026-12-04 起不必複製到 Python 專案）。
 # - 背景結算仍由 .env 的 BACKGROUND_TASKS_RUNNER 決定（預設 web：由 Go 版網站執行，Python Bot 不執行）。
 # - 設定與機密沿用 .env（env_file），映像內沒有任何機密；Port 仍只綁定本機。
 services:

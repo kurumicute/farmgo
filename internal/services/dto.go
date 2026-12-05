@@ -45,6 +45,7 @@ type PlotInfo struct {
 	Fertilized        bool
 	Quality           *string
 	Mutation          *string
+	FreshLeft         int // 新鮮收成（2026-12-04）：成熟後新鮮期還剩幾秒；不新鮮或還沒成熟為 0
 }
 
 type InventoryEntry struct {
@@ -110,6 +111,8 @@ type HarvestDetail struct {
 	Lost     int
 	Value    int // 依目前售價估計的價值；自動販售時為實際收入
 	Sold     bool
+	Fresh    bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
+	FreshUp  bool // 新鮮收成讓這格品質提升一級
 }
 
 // ActionResult 一次成功的遊戲操作結果。ItemCode 為 "" 表示 None。

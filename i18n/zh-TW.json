@@ -396,7 +396,9 @@
     "harvest.value_kept": "\n📦 約值 {n} 金（到「販售」賣出）",
     "harvest.value_sold": "\n🏪 自動販售機賣出，金幣 +{n}",
     "harvest.cat_bonus": "\n🐱 貓咪多收 +{n} 個",
-    "harvest.hedgehog": "\n🦔 刺蝟吃掉害蟲，{n} 格品質提升一級"
+    "harvest.hedgehog": "\n🦔 刺蝟吃掉害蟲，{n} 格品質提升一級",
+    "harvest.fresh": "\n🌿 新鮮收成 {n} 格",
+    "harvest.fresh_up": "\n🌿 新鮮收成 {n} 格，其中 {up} 格品質提升一級"
   },
   "plot_state": {
     "empty": "空地",
@@ -456,6 +458,7 @@
     "btn.lab": "種子實驗室",
     "btn.decor": "庭院擺設",
     "next.ready": "✅ {n} 格可收成",
+    "next.fresh": "🌿 第 {plots} 格新鮮期還剩 {time}，現在收成有機會提升品質",
     "next.waiting": "💧 {n} 格待澆水",
     "next.withered": "🥀 {n} 格乾枯",
     "next.empty_plots_page": "⬜ {n} 格空地，從下方選單選作物",
@@ -505,6 +508,10 @@
     "more.steal_desc": "【社交】偷同伺服器玩家成熟的作物",
     "more.aid": "送禮互助",
     "more.aid_desc": "【社交】送朋友作物、幫忙拔草，雙方都有獎勵",
+    "more.visit": "參觀農場",
+    "more.visit_desc": "【社交】看別人的農場、按讚，每週人氣王",
+    "more.reminder": "提醒設定",
+    "more.reminder_desc": "【紀錄】作物成熟、探險回來時私訊提醒你",
     "more.quests": "任務競賽",
     "more.quests_desc": "【社交】群組任務與競賽",
     "more.group": "群組",

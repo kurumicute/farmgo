@@ -52,6 +52,9 @@ var Badges = []Badge{
 	{"sparkle", "🌟", "閃耀之星", 0, "農會聲望 Lv.40"},
 	{"dragon", "🐉", "神龍", 0, "每週拍賣"},
 	{"unicorn", "🦄", "獨角獸", 0, "每週拍賣"},
+	{"dove", "🕊️", "歸來者", 0, "回歸禮包（離開 30 天以上）"},      // 2026-12-04：回歸禮包，comeback.BadgeCode
+	{"fish_champion", "🎣", "釣魚冠軍", 0, "週末釣魚大賽第 1 名"}, // 2026-12-04：fishcup.BadgeCode
+	{"popular", "💖", "人氣王", 0, "參觀農場每週人氣第 1 名"},      // 2026-12-04：visit.BadgeCode
 }
 
 // FindBadge 依代碼找名牌。

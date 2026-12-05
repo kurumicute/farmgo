@@ -244,3 +244,21 @@ func TestMonitorCatalogShapesAndOrder(t *testing.T) {
 		t.Fatal(actions)
 	}
 }
+
+// TestMonitorReminderStats 提醒私訊統計（Go 版新增，2026-12-04）。
+func TestMonitorReminderStats(t *testing.T) {
+	e := setupPlayer(t, 0.2)
+	repotest.Tx(e.t, e.d, func(ctx context.Context, tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `INSERT INTO farm_reminders (farm_id, discord_user_id, enabled, disabled_reason, dm_day, dm_count, last_dm_at)
+			SELECT id, 'u1', false, 'dm_closed', NULL, 0, NULL FROM farms WHERE player_id = $1`, e.pid)
+		return err
+	})
+	var s services.ReminderStats
+	e.getJSON("/api/monitor/reminders", nil, &s)
+	if s.Total != 1 || s.Enabled != 0 || s.DMClosed != 1 || s.SentToday != 0 {
+		t.Fatalf("%+v", s)
+	}
+	if res := e.send("POST", "/api/monitor/reminders", "{}", nil); res.StatusCode != 405 {
+		t.Fatal(res.StatusCode)
+	}
+}

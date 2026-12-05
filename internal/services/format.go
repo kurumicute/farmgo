@@ -131,7 +131,7 @@ func HarvestSummary(details []HarvestDetail) string {
 		shown += fmt.Sprintf(" 等 %d 種", len(groups))
 	}
 	text := HarvestHighlight(details) + fmt.Sprintf("🧺 收成 %d 格，共 %d 個作物。", len(details), total) + "\n" + shown +
-		HarvestValueNote(details) + HedgehogNote(details)
+		HarvestValueNote(details) + FreshNote(i18n.Default, details) + HedgehogNote(details)
 	var losses []string
 	if stolen != 0 {
 		losses = append(losses, fmt.Sprintf("被偷走 %d 個", stolen))
@@ -315,6 +315,7 @@ func HarvestSummaryLang(lang string, details []HarvestDetail) string {
 	if cat != 0 {
 		text += i18n.T(lang, "svc.harvest.cat_bonus", "n", cat)
 	}
+	text += FreshNote(lang, details)
 	if n := hedgehogCount(details); n != 0 {
 		text += i18n.T(lang, "svc.harvest.hedgehog", "n", n)
 	}
@@ -346,6 +347,26 @@ func hedgehogCount(details []HarvestDetail) int {
 func HedgehogNote(details []HarvestDetail) string {
 	if n := hedgehogCount(details); n != 0 {
 		return fmt.Sprintf("\n🦔 刺蝟吃掉害蟲，%d 格品質提升一級", n)
+	}
+	return ""
+}
+
+// FreshNote 一鍵收成（含收成並重種）摘要裡新鮮收成的格數與品質提升的格數（2026-12-04；單格收成的訊息已逐格寫出）。
+func FreshNote(lang string, details []HarvestDetail) string {
+	fresh, up := 0, 0
+	for _, d := range details {
+		if d.Fresh {
+			fresh++
+		}
+		if d.FreshUp {
+			up++
+		}
+	}
+	switch {
+	case up > 0:
+		return i18n.T(lang, "svc.harvest.fresh_up", "n", fresh, "up", up)
+	case fresh > 0:
+		return i18n.T(lang, "svc.harvest.fresh", "n", fresh)
 	}
 	return ""
 }
