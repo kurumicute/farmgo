@@ -18,6 +18,7 @@ import (
 	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
+	"farmgm/internal/game/npcorder"
 	"farmgm/internal/game/reminder"
 )
 
@@ -277,7 +278,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
-		mush, honey, err := toolTimes(ctx, t, ids, now)
+		mush, honey, orders, err := toolTimes(ctx, t, ids, now)
 		if err != nil {
 			return out{}, err
 		}
@@ -299,7 +300,8 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 			if st.Sent == nil {
 				st.Sent = map[string]string{}
 			}
-			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID]}
+			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
+				OrdersAt: orders[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
 			}
@@ -380,11 +382,11 @@ type toolRow struct {
 	Settings map[string]any `db:"settings"`
 }
 
-// toolTimes 菇床長好的時間與蜂箱存滿的時間（狀態都在 farm_tools 的 JSON，一條 SQL 一起讀）。
-func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (map[int64][]time.Time, map[int64]*time.Time, error) {
+// toolTimes 菇床長好的時間、蜂箱存滿的時間與 NPC 新訂單的時間（狀態都在 farm_tools 的 JSON，一條 SQL 一起讀）。
+func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush map[int64][]time.Time, honey, orders map[int64]*time.Time, err error) {
 	rows, err := db.QueryStructs[toolRow](ctx, t, `SELECT farm_id, tool_code, settings FROM farm_tools
-		WHERE farm_id = ANY($1) AND tool_code IN ($2, $3) ORDER BY id`, ids, mushroom.ToolCode, beehive.ToolCode)
-	mush, honey := map[int64][]time.Time{}, map[int64]*time.Time{}
+		WHERE farm_id = ANY($1) AND tool_code IN ($2, $3, $4) ORDER BY id`, ids, mushroom.ToolCode, beehive.ToolCode, npcorder.ToolCode)
+	mush, honey, orders = map[int64][]time.Time{}, map[int64]*time.Time{}, map[int64]*time.Time{}
 	for _, r := range rows { // 同一種有多列時以最後一列為準（同 cellarTool、settingsTool）
 		switch r.Code {
 		case mushroom.ToolCode:
@@ -396,7 +398,10 @@ func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (map[i
 			mush[r.FarmID] = times
 		case beehive.ToolCode:
 			honey[r.FarmID] = beehive.Parse(r.Settings).FullAt()
+		case npcorder.ToolCode:
+			at := npcorder.Parse(r.Settings).NewOrdersAt()
+			orders[r.FarmID] = &at
 		}
 	}
-	return mush, honey, err
+	return mush, honey, orders, err
 }

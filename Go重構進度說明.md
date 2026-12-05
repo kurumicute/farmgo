@@ -428,6 +428,7 @@
   - **加工品售價表的說明改成「本期市場消息」**：原本只寫「每 3 天抽一次，範圍 -50%～+100%」太直白。新檔 `game/craftprice/news.go`：每一期依期數雜湊抽一則消息（`NewsOf`，共 15 則：市場風平浪靜、小鎮婚禮季、養生風潮、商店週年慶特價、颱風、小麥豐收、水果盛產、麵包店爆紅、夜間嘉年華、露營熱潮、寵物博覽會、乳牛豐產、寒流、美食節目介紹菇料理、觀光旺季；不用真實節日，避免和實際日期對不上）。
   - 消息提到的加工品這一期真的偏漲或偏跌：`Price` 對偏漲的只在「總成本～上限」、偏跌的只在「下限～總成本」之間抽，其他加工品照舊在整個範圍抽；範圍本身不變，同一期所有程序算出的價格仍一樣。消息的順序會影響每期抽到哪一則，新增時加在 `NewsList` 最後。
   - 售價表最下面顯示「📰 本期市場消息：標題」與內文，下一行「🎲 行情每 3 天變一次（括號內是可能的範圍），下一波行情：時間」。英文翻譯一併補上。測試 `TestNewsBiasesPrices`。
+  - **提醒私訊新增「🧑‍🌾 NPC 新訂單」**（使用者反映 NPC 換新單不會提醒；預設不勾）：訂單是打開訂單頁時才補，所以提醒的時間是「打開會補到新訂單」的時間 `npcorder.State.NewOrdersAt()`：補單時間到了而且有空位；補單時間到時訂單還是滿的，就等最早的一張過期。`services/reminder.go` 的 `toolTimes` 同一條 SQL 多讀 `npc_orders`，不多查資料庫；同一批新訂單只提醒一次（事件鍵是那個時間）。介紹網站的提醒項目清單多一項。測試 `TestNewOrdersAt`、`TestNpcOrdersReminder`、`TestReminderNpcOrders`（資料庫）。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -861,10 +862,10 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `57fff2606d2e1ed7ed9f91d4933e6be9a516a7f713d459f85cf6c3c46153e3ed` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `a1a5f13b49b68a9cf64477b8d2f4e7bf088cf48a97e2a17f6e18f6067d734b19` |
-| `i18n/en.text.json` | `f935d76c9c21c4813589f489ed9f117a99aca37c5e6ed0a10a9e09074520c1eb` |
+| `i18n/en.text.json` | `8e671367f353c99247c05104d3f45b27bae05fd4effbc41cc528d6a6e197831f` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `2bf18b9e2f444c7c6cbe86e663de53470a700e173baafba41f7082ced2321450` |
+| `i18n/site/en.json` | `00c955315d70d7e0078b2668a56b97027834fe444686ff15bb51213a370f485b` |
 | `i18n/zh-TW.json` | `28371c32fe70b646fd9c0b0e140708081637210005803341bc8cbcb236e8ecdf` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1038,8 +1039,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/news/news_test.go` | `560577fc7d61efc97ab45f69444a995d5177258a2277f890d6ce3b600a894a15` |
 | `internal/game/news/pyrandom.go` | `d42860357a6401ee709b1dc6a98c40c21d81be1428f9776b8ffb91e1130a82fe` |
 | `internal/game/news/testdata/python_reference.json` | `77d34f8afea0ffe52d7609883be0791e185e197c38f2be509bd2ae926e53d5ef` |
-| `internal/game/npcorder/npcorder.go` | `b6faa5cc927fd007893e56498e40f7b00ea69991283f08e1dadbf7e82fa0805f` |
-| `internal/game/npcorder/npcorder_test.go` | `e16cbc910cfadf27fc31112f15d4c5f2771d430e280e02e56306f03f96acfd3e` |
+| `internal/game/npcorder/npcorder.go` | `219d27375f765bf657d47ce47f4f96b010e8b55e28980f8636a0be5d7843974e` |
+| `internal/game/npcorder/npcorder_test.go` | `f222c537a1af6f43b2597b0e160c3ba0ce5e54c65f72901470685f80703e1c93` |
 | `internal/game/pets/pets.go` | `1a9428e69b8405ce183d5583fefa24157516516afa540e340155f17d3c68b184` |
 | `internal/game/pets/pets_test.go` | `9c5346c072056a7e1445ec050a28d755df7f6acce04f54738f11b5315efd3ba4` |
 | `internal/game/pond/pond.go` | `5454139487899a261fdc7efc702f451f7d6a71b7be194933ddcb3ad309b5706b` |
@@ -1048,8 +1049,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/questboard/questboard_test.go` | `55d468cf0eb399957180b6ab8c8f809e2aa907882031666afc7eae2407419240` |
 | `internal/game/ranking/ranking.go` | `cd7babc4c464248e6660460c262cf95620f7cf1b50ac68c0a593f449d9fb96e4` |
 | `internal/game/ranking/ranking_test.go` | `4d8b0cb1e2a1aa23a212531655100e0f135e0ffc8ad4ef81836d72f999fde97e` |
-| `internal/game/reminder/reminder.go` | `b6a195aee2ed30ae5b62ab555c0e91008e570bd3a4df963ae800f0df8c765452` |
-| `internal/game/reminder/reminder_test.go` | `24c3165be40a2f3176851921d8b0e23d1cf670c0d68e8116a8e4a2404aa1b19c` |
+| `internal/game/reminder/reminder.go` | `9e707a0f968d54d23bacd135f37c39eb34aca7b185cc0f3182bbd541f697441a` |
+| `internal/game/reminder/reminder_test.go` | `94ebf542e33a1146f0deed610fc4a4ad38fd65bd5442e5733e4de0cc9dfff27d` |
 | `internal/game/reputation/reputation.go` | `6bb7ae41acedc0eb3b59e017f4455a1a7f4a8c4c2290eae69fd707f8af9a40cb` |
 | `internal/game/ruins/ruins.go` | `da90bf8b9728818c3cdbf52951d79f7e1c0674d5549572848ce8595229e116c1` |
 | `internal/game/ruins/ruins_test.go` | `cd832a43e62d3d3263eb281a0718362780b62714f932f54e5d7f24bad6daf3c9` |
@@ -1253,8 +1254,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/ranch_test.go` | `57376bbc85b88637f34bc488b540507034b59668ea7af284c21ded13a434a357` |
 | `internal/services/ranking.go` | `683f0f163b248105c3611136732f2076acd1b4ae180832e55adea38f86fa0b51` |
 | `internal/services/ranking_test.go` | `0701621de69f1f78ef54108dc123efa9c5f917f9875463da86f74801f01b8c94` |
-| `internal/services/reminder.go` | `753cc187e942ed922dbafac6f40e54aa479fe663db7cf25d38383ce53fbc94bc` |
-| `internal/services/reminder_test.go` | `94fd57bdf59a5f11f0872a3489cce6a7882f441f2efccae4b34380f7e1916090` |
+| `internal/services/reminder.go` | `6d3ea0b6a02f7b584070db9c2c9955c75350c7cc810d101e8d6b724a8eb89de4` |
+| `internal/services/reminder_test.go` | `a4a8eb2b61097bebdd7f632ebca50fe02683b5cedca1c1fda356c5548505b2e0` |
 | `internal/services/retry.go` | `ba146e2ae2ceca83016f2af28ee78a44af39f946325459e372dc994c267c5385` |
 | `internal/services/ruins_test.go` | `80565e5b64a40c7d283bb7ecfaad5cafd3c4a1ac34853a216d38d609618d40d6` |
 | `internal/services/seedlab.go` | `0548d953e51b78d6336e0a7ab9c3156bde24d7e1d0943f19cf8752ba1cbb13c9` |
@@ -1281,9 +1282,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/lang.go` | `638b8a19b15f23ad1f54edc209f4e06e43f0fed86417fbfc57b0daab16b7ea6d` |
 | `internal/site/lang_test.go` | `cadfcf39f169b75a30c98835d5ef303bdad7851fb0c5f09b776175d1bcf65743` |
 | `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
-| `internal/site/site_test.go` | `659795ba1cba51c34e2475f1e778492f569d87ee5d69e93ff34f26513b395d52` |
+| `internal/site/site_test.go` | `4ffbc5cb2921b499d5f20e9b9ce23447d64dc3fe242e1607233a6381e296788b` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `4c034ff50fd8ad0a8ac67e44fb5b09436e9182a89e35136d12b17866a95bfc31` |
+| `internal/site/static/index.html` | `1f2d2c109874a5ee16dabad6071baad81409c33d23e8b500e4289ad9998a2554` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
 | `internal/site/static/site.js` | `ac3b365f58ca97303dc5f89ea0f0e0d749c795ed3db2d2854814259756f5d711` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |

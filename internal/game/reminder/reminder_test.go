@@ -1,6 +1,7 @@
 package reminder
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -156,5 +157,23 @@ func TestMushroomAndHoney(t *testing.T) {
 	s.HoneyAt = &later
 	if d := Decide(c, st(KindHoney), s, noon); len(d.Send) != 0 || !d.Next.Equal(noon.Add(30*time.Minute)) {
 		t.Fatal("還沒滿", d)
+	}
+}
+
+// NPC 新訂單（2026-12-05）：打開訂單頁會有新訂單的時間到了才提醒，同一個時間只提醒一次。
+func TestNpcOrdersReminder(t *testing.T) {
+	c := cfg(t)
+	past, later := noon.Add(-time.Minute), noon.Add(time.Hour)
+	d := Decide(c, st(KindOrders), Snapshot{OrdersAt: &past}, noon)
+	if len(d.Send) != 1 || d.Send[0].Kind != KindOrders || !strings.Contains(Text("zh-TW", d.Send[0]), "NPC 訂單") {
+		t.Fatal(d)
+	}
+	sent := st(KindOrders)
+	sent.Sent = d.Sent
+	if d := Decide(c, sent, Snapshot{OrdersAt: &past}, noon.Add(2*time.Hour)); len(d.Send) != 0 {
+		t.Fatal("同一批新訂單只提醒一次", d)
+	}
+	if d := Decide(c, st(KindOrders), Snapshot{OrdersAt: &later}, noon); len(d.Send) != 0 || d.Next.After(later) { // 下次檢查不晚於補單時間（另有最久 30 分鐘的上限）
+		t.Fatal("還沒到補單時間", d)
 	}
 }

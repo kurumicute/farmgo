@@ -3,7 +3,7 @@
 // 純函式：輸入農場的狀態快照與提醒設定，決定這次要提醒哪些事件、下一次什麼時候再檢查。Bot 的 reminderLoop 每分鐘
 // 只取 next_check_at 已到的農場，整批查狀態後呼叫 Decide，先把事件標記為已提醒再送私訊（寧可漏發也不重複發）。
 //
-// 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、釣魚大賽開始。
+// 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、NPC 新訂單（2026-12-05）、釣魚大賽開始。
 // 菇床與蜂箱的狀態存在 farm_tools 的 JSON，由服務層算出成熟／存滿的時間後放進 Snapshot（這裡不碰設定）。
 package reminder
 
@@ -33,19 +33,21 @@ const (
 	KindFishcup = "fishcup"  // 釣魚大賽開始
 	KindMush    = "mushroom" // 菇床長好
 	KindHoney   = "honey"    // 蜂蜜滿了
+	KindOrders  = "orders"   // NPC 新訂單（2026-12-05 使用者要求）
 )
 
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
-		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindFishcup: "釣魚大賽開始"}
+		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
+		KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -173,6 +175,7 @@ type Snapshot struct {
 	LabAt     []time.Time // 還沒領取的研究完成時間
 	MushAt    []time.Time // 菇床長好的時間
 	HoneyAt   *time.Time  // 蜂箱存滿的時間（沒有蜂箱時 nil）
+	OrdersAt  *time.Time  // 打開 NPC 訂單頁會有新訂單的時間（npcorder.State.NewOrdersAt；沒開過訂單頁時 nil）
 	LastSeen  *time.Time  // 上次打開面板的時間
 }
 
@@ -309,11 +312,16 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 			out = append(out, Event{x.kind, key(latest), latest, len(done)})
 		}
 	}
-	if h := s.HoneyAt; h != nil && slices.Contains(kinds, KindHoney) {
-		if !h.After(now) {
-			out = append(out, Event{KindHoney, key(*h), *h, 1})
-		} else {
-			soon(*h)
+	for _, x := range []struct {
+		kind string
+		at   *time.Time
+	}{{KindHoney, s.HoneyAt}, {KindOrders, s.OrdersAt}} {
+		if h := x.at; h != nil && slices.Contains(kinds, x.kind) {
+			if !h.After(now) {
+				out = append(out, Event{x.kind, key(*h), *h, 1})
+			} else {
+				soon(*h)
+			}
 		}
 	}
 	if slices.Contains(kinds, KindFishcup) && fishcup.Current().Enabled {
@@ -411,6 +419,8 @@ func Text(lang string, e Event) string {
 		return i18n.Sprintf(lang, "🍄 地下菇房有 %d 個菇床長好了，可以收成", e.N)
 	case KindHoney:
 		return i18n.Text(lang, "🍯 蜂箱的蜂蜜存滿了，再不收就不會再產了")
+	case KindOrders:
+		return i18n.Text(lang, "🧑‍🌾 有新的 NPC 訂單上門了，打開「NPC 訂單」看看客人要什麼")
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

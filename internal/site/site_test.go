@@ -873,7 +873,7 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 	g := m(getJSON(t, a, "/api/guide/engage")["engage"])
 	if num(m(g["fresh"])["window_minutes"]) != 60 || len(list(m(g["comeback"])["tiers"])) != 3 ||
 		num(m(g["visit"])["likes_per_day"]) != 5 || len(list(m(g["fishcup"])["prizes"])) != 3 ||
-		len(list(m(g["reminder"])["kinds"])) != 7 {
+		len(list(m(g["reminder"])["kinds"])) != 8 { // 2026-12-05 多了 NPC 新訂單
 		t.Fatal(g)
 	}
 }

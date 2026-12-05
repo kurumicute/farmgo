@@ -1443,7 +1443,6 @@
  "🔔 提醒私訊": "🔔 Reminder DMs",
  "入口在總覽「🧭 更多功能」的「🔔 提醒設定」，按「🔔 開啟提醒」後 Bot 會在事情發生時私訊你。預設不開啟，要自己打開。": "Open “🔔 Reminders” from the overview's “🧭 More” menu and tap “🔔 Turn On”; the bot then DMs you when things happen. It's off by default, so you have to turn it on yourself.",
  "可以提醒的項目：": "What it can remind you about: ",
- "🌾 作物成熟、🥀 作物快乾枯、⛰️ 探險隊回來、🧪 研究完成、🍄 菇床長好、🍯 蜂蜜滿了、🎣 釣魚大賽開始": "🌾 Crops ready, 🥀 Crops about to wither, ⛰️ Expedition back, 🧪 Research done, 🍄 Mushroom beds ready, 🍯 Beehive full, 🎣 Fishing Cup starts",
  "（第一次開啟時預設勾選前三項）。": " (the first three are selected when you first turn it on).",
  "作物最早熟的那格熟了": "You're reminded once your earliest crop has been ripe for",
  "分鐘還沒收才提醒；快乾枯在乾枯前": "minutes without being harvested, and",
@@ -1468,5 +1467,7 @@
  "🧪 研究完成": "🧪 Research done",
  "🍄 菇床長好": "🍄 Mushroom beds ready",
  "🍯 蜂蜜滿了": "🍯 Beehive full",
- "🎣 釣魚大賽開始": "🎣 Fishing Cup starts"
+ "🎣 釣魚大賽開始": "🎣 Fishing Cup starts",
+ "🌾 作物成熟、🥀 作物快乾枯、⛰️ 探險隊回來、🧪 研究完成、🍄 菇床長好、🍯 蜂蜜滿了、🧑‍🌾 NPC 新訂單、🎣 釣魚大賽開始": "🌾 Crops ready, 🥀 Crops about to wither, ⛰️ Expedition back, 🧪 Research done, 🍄 Mushroom beds ready, 🍯 Beehive full, 🧑‍🌾 New NPC orders, 🎣 Fishing Cup starts",
+ "🧑‍🌾 NPC 新訂單": "🧑‍🌾 New NPC orders"
 }

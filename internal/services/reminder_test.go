@@ -78,3 +78,40 @@ func must2(t *testing.T) func([]ReminderJob, int, error) ([]ReminderJob, int) {
 		return j, n
 	}
 }
+
+// NPC 新訂單提醒（2026-12-05 使用者反映 NPC 換新單不會提醒）：補單時間到了、有空位才提醒，同一批只提醒一次。
+func TestReminderNpcOrders(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a := e.farmer("阿明", g)
+	who := ReminderWho{DiscordUserID: "u1", GuildID: "g1", ChannelID: "c1", Lang: "zh-TW"}
+	on := true
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{QuietOff: true}))
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{Enable: &on}))
+	for _, k := range []string{"ready", "wither", "explore", "orders"} { // 只留 NPC 新訂單
+		e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{ToggleKind: k}))
+	}
+	if v := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); len(v.Kinds) != 1 || v.Kinds[0] != "orders" {
+		t.Fatalf("%+v", v)
+	}
+	e.s.TreasureRng = func() float64 { return 0.99 }
+	v := must[NpcOrdersView](t)(e.r.NpcOrders(e.ctx, a)) // 打開訂單頁：補滿 3 張，4 小時後再補
+	e.ok(e.r.RerollNpcOrder(e.ctx, a, v.Orders[0].ID))
+	claim := func() []ReminderJob {
+		e.exec("UPDATE farm_reminders SET next_check_at = $1, last_dm_at = NULL", e.clock.Now())
+		jobs, _ := must2(t)(e.s.ClaimDueReminders(e.ctx, 500))
+		return jobs
+	}
+	if jobs := claim(); len(jobs) != 0 {
+		t.Fatal("剛補滿，還沒有新訂單", jobs)
+	}
+	e.clock.Advance(7 * 3600) // 補單時間到了，訂單最多 6 小時也都過期了
+	jobs := claim()
+	if len(jobs) != 1 || !strings.Contains(strings.Join(jobs[0].Lines, "\n"), "NPC 訂單") {
+		t.Fatal("新訂單上門", jobs)
+	}
+	must[bool](t)(true, e.s.ReminderDelivered(e.ctx, jobs[0].FarmID, "dm1"))
+	if jobs := claim(); len(jobs) != 0 {
+		t.Fatal("同一批只提醒一次", jobs)
+	}
+}

@@ -181,6 +181,21 @@ func (s *State) Refresh(now time.Time, eligible map[string]int, level int, rng f
 	return true
 }
 
+// NewOrdersAt 打開訂單頁會補到新訂單的最早時間（提醒私訊用，2026-12-05）：補單時間到了、而且那時有空位
+// （還沒過期的訂單少於 Slots 張）；補單時間到時訂單還是滿的，就等最早的一張過期。
+func (s State) NewOrdersAt() time.Time {
+	var left []time.Time // 補單時間還沒過期的訂單
+	for _, o := range s.Orders {
+		if o.Expires.After(s.RefillAt) {
+			left = append(left, o.Expires)
+		}
+	}
+	if len(left) < Slots {
+		return s.RefillAt
+	}
+	return slices.MinFunc(left, func(a, b time.Time) int { return a.Compare(b) })
+}
+
 // Find 依 ID 找訂單的位置（-1 = 沒有）。
 func (s State) Find(id int) int {
 	return slices.IndexFunc(s.Orders, func(o Order) bool { return o.ID == id })

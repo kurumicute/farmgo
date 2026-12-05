@@ -103,3 +103,21 @@ func TestStateRoundTrip(t *testing.T) {
 		t.Fatal("壞資料要略過")
 	}
 }
+
+// NewOrdersAt（2026-12-05，提醒私訊用）：補單時有空位就是補單時間，訂單還滿就等最早的一張過期。
+func TestNewOrdersAt(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	refill := now.Add(4 * time.Hour)
+	s := State{RefillAt: refill, Orders: []Order{{ID: 1, Expires: now.Add(5 * time.Hour)}, {ID: 2, Expires: now.Add(6 * time.Hour)}}}
+	if !s.NewOrdersAt().Equal(refill) {
+		t.Fatal("有空位：補單時間", s.NewOrdersAt())
+	}
+	s.Orders = append(s.Orders, Order{ID: 3, Expires: now.Add(7 * time.Hour)})
+	if !s.NewOrdersAt().Equal(now.Add(5 * time.Hour)) {
+		t.Fatal("滿的：最早過期的那張", s.NewOrdersAt())
+	}
+	s.Orders[0].Expires = now.Add(time.Hour) // 補單前就過期
+	if !s.NewOrdersAt().Equal(refill) {
+		t.Fatal(s.NewOrdersAt())
+	}
+}
