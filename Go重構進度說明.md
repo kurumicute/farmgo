@@ -800,6 +800,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
   - 釣魚目錄的 `ranges.settings`、`ranges.difficulty`、`ranges.effects`（每種釣具）用 `OrderedMap`；`labels` 只以鍵存取，維持 map。`defaults`（預設釣魚設定）的 `rarity_bp`、`difficulty` 依鍵排序，前端只以鍵存取。
   - `fishing/players/{id}` 的 `summary` 與 Python 相同：以「#ID」搜尋第一筆，ID 不同時為 null（名稱中含「#ID」的其他玩家釣魚次數較多時會發生；照搬不修正）。
   - 新的服務方法在 `services/monitor_more2.go`；排名結算的查詢抽成 `listSettlements`、`settlementDetail`，RankingService 與監控共用。
+  - **釣魚分頁減輕負擔（2026-12-05，使用者反映開起來很卡）**：`fishing_sessions` 每列帶設定與釣具快照（正式環境 3.9 萬列、70 MB），原本每次載入要整表掃 5 次、`game_transactions` 掃 2 次，冷快取時單次就要 1～2 秒，又被每 3 秒的自動更新疊加。改成：`fishrepo.OverviewOf` 只掃一次（依農場、稀有度、狀態分組後在 Go 加總），魚類販售與釣具購買合併成一次查詢；`PlayerRows` 先篩出符合搜尋的農場（CTE）再統計，總筆數用 `count(*) OVER ()` 一起算（不再整個查兩次；查單一玩家時走 farm_id 索引）。前端 `loadFishing` 的自動更新最少間隔 60 秒、上一次沒完成時略過（切換到釣魚分頁時立即載入，`TAB_LOADERS` 的載入函式會收到 `force`）；點選玩家只切換反白並載入明細，不重新查整個玩家列表。輸出內容不變。
 - **程式進入點（`cmd/farmgm-web`）**：
   - 啟動：`go run ./cmd/farmgm-web`（或 `go build` 後執行），讀工作目錄的 `.env` 與環境變數；`DATABASE_URL` 可直接沿用 Python 的 `postgresql+psycopg://…`（自動轉成 pgx 形式）。
   - 設定錯誤、資料庫無法連線或 Migration 版本不符時印出「[啟動失敗] …」並以結束碼 1 結束，訊息不含連線字串（已實際確認錯誤密碼時不會印出密碼）。Python 設定錯誤時是 pydantic 的例外訊息。
@@ -1118,7 +1119,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/repositories/feedback/feedback.go` | `c876adb180faf142d8f5c503cdb08895652072748dc5d55e4c111ee4ef9f4321` |
 | `internal/repositories/feedback/feedback_test.go` | `59593a6a641982d74fc254849d5de2bd2244107ca74415fc0084b48fe9dcec2f` |
 | `internal/repositories/feedback/helpers_test.go` | `c933b0883ca1d868383c0178069d7edf113ccdc4493e4302f13a88a5a1e3e576` |
-| `internal/repositories/fishing/fishing.go` | `1639b3b81a14c194c24bdb3e0fae42281c7d428308e41a9f1d6a3cb5aebe7a93` |
+| `internal/repositories/fishing/fishing.go` | `3925b0be8afa32bbe9d732fe63c642072832ba39a1f9976bdb13276382f44343` |
 | `internal/repositories/fishing/fishing_test.go` | `468ebd9680ceeed64a0ed6628784c342a1ceca96cbb67539c5526b3ff6f9a5df` |
 | `internal/repositories/fishing/helpers_test.go` | `5b57f1575ebac144edca42fe126c61025a96de2c12b418a63a51b8aa59f275c5` |
 | `internal/repositories/genetics/genetics.go` | `de17b8d1184a90ad58cf25f664bb47d793fb6ec30fcd22564b8d6a9ddac9de2b` |
@@ -1308,7 +1309,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/web/respond.go` | `869011e0448845d1d9106ff5d2ecaaf8c815d043a9b5e84b51c24f33d364d67b` |
 | `internal/web/schema.go` | `f0b0107ada37ebd88f1b71f73c1d9f3c2c48afcc69eae25203c24bffaf41b6a3` |
 | `internal/web/static/monitor/app.css` | `7b14f1ca62408340284c3b895d69b6d4dbbf6aaf2720d2da313f5906e1101664` |
-| `internal/web/static/monitor/app.js` | `d94ee86884adf17a58cee221dc53d9569a994ff6cb6d363dffb3804b43ef7707` |
+| `internal/web/static/monitor/app.js` | `83fc4442b60e2279007e9bfaa6a3726da10c97b6f5ceacd55f04edcb93342ba2` |
 | `internal/web/static/monitor/index.html` | `de99b97acbfbbcfee3b176f70a038db317b54ee3cd43fbf0063aec983cc5a821` |
 | `internal/web/web.go` | `4aecbb7578499641292940cd6bfbc5f4de7c167dbfd9c4fae778a01696a67f2b` |
 | `internal/web/ws.go` | `dda2e1fd64b2f7f6adb5d31c531feebfb0e0956b3ea5a2ed7e93863c39bd8b9c` |

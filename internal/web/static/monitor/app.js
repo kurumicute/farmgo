@@ -3246,14 +3246,33 @@ if (typeof document !== "undefined") {
   // 表格每次自動更新都會重建；表單（魚類、釣具、機率設定）不會被自動更新覆蓋。
   const fish = {
     catalog: null, q: "", offset: 0, limit: 20, total: 0, playerId: null, editFish: null, editGear: null,
-    settingsFilled: false,
+    settingsFilled: false, loading: false, loadedAt: 0,
   };
+  // 自動更新（有遊戲操作時每幾秒一次）最短間隔：釣魚統計要整理全部的釣魚紀錄，太頻繁會拖慢網站
+  const FISH_AUTO_REFRESH_MS = 60000;
   const RARITY_KEYS = ["common", "rare", "epic", "legendary"];
   const fishWeight = (g) => (g >= 1000 ? `${(g / 1000).toFixed(2)} kg` : `${g} g`);
   const fishRarity = (c, r) => `${c.labels.rarity_emoji[r] || ""} ${c.labels.rarities[r] || r}`;
 
-  async function loadFishing() {
-    await Promise.all([loadFishSummary(), loadFishPlayers(), loadFishCatalog(), loadFishPlayerDetail()]);
+  // force：切換到釣魚分頁時立即重新載入；自動更新則距離上次載入滿 FISH_AUTO_REFRESH_MS 才載入，上一次還沒完成時略過
+  async function loadFishing(force = false) {
+    if (fish.loading || (!force && Date.now() - fish.loadedAt < FISH_AUTO_REFRESH_MS)) return;
+    fish.loading = true;
+    try {
+      await Promise.all([loadFishSummary(), loadFishPlayers(), loadFishCatalog(), loadFishPlayerDetail()]);
+    } finally {
+      fish.loading = false;
+      fish.loadedAt = Date.now();
+    }
+  }
+
+  // 選取玩家：只切換列表的反白並載入明細，不重新查詢整個玩家列表
+  function selectFishPlayer(playerId) {
+    fish.playerId = playerId;
+    for (const tr of $("fish-player-rows").querySelectorAll("tr[data-player]")) {
+      tr.classList.toggle("selected", Number(tr.dataset.player) === playerId);
+    }
+    loadFishPlayerDetail();
   }
 
   async function loadFishSummary() {
@@ -3294,7 +3313,8 @@ if (typeof document !== "undefined") {
           td(`${fmtNum(p.sold)}（${fmtNum(p.sold_gold)}）`, "num"), td(fmtNum(p.basket), "num"), td(fmtNum(p.shares), "num"),
           td([eq.rod, eq.line, eq.bait].filter(Boolean).join("／") || "未裝備", "wrap"), td(fmtTime(p.last_at)),
         ]);
-        tr.addEventListener("click", () => { fish.playerId = p.player_id; loadFishPlayerDetail(); loadFishPlayers(); });
+        tr.dataset.player = String(p.player_id);
+        tr.addEventListener("click", () => selectFishPlayer(p.player_id));
         return tr;
       });
       replaceRows($("fish-player-rows"), rows, fish.q ? "沒有符合搜尋的玩家" : "還沒有玩家釣魚", 12);
@@ -3770,7 +3790,7 @@ if (typeof document !== "undefined") {
     });
     $("fish-player-prev").addEventListener("click", () => { fish.offset = Math.max(0, fish.offset - fish.limit); loadFishPlayers(); });
     $("fish-player-next").addEventListener("click", () => { fish.offset += fish.limit; loadFishPlayers(); });
-    $("fish-player-close").addEventListener("click", () => { fish.playerId = null; loadFishPlayerDetail(); loadFishPlayers(); });
+    $("fish-player-close").addEventListener("click", () => selectFishPlayer(null));
     $("ftf-submit").addEventListener("click", submitFish);
     $("ftf-reset").addEventListener("click", () => { resetFishForm(); clearDirty("fish-form-box"); setNote("ftf-note", ""); });
     $("gtf-submit").addEventListener("click", submitGear);
@@ -5911,7 +5931,7 @@ if (typeof document !== "undefined") {
       showError(`群組資料載入失敗：${err.message}`);
       return;
     }
-    await Promise.all((TAB_LOADERS[state.tab] || []).map((fn) => fn()));
+    await Promise.all((TAB_LOADERS[state.tab] || []).map((fn) => fn(force)));
   }
 
   function initExtras() {

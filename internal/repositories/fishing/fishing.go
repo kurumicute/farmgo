@@ -5,6 +5,7 @@ package fishing
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -494,52 +495,56 @@ type Overview struct {
 }
 
 // OverviewOf 釣魚總覽（Python 名稱 overview；now 參數未使用，保留以對應原簽名）。
+// fishing_sessions 每列帶設定與釣具快照，表很大：只掃一次（依農場、稀有度、狀態分組），其餘數字在 Go 這邊加總。
+// 魚類販售與釣具購買也合併成一次查詢。
 func OverviewOf(ctx context.Context, t *db.Tx, now time.Time) (Overview, error) {
 	_ = now
 	o := Overview{ByRarity: map[string]RarityStats{}, ByStatus: map[string]int{}}
-	err := t.QueryRow(ctx, "SELECT count(*), count(*) FILTER (WHERE status = 'landed'), "+
-		"count(*) FILTER (WHERE status = ANY($1)), count(*) FILTER (WHERE status = ANY($2)), count(DISTINCT farm_id) "+
-		"FROM fishing_sessions", fishing.FailStatuses, fishing.ActiveStatuses).
-		Scan(&o.Sessions, &o.Landed, &o.Failed, &o.Active, &o.Players)
+	rows, err := t.Query(ctx, "SELECT farm_id, rarity, status, count(*) FROM fishing_sessions GROUP BY farm_id, rarity, status")
 	if err != nil {
 		return o, err
 	}
-	rows, err := t.Query(ctx, "SELECT rarity, count(*), count(*) FILTER (WHERE status = 'landed') FROM fishing_sessions "+
-		"WHERE status <> ALL($1) GROUP BY rarity", fishing.ActiveStatuses)
-	if err != nil {
-		return o, err
-	}
+	players := map[int64]bool{}
 	for rows.Next() {
-		var r string
-		var s RarityStats
-		if err := rows.Scan(&r, &s.Sessions, &s.Landed); err != nil {
-			rows.Close()
-			return o, err
-		}
-		o.ByRarity[r] = s
-	}
-	rows.Close()
-	rows, err = t.Query(ctx, "SELECT status, count(*) FROM fishing_sessions GROUP BY status")
-	if err != nil {
-		return o, err
-	}
-	for rows.Next() {
-		var st string
+		var farmID int64
+		var rarity, status string
 		var n int
-		if err := rows.Scan(&st, &n); err != nil {
+		if err := rows.Scan(&farmID, &rarity, &status, &n); err != nil {
 			rows.Close()
 			return o, err
 		}
-		o.ByStatus[st] = n
+		players[farmID] = true
+		o.Sessions += n
+		o.ByStatus[status] += n
+		landed := status == "landed"
+		if landed {
+			o.Landed += n
+		}
+		if slices.Contains(fishing.FailStatuses, status) {
+			o.Failed += n
+		}
+		if slices.Contains(fishing.ActiveStatuses, status) {
+			o.Active += n
+			continue
+		}
+		st := o.ByRarity[rarity]
+		st.Sessions += n
+		if landed {
+			st.Landed += n
+		}
+		o.ByRarity[rarity] = st
 	}
 	rows.Close()
-	if err := t.QueryRow(ctx, "SELECT count(*), coalesce(sum(gold_delta), 0)::bigint, coalesce(sum(quantity), 0)::bigint "+
-		"FROM game_transactions WHERE event_type = 'fish_sell'").Scan(&o.SellTransactions, &o.SellGold, &o.FishSold); err != nil {
+	if err := rows.Err(); err != nil {
 		return o, err
 	}
-	var gearCount int
-	if err := t.QueryRow(ctx, "SELECT count(*), coalesce(sum(-gold_delta), 0)::bigint FROM game_transactions "+
-		"WHERE event_type = 'fishing_buy'").Scan(&gearCount, &o.GearSpent); err != nil {
+	o.Players = len(players)
+	if err := t.QueryRow(ctx, "SELECT count(*) FILTER (WHERE event_type = 'fish_sell'), "+
+		"coalesce(sum(gold_delta) FILTER (WHERE event_type = 'fish_sell'), 0)::bigint, "+
+		"coalesce(sum(quantity) FILTER (WHERE event_type = 'fish_sell'), 0)::bigint, "+
+		"coalesce(sum(-gold_delta) FILTER (WHERE event_type = 'fishing_buy'), 0)::bigint "+
+		"FROM game_transactions WHERE event_type IN ('fish_sell', 'fishing_buy')").
+		Scan(&o.SellTransactions, &o.SellGold, &o.FishSold, &o.GearSpent); err != nil {
 		return o, err
 	}
 	if err := t.QueryRow(ctx, "SELECT (SELECT count(*) FROM farm_fish WHERE rarity = 'legendary'), "+
@@ -573,48 +578,52 @@ type PlayerRow struct {
 }
 
 // PlayerRows 玩家釣魚統計（有釣魚紀錄或持有釣具的玩家），支援名稱／ID 搜尋與分頁。q 為 "" 表示不搜尋。
+// 先篩出符合搜尋的農場（CTE f），只統計這些農場的紀錄（搜尋單一玩家時走 farm_id 索引）；
+// 總筆數用 count(*) OVER () 一起算，不用再整個查一次。
 func PlayerRows(ctx context.Context, t *db.Tx, q string, limit, offset int) (int, []PlayerRow, error) {
-	base := "SELECT p.id, p.display_name, p.external_platform, p.external_user_id, fa.id AS farm_id, " +
-		"coalesce(s.sessions, 0) AS sessions, coalesce(s.landed, 0), coalesce(s.failed, 0), coalesce(fi.legendary, 0), " +
-		"coalesce(fi.sold, 0), coalesce(fi.sold_gold, 0), coalesce(fi.basket, 0), coalesce(sh.shares, 0), s.last_at " +
-		"FROM farms fa JOIN players p ON p.id = fa.player_id " +
-		"LEFT JOIN (SELECT farm_id, count(*) AS sessions, count(*) FILTER (WHERE status = 'landed') AS landed, " +
-		"count(*) FILTER (WHERE status = ANY($1)) AS failed, max(started_at) AS last_at FROM fishing_sessions " +
-		"GROUP BY farm_id) s ON s.farm_id = fa.id " +
-		"LEFT JOIN (SELECT farm_id, count(*) FILTER (WHERE rarity = 'legendary') AS legendary, " +
-		"count(*) FILTER (WHERE sold_at IS NOT NULL) AS sold, coalesce(sum(sold_price), 0)::bigint AS sold_gold, " +
-		"count(*) FILTER (WHERE " + InBasket("") + ") AS basket FROM farm_fish GROUP BY farm_id) fi ON fi.farm_id = fa.id " +
-		"LEFT JOIN (SELECT farm_id, count(*) AS shares FROM fish_shares GROUP BY farm_id) sh ON sh.farm_id = fa.id " +
-		"WHERE (s.farm_id IS NOT NULL OR fa.id IN (SELECT DISTINCT farm_id FROM farm_fishing_gear))"
 	args := []any{fishing.FailStatuses}
+	cond := ""
 	if q != "" {
 		args = append(args, "%"+escapeLike(q)+"%")
-		cond := "p.display_name ILIKE $2 ESCAPE '\\'"
+		cond = "p.display_name ILIKE $2 ESCAPE '\\'"
 		digits := strings.TrimLeft(q, "#")
 		if isDigits(digits) && len(digits) <= 18 {
 			id, _ := strconv.ParseInt(digits, 10, 64)
 			args = append(args, id, digits)
 			cond = "(" + cond + " OR p.id = $3 OR p.external_user_id = $4)"
 		}
-		base += " AND " + cond
+		cond = " WHERE " + cond
 	}
-	total, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM ("+base+") sub", args...)
-	if err != nil {
-		return 0, nil, err
-	}
+	with := "WITH f AS (SELECT fa.id AS farm_id, p.id AS player_id, p.display_name, p.external_platform, p.external_user_id " +
+		"FROM farms fa JOIN players p ON p.id = fa.player_id" + cond + "), " +
+		"s AS (SELECT farm_id, count(*) AS sessions, count(*) FILTER (WHERE status = 'landed') AS landed, " +
+		"count(*) FILTER (WHERE status = ANY($1)) AS failed, max(started_at) AS last_at FROM fishing_sessions " +
+		"WHERE farm_id IN (SELECT farm_id FROM f) GROUP BY farm_id), " +
+		"fi AS (SELECT farm_id, count(*) FILTER (WHERE rarity = 'legendary') AS legendary, " +
+		"count(*) FILTER (WHERE sold_at IS NOT NULL) AS sold, coalesce(sum(sold_price), 0)::bigint AS sold_gold, " +
+		"count(*) FILTER (WHERE " + InBasket("") + ") AS basket FROM farm_fish " +
+		"WHERE farm_id IN (SELECT farm_id FROM f) GROUP BY farm_id), " +
+		"sh AS (SELECT farm_id, count(*) AS shares FROM fish_shares WHERE farm_id IN (SELECT farm_id FROM f) GROUP BY farm_id) "
+	from := "FROM f LEFT JOIN s ON s.farm_id = f.farm_id LEFT JOIN fi ON fi.farm_id = f.farm_id " +
+		"LEFT JOIN sh ON sh.farm_id = f.farm_id " +
+		"WHERE (s.farm_id IS NOT NULL OR f.farm_id IN (SELECT farm_id FROM farm_fishing_gear))"
 	n := len(args)
-	rows, err := t.Query(ctx, base+" ORDER BY coalesce(s.sessions, 0) DESC, p.id LIMIT $"+strconv.Itoa(n+1)+
+	rows, err := t.Query(ctx, with+"SELECT f.player_id, f.display_name, f.external_platform, f.external_user_id, f.farm_id, "+
+		"coalesce(s.sessions, 0), coalesce(s.landed, 0), coalesce(s.failed, 0), coalesce(fi.legendary, 0), "+
+		"coalesce(fi.sold, 0), coalesce(fi.sold_gold, 0), coalesce(fi.basket, 0), coalesce(sh.shares, 0), s.last_at, "+
+		"count(*) OVER () "+from+" ORDER BY coalesce(s.sessions, 0) DESC, f.player_id LIMIT $"+strconv.Itoa(n+1)+
 		" OFFSET $"+strconv.Itoa(n+2), append(args, limit, offset)...)
 	if err != nil {
 		return 0, nil, err
 	}
+	total := 0
 	out := []PlayerRow{}
 	var farmIDs []int64
 	for rows.Next() {
 		var r PlayerRow
 		var platform, extID *string
 		if err := rows.Scan(&r.PlayerID, &r.PlayerName, &platform, &extID, &r.FarmID, &r.Sessions, &r.Landed, &r.Failed,
-			&r.Legendary, &r.Sold, &r.SoldGold, &r.Basket, &r.Shares, &r.LastAt); err != nil {
+			&r.Legendary, &r.Sold, &r.SoldGold, &r.Basket, &r.Shares, &r.LastAt, &total); err != nil {
 			rows.Close()
 			return 0, nil, err
 		}
@@ -628,6 +637,12 @@ func PlayerRows(ctx context.Context, t *db.Tx, q string, limit, offset int) (int
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return 0, nil, err
+	}
+	if len(out) == 0 && offset > 0 {
+		// 超過最後一頁時沒有列可以帶出總筆數，另外算一次
+		if total, _, err = db.QueryValue[int](ctx, t, with+"SELECT count(*) "+from, args...); err != nil {
+			return 0, nil, err
+		}
 	}
 	if len(farmIDs) > 0 {
 		equipped := map[int64]map[string]string{}
