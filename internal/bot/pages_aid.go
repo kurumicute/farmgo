@@ -158,6 +158,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	p.nav(p.s("重新整理"), "aid", btn{emoji: "🔄", row: 3})
 	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 3})
+	p.nav(p.s("群組合作訂單"), "group_order", btn{emoji: "🤝", row: 3}) // 2026-12-06 使用者要求互助這邊也能進
 	p.navBack(3)
 	return e, nil
 }

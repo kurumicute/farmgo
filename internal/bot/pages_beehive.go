@@ -5,6 +5,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -42,6 +43,14 @@ func (p *Panel) honeyRule() string {
 		beehive.Capacity(), money(balance.Goods[beehive.Honey].SellPrice))
 }
 
+// hiveName 蜂箱的稱呼：只有一個時是「蜂箱」，多個時加上格子（2026-12-06）。
+func (p *Panel) hiveName(v services.BeehiveView, h beehive.State) string {
+	if len(v.Hives) > 1 {
+		return p.f("第 %d 格的蜂箱", h.Plot)
+	}
+	return p.s("蜂箱")
+}
+
 func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(beehiveData)
 	v := d.view
@@ -52,110 +61,147 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 		p.navBack(0)
 		return e, nil
 	}
-	h := v.Hive
-	if !h.Placed() {
+	hives := v.Hives
+	// 還能放新蜂箱的農田（每塊農田最多 1 個，2026-12-06）
+	canAdd := len(hives) < v.Fields
+	if len(hives) == 0 {
 		e.Description = sections(
 			p.f("選一格空地放蜂箱（**%s** 金幣）。那一格不能種植，但周圍的作物比較容易突變，還會產蜂蜜、幫忙叮跑小偷。", money(beehive.Price(1))),
 			Section{Title: p.s("Lv.1 效果"), Lines: []string{p.hiveEffects(1)}},
 			p.honeyRule(),
 		)
 	} else {
-		var neighbors []string
-		for _, n := range v.Neighbors {
-			neighbors = append(neighbors, fmt.Sprintf("#%d", n))
+		var parts []any
+		for _, h := range hives {
+			var neighbors []string
+			for _, n := range beehive.Neighbors(h.Plot) {
+				if slices.Contains(v.Covered, n) {
+					neighbors = append(neighbors, fmt.Sprintf("#%d", n))
+				}
+			}
+			honey := p.f("🍯 蜂蜜 **%d／%d** 罐", h.Honey, v.Capacity)
+			if at := h.NextAt(); at != nil {
+				honey += p.f("，下一批 %s", tsv(*at))
+			} else {
+				honey += p.s("，**已經滿了**")
+			}
+			lines := []string{p.hiveEffects(h.Level), p.s("授粉的格子：") + strings.Join(neighbors, " "), honey}
+			if h.Level < beehive.MaxLevel() {
+				lines = append(lines, p.f("⬆️ 升到 Lv.%d（%s 金幣）：%s", h.Level+1, money(beehive.Price(h.Level+1)), p.hiveEffects(h.Level+1)))
+			}
+			parts = append(parts, Section{Title: p.f("🐝 第 %d 格的蜂箱　Lv.%d／%d", h.Plot, h.Level, beehive.MaxLevel()), Lines: lines})
 		}
-		honey := p.f("🍯 蜂蜜 **%d／%d** 罐　每 %d 小時產 %d 罐", h.Honey, v.Capacity, beehive.IntervalSeconds()/3600, beehive.HoneyPerInterval())
-		if v.NextAt != nil {
-			honey += p.f("，下一批 %s", tsv(*v.NextAt))
-		} else {
-			honey += p.s("，**已經滿了**")
+		switch {
+		case len(hives) > 1:
+			parts = append(parts, p.s("兩個蜂箱各自產蜜；兩個都照顧到的格子取效果較高的那一個（不疊加），範圍合起來變大。"))
+		case canAdd:
+			parts = append(parts, p.f("💡 第二塊農田也可以放 1 個蜂箱（**%s** 金幣）：各自產蜜，效果不疊加但授粉範圍變大。在下面的選單選第二塊農田的空地。",
+				money(beehive.Price(1))))
 		}
-		parts := []any{
-			p.f("蜂箱在第 **%d** 格，Lv.**%d**／%d", h.Plot, h.Level, beehive.MaxLevel()),
-			Section{Title: p.s("效果"), Lines: []string{p.hiveEffects(h.Level), p.s("授粉的格子：") + strings.Join(neighbors, " ")}},
-		}
-		if h.Level < beehive.MaxLevel() {
-			parts = append(parts, Section{Title: p.f("升到 Lv.%d（%s 金幣）", h.Level+1, money(beehive.Price(h.Level+1))),
-				Lines: []string{p.hiveEffects(h.Level + 1)}})
-		}
-		parts = append(parts, honey) // 蜂蜜存量放最後，貼近按鈕
+		parts = append(parts, p.honeyRule())
 		e.Description = sections(parts...)
 	}
 	e.Footer = p.f("💰 持有 %s 金幣。蜂蜜可以直接賣，或做成蜂蜜蛋糕（烘焙坊）、蜂蜜牛奶（乳品工坊）。", money(v.Gold))
 	p.attachImage(e, p.farmImage(d.status))
 
-	if h.Placed() {
-		p.button(p.f("收蜂蜜（%d 罐）", h.Honey), func(ctx context.Context, it ui.Interaction) error {
+	if len(hives) > 0 {
+		total := 0
+		for _, h := range hives {
+			total += h.Honey
+		}
+		p.button(p.f("收蜂蜜（%d 罐）", total), func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, p.call("collect_honey", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().CollectHoney(ctx, p.playerID)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🍯", style: ui.Success, row: 0, disabled: h.Honey == 0})
-		if h.Level < beehive.MaxLevel() {
-			price := beehive.Price(h.Level + 1)
-			confirming := p.confirm == "beehive_upgrade"
-			label, style := p.f("升級（%s 金幣）", money(price)), ui.Primary
-			if confirming {
-				label, style = p.f("確定花 %s 金幣升級？", money(price)), ui.Danger
-			}
-			p.button(label, func(ctx context.Context, it ui.Interaction) error {
-				if p.confirm != "beehive_upgrade" { // 同擴建：第一次點擊只換成確認按鈕（goTo 會清掉 confirm）
-					p.confirm = "beehive_upgrade"
-					p.refresh(ctx, it, p.f("再按一次確定花 %s 金幣把蜂箱升到 Lv.%d。", money(price), h.Level+1), nil, p.s("重繪"), time.Time{})
-					return nil
-				}
-				p.act(ctx, it, p.call("upgrade_beehive", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().UpgradeBeehive(ctx, p.playerID)
-				}), actOpts{})
-				return nil
-			}, btn{emoji: "⬆️", style: style, row: 0, disabled: v.Gold < price})
-		}
-		// 拆除（2026-11-20 使用者要求）：按兩次確認；不退費，蜂蜜先收進倉庫
-		label := p.s("拆除蜂箱")
-		if p.confirm == "beehive_remove" {
-			label = p.s("確定拆除？")
-		}
-		p.button(label, func(ctx context.Context, it ui.Interaction) error {
-			if p.confirm != "beehive_remove" {
-				p.confirm = "beehive_remove"
-				p.refresh(ctx, it, p.f("⚠️ 拆除後第 %d 格變回空地，蜂箱等級歸零、不退費（之後要重新花 %s 金幣放置）；蜂箱裡的蜂蜜會先收進倉庫。再按一次「確定拆除？」。",
-					h.Plot, money(beehive.Price(1))), nil, p.s("重繪"), time.Time{})
-				return nil
-			}
-			p.act(ctx, it, p.call("remove_beehive", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().RemoveBeehive(ctx, p.playerID)
-			}), actOpts{})
-			return nil
-		}, btn{emoji: "🪓", style: ui.Danger, row: 0})
+		}, btn{emoji: "🍯", style: ui.Success, row: 0, disabled: total == 0})
 	}
 	p.button(p.s("重新整理"), func(ctx context.Context, it ui.Interaction) error {
 		p.goTo(ctx, it, "beehive", "")
 		return nil
 	}, btn{emoji: "🔄", row: 0})
-
-	fee, verb := beehive.Price(1), p.s("放在")
-	if h.Placed() {
-		fee, verb = beehive.MoveFee(), p.s("搬到")
-	}
-	var options []option
-	for _, n := range v.EmptyPlots {
-		options = append(options, option{p.f("%s第 %d 格", verb, n), fmt.Sprint(n), p.f("%s 金幣", money(fee)), "🐝"})
-	}
-	holder := p.f("🐝 選一格空地放蜂箱（%s 金幣）…", money(fee))
-	if h.Placed() {
-		holder = p.f("🐝 把蜂箱搬到別格（%s 金幣，蜂蜜保留）…", money(fee))
-	}
-	p.selectMenu(holder, options, func(ctx context.Context, it ui.Interaction, value string) error {
-		n, ok := parseDigits(value)
-		if !ok {
-			return nil
+	for i, h := range hives {
+		row := 2 + i // 每個蜂箱一列：升級、拆除
+		name, plot := p.hiveName(v, h), h.Plot
+		if h.Level < beehive.MaxLevel() {
+			price := beehive.Price(h.Level + 1)
+			key := fmt.Sprintf("beehive_upgrade:%d", plot)
+			label, style := p.f("升級%s（%s 金幣）", name, money(price)), ui.Primary
+			if p.confirm == key {
+				label, style = p.f("確定花 %s 金幣升級？", money(price)), ui.Danger
+			}
+			level := h.Level
+			p.button(label, func(ctx context.Context, it ui.Interaction) error {
+				if p.confirm != key { // 同擴建：第一次點擊只換成確認按鈕（goTo 會清掉 confirm）
+					p.confirm = key
+					p.refresh(ctx, it, p.f("再按一次確定花 %s 金幣把%s升到 Lv.%d。", money(price), name, level+1), nil, p.s("重繪"), time.Time{})
+					return nil
+				}
+				p.act(ctx, it, p.call("upgrade_beehive", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().UpgradeBeehiveAt(ctx, p.playerID, plot)
+				}), actOpts{})
+				return nil
+			}, btn{emoji: "⬆️", style: style, row: row, disabled: v.Gold < price})
 		}
-		p.act(ctx, it, p.call("place_beehive", func(ctx context.Context) (services.ActionResult, error) {
-			return p.svc().PlaceBeehive(ctx, p.playerID, n)
-		}), actOpts{})
-		return nil
-	}, 1, "")
-	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 2})
-	p.navBack(2)
+		// 拆除（2026-11-20 使用者要求）：按兩次確認；不退費，蜂蜜先收進倉庫
+		key := fmt.Sprintf("beehive_remove:%d", plot)
+		label := p.f("拆除%s", name)
+		if p.confirm == key {
+			label = p.s("確定拆除？")
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			if p.confirm != key {
+				p.confirm = key
+				p.refresh(ctx, it, p.f("⚠️ 拆除後第 %d 格變回空地，蜂箱等級歸零、不退費（之後要重新花 %s 金幣放置）；蜂箱裡的蜂蜜會先收進倉庫。再按一次「確定拆除？」。",
+					plot, money(beehive.Price(1))), nil, p.s("重繪"), time.Time{})
+				return nil
+			}
+			p.act(ctx, it, p.call("remove_beehive", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().RemoveBeehiveAt(ctx, p.playerID, plot)
+			}), actOpts{})
+			return nil
+		}, btn{emoji: "🪓", style: ui.Danger, row: row})
+	}
+
+	// 放置／搬移：那一塊農田已經有蜂箱時是搬過去，沒有時放一個新的（2026-12-06）
+	var all []option
+	for _, n := range v.EmptyPlots {
+		if i := hives.InField(beehive.Field(n)); i >= 0 {
+			all = append(all, option{p.f("把第 %d 格的蜂箱搬到第 %d 格", hives[i].Plot, n), fmt.Sprint(n),
+				p.f("%s 金幣，等級與蜂蜜保留", money(beehive.MoveFee())), "🐝"})
+		} else {
+			all = append(all, option{p.f("在第 %d 格放新蜂箱", n), fmt.Sprint(n), p.f("%s 金幣", money(beehive.Price(1))), "🐝"})
+		}
+	}
+	if len(all) > 0 {
+		opts, page, pages := pagedOptions(all, p.hivePage)
+		p.hivePage = page
+		holder := p.f("🐝 選一格空地放蜂箱（%s 金幣）…", money(beehive.Price(1)))
+		switch {
+		case len(hives) > 0 && canAdd:
+			holder = p.s("🐝 放新蜂箱（第二塊農田）或搬到別格…")
+		case len(hives) > 0:
+			holder = p.f("🐝 把蜂箱搬到別格（%s 金幣，蜂蜜保留）…", money(beehive.MoveFee()))
+		}
+		if pages > 1 {
+			holder += p.f("（第 %d／%d 頁）", page+1, pages)
+		}
+		p.selectMenu(holder, opts, func(ctx context.Context, it ui.Interaction, value string) error {
+			if turnPage(value, &p.hivePage, pages) {
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+				return nil
+			}
+			n, ok := parseDigits(value)
+			if !ok {
+				return nil
+			}
+			p.act(ctx, it, p.call("place_beehive", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().PlaceBeehive(ctx, p.playerID, n)
+			}), actOpts{})
+			return nil
+		}, 1, "")
+	}
+	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4})
+	p.navBack(4)
 	return e, nil
 }

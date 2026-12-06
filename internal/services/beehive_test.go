@@ -130,3 +130,54 @@ func TestRemoveBeehive(t *testing.T) {
 	}
 	e.invariant()
 }
+
+// 第二塊農田的蜂箱（2026-12-06 使用者要求）：每塊農田各放 1 個、各自產蜜與升級；同一塊農田再選空地是搬家。
+func TestSecondBeehive(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.setGoldRecorded(pid, 200_000)
+	e.exec("UPDATE farms SET level = 3 WHERE player_id = $1", pid)
+	e.exec(`INSERT INTO farm_plots (farm_id, plot_number) SELECT f.id, n FROM farms f, generate_series(5, 20) AS n
+		WHERE f.player_id = $1`, pid)
+	e.ok(e.s.PlaceBeehive(e.ctx, pid, 1))
+	r := e.ok(e.s.PlaceBeehive(e.ctx, pid, 17)) // 第二塊農田：新蜂箱
+	if r.GoldDelta != -beehive.Price(1) || !strings.Contains(r.Message, "第 2 個蜂箱") {
+		t.Fatal(r.Message)
+	}
+	r = e.ok(e.s.PlaceBeehive(e.ctx, pid, 20)) // 同一塊農田：搬家
+	if r.GoldDelta != -beehive.MoveFee() || !strings.Contains(r.Message, "從第 17 格搬到第 20 格") {
+		t.Fatal(r.Message)
+	}
+	st := e.status(pid)
+	if len(st.Hives) != 2 || st.Plots[0].State != rules.PlotBeehive || st.Plots[19].State != rules.PlotBeehive || st.Plots[16].State != rules.PlotEmpty {
+		t.Fatalf("%+v", st.Hives)
+	}
+	if v := must[BeehiveView](t)(e.s.Beehive(e.ctx, pid)); len(v.Hives) != 2 || v.Fields != 2 ||
+		!slices.Contains(v.Covered, 2) || !slices.Contains(v.Covered, 19) || slices.Contains(v.EmptyPlots, 20) {
+		t.Fatalf("%+v", v)
+	}
+	// 兩格蜂箱都不能種
+	e.ok(e.s.PlantAll(e.ctx, pid, "wheat"))
+	if st := e.status(pid); st.Plots[0].State != rules.PlotBeehive || st.Plots[19].State != rules.PlotBeehive {
+		t.Fatal("蜂箱那一格不種")
+	}
+	// 各自產蜜：兩個都滿 2 批
+	e.clock.Advance(float64(2 * beehive.IntervalSeconds()))
+	e.ok(e.s.CollectHoney(e.ctx, pid))
+	if e.qty(pid, beehive.Honey) != 2*2*beehive.HoneyPerInterval() {
+		t.Fatal(e.qty(pid, beehive.Honey))
+	}
+	// 各自升級、拆除
+	e.ok(e.s.UpgradeBeehiveAt(e.ctx, pid, 20))
+	v := must[BeehiveView](t)(e.s.Beehive(e.ctx, pid))
+	if v.Hives[0].Level != 1 || v.Hives[1].Level != 2 {
+		t.Fatalf("%+v", v.Hives)
+	}
+	_, err := e.s.UpgradeBeehiveAt(e.ctx, pid, 5)
+	wantMsg(t, err, gameerr.NotFound, "第 5 格沒有蜂箱")
+	e.ok(e.s.RemoveBeehiveAt(e.ctx, pid, 1))
+	if v := must[BeehiveView](t)(e.s.Beehive(e.ctx, pid)); len(v.Hives) != 1 || v.Hive.Plot != 20 || v.Hive.Level != 2 {
+		t.Fatalf("拆掉第一個後第二個變成第一個：%+v", v.Hives)
+	}
+	e.invariant()
+}

@@ -100,6 +100,7 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, 1, "")
 	p.nav(p.s("藏寶圖"), "treasure", btn{emoji: "🗺️", row: 2})
+	p.nav(p.s("群組合作訂單"), "group_order", btn{emoji: "🤝", row: 2, disabled: p.groupID == nil}) // 2026-12-06
 	p.navBack(2)
 	return e, nil
 }

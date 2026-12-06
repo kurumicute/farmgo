@@ -130,6 +130,9 @@ type Panel struct {
 	fishPage          int
 	pondSellIDs       []int64 // 魚塘頁勾選出售的魚（2026-11-24）
 	pondPage          int
+	uprootSel         []int // 剷除作物頁勾選的土地（2026-12-06）
+	uprootPage        int
+	hivePage          int // 蜂箱頁放置選單的頁碼（2026-12-06，空地可能超過 25 格）
 	fishRankGlobal    bool
 	cupPage           int    // 釣魚大賽排名的頁碼（0 起算）
 	visitPage         int    // 參觀清單的頁碼（0 起算，2026-12-04）
@@ -506,7 +509,9 @@ func (p *Panel) goTo(ctx context.Context, it ui.Interaction, page, notice string
 }
 
 // resetPageState 換頁時清除的其他頁面狀態（Python goto 中的 fish_sell_ids、sell_keys）。
-func (p *Panel) resetPageState() { p.sellKeys, p.fishSellIDs, p.pondSellIDs = nil, nil, nil }
+func (p *Panel) resetPageState() {
+	p.sellKeys, p.fishSellIDs, p.pondSellIDs, p.uprootSel = nil, nil, nil, nil
+}
 
 // actOpts act 的選項。
 type actOpts struct {

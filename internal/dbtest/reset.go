@@ -16,6 +16,7 @@ import (
 var GameTables = []string{
 	"world_boss_reward_claims", "world_boss_contributions", "world_boss_supplies", "world_boss_events",
 	"fair_votes", "fair_entries", // 品評會（Migration 0048）
+	"group_order_contribs", "group_orders", // 群組合作訂單（Migration 0053）
 	"farm_reminders", "farm_likes", "farm_popularity", "fishing_cup_entries", "fishing_cups", // 提醒私訊、參觀按讚、釣魚大賽（Migration 0052）
 	"town_logs", "town_prosperity_weeks", "farm_town_points", "town_gains", "town_autopay", "town_donations", "town_buildings", // 群組小鎮（Migration 0050）
 	"aid_logs",                                   // 送禮與互助（Migration 0044）

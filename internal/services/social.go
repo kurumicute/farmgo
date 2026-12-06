@@ -729,9 +729,9 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 			if err != nil {
 				return ActionResult{}, err
 			}
-			if hive.Placed() && beehive.IsNeighbor(hive.Plot, plotNumber) {
+			if bp := hive.StingBPAt(plotNumber); bp > 0 { // 多個蜂箱都照顧到時取機率較高的（2026-12-06，不疊加）
 				br := s.rng()
-				if c := float64(beehive.StingBP(hive.Level)) / 10_000; br < c {
+				if c := float64(bp) / 10_000; br < c {
 					blockedBy, chance, roll = beehive.Blocker, &c, &br
 				}
 			}

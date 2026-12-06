@@ -317,8 +317,15 @@ func PlotsFromStatus(st services.FarmStatus) []Plot {
 		}
 		pl := Plot{Crop: deref(p.CropCode), State: string(p.State), Progress: min(1.0, max(0.0, progress)),
 			Quality: deref(p.Quality), Mutation: deref(p.Mutation)}
-		if p.State == rules.PlotBeehive && st.Beehive != nil {
-			pl.Hive = st.Beehive.Level
+		if p.State == rules.PlotBeehive {
+			for _, h := range st.Hives { // 2026-12-06 起可以有多個蜂箱
+				if h.Plot == p.PlotNumber {
+					pl.Hive = h.Level
+				}
+			}
+			if pl.Hive == 0 && st.Beehive != nil {
+				pl.Hive = st.Beehive.Level
+			}
 		}
 		out = append(out, pl)
 	}

@@ -14,7 +14,6 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
-	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/freshness"
@@ -232,14 +231,11 @@ func (s *GameService) plantWith(ctx context.Context, t *db.Tx, farm *models.Farm
 	if err != nil {
 		return "", nil, err
 	}
-	if hive.Placed() {
-		if plot.PlotNumber == hive.Plot {
-			return "", nil, gameerr.New(gameerr.PlotOccupied, "第 %d 格放了蜂箱，不能種植。", plot.PlotNumber)
-		}
-		if beehive.IsNeighbor(hive.Plot, plot.PlotNumber) {
-			mutationBonus += beehive.MutationBP(hive.Level)
-		}
+	if hive.At(plot.PlotNumber) >= 0 {
+		return "", nil, gameerr.New(gameerr.PlotOccupied, "第 %d 格放了蜂箱，不能種植。", plot.PlotNumber)
 	}
+	// 2026-12-06 起可以有多個蜂箱：兩個都照顧到的格子取加成較高的那一個（不疊加）
+	mutationBonus += hive.MutationBPAt(plot.PlotNumber)
 	quality := genetics.RollQuality(genetics.EffectiveQualityBP(settings, farm.Level, qualityBonus), s.geneticsRng())
 	mutation := genetics.RollMutation(settings, s.geneticsRng(), mutationBonus)
 	// 種子的突變直接成為作物的突變；珍稀變種、夜光作物只有一定機率出現（2026-11-26），沒出現時用上面一般擲骰的結果。
@@ -297,13 +293,13 @@ func (s *GameService) autoPlant(ctx context.Context, t *db.Tx, farm *models.Farm
 	if err != nil {
 		return "", err
 	}
-	hive, err := s.hivePlot(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
+	hive, err := s.hivePlots(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
 	if err != nil {
 		return "", err
 	}
 	var empty []*models.FarmPlot
 	for i := range all {
-		if all[i].CropTypeID == nil && all[i].PlotNumber != hive {
+		if all[i].CropTypeID == nil && !slices.Contains(hive, all[i].PlotNumber) {
 			empty = append(empty, &all[i].FarmPlot)
 		}
 	}
@@ -839,16 +835,16 @@ func (s *GameService) plotsInState(ctx context.Context, t *db.Tx, farm *models.F
 	if err != nil {
 		return nil, err
 	}
-	hive := 0
+	var hive []int
 	if state == rules.PlotEmpty { // 蜂箱那一格不算空地（2026-11-20）
-		if hive, err = s.hivePlot(ctx, t, farm); err != nil {
+		if hive, err = s.hivePlots(ctx, t, farm); err != nil {
 			return nil, err
 		}
 	}
 	var out []*models.FarmPlot
 	for i := range all {
 		p := &all[i].FarmPlot
-		if rules.PlotStateAt(p.CropTypeID, p.WateredAt, p.ReadyAt, now) == state && p.PlotNumber != hive {
+		if rules.PlotStateAt(p.CropTypeID, p.WateredAt, p.ReadyAt, now) == state && !slices.Contains(hive, p.PlotNumber) {
 			out = append(out, p)
 		}
 	}
@@ -1094,13 +1090,13 @@ func (s *GameService) replantLocked(ctx context.Context, t *db.Tx, farm *models.
 	if err != nil {
 		return "", err
 	}
-	hive, err := s.hivePlot(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
+	hive, err := s.hivePlots(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
 	if err != nil {
 		return "", err
 	}
 	empty := map[int]*models.FarmPlot{}
 	for i := range all {
-		if all[i].CropTypeID == nil && all[i].PlotNumber != hive {
+		if all[i].CropTypeID == nil && !slices.Contains(hive, all[i].PlotNumber) {
 			empty[all[i].PlotNumber] = &all[i].FarmPlot
 		}
 	}
@@ -1174,6 +1170,52 @@ func (s *GameService) ClearAllWithered(ctx context.Context, playerID int64) (Act
 			return ActionResult{}, err
 		}
 		return result(tr(ctx, "svc.clear.done", "n", len(plots))+auto, farm.Gold, 0, "", len(plots)), nil
+	})
+}
+
+// UprootPlots 剷除作物（Go 版新增，2026-12-06 使用者要求：按「收成並重種」不小心重種了西瓜，想種別的）：
+// 把指定土地上的作物直接剷掉、恢復為空地，任何狀態（等待澆水、生長中、成熟、乾枯）都可以剷，一律不退種子也不給收成。
+// 特殊種子同 Clear 標記為已用完。交易沿用 clear 類型（不需要 Migration）。剷完不觸發自動播種機：玩家剷掉就是想自己種別的。
+func (s *GameService) UprootPlots(ctx context.Context, playerID int64, plotNumbers []int) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		nums := slices.Clone(plotNumbers)
+		slices.Sort(nums)
+		nums = slices.Compact(nums)
+		if len(nums) == 0 {
+			return ActionResult{}, gameerr.Validationf("請選擇要剷除的土地。")
+		}
+		var names []string
+		if err := t.Bulk(ctx, func() error {
+			for _, n := range nums {
+				plot, _, state, err := s.plotForAction(ctx, t, farm, n)
+				if err != nil {
+					return err
+				}
+				if state == rules.PlotEmpty {
+					return gameerr.New(gameerr.PlotEmpty, "第 %d 格土地沒有作物。", n)
+				}
+				crop, err := crops.Get(ctx, t, *plot.CropTypeID)
+				if err != nil {
+					return err
+				}
+				if err := farms.Clear(ctx, t, plot); err != nil {
+					return err
+				}
+				if err := s.record(ctx, t, farm, rules.EvClear, fmt.Sprintf("剷除第 %d 格的%s（%s，不退種子）", n, crop.Name,
+					rules.PlotStateLabels[state]), rec{}); err != nil {
+					return err
+				}
+				names = append(names, txf(ctx, "第 %d 格%s", n, crop.Name))
+			}
+			return nil
+		}); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "已剷除%s，土地恢復為空地（不退種子）。", strings.Join(names, "、")), farm.Gold, 0, "", len(nums)), nil
 	})
 }
 

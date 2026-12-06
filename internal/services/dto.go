@@ -78,6 +78,7 @@ type FarmStatus struct {
 	Theme             string               // 農場外觀主題（"" = 預設，2026-11-19）
 	PetSkins          map[string]pets.Skin // 寵物造型（2026-11-19）
 	Beehive           *HiveInfo            // 蜂箱（沒有時為 nil，2026-11-20）；那一格的 State 是 rules.PlotBeehive
+	Hives             []HiveInfo           // 每個蜂箱（2026-12-06 起每塊農田可以各放 1 個）；Beehive 是第一個的格子與等級、全部的蜂蜜與存量合計
 }
 
 // HiveInfo 農場狀態裡的蜂箱（Honey 已結算到現在，只顯示用）。

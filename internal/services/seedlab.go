@@ -352,12 +352,12 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 		if err != nil {
 			return v, err
 		}
-		hive, err := s.hivePlot(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
+		hive, err := s.hivePlots(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
 		if err != nil {
 			return v, err
 		}
 		for _, p := range plots {
-			if p.CropTypeID == nil && p.PlotNumber != hive {
+			if p.CropTypeID == nil && !slices.Contains(hive, p.PlotNumber) {
 				v.EmptyPlots = append(v.EmptyPlots, p.PlotNumber)
 			}
 		}
@@ -1384,13 +1384,13 @@ func (s *GameService) PlantLabSeeds(ctx context.Context, playerID int64, seedIDs
 		if err != nil {
 			return ActionResult{}, err
 		}
-		hive, err := s.hivePlot(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
+		hive, err := s.hivePlots(ctx, t, farm) // 蜂箱那一格不能種（2026-11-20）
 		if err != nil {
 			return ActionResult{}, err
 		}
 		var empty []int
 		for _, p := range plots {
-			if p.CropTypeID == nil && p.PlotNumber != hive {
+			if p.CropTypeID == nil && !slices.Contains(hive, p.PlotNumber) {
 				empty = append(empty, p.PlotNumber)
 			}
 		}

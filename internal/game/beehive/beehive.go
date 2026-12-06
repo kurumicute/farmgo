@@ -191,3 +191,111 @@ func Parse(settings map[string]any) State {
 func (s State) Encode() map[string]any {
 	return map[string]any{"plot": s.Plot, "level": s.Level, "honey": s.Honey, "last": s.Last.UTC().Format(time.RFC3339Nano)}
 }
+
+// ---------- 多個蜂箱（2026-12-06 使用者要求：第二塊農田也能放蜂箱） ----------
+//
+// 每塊農田（4×4）最多 1 個蜂箱，各自有等級、各自產蜜。授粉與叮小偷的效果不疊加：一格同時在兩個蜂箱的周圍時，
+// 取效果比較高的那一個；兩個蜂箱合起來讓作用範圍變大。
+// 存法：第一個蜂箱沿用 settings 頂層的 plot／level／honey／last（舊資料不用轉換、可以直接降回舊版程式，只是看不到第二個），
+// 其他的放在 "more" 陣列。
+
+// MoreKey 其他蜂箱在 settings 裡的鍵。
+const MoreKey = "more"
+
+// Field 格子在第幾塊農田（0 起算）。
+func Field(plot int) int { return (plot - 1) / FieldSlots }
+
+// Hives 一座農場已放置的蜂箱（依放置順序，第一個存在頂層）。
+type Hives []State
+
+// ParseAll 讀出所有蜂箱（格式錯誤、重複格子或同一塊農田的第二個都略過）。
+func ParseAll(settings map[string]any) Hives {
+	var out Hives
+	add := func(s State) {
+		if s.Placed() && out.InField(Field(s.Plot)) < 0 {
+			out = append(out, s)
+		}
+	}
+	add(Parse(settings))
+	if more, ok := settings[MoreKey].([]any); ok {
+		for _, raw := range more {
+			if m, ok := raw.(map[string]any); ok {
+				add(Parse(m))
+			}
+		}
+	}
+	return out
+}
+
+// Encode 寫回 settings 的格式（沒有蜂箱時是空物件）。
+func (h Hives) Encode() map[string]any {
+	if len(h) == 0 {
+		return map[string]any{}
+	}
+	out := h[0].Encode()
+	if len(h) > 1 {
+		more := make([]any, 0, len(h)-1)
+		for _, s := range h[1:] {
+			more = append(more, s.Encode())
+		}
+		out[MoreKey] = more
+	}
+	return out
+}
+
+// InField 第 field 塊農田的蜂箱在 h 的位置（-1 = 沒有）。
+func (h Hives) InField(field int) int {
+	return slices.IndexFunc(h, func(s State) bool { return Field(s.Plot) == field })
+}
+
+// At 放在 plot 的蜂箱在 h 的位置（-1 = 沒有）。
+func (h Hives) At(plot int) int {
+	return slices.IndexFunc(h, func(s State) bool { return s.Plot == plot })
+}
+
+// Plots 所有蜂箱所在的格子（這些格子不能種植）。
+func (h Hives) Plots() []int {
+	out := make([]int, len(h))
+	for i, s := range h {
+		out[i] = s.Plot
+	}
+	return out
+}
+
+// bestAt plot 周圍有蜂箱時，各蜂箱 f(等級) 的最大值（效果不疊加）；沒有蜂箱照顧到時是 0。
+func (h Hives) bestAt(plot int, f func(int) int) int {
+	best := 0
+	for _, s := range h {
+		if IsNeighbor(s.Plot, plot) {
+			best = max(best, f(s.Level))
+		}
+	}
+	return best
+}
+
+// MutationBPAt plot 種下的作物得到的突變加成（萬分比）。
+func (h Hives) MutationBPAt(plot int) int { return h.bestAt(plot, MutationBP) }
+
+// StingBPAt 偷 plot 時被叮跑的機率（萬分比）。
+func (h Hives) StingBPAt(plot int) int { return h.bestAt(plot, StingBP) }
+
+// Covered 周圍有蜂箱的格子（依編號排序、不重複；不檢查格子是否存在）。
+func (h Hives) Covered() []int {
+	var out []int
+	for _, s := range h {
+		out = append(out, Neighbors(s.Plot)...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// FullAt 最早存滿的那個蜂箱的時間（提醒私訊用；沒有蜂箱時 nil）。
+func (h Hives) FullAt() *time.Time {
+	var best *time.Time
+	for _, s := range h {
+		if t := s.FullAt(); t != nil && (best == nil || t.Before(*best)) {
+			best = t
+		}
+	}
+	return best
+}

@@ -1,0 +1,121 @@
+// Package grouporder 群組合作訂單（Go 版新增，2026-12-06 使用者要求「NPC 訂單多一個能多人完成的訂單」；Migration 0053）。
+//
+//   - 每個群組同時最多一張：客人要 Lines 種物品、數量很多，DurationHours 小時內大家一起交。交齊或逾時後
+//     CooldownHours 小時，有人打開頁面時才產生下一張（不需要背景工作）。
+//   - 物品從「大家都種得出來」的東西挑：當季、商店買得到種子的作物（呼叫端傳入 eligible：代碼 → 基準售價）。
+//   - 總量依群組人數：每人 ValuePerMember 金幣的物品（人數以 MinMembers～MaxMembers 計），平均分給每一種。
+//   - 交貨：每交一個馬上拿 PayPct% 的基準售價（記成 sell，和 NPC 訂單相同）。
+//   - 交齊：有交貨的人各自領完成獎勵 = 自己交的基準價值 × BonusPct%，交的價值達 FlatMinValue 再加 FlatBonus
+//     （記成 quest_reward，不算「淨賺金幣」）。ClaimDays 天內可以領。逾時沒交齊只有交貨時已拿的金幣。
+//   - 只交自己的東西，不會把金幣或物品轉給別人，小號沒辦法拿來洗錢。
+package grouporder
+
+import (
+	"slices"
+	"time"
+)
+
+const (
+	DurationHours  = 24
+	CooldownHours  = 2
+	Lines          = 3
+	ValuePerMember = 1_200
+	MinMembers     = 3
+	MaxMembers     = 10
+	MinQty         = 10
+	MaxQty         = 999
+	PayPct         = 120
+	BonusPct       = 50
+	FlatBonus      = 300
+	FlatMinValue   = 300
+	ClaimDays      = 7
+)
+
+// Client 下合作訂單的客人。
+type Client struct {
+	Code, Emoji, Name, Line string
+}
+
+// ClientOrder 客人的順序（依 rng 挑選）。
+var ClientOrder = []string{"chief", "school", "captain", "festival"}
+
+var Clients = map[string]Client{
+	"chief":    {"chief", "👴", "村長 阿德", "村裡要辦豐收祭，糧食不夠，大家一起幫忙吧！"},
+	"school":   {"school", "👩‍🏫", "小學老師 美玲", "全校的營養午餐要用的食材，拜託各位農夫了！"},
+	"captain":  {"captain", "🧔", "船長 老錨", "遠洋航行要帶大量補給，靠你們了！"},
+	"festival": {"festival", "🎪", "市集主辦人 小晴", "週末大市集的攤位都在等貨，一起把它填滿！"},
+}
+
+// Line 一種物品：要多少、已經交了多少。
+type Line struct {
+	Code      string `json:"code"`
+	Qty       int    `json:"qty"`
+	Delivered int    `json:"delivered"`
+}
+
+// Left 還差多少。
+func (l Line) Left() int { return max(0, l.Qty-l.Delivered) }
+
+// Done 全部交齊。
+func Done(lines []Line) bool {
+	return len(lines) > 0 && !slices.ContainsFunc(lines, func(l Line) bool { return l.Left() > 0 })
+}
+
+// Find 物品在第幾項（-1 = 不需要）。
+func Find(lines []Line, code string) int {
+	return slices.IndexFunc(lines, func(l Line) bool { return l.Code == code })
+}
+
+func pick(n int, u float64) int { return min(n-1, max(0, int(u*float64(n)))) }
+
+// Generate 產生一張訂單的客人與物品；eligible 是可以要的物品 → 基準售價，members 是群組人數。
+// 可以要的物品不到 1 種時回傳 false。
+func Generate(eligible map[string]int, members int, rng func() float64) (string, []Line, bool) {
+	var codes []string
+	for code, price := range eligible {
+		if price > 0 {
+			codes = append(codes, code)
+		}
+	}
+	if len(codes) == 0 {
+		return "", nil, false
+	}
+	slices.Sort(codes) // map 的順序不固定，先排序，相同的亂數才會得到相同的結果
+	client := ClientOrder[pick(len(ClientOrder), rng())]
+	n := min(Lines, len(codes))
+	perLine := ValuePerMember * min(MaxMembers, max(MinMembers, members)) / n
+	var lines []Line
+	for range n {
+		i := pick(len(codes), rng())
+		code := codes[i]
+		codes = slices.Delete(codes, i, i+1)
+		price := eligible[code]
+		qty := min(MaxQty, max(MinQty, (perLine+price-1)/price))
+		lines = append(lines, Line{Code: code, Qty: qty})
+	}
+	return client, lines, true
+}
+
+// Pay 交 qty 個（基準售價 price）馬上拿到的金幣。
+func Pay(price, qty int) int { return price * qty * PayPct / 100 }
+
+// Bonus 交齊後的完成獎勵（value = 自己交的基準價值）。
+func Bonus(value int) int {
+	if value <= 0 {
+		return 0
+	}
+	b := value * BonusPct / 100
+	if value >= FlatMinValue {
+		b += FlatBonus
+	}
+	return b
+}
+
+// Expires 訂單的到期時間。
+func Expires(created time.Time) time.Time { return created.Add(DurationHours * time.Hour) }
+
+// NextAt 上一張結束後，下一張最早出現的時間。
+func NextAt(ended time.Time) time.Time { return ended.Add(CooldownHours * time.Hour) }
+
+// Claimable 交齊的訂單在 ended 之後還能不能領獎。
+func Claimable(ended, now time.Time) bool { return now.Before(ended.AddDate(0, 0, ClaimDays)) }

@@ -405,7 +405,7 @@ func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush 
 			}
 			mush[r.FarmID] = times
 		case beehive.ToolCode:
-			honey[r.FarmID] = beehive.Parse(r.Settings).FullAt()
+			honey[r.FarmID] = beehive.ParseAll(r.Settings).FullAt() // 多個蜂箱時是最早存滿的那個（2026-12-06）
 		case npcorder.ToolCode:
 			at := npcorder.Parse(r.Settings).NewOrdersAt()
 			orders[r.FarmID] = &at

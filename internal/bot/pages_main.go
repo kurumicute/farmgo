@@ -36,7 +36,9 @@ func (p *Panel) registerPages() {
 		"plots":           {p.loadPlots, p.buildPlots},
 		"cellar":          {p.loadCellar, p.buildCellar},
 		"orders":          {p.loadOrders, p.buildOrders},
+		"group_order":     {p.loadGroupOrder, p.buildGroupOrder},
 		"beehive":         {p.loadBeehive, p.buildBeehive},
+		"uproot":          {p.loadUproot, p.buildUproot},
 		"fair":            {p.loadFair, p.buildFair},
 		"treasure":        {p.loadTreasure, p.buildTreasure},
 		"lab":             {p.loadLab, p.buildLab},
@@ -945,7 +947,11 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	p.button(p.t("ui.btn.water_all"), p.waterAll, btn{emoji: "💧", style: ui.Primary, row: 1, disabled: countState(s.Plots, rules.PlotWaitingWater) == 0})
 	p.button(p.t("ui.btn.harvest_all"), p.harvestAll, btn{emoji: "🧺", style: ui.Success, row: 1, disabled: countState(s.Plots, rules.PlotReady) == 0})
-	p.button(p.t("ui.btn.clear_withered"), p.clearAll, btn{emoji: "🥀", row: 1, disabled: countState(s.Plots, rules.PlotWithered) == 0})
+	if countState(s.Plots, rules.PlotWithered) > 0 {
+		p.button(p.t("ui.btn.clear_withered"), p.clearAll, btn{emoji: "🥀", row: 1})
+	} else { // 2026-12-06 沒有乾枯作物時換成「剷除作物」入口（第 1 列已滿，不另外加按鈕）
+		p.nav(p.s("剷除作物"), "uproot", btn{emoji: "🪓", row: 1, disabled: countState(s.Plots, rules.PlotEmpty) == len(s.Plots)})
+	}
 	price, ok := expansion.LandPrice(len(s.Plots))
 	confirming := p.confirm == "upgrade"
 	label := p.t("ui.plots.expand", "price", money(price))

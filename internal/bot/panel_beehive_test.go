@@ -16,7 +16,7 @@ func TestBeehiveRemovePanel(t *testing.T) {
 	e.setGold(pid, 100_000)
 	p.goPage("beehive")
 	p.choose("選一格空地放蜂箱", "3")
-	contains(t, p.Text, "在第 3 格放好蜂箱", "蜂箱在第 **3** 格")
+	contains(t, p.Text, "在第 3 格放好蜂箱", "第 3 格的蜂箱")
 
 	p.click("拆除蜂箱")
 	contains(t, p.Text, "拆除後第 3 格變回空地", "不退費")
@@ -56,5 +56,5 @@ func TestPlotsCollectsHoney(t *testing.T) {
 		t.Fatalf("收完蜂蜜後只剩蜂箱入口：%v", p.labels())
 	}
 	p.click("蜂箱")
-	contains(t, p.Text, "蜂箱在第 **3** 格")
+	contains(t, p.Text, "第 3 格的蜂箱")
 }

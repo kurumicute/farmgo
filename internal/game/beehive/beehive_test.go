@@ -1,6 +1,7 @@
 package beehive
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -129,5 +130,53 @@ func TestFullAt(t *testing.T) {
 	s.Accrue(*at) // 到了存滿的時間，結算後確實是滿的
 	if s.Honey < Capacity() {
 		t.Fatal(s.Honey)
+	}
+}
+
+// 多個蜂箱（2026-12-06）：舊格式照讀、每塊農田最多 1 個、JSON 來回不變、效果取較高的不疊加、最早存滿的時間。
+func TestHives(t *testing.T) {
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	old := State{Plot: 6, Level: 2, Honey: 3, Last: now}.Encode()
+	h := ParseAll(old)
+	if len(h) != 1 || h[0].Plot != 6 || h[0].Level != 2 {
+		t.Fatal("舊格式", h)
+	}
+	h = append(h, State{Plot: 18, Level: 1, Last: now.Add(-time.Hour)})
+	raw, err := json.Marshal(h.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back map[string]any
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	got := ParseAll(back)
+	if len(got) != 2 || got[1].Plot != 18 || !got[1].Last.Equal(now.Add(-time.Hour)) || Parse(back).Plot != 6 {
+		t.Fatal("JSON 來回", got)
+	}
+	back[MoreKey] = append(back[MoreKey].([]any), State{Plot: 20, Level: 1, Last: now}.Encode()) // 同一塊農田的第二個略過
+	if got := ParseAll(back); len(got) != 2 || got.InField(1) != 1 || got.At(20) >= 0 {
+		t.Fatal("每塊農田最多 1 個", got)
+	}
+	if h.MutationBPAt(2) != MutationBP(2) || h.MutationBPAt(17) != MutationBP(1) || h.MutationBPAt(16) != 0 || h.StingBPAt(19) != StingBP(1) {
+		t.Fatal("各自照顧自己周圍", h.MutationBPAt(2), h.MutationBPAt(17))
+	}
+	two := Hives{{Plot: 1, Level: 1}, {Plot: 6, Level: 3}} // 不會發生（同一塊），只測取較高的
+	if two.MutationBPAt(2) != MutationBP(3) {
+		t.Fatal("不疊加，取較高的", two.MutationBPAt(2))
+	}
+	if c := h.Covered(); !slices.Contains(c, 1) || !slices.Contains(c, 17) || slices.Contains(c, 6) || slices.Contains(c, 18) {
+		t.Fatal(c)
+	}
+	a, b := *h[0].FullAt(), *h[1].FullAt()
+	want := a
+	if b.Before(a) {
+		want = b
+	}
+	if at := h.FullAt(); at == nil || !at.Equal(want) {
+		t.Fatal(at)
+	}
+	if (Hives{}).Encode() == nil || len(Hives{}.Encode()) != 0 {
+		t.Fatal("沒有蜂箱時是空物件")
 	}
 }

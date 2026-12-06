@@ -519,11 +519,23 @@ func (s *GameService) status(ctx context.Context, t *db.Tx, farm *models.Farm, p
 		return FarmStatus{}, err
 	}
 	var hiveInfo *HiveInfo
-	if hive, err := s.hiveOf(ctx, t, farm); err != nil {
+	var hiveList []HiveInfo
+	hives, err := s.hiveOf(ctx, t, farm)
+	if err != nil {
 		return FarmStatus{}, err
-	} else if hive.Placed() {
+	}
+	for _, hive := range hives { // hiveOf 是快取，複本結算不影響其他地方
 		hive.Accrue(now)
-		hiveInfo = &HiveInfo{Plot: hive.Plot, Level: hive.Level, Honey: hive.Honey, Capacity: beehive.Capacity()}
+		info := HiveInfo{Plot: hive.Plot, Level: hive.Level, Honey: hive.Honey, Capacity: beehive.Capacity()}
+		hiveList = append(hiveList, info)
+		if hiveInfo == nil {
+			hiveInfo = &info
+		} else { // 總覽、農田頁看的是合計（2026-12-06）
+			sum := *hiveInfo
+			sum.Honey += info.Honey
+			sum.Capacity += info.Capacity
+			hiveInfo = &sum
+		}
 		for i := range infos {
 			if infos[i].PlotNumber == hive.Plot && infos[i].State == rules.PlotEmpty {
 				infos[i].State = rules.PlotBeehive
@@ -534,7 +546,7 @@ func (s *GameService) status(ctx context.Context, t *db.Tx, farm *models.Farm, p
 		FarmID: farm.ID, PlayerID: farm.PlayerID, HomeGroupID: farm.HomeGroupID, PlayerName: playerName,
 		Name: farm.Name, Level: farm.Level, Gold: farm.Gold, WarehouseUsed: used,
 		WarehouseCapacity: farm.WarehouseCapacity, Plots: infos, Now: now, Title: farm.Title, Pets: levels, Decor: placed,
-		Theme: deref(farm.Theme), PetSkins: skins, Beehive: hiveInfo,
+		Theme: deref(farm.Theme), PetSkins: skins, Beehive: hiveInfo, Hives: hiveList,
 	}, nil
 }
 

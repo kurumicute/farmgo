@@ -1,0 +1,71 @@
+package grouporder
+
+import (
+	"testing"
+	"time"
+)
+
+func seq(values ...float64) func() float64 {
+	i := 0
+	return func() float64 {
+		v := values[i%len(values)]
+		i++
+		return v
+	}
+}
+
+func TestGenerate(t *testing.T) {
+	eligible := map[string]int{"wheat": 10, "carrot": 25, "tomato": 40, "corn": 0}
+	client, lines, ok := Generate(eligible, 5, seq(0, 0, 0, 0))
+	if !ok || client != "chief" || len(lines) != Lines {
+		t.Fatal(client, lines)
+	}
+	seen := map[string]bool{}
+	for _, l := range lines {
+		if seen[l.Code] || l.Code == "corn" {
+			t.Fatal("不重複、不要售價 0 的", lines)
+		}
+		seen[l.Code] = true
+		want := min(MaxQty, max(MinQty, (ValuePerMember*5/Lines+eligible[l.Code]-1)/eligible[l.Code]))
+		if l.Qty != want || l.Delivered != 0 {
+			t.Fatal(l, want)
+		}
+	}
+	// 人數有上下限；物品不夠 3 種時就少幾種
+	_, few, _ := Generate(map[string]int{"wheat": 10}, 1, seq(0.5))
+	if len(few) != 1 || few[0].Qty != ValuePerMember*MinMembers/10 {
+		t.Fatal(few)
+	}
+	if _, _, ok := Generate(map[string]int{}, 5, seq(0)); ok {
+		t.Fatal("沒有物品")
+	}
+	// 相同亂數得到相同結果
+	_, a, _ := Generate(eligible, 20, seq(0.3, 0.7, 0.1, 0.9))
+	_, b, _ := Generate(eligible, 20, seq(0.3, 0.7, 0.1, 0.9))
+	for i := range a {
+		if a[i] != b[i] || a[i].Qty != min(MaxQty, max(MinQty, (ValuePerMember*MaxMembers/Lines+eligible[a[i].Code]-1)/eligible[a[i].Code])) {
+			t.Fatal(a, b)
+		}
+	}
+}
+
+func TestPayBonusDone(t *testing.T) {
+	if Pay(10, 7) != 84 {
+		t.Fatal(Pay(10, 7))
+	}
+	if Bonus(0) != 0 || Bonus(100) != 50 || Bonus(FlatMinValue) != FlatMinValue/2+FlatBonus {
+		t.Fatal(Bonus(100), Bonus(FlatMinValue))
+	}
+	lines := []Line{{"wheat", 10, 10}, {"carrot", 5, 4}}
+	if Done(lines) || Find(lines, "carrot") != 1 || lines[1].Left() != 1 {
+		t.Fatal()
+	}
+	lines[1].Delivered = 5
+	if !Done(lines) || Done(nil) {
+		t.Fatal()
+	}
+	now := time.Date(2026, 12, 6, 0, 0, 0, 0, time.UTC)
+	if !Claimable(now, now.AddDate(0, 0, ClaimDays-1)) || Claimable(now, now.AddDate(0, 0, ClaimDays)) {
+		t.Fatal()
+	}
+}
