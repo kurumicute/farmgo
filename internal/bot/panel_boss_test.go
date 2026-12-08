@@ -216,3 +216,53 @@ func TestPyFloat(t *testing.T) {
 		}
 	}
 }
+
+// 漁獲以外的類別也能一次勾選多項捐獻（2026-12-08）：可改每項數量，確認後一次捐出。
+func TestPanelBossDonateMultipleItems(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	gid := e.groupOf(guildA)
+	e.makeBoss(gid, true)
+	e.setInventory(pid, "carrot", 10)
+	e.setInventory(pid, "wheat", 3)
+	p.choose("更多功能", "boss")
+	p.click("進入深淵魔龍")
+	p.click("捐獻物資")
+	p.choose("捐獻類別", "crop")
+	pick := func() {
+		t.Helper()
+		it := p.interaction()
+		e.cmds.Registry.DispatchComponent(e.ctx, it, p.selectMenu("選擇物品").CustomID(), []string{"0", "1"})
+		p.update(it)
+	}
+	pick()
+	contains(t, p.Text, "以下 2 項物品（共 13 個）", "胡蘿蔔 ×10", "小麥 ×3")
+	p.click("取消")
+	contains(t, p.Text, "沒有扣除任何物品")
+	pick()
+	p.click("每項 × 5") // 小麥只有 3 個：捐 3 個
+	contains(t, p.Text, "共 8 個", "胡蘿蔔 ×5", "小麥 ×3")
+	p.click("確認捐獻")
+	if v := must[*services.BossView](t)(e.admin.BossCurrent(e.ctx, &gid, pid, nil)); v.Me.Quantity != 8 {
+		t.Fatal(v.Me.Quantity)
+	}
+	if n := e.scalar("SELECT count(*) FROM world_boss_contributions"); n != int64(2) {
+		t.Fatal(n)
+	}
+	e.checkLedger()
+}
+
+// 同一種作物的不同品質共用本場剩餘可捐數量，不會排出超過上限的捐獻。
+func TestBossBatchSharesItemLimit(t *testing.T) {
+	a := services.BossDonationOption{Code: "wheat", Quality: "normal", Mutation: "none", Held: 30, Remaining: 40}
+	b := services.BossDonationOption{Code: "wheat", Quality: "good", Mutation: "none", Held: 30, Remaining: 40}
+	pd := bossBatch([]services.BossDonationOption{a, b}, 50, 0)
+	if len(pd.batch) != 2 || pd.batch[0].quantity != 30 || pd.batch[1].quantity != 10 {
+		t.Fatal(pd.batch)
+	}
+	a.Remaining, b.Remaining = 0, 0
+	if bossBatch([]services.BossDonationOption{a, b}, 50, 0) != nil {
+		t.Fatal("捐到上限後不應該有待確認的捐獻")
+	}
+}

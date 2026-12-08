@@ -86,6 +86,8 @@ type Panel struct {
 	View      *ui.View
 	AvatarURL string
 	message   ui.SentMessage
+	lastShown ui.Interaction // 最近一次成功更新畫面的互動（互動逾時失敗時改用它編輯面板）
+	unshown   string         // 沒能顯示出來的操作結果，下次按到舊按鈕時補上
 	pages     map[string]pageDef
 
 	// 頁面狀態
@@ -198,6 +200,7 @@ func NewPanel(c *Commands, w Who, ctx services.ExternalContext) *Panel {
 	p.View.Check = p.interactionCheck
 	p.View.OnTimeout = p.onTimeout
 	p.View.OnError = p.onError
+	p.View.OnStale = p.onStale
 	p.registerPages()
 	return p
 }
@@ -239,6 +242,44 @@ func (p *Panel) onTimeout(ctx context.Context) {
 func (p *Panel) onError(ctx context.Context, it ui.Interaction, err error) {
 	slog.Error("面板操作失敗", "user", it.UserID(), "error", err.Error())
 	_, _ = it.Followup(ctx, ui.Message{Content: ptr("❌ " + p.msg(err)), Ephemeral: true})
+}
+
+// onStale 按到重繪前的舊按鈕（新畫面還沒送到就又按一次，或上次更新失敗）：不執行舊按鈕，留在目前頁面顯示最新狀態。
+// 原本會被當成面板失效而重開，回到總覽並清掉所有選擇（2026-12-08）。
+func (p *Panel) onStale(ctx context.Context, it ui.Interaction) error {
+	notice := p.unshown
+	if notice == "" {
+		notice = p.s("🔄 畫面已更新，剛才那一下沒有執行，請再按一次。")
+	}
+	p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
+	return nil
+}
+
+// show 更新面板畫面。互動逾時（10062）而無法首次回應時，改用上一次成功的互動（權杖有效 15 分鐘）編輯同一則訊息，
+// 玩家仍會看到「交互失敗」的提示，但畫面會更新成操作後的結果（2026-12-08）。
+func (p *Panel) show(ctx context.Context, it ui.Interaction, m ui.Message) error {
+	err := it.Show(ctx, m)
+	if err == nil {
+		p.lastShown = it
+		return nil
+	}
+	if it.Responded() { // 首次回應成功、編輯失敗：不是互動逾時
+		return err
+	}
+	var ferr error
+	switch {
+	case p.lastShown != nil && p.lastShown != it:
+		ferr = p.lastShown.EditOriginal(ctx, m)
+	case p.lastShown == nil && p.message != nil:
+		ferr = p.message.Edit(ctx, m)
+	default:
+		return err
+	}
+	if ferr != nil {
+		return err
+	}
+	slog.Info("互動逾時，改用先前的互動更新面板", "player", p.playerID, "page", p.Page)
+	return nil
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -471,11 +512,15 @@ func (p *Panel) refresh(ctx context.Context, it ui.Interaction, notice string, p
 	att := p.attachments(it, embed)
 	deferred := it.Responded()
 	uploadStarted := time.Now()
-	if err := it.Show(ctx, ui.Message{Embed: embed, View: p.View, Attachments: att}); err != nil {
+	if err := p.show(ctx, it, ui.Message{Embed: embed, View: p.View, Attachments: att}); err != nil {
 		p.sentDigest = nil // 不確定訊息上現在是哪張圖，下次重新上傳
+		if notice != "" {
+			p.unshown = notice
+		}
 		slog.Warn("更新面板失敗", "type", fmt.Sprintf("%T", err))
 		return
 	}
+	p.unshown = ""
 	p.sentDigest = p.imageDigest
 	p.lastEmbed = embed
 	if !att.Keep && len(att.Files) > 0 { // 真的上傳了新圖片（沿用既有附件時不記錄）
@@ -613,9 +658,11 @@ func (p *Panel) showError(ctx context.Context, it ui.Interaction, message string
 		return nil
 	}, btn{emoji: "↩️", style: ui.Primary})
 	p.localize(embed)
-	if err := it.Show(ctx, ui.Message{Embed: embed, View: p.View, Attachments: &ui.Attachments{}}); err != nil {
+	if err := p.show(ctx, it, ui.Message{Embed: embed, View: p.View, Attachments: &ui.Attachments{}}); err != nil {
+		p.unshown = cut("❌ "+message, 1500)
 		slog.Warn("更新面板失敗", "type", fmt.Sprintf("%T", err))
 	} else {
+		p.unshown = ""
 		p.lastEmbed = embed // 停在錯誤畫面逾時時，改的是這個畫面（不會蓋回上一頁、引用已刪除的圖片）
 	}
 	p.sentDigest = nil

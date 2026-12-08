@@ -455,9 +455,17 @@ func TestFarmCommandAndButtonClickEndToEnd(t *testing.T) {
 	if !strings.Contains(text, "農場建立完成") || len(shown.Files) != 1 || shown.Files[0] != "farm.png" {
 		t.Fatalf("%s %v", text, shown.Files)
 	}
-	// 再點一次舊的按鈕：已重繪，舊的 custom_id 失效；公開訊息回覆私密的「按鈕已失效」（以前不回應，Discord 顯示互動失敗）
+	// 再點一次重繪前的舊按鈕：面板還在，留在目前頁面更新畫面，不重開面板（2026-12-08）
 	n := len(f.requests())
-	stale := component("12", create)
+	stale := component("15", create)
+	stale.Token, stale.Member = "t6", member
+	b.onInteraction(b.S, &discordgo.InteractionCreate{Interaction: stale})
+	if reqs := f.requests(); len(reqs) < n+2 || typeOf(reqs[n]) != 6 || !strings.Contains(fmt.Sprint(reqs[len(reqs)-1].Payload), "剛才那一下沒有執行") {
+		t.Fatalf("舊按鈕應更新目前頁面：%+v", reqs[n:])
+	}
+	// 找不到面板的按鈕（Bot 重新啟動）：公開訊息回覆私密的「按鈕已失效」（以前不回應，Discord 顯示互動失敗）
+	n = len(f.requests())
+	stale = component("12", "gone")
 	stale.Token, stale.Member = "t3", member
 	b.onInteraction(b.S, &discordgo.InteractionCreate{Interaction: stale})
 	if reqs := f.requests(); len(reqs) != n+1 || typeOf(reqs[n]) != 4 || !strings.Contains(fmt.Sprint(data(reqs[n])["content"]), "已經失效") {
@@ -465,7 +473,7 @@ func TestFarmCommandAndButtonClickEndToEnd(t *testing.T) {
 	}
 	// 私密面板的舊按鈕：在同一則訊息重開面板（先 defer，再編輯原訊息）
 	n = len(f.requests())
-	stale = component("14", create)
+	stale = component("14", "gone")
 	stale.Token, stale.Member = "t5", member
 	stale.Message = &discordgo.Message{Flags: discordgo.MessageFlagsEphemeral}
 	b.onInteraction(b.S, &discordgo.InteractionCreate{Interaction: stale})

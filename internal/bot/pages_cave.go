@@ -451,13 +451,17 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			block += p.s("\n　🧱 ") + strings.Join(mats, p.s("、"))
 		}
 		if m.Code == "auto_processor" && m.Owned {
-			name := p.s("未設定")
+			name := p.s("不自動開單")
 			if code, _ := m.Settings["recipe"].(string); code != "" {
 				if r, ok := balance.Recipes[code]; ok {
-					name = p.s(r.Name)
+					name = p.s(r.Name) + p.processorStatus(m, code, d.recipes)
 				}
 			}
-			block += p.s("\n　⚙️ 加工項目：") + name
+			collect := p.s("自動領取")
+			if !processorCollects(m) {
+				collect = p.s("不自動領取")
+			}
+			block += p.s("\n　⚙️ 加工項目：") + name + p.s("\n　📦 完成的加工品：") + collect
 		}
 		if m.Code == exploration.AutoCellar && m.Owned {
 			block += p.s("\n　⚙️ 木屑：") + p.s(cellarSawdustLabel(m))
@@ -500,8 +504,19 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		}, btn{emoji: "🪵", row: 1})
 	}
 	if m := machines["auto_processor"]; m.Owned {
+		on := !processorCollects(m) // 2026-12-08 使用者要求：自動領取與自動加工分開設定
+		label := p.s("自動加工機：改成不自動領取")
+		if on {
+			label = p.s("自動加工機：改成自動領取")
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("set_processor_collect", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetProcessorCollect(ctx, p.playerID, on)
+			}), actOpts{})
+			return nil
+		}, btn{emoji: "📦", row: 1})
 		current, _ := m.Settings["recipe"].(string)
-		procs := []option{{p.s("不自動開單"), "none", p.s("只自動領取完成的加工品"), "⏸️"}}
+		procs := []option{{p.s("不自動開單"), "none", p.s("不自動開始加工，自動領取另外設定"), "⏸️"}}
 		for _, r := range d.recipes {
 			procs = append(procs, option{p.s(r.Name), r.Code, p.s(r.BuildingName), "🏭"})
 		}
@@ -609,6 +624,33 @@ func areaStatusShort(a services.AreaView, trip *services.TripView) string {
 func cellarUsesSawdust(m services.MachineView) bool {
 	off, _ := m.Settings[services.CellarSawdustOff].(bool)
 	return !off
+}
+
+// processorCollects 自動加工機是否自動領取完成的加工品（預設會）。
+func processorCollects(m services.MachineView) bool {
+	off, _ := m.Settings[services.ProcessorCollectOff].(bool)
+	return !off
+}
+
+// processorStatus 自動加工機目前沒有開單的原因（機器在讀取頁面前已經執行過，做得出來卻沒開單就是設施正在忙）。
+func (p *Panel) processorStatus(m services.MachineView, code string, recipes []services.RecipeView) string {
+	for _, r := range recipes {
+		if r.Code != code || !m.Enabled {
+			continue
+		}
+		switch {
+		case !r.Built:
+			return p.f("（⚠️ 還沒建造%s）", p.s(r.BuildingName))
+		case r.CanMake != nil && *r.CanMake < 1:
+			need := make([]string, len(r.InputOrder))
+			for i, n := range r.InputOrder {
+				need[i] = fmt.Sprintf("%s ×%d", p.s(n), r.Inputs[n])
+			}
+			return p.f("（⚠️ 原料不夠 1 份：%s，作物只用普通品質）", strings.Join(need, p.s("、")))
+		}
+		return p.f("（%s有空時自動開單）", p.s(r.BuildingName))
+	}
+	return ""
 }
 
 func cellarSawdustLabel(m services.MachineView) string {

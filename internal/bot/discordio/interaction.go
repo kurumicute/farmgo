@@ -67,7 +67,11 @@ type Interaction struct {
 
 	mu        sync.Mutex
 	responded bool
+	expired   bool // Discord 已回報互動失效（10062）：之後不再嘗試首次回應
 }
+
+// errExpired 互動已失效，不再送出首次回應。
+var errExpired = errors.New("互動已失效")
 
 // NewInteraction 包裝 discordgo 的互動。
 func NewInteraction(s *discordgo.Session, i *discordgo.Interaction, reg *ui.Registry) *Interaction {
@@ -163,12 +167,19 @@ func (it *Interaction) respond(ctx context.Context, kind int, e *encoded) error 
 	if it.responded {
 		return fmt.Errorf("互動已經回應過")
 	}
+	if it.expired {
+		return errExpired
+	}
 	resp := wireResponse{Type: kind}
 	var files []ui.File
 	if e != nil {
 		resp.Data, files = e.msg, e.files
 	}
 	if _, err := it.call(ctx, "callback:"+respName(kind), http.MethodPost, it.callbackURL(), resp, files); err != nil {
+		var rest *discordgo.RESTError
+		if errors.As(err, &rest) && rest.Message != nil && rest.Message.Code == discordgo.ErrCodeUnknownInteraction {
+			it.expired = true
+		}
 		return err
 	}
 	it.responded = true
@@ -346,7 +357,7 @@ func (it *Interaction) Defer(ctx context.Context, ephemeral bool) error {
 func (it *Interaction) DeferUpdateIfPending(ctx context.Context) error {
 	it.mu.Lock()
 	defer it.mu.Unlock()
-	if it.responded {
+	if it.responded || it.expired && !it.isCommand() { // 已失效的元件互動由面板改用其他方式更新，不重試
 		return nil
 	}
 	if it.isCommand() {

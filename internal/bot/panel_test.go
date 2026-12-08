@@ -530,6 +530,66 @@ func TestFastPagesReplyDirectlyWithoutDefer(t *testing.T) {
 	}
 }
 
+func TestStaleButtonKeepsCurrentPage(t *testing.T) {
+	// 新畫面還沒送到就又按一次舊按鈕：留在目前頁面、不執行舊按鈕，面板不會重置回總覽。
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	old := p.button("背包").CustomID()
+	p.goPage("plots")
+	it := p.interaction()
+	if !e.cmds.Registry.DispatchComponent(e.ctx, it, old, nil) {
+		t.Fatal("舊按鈕應由面板處理")
+	}
+	p.update(it)
+	if p.panel.Page != "plots" {
+		t.Fatal(p.panel.Page)
+	}
+	contains(t, p.Text+p.Footer, "剛才那一下沒有執行")
+	// 別人按到舊按鈕：照樣擋下；面板停止後舊 ID 也失效
+	other := uitest.New(t, e.cmds.Registry, bob, guildA)
+	if e.cmds.Registry.DispatchComponent(e.ctx, other, old, nil); !slices.Equal(other.Kinds(), []string{"send"}) {
+		t.Fatal(other.Kinds())
+	}
+	p.panel.View.Stop()
+	if e.cmds.Registry.DispatchComponent(e.ctx, p.interaction(), old, nil) {
+		t.Fatal("面板停止後舊按鈕應失效")
+	}
+}
+
+func TestExpiredInteractionUpdatesPanelThroughPreviousOne(t *testing.T) {
+	// 互動逾時（10062）：改用上一次成功的互動更新畫面；都失敗時，操作結果留到下次按舊按鈕時顯示。
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	prev := p.goPage("main")
+	act := func(it *uitest.Interaction, page, text string) {
+		e.cmds.Registry.RunFor(e.ctx, it, p.panel.View, func(ctx context.Context) error {
+			p.panel.act(ctx, it, func(context.Context) (string, error) { return text, nil }, actOpts{page: page})
+			return nil
+		})
+	}
+	n := len(prev.Entries())
+	dead := p.interaction()
+	dead.ShowErr = errors.New("10062")
+	act(dead, "plots", "第一次結果")
+	if got := prev.Entries(); len(got) != n+1 || len(dead.Entries()) != 0 {
+		t.Fatal(prev.Kinds(), dead.Kinds())
+	}
+	p.update(prev)
+	contains(t, p.Text+p.Footer, "第一次結果")
+
+	old := p.panel.View.Buttons()[0].CustomID()
+	p.panel.lastShown = nil
+	p.panel.message = nil
+	act(dead, "plots", "第二次結果")
+	it := p.interaction()
+	e.cmds.Registry.DispatchComponent(e.ctx, it, old, nil)
+	p.update(it)
+	contains(t, p.Text+p.Footer, "第二次結果")
+	if p.panel.Page != "plots" || p.panel.unshown != "" {
+		t.Fatal(p.panel.Page, p.panel.unshown)
+	}
+}
+
 func TestSlowPageDefersFirst(t *testing.T) {
 	// 讀取超過直接回覆的時限時先 defer，避免超過 Discord 3 秒的首次回覆期限，再編輯原訊息。
 	e := setup(t)

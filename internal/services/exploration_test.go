@@ -747,6 +747,22 @@ func TestAutoProcessorCollectsAndStartsOrders(t *testing.T) {
 	if note := e.run(pid); !strings.Contains(note, "領取 1 張訂單") || e.bpQty(pid, "flour") != 2 {
 		t.Fatal(note)
 	}
+	// 自動領取與加工項目分開設定，互不影響（2026-12-08）
+	e.ok(e.x.SetProcessorCollect(e.ctx, pid, false))
+	e.give(pid, "wheat", 5) // 連同剩下的 1 個共 6 個
+	if note := e.run(pid); !strings.Contains(note, "開始加工 2 份麵粉") {
+		t.Fatal(note)
+	}
+	e.ok(e.x.SetProcessorRecipe(e.ctx, pid, ""))
+	e.clock.Advance(2 * 30 * 60)
+	if note := e.run(pid); note != "" || e.bpQty(pid, "flour") != 2 { // 換加工項目不會改掉「不自動領取」
+		t.Fatal(note)
+	}
+	e.give(pid, "wheat", 3)
+	e.ok(e.x.SetProcessorCollect(e.ctx, pid, true))
+	if note := e.run(pid); !strings.Contains(note, "領取 1 張訂單") || strings.Contains(note, "開始加工") || e.bpQty(pid, "flour") != 4 {
+		t.Fatal(note)
+	}
 	// 原料不夠 1 份時不開單；手動加工仍可使用
 	e.give(pid, "wheat", 2)
 	if r := e.ok(e.r.StartCraft(e.ctx, pid, "麵粉", 1)); r.Quantity != 1 {

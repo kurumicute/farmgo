@@ -14,6 +14,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -1302,7 +1303,35 @@ func (x *ExplorationService) SetMachineEnabled(ctx context.Context, playerID int
 	})
 }
 
-// SetProcessorRecipe 設定自動加工機的加工項目；"" 表示不自動開單（仍會自動領取完成的訂單）。
+// ProcessorCollectOff 自動加工機的設定（farm_tools.settings）：true 表示不自動領取完成的加工品（2026-12-08 使用者要求，與加工項目分開設定）。
+const ProcessorCollectOff = "no_collect"
+
+// SetProcessorCollect 設定自動加工機是否自動領取完成的加工品；不影響加工項目。
+func (x *ExplorationService) SetProcessorCollect(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
+	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := x.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		tool, err := x.machine(ctx, t, farm, "auto_processor", false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		settings := map[string]any{}
+		maps.Copy(settings, tool.Settings)
+		settings[ProcessorCollectOff] = !on
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "自動加工機不再自動領取加工品，完成後請到加工頁領取。")
+		if on {
+			msg = txt(ctx, "自動加工機會自動領取完成的加工品。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
+// SetProcessorRecipe 設定自動加工機的加工項目；"" 表示不自動開單。不影響自動領取的設定。
 func (x *ExplorationService) SetProcessorRecipe(ctx context.Context, playerID int64, recipeKey string) (ActionResult, error) {
 	code := ""
 	if recipeKey != "" {
@@ -1320,6 +1349,8 @@ func (x *ExplorationService) SetProcessorRecipe(ctx context.Context, playerID in
 			return ActionResult{}, err
 		}
 		settings := map[string]any{}
+		maps.Copy(settings, tool.Settings)
+		delete(settings, "recipe")
 		label := "不自動開單"
 		if code != "" {
 			settings["recipe"] = code
@@ -1477,7 +1508,7 @@ func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *mo
 	return strings.TrimSpace(text), nil
 }
 
-// autoProcess 領取所有完成的加工訂單，再以背包原料開始設定的加工項目（能做幾份就做幾份，最多單張上限）。
+// autoProcess 領取所有完成的加工訂單（可設定不領取），再以背包原料開始設定的加工項目（能做幾份就做幾份，最多單張上限）。
 func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool) (string, error) {
 	now := x.now()
 	var notes []string
@@ -1486,7 +1517,11 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 	if err != nil {
 		return "", err
 	}
+	noCollect, _ := tool.Settings[ProcessorCollectOff].(bool)
 	for _, o := range rows {
+		if noCollect {
+			break
+		}
 		if rules.CraftStateAt(o.Status, o.ReadyAt, now) != rules.CraftReady {
 			continue
 		}

@@ -3,6 +3,8 @@ package bot
 import (
 	"strconv"
 	"testing"
+
+	"farmgm/internal/bot/ui"
 )
 
 // 送禮與互助頁（2026-11-17）：選對象 → 送禮、幫忙拔草；門檻不足時說明原因。
@@ -20,9 +22,20 @@ func TestAidPage(t *testing.T) {
 	a.goPage("aid")
 	a.choose("選擇要送禮或幫忙的玩家", fmtID(pb))
 	contains(t, a.Text, "小美", "0 格生長中")
-	a.choose("選擇要送給 小美 的作物", "wheat|10")
-	contains(t, a.Text, "已送 10 個小麥給 小美", "雙方各得 30 金幣")
-	if e.produceQty(pb) != 10 || e.gold(pb) != before+30 {
+	a.choose("選擇要送給 小美 的作物", "wheat") // 先選作物、再選數量（2026-12-08）
+	contains(t, a.Text, "要送幾個 **小麥** 給 **小美**", "1～10 個")
+	if e.gold(pb) != before { // 送出時雙方都會拿到金幣
+		t.Fatal("選數量之前不應該送出")
+	}
+	var m *ui.Modal
+	for _, en := range a.click("自訂數量").Entries() {
+		m = en.Modal
+	}
+	it := a.interaction()
+	e.cmds.Registry.DispatchModal(e.ctx, it, m.CustomID(), []string{"3"})
+	a.update(it)
+	contains(t, a.Text, "已送 3 個小麥給 小美", "雙方各得 30 金幣")
+	if e.produceQty(pb) != 3 || e.gold(pb) != before+30 {
 		t.Fatal(e.produceQty(pb), e.gold(pb))
 	}
 	if a.selectMenu("選擇要送給") != nil {

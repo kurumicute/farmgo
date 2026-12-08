@@ -379,6 +379,25 @@ func TestMachinesPageCellarSawdustToggle(t *testing.T) {
 	contains(t, p.Text, "木屑：收成後自動補滿")
 }
 
+func TestMachinesPageProcessorSettings(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	e.setLevel(pid, 12)
+	for item, n := range map[string]int{"stone": 15, "copper_ore": 15, "iron_ore": 10, "machine_core": 1} {
+		e.setInventory(pid, item, n)
+	}
+	p.goPage("machines")
+	p.choose("製作機器", "auto_processor")
+	contains(t, p.Text, "加工項目：不自動開單", "完成的加工品：自動領取")
+	p.choose("自動加工機要做什麼", "flour")
+	contains(t, p.Text, "還沒建造磨坊")
+	p.click("自動加工機：改成不自動領取")
+	contains(t, p.Text, "加工項目：麵粉", "完成的加工品：不自動領取")
+	p.click("自動加工機：改成自動領取")
+	contains(t, p.Text, "完成的加工品：自動領取")
+}
+
 func TestLogPageListsRecentTransactions(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "玩家")

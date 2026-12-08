@@ -57,6 +57,8 @@ type Interaction struct {
 	Attached []string // 元件所在訊息目前的附件檔名
 	Lang     string   // Discord 用戶端語言（例如 en-US；"" = 取不到）
 
+	ShowErr error // 不為 nil 時 Show 失敗（模擬互動逾時 10062）
+
 	mu   sync.Mutex
 	done bool
 	Log  []Entry
@@ -158,7 +160,10 @@ func (f *Interaction) EditMessage(_ context.Context, m ui.Message) error {
 func (f *Interaction) Show(_ context.Context, m ui.Message) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.bind(m)
+	f.bind(m) // 與 discordio 相同：送出前就登記新的 custom_id
+	if f.ShowErr != nil {
+		return f.ShowErr
+	}
 	f.add(Entry{Kind: "edit", Message: m, Direct: !f.done})
 	f.done = true
 	return nil

@@ -27,6 +27,8 @@ type View struct {
 	OnTimeout func(ctx context.Context)
 	// OnError 回呼回傳錯誤或 panic 時呼叫（discord.py on_error）。nil 時只記錄。
 	OnError func(ctx context.Context, it Interaction, err error)
+	// OnStale 按到這個面板重繪前的舊元件時呼叫（不執行舊元件的回呼）；nil 時視為找不到元件。
+	OnStale func(ctx context.Context, it Interaction) error
 
 	items []Item
 
@@ -34,6 +36,7 @@ type View struct {
 	reg      *Registry
 	id       string
 	ids      []string // 目前登記的 custom_id
+	staleIDs []string // 重繪前的 custom_id（由舊到新，最多 maxStaleIDs 個）
 	run      sync.Mutex
 	lastUsed atomic.Int64 // UnixNano
 	stopped  atomic.Bool
@@ -154,6 +157,9 @@ func (v *View) Stop() {
 
 // ---------- Registry ----------
 
+// maxStaleIDs 每個面板記住的舊 custom_id 數量（一個畫面最多 25 個元件，約可涵蓋最近 8 次重繪）。
+const maxStaleIDs = 200
+
 type itemRef struct {
 	view *View
 	item Item
@@ -175,13 +181,14 @@ type Registry struct {
 	seq    uint64
 	views  map[string]*View
 	items  map[string]itemRef
+	stale  map[string]*View // 重繪前的 custom_id 所屬的面板
 	modals map[string]modalRef
 }
 
 // NewRegistry 建立 Registry（DirectReply 預設 1.5 秒）。
 func NewRegistry() *Registry {
 	return &Registry{DirectReply: DefaultDirectReply, Now: time.Now, views: map[string]*View{},
-		items: map[string]itemRef{}, modals: map[string]modalRef{}}
+		items: map[string]itemRef{}, stale: map[string]*View{}, modals: map[string]modalRef{}}
 }
 
 func (r *Registry) next(prefix string) string {
@@ -203,10 +210,22 @@ func (r *Registry) Bind(v *View) {
 	for _, id := range v.ids {
 		delete(r.items, id)
 	}
-	v.ids = v.ids[:0]
 	if v.stopped.Load() {
+		v.ids = nil
 		return
 	}
+	// 玩家畫面上可能還是舊元件（新畫面還在路上，或送出失敗）：記住舊 ID，按到時交給 OnStale
+	for _, id := range v.ids {
+		r.stale[id] = v
+	}
+	v.staleIDs = append(v.staleIDs, v.ids...)
+	if n := len(v.staleIDs) - maxStaleIDs; n > 0 {
+		for _, id := range v.staleIDs[:n] {
+			delete(r.stale, id)
+		}
+		v.staleIDs = slices.Delete(v.staleIDs, 0, n)
+	}
+	v.ids = v.ids[:0]
 	r.views[v.id] = v
 	for _, it := range v.items {
 		id := r.next("c")
@@ -230,7 +249,10 @@ func (r *Registry) unbind(v *View) {
 	for _, id := range v.ids {
 		delete(r.items, id)
 	}
-	v.ids = nil
+	for _, id := range v.staleIDs {
+		delete(r.stale, id)
+	}
+	v.ids, v.staleIDs = nil, nil
 	delete(r.views, v.id)
 }
 
@@ -258,9 +280,14 @@ func (r *Registry) BindModal(ctx context.Context, m *Modal) {
 func (r *Registry) DispatchComponent(ctx context.Context, it Interaction, customID string, values []string) bool {
 	r.mu.Lock()
 	ref, ok := r.items[customID]
+	old := r.stale[customID]
 	r.mu.Unlock()
 	if !ok {
-		return false
+		if old == nil || old.OnStale == nil {
+			return false
+		}
+		r.run(ctx, it, old, func(ctx context.Context) error { return old.OnStale(ctx, it) }, true)
+		return true
 	}
 	r.run(ctx, it, ref.view, func(ctx context.Context) error {
 		switch x := ref.item.(type) {

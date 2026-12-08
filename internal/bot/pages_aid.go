@@ -4,9 +4,9 @@ package bot
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/aid"
@@ -118,47 +118,71 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 
 	if target != nil {
 		victim, name := target.PlayerID, p.s(target.Name)
-		// 第 2 列：送禮（每種作物一個選項，送一份的上限數量）
+		// 第 2 列：選要送的作物；選了之後第 3 列出現數量按鈕（2026-12-08 使用者要求，原本固定送上限數量）
 		var gifts []option
+		limits, names := map[string]int{}, map[string]string{}
 		for _, it := range v.Items {
-			gifts = append(gifts, option{p.f("送 %s ×%d", p.s(it.Name), it.Limit), fmt.Sprintf("%s|%d", it.Code, it.Limit),
+			limits[it.Code], names[it.Code] = it.Limit, p.s(it.Name)
+			gifts = append(gifts, option{p.f("送 %s（最多 %d 個）", p.s(it.Name), it.Limit), it.Code,
 				p.f("持有 %d 個｜單價 %d 金", it.Quantity, it.UnitPrice), cropEmoji(it.Code)})
 		}
 		canGift := v.Blocked == "" && target.Blocked == "" && !target.GiftedToday && v.GiftSent < c.GiftSendPerDay
 		if canGift && len(gifts) > 0 {
 			shown, page, pages := pagedOptions(gifts, p.aidItemPage)
 			p.aidItemPage = page
+			picked := ""
+			if p.picker != nil {
+				picked, _ = strings.CutPrefix(p.picker.Key, "gift:")
+				if n, ok := limits[picked]; ok { // 持有數量可能變了，每次重算上限
+					p.picker.Max, p.picker.Presets = n, giftPresets(n)
+				} else {
+					p.picker, picked = nil, ""
+				}
+			}
 			p.selectMenu(p.f("🎁 選擇要送給 %s 的作物…", name), shown, func(ctx context.Context, it ui.Interaction, value string) error {
 				if turnPage(value, &p.aidItemPage, pages) {
 					p.goTo(ctx, it, "aid", "")
 					return nil
 				}
-				code, qtyText, _ := strings.Cut(value, "|")
-				qty, err := strconv.Atoi(qtyText)
-				if err != nil {
-					return gameerr.Validationf("找不到這個項目。")
-				}
-				p.act(ctx, it, p.call("send_gift", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().SendGift(ctx, *p.groupID, p.playerID, victim, code, qty)
-				}), actOpts{})
+				p.picker = &Picker{Key: "gift:" + value, Label: p.f("送 %s（最多 %d 個）", names[value], limits[value]), Verb: p.s("送出"),
+					Max: limits[value], Presets: giftPresets(limits[value]),
+					Run: p.callQty("send_gift", func(ctx context.Context, q int) (services.ActionResult, error) {
+						return p.svc().SendGift(ctx, *p.groupID, p.playerID, victim, value, q)
+					})}
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 				return nil
-			}, 1, "")
+			}, 1, picked)
+			if picked != "" {
+				e.Description += p.f("\n\n🎁 要送幾個 **%s** 給 **%s**？用下方按鈕選數量（1～%d 個）。", names[picked], escapeMD(name), limits[picked])
+				p.quantityButtons(2)
+			}
 		} else if canGift {
 			e.Description += p.s("\n\n🎁 倉庫裡沒有可以當禮物的作物（只能送普通品質、沒有突變的作物）。")
 		}
-		// 第 3 列：幫忙拔草
+		// 第 4 列：幫忙拔草
 		canWeed := v.Blocked == "" && target.Blocked == "" && !target.WeedTaken && target.Growing > 0 && v.WeedSent < c.WeedSendPerDay
 		p.button(p.f("幫 %s 拔草（%d 格）", name, target.Growing), func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, p.call("help_weed", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().HelpWeed(ctx, *p.groupID, p.playerID, victim)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🌿", style: ui.Primary, row: 2, disabled: !canWeed})
-		p.button(p.s("參觀農場"), p.visitPlayer(victim), btn{emoji: "🏡", row: 2})
+		}, btn{emoji: "🌿", style: ui.Primary, row: 3, disabled: !canWeed})
+		p.button(p.s("參觀農場"), p.visitPlayer(victim), btn{emoji: "🏡", row: 3})
 	}
-	p.nav(p.s("重新整理"), "aid", btn{emoji: "🔄", row: 3})
-	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 3})
-	p.nav(p.s("群組合作訂單"), "group_order", btn{emoji: "🤝", row: 3}) // 2026-12-06 使用者要求互助這邊也能進
-	p.navBack(3)
+	p.nav(p.s("重新整理"), "aid", btn{emoji: "🔄", row: 4})
+	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 4})
+	p.nav(p.s("群組合作訂單"), "group_order", btn{emoji: "🤝", row: 4}) // 2026-12-06 使用者要求互助這邊也能進
+	p.navBack(4)
 	return e, nil
+}
+
+// giftPresets 送禮的數量按鈕：1、5 與這種作物的上限。
+func giftPresets(most int) []int {
+	var out []int
+	for _, q := range []int{1, 5} {
+		if q < most {
+			out = append(out, q)
+		}
+	}
+	return append(out, most)
 }

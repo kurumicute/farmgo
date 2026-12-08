@@ -47,10 +47,38 @@ type bossDonation struct {
 	requestID string
 }
 
-// bossPending 待確認的捐獻（Python boss_pending）：單一物品，或漁獲勾選多種時的 batch。
+// bossPending 待確認的捐獻（Python boss_pending）：單一物品，或勾選多種時的 batch。
 type bossPending struct {
 	single *bossDonation
 	batch  []bossDonation
+	picked []services.BossDonationOption // batch 勾選的物品（改每種數量時重新分配）
+	each   int                           // batch 每種最多捐幾個（0 = 能捐的全部捐）
+}
+
+// bossBatch 把勾選的物品排成待確認的捐獻：每種取持有、本場剩餘、單次上限與 each（0 = 不限）的最小值。
+// 同一種作物的不同品質共用本場剩餘可捐數量，依序分配；一個都捐不了的不列入，全部捐不了時回傳 nil。
+func bossBatch(picked []services.BossDonationOption, perAction, each int) *bossPending {
+	pd := &bossPending{picked: picked, each: each}
+	used := map[string]int{}
+	for _, o := range picked {
+		q := min(o.Held, o.Remaining-used[o.Code], perAction)
+		if each > 0 {
+			q = min(q, each)
+		}
+		if q > 0 {
+			used[o.Code] += q
+			pd.batch = append(pd.batch, bossDonation{o, q, newRequestID()})
+		}
+	}
+	if len(pd.batch) == 0 {
+		return nil
+	}
+	return pd
+}
+
+// bossOptionKey 捐獻選項的識別（同一種作物的不同品質、突變是不同選項）。
+func bossOptionKey(o services.BossDonationOption) string {
+	return o.Code + "|" + o.Quality + "|" + o.Mutation
 }
 
 // pyFloat 小數顯示：整數不帶小數點（100.0 → 100；Python str(float) 會顯示 100.0，玩家看起來像程式輸出）。
@@ -357,7 +385,7 @@ func (p *Panel) buildBossDonate(_ context.Context, data any) (*ui.Embed, error) 
 		lines = append(lines, p.f("② 勾選要捐的魚種，可以一次勾選多種：勾選的魚種會**全部捐出**（每種單次最多 %d 隻，每種每場最多 %d 隻）。",
 			limits.PerActionMax, limits.PerItemMax))
 	case p.bossItem == nil && p.bossPending == nil:
-		lines = append(lines, p.s("② 選擇要捐獻的物品（顯示持有數量、每個積分與對應的補給）。"))
+		lines = append(lines, p.s("② 選擇要捐獻的物品，可以一次勾選多種（顯示持有數量、每個積分與對應的補給）。"))
 	case p.bossPending == nil:
 		lines = append(lines, p.f("③ 選擇要捐獻的數量（單次最多 %d 個，每種物品每場最多 %d 個）。", limits.PerActionMax, limits.PerItemMax))
 	}
@@ -377,8 +405,13 @@ func (p *Panel) buildBossDonate(_ context.Context, data any) (*ui.Embed, error) 
 		if low != high {
 			est = p.f("約 %s–%s", money(low), money(high))
 		}
-		lines = append(lines, p.f("\n### 確認捐獻以下 %d 種漁獲（共 %s 隻）？\n%s\n預計獲得 %s 積分。確認後才會扣除；按「取消」不會扣除任何物品。",
-			len(pd.batch), money(total), strings.Join(items, "\n"), est))
+		if p.bossCategory == "fish" {
+			lines = append(lines, p.f("\n### 確認捐獻以下 %d 種漁獲（共 %s 隻）？\n%s\n預計獲得 %s 積分。確認後才會扣除；按「取消」不會扣除任何物品。",
+				len(pd.batch), money(total), strings.Join(items, "\n"), est))
+		} else {
+			lines = append(lines, p.f("\n### 確認捐獻以下 %d 項物品（共 %s 個）？\n%s\n預計獲得 %s 積分。可以用下方按鈕改每項的數量；確認後才會扣除，按「取消」不會扣除任何物品。",
+				len(pd.batch), money(total), strings.Join(items, "\n"), est))
+		}
 	} else if pd != nil {
 		o, q := pd.single.item, pd.single.quantity
 		est := money(o.PointsMin * q)
@@ -405,27 +438,13 @@ func (p *Panel) buildBossDonate(_ context.Context, data any) (*ui.Embed, error) 
 		if len(options) > 0 && p.bossCategory == "fish" {
 			p.bossFishMulti(options, limits.PerActionMax, supplyNames)
 		} else if len(options) > 0 {
-			selected := ""
-			var items []option
-			for i, o := range options {
-				if p.bossItem != nil && selected == "" && o.Code == p.bossItem.Code && o.Quality == p.bossItem.Quality && o.Mutation == p.bossItem.Mutation {
-					selected = fmt.Sprint(i)
-				}
-				items = append(items, option{p.s(o.Name), fmt.Sprint(i), p.f("持有 %d｜每個 %s｜→ %s｜還可捐 %d", o.Held, pointsText(o),
-					supplyNames[o.Supply], o.Remaining), ""})
-			}
-			p.selectMenu(p.s("② 選擇物品…"), items, func(ctx context.Context, it ui.Interaction, value string) error {
-				idx, err := strconv.Atoi(value)
-				if err == nil && idx >= 0 && idx < len(p.bossOptions) {
-					item := p.bossOptions[idx]
-					p.bossItem, p.bossPending = &item, nil
-				}
-				p.goTo(ctx, it, "boss_donate", "")
-				return nil
-			}, 1, selected)
+			p.bossItemMulti(options, limits.PerActionMax, supplyNames)
 		}
 		if p.bossItem != nil && p.bossPending == nil {
 			p.bossQuantityButtons(*p.bossItem, limits.PerActionMax)
+		}
+		if pd := p.bossPending; pd != nil && len(pd.picked) > 1 && p.bossCategory != "fish" {
+			p.bossEachButtons(pd, limits.PerActionMax)
 		}
 		if p.bossPending != nil {
 			p.button(p.s("確認捐獻"), p.bossConfirm, btn{emoji: "✅", style: ui.Success, row: 3})
@@ -439,6 +458,73 @@ func (p *Panel) buildBossDonate(_ context.Context, data any) (*ui.Embed, error) 
 	p.button(p.s("回戰鬥區"), p.bossGoto("boss_battle", true), btn{emoji: "⚔️", row: 4, back: true})
 	p.navBack(4)
 	return e, nil
+}
+
+// bossItemMulti 漁獲以外的類別：可以勾選多種物品（2026-12-08 使用者要求）。只勾一種時照舊選數量，勾多種時一起確認。
+func (p *Panel) bossItemMulti(options []services.BossDonationOption, perAction int, supplyNames map[string]string) {
+	chosen := map[string]bool{}
+	if p.bossItem != nil {
+		chosen[bossOptionKey(*p.bossItem)] = true
+	}
+	if p.bossPending != nil {
+		for _, o := range p.bossPending.picked {
+			chosen[bossOptionKey(o)] = true
+		}
+	}
+	shown := options[:min(len(options), ui.MaxOptions)]
+	multi := &ui.Select{Placeholder: p.s("② 選擇物品（可複選）…"), Row: 1, MinValues: 1, MaxValues: len(shown),
+		OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+			var picked []services.BossDonationOption
+			for _, value := range values {
+				if idx, err := strconv.Atoi(value); err == nil && idx >= 0 && idx < len(p.bossOptions) {
+					picked = append(picked, p.bossOptions[idx])
+				}
+			}
+			p.bossItem, p.bossPending = nil, nil
+			notice := ""
+			switch {
+			case len(picked) == 1:
+				p.bossItem = &picked[0]
+			case len(picked) > 1:
+				if p.bossPending = bossBatch(picked, perAction, 0); p.bossPending == nil {
+					notice = p.s("⚠️ 勾選的物品這一場都已經捐到上限了。")
+				}
+			}
+			p.goTo(ctx, it, "boss_donate", notice)
+			return nil
+		}}
+	for i, o := range shown {
+		multi.Options = append(multi.Options, ui.SelectOption{Label: runes(p.s(o.Name), 100), Value: fmt.Sprint(i), Default: chosen[bossOptionKey(o)],
+			Description: runes(p.f("持有 %d｜每個 %s｜→ %s｜還可捐 %d", o.Held, pointsText(o), supplyNames[o.Supply], o.Remaining), 100)})
+	}
+	p.add(multi)
+}
+
+// bossEachButtons 勾選多種物品時，改每項捐獻的數量（不夠的項目捐能捐的數量）；改完仍要按「確認捐獻」。
+func (p *Panel) bossEachButtons(pd *bossPending, perAction int) {
+	maximum := 0
+	for _, o := range pd.picked {
+		maximum = max(maximum, min(o.Held, o.Remaining, perAction))
+	}
+	set := func(ctx context.Context, it ui.Interaction, each int) {
+		p.bossPending = bossBatch(pd.picked, perAction, each)
+		p.goTo(ctx, it, "boss_donate", "")
+	}
+	for _, q := range bossQuantityPresets {
+		if q < maximum {
+			p.button(p.f("每項 × %d", q), func(ctx context.Context, it ui.Interaction) error {
+				set(ctx, it, q)
+				return nil
+			}, btn{row: 2, disabled: pd.each == q})
+		}
+	}
+	p.button(p.s("每項全部"), func(ctx context.Context, it ui.Interaction) error {
+		set(ctx, it, 0)
+		return nil
+	}, btn{row: 2, disabled: pd.each == 0})
+	p.button(p.s("自訂每項數量…"), func(ctx context.Context, it ui.Interaction) error {
+		return it.SendModal(ctx, quantityModal(p.s("每項捐獻數量"), p.s("數量"), maximum, set))
+	}, btn{emoji: "✏️", row: 2})
 }
 
 // bossFishMulti 漁獲：勾選多個魚種，勾選的魚種全部捐出（數量 = 持有、本場剩餘、單次上限的最小值）。
@@ -464,21 +550,15 @@ func (p *Panel) bossFishMulti(options []services.BossDonationOption, perAction i
 	}
 	multi := &ui.Select{Placeholder: p.s("② 勾選要全部捐出的魚種（可複選）…"), Row: 1, MinValues: 1, MaxValues: len(shown),
 		OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
-			var batch []bossDonation
+			var picked []services.BossDonationOption
 			for _, value := range values {
 				idx, err := strconv.Atoi(value)
 				if err != nil || idx < 0 || idx >= len(p.bossOptions) {
 					continue
 				}
-				o := p.bossOptions[idx]
-				if q := min(o.Held, o.Remaining, perAction); q > 0 {
-					batch = append(batch, bossDonation{o, q, newRequestID()})
-				}
+				picked = append(picked, p.bossOptions[idx])
 			}
-			p.bossItem, p.bossPending = nil, nil
-			if len(batch) > 0 {
-				p.bossPending = &bossPending{batch: batch}
-			}
+			p.bossItem, p.bossPending = nil, bossBatch(picked, perAction, 0)
 			p.goTo(ctx, it, "boss_donate", "")
 			return nil
 		}}
@@ -568,7 +648,7 @@ func (p *Panel) bossConfirm(ctx context.Context, it ui.Interaction) error {
 	p.bossItem = nil
 	if pending.single == nil {
 		batch := pending.batch
-		// 每種魚各自一筆捐獻（各自的 request_id，重送不會重複扣）；某一種失敗不影響已完成的其他種
+		// 每一項各自一筆捐獻（各自的 request_id，重送不會重複扣）；某一種失敗不影響已完成的其他種
 		p.act(ctx, it, func(ctx context.Context) (string, error) {
 			var lines []string
 			for _, x := range batch {
