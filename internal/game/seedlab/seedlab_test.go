@@ -353,14 +353,14 @@ func TestCloneFee(t *testing.T) {
 			t.Errorf("%+v 售價 %d 收成 %d：%d，應該是 %d", c.g, c.price, c.base, got, c.want)
 		}
 	}
-	// 育苗時間依作物生長時間（2026-12-09）：生長時間 × 20%（無條件進位），最短 10 分鐘、最長 12 小時
-	for _, c := range []struct{ grow, want int }{{1200, 10}, {3600, 12}, {3601, 13}, {28800, 96}, {86400, 288}, {172800, 576}, {300000, 720}} {
+	// 育苗時間依作物生長時間（2026-12-09）：生長時間 × 20%（無條件進位），最短 10 分鐘、最長 3 小時
+	for _, c := range []struct{ grow, want int }{{1200, 10}, {3600, 12}, {3601, 13}, {28800, 96}, {50400, 168}, {54000, 180}, {54001, 180}, {86400, 180}, {172800, 180}} {
 		if got := CloneMinutes(c.grow); got != c.want {
 			t.Errorf("生長 %d 秒：育苗 %d 分鐘，應該是 %d", c.grow, got, c.want)
 		}
 	}
-	if CloneDuration(86400, 3) != 3*288*time.Minute {
-		t.Fatal(CloneDuration(86400, 3))
+	if CloneDuration(28800, 3) != 3*96*time.Minute || CloneDuration(86400, 3) != 9*time.Hour {
+		t.Fatal(CloneDuration(28800, 3), CloneDuration(86400, 3))
 	}
 	// 不加藥草：3 顆 10%、2 顆以上 30%；加藥草各 +20%
 	for _, c := range []struct {

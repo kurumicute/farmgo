@@ -126,7 +126,7 @@ var defaultHybrids = map[string]HybridSetting{
 // 加藥草各 +20% → 50%、30%；平均 1.4 顆 → 1.8 顆）；一次可以排程 1–10 次（費用、時間 × 次數，最後一起領取）。
 //
 // 2026-12-09 育苗排程上限 10 → 30 次（使用者要求；設定可調到 50）。七彩星花育苗每次固定 1 顆（CloneFixed）。
-// 同日育苗時間改依作物生長時間（使用者要求，生長越快育苗越快）：每次 = 生長時間 × 20%，最短 10 分鐘、最長 12 小時。
+// 同日育苗時間改依作物生長時間（使用者要求，生長越快育苗越快）：每次 = 生長時間 × 20%，最短 10 分鐘、最長 3 小時（使用者要求）。
 //
 // 2026-11-30 種子庫擴充 4 級 → 10 級（使用者要求加更多升級，MaxLibraryLevel 本來就是 10，不用 Migration）：
 // 後 6 級 12 萬／16 萬／20 萬／25 萬／30 萬／40 萬。正式環境已存過設定快照，要在管理網站「種子實驗室」補上價格才會生效。
@@ -139,7 +139,7 @@ func DefaultConfig() *Config {
 		GeneUpBP: 2500, GeneDownBP: 200, InheritMutationBP: 5000, CrossMutationPerLvBP: 100,
 		MutateCrystal: 2, MutateBaseBP: 3000, MutatePerLevelBP: 500, MutateMaxBP: 9000,
 		InheritBP: 8500, ShareSendPerDay: 5, ShareReceiveSenders: 3,
-		DominantBP: 7000, CloneFeePct: 50, CloneHerb: 1, CloneGrowPct: 20, CloneMinMinutes: 10, CloneMaxMinutes: 720,
+		DominantBP: 7000, CloneFeePct: 50, CloneHerb: 1, CloneGrowPct: 20, CloneMinMinutes: 10, CloneMaxMinutes: 180,
 		CloneTwoBP: 3000, CloneThreeBP: 1000, CloneHerbBonusBP: 2000, CloneMaxBatches: 30,
 		GrowthPctPerLevel: 6, YieldPctPerLevel: 15, QualityBPPerLevel: 500, MutationBPPerLevel: 150,
 		VariantExpressBP: 6000, GlowExpressBP: 6000,

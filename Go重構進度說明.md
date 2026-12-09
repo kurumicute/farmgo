@@ -453,7 +453,7 @@
 - **2026-12-09（使用者要求）育苗調整**：
   - **七彩星花育苗每次固定 1 顆**（`seedlab.CloneFixed`，`RollCloneCopies` 多一個作物參數），排程 N 次就是 N 顆；藥草沒有效果，所以育苗頁的「加藥草」按鈕停用、服務端拒絕加藥草。種子詳情、育苗頁、作物特色（`Traits`）都寫「固定 1 顆」。
   - **排程上限 10 → 30 次**（`CloneMaxBatches` 預設 30，管理網站可調 1–50）。次數選單超過 25 項時選單內翻頁（`labState.cloneBatchPage`、`pagedOptions`）。**正式環境存過設定快照（`clone_max_batches` = 10），部署後要到管理網站「種子實驗室」改成 30 才會生效。**
-  - **育苗時間改依作物生長時間**（原本每次固定 60 分鐘）：每次 = 作物本身的生長時間（`crop_types.grow_seconds`，不含基因與加速）× `clone_grow_pct`（預設 20%），無條件進位，限制在 `clone_min_minutes`（10）～`clone_max_minutes`（720）分鐘（`seedlab.CloneMinutes`、`CloneDuration(growSeconds, batches)`；`LabSeedView.CloneMinutes`）。設定 `clone_minutes` 移除；舊快照沒有新的三個 key 時用預設值，所以正式環境不用另外改設定。以正式環境的生長時間：小麥 10 分（最短）、玉米 36 分、草莓 96 分、西瓜與七彩星花 288 分、沉睡巨瓜 576 分。介紹網站改成「作物生長時間的 X%（最短、最長）」（`/api/guide` 的 `clone_grow_pct`、`clone_min_minutes`、`clone_max_minutes`）。
+  - **育苗時間改依作物生長時間**（原本每次固定 60 分鐘）：每次 = 作物本身的生長時間（`crop_types.grow_seconds`，不含基因與加速）× `clone_grow_pct`（預設 20%），無條件進位，限制在 `clone_min_minutes`（10）～`clone_max_minutes`（180，使用者要求最長 3 小時）分鐘（`seedlab.CloneMinutes`、`CloneDuration(growSeconds, batches)`；`LabSeedView.CloneMinutes`）。設定 `clone_minutes` 移除；舊快照沒有新的三個 key 時用預設值，所以正式環境不用另外改設定。以正式環境的生長時間：小麥 10 分（最短）、玉米 36 分、草莓 96 分、葡萄與南瓜以上（生長 15 小時以上）都是 3 小時（最長）。正式環境的 `seedlab` 設定已用 SQL 寫入 `clone_max_batches` 30、`clone_grow_pct` 20、`clone_min_minutes` 10、`clone_max_minutes` 180 並移除舊的 `clone_minutes`，再以 Redis `PUBLISH farmgm:cache "features …"` 通知各程序（2026-12-09）。介紹網站改成「作物生長時間的 X%（最短、最長）」（`/api/guide` 的 `clone_grow_pct`、`clone_min_minutes`、`clone_max_minutes`）。
   - 測試：`TestCloneFee`（七彩星花固定 1 顆、育苗時間）、`TestSeedLabClone`（上限 30）、`TestLabClonePanel`（選單翻頁、七彩星花育苗與時間）；`TestHourglassOnLabAndCellar`、`TestHourglassAndLabExpansionPanel` 依新的育苗時間（測試作物最短 10 分鐘）調整。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -892,7 +892,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `i18n/en.text.json` | `86f297246102aa0d81aad29eaba9a89f5201383b27eaff963f472ecfc6d403c5` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `52678c0160d0022863e56f7f81065252cad397fb25b019efe6a4da036854a440` |
+| `i18n/site/en.json` | `4b95c7b65968e7e1cd668d1dbf2b113e59a321b647fde02a384b009059d8ad86` |
 | `i18n/zh-TW.json` | `3be80508a99402a66ef77c6dff08217b3c66ef08a1346eca169449e5df19bcff` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -969,7 +969,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
-| `internal/bot/panel_lab_test.go` | `e245163ec08ce946c8d8ff118402714f7480b6848315b7c2af96cbef6992f0df` |
+| `internal/bot/panel_lab_test.go` | `dedbcdeab83b70c8c2e2955ba33edf4bd470cbec3bc3e9b97d294afc181ee3bb` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -1091,9 +1091,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/rules/rules_test.go` | `15a50ff32878f023b6ef40aba46da086e51defd5ad01d0b2e95dc1a8c7af76e2` |
 | `internal/game/seasons/seasons.go` | `2581153d954715629f19303427397ecbff227b536980859d662a8717ad2ed62f` |
 | `internal/game/seasons/seasons_test.go` | `2c73b7e80242a2d8da08b16ab7a3bafb72d5a1e3c456b43b2a44ff4e110a5f32` |
-| `internal/game/seedlab/config.go` | `7456ac16a63e4dcd02e1beef26474dd89dbe2c8e5246153c395992dbc98a7146` |
+| `internal/game/seedlab/config.go` | `46fff2c49ecbb38ac429ff416944386093fce06f80c3130ce90d0c3ec95c153b` |
 | `internal/game/seedlab/seedlab.go` | `a91767c6898efa5c6e0d71821bf6283ef40658d273089723a2c4288703beeb3f` |
-| `internal/game/seedlab/seedlab_test.go` | `dfbaf8c28e8336c070142fb021b47cf0d1c62b152086636e3e078ae93d9d6fff` |
+| `internal/game/seedlab/seedlab_test.go` | `76bd8674053b431cb8b81aecc3fe02bb89e67f348656b77f8b510f2023ecdd5f` |
 | `internal/game/specialshop/specialshop.go` | `6b7038704070b38e78c482cd588f820d2aeb609ccd2d73a1ca658277e17d8ec9` |
 | `internal/game/specialshop/specialshop_test.go` | `b7dbccb2994dfdb8f2a49731b417eaa79c6249edad3a45fd0d480d2e81276590` |
 | `internal/game/town/config.go` | `7b276cb9063b52ca63eb1586d12e4e20d51c6d19503d2338505cdf27046eac16` |
@@ -1320,7 +1320,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
 | `internal/site/site_test.go` | `796b26649285540893830cd0ae4e8c45f02fcb933690f4ec661ff0a13f0539b1` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `198747a714592646ec09c7d18eb5e31dd7607d052fe04e0a4f94a7684bc7c57f` |
+| `internal/site/static/index.html` | `8f5ba1f31bb2434bfed70d3995e47387813c207995fbde5f816402865bb5994a` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
 | `internal/site/static/site.js` | `87ce16860d16a7ed5ffab431c88ff10c74eed1a2567a9957fb1b7f919d1500c9` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |

@@ -239,15 +239,15 @@ func TestLabClonePanel(t *testing.T) {
 		t.Fatal("七彩星花不能加藥草")
 	}
 	p.choose("選擇育苗次數", "3")
-	// 育苗時間依作物生長時間（2026-12-09）：七彩星花 grow_seconds = 86400 → 每次 24 小時 × 20% = 288 分鐘，3 次 14 小時 24 分
+	// 育苗時間依作物生長時間（2026-12-09）：七彩星花 grow_seconds = 86400 → 每次 24 小時 × 20% = 288 分鐘，超過上限 3 小時，3 次 9 小時
 	e.exec("UPDATE crop_types SET grow_seconds = 86400 WHERE code = 'prism_flower'")
 	p.choose("選擇育苗次數", "3")
-	contains(t, p.Text, "預計得到 **3** 顆", "約 14 小時 24 分")
+	contains(t, p.Text, "預計得到 **3** 顆", "約 9 小時")
 	p.click("開始育苗")
-	e.clock.Advance((14 * time.Hour).Seconds())
+	e.clock.Advance((8 * time.Hour).Seconds())
 	p.goPage("lab")
 	p.button("領取（0）")
-	e.clock.Advance((25 * time.Minute).Seconds())
+	e.clock.Advance((61 * time.Minute).Seconds())
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成（3 次：1、1、1）：七彩星花種子")
