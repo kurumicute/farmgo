@@ -670,8 +670,8 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		t.Adjust(warehouseUsedKey{farm.ID}, quantity)
 	}
 	plotNumber := plot.PlotNumber
-	// 種子實驗室：水晶作物額外給水晶、特殊種子有機會取回同基因的種子（在清空土地前判斷）
-	labNote, err := s.labHarvest(ctx, t, farm, plot, mutation)
+	// 種子實驗室：水晶作物額外給水晶、特殊作物掉素材、特殊種子有機會取回同基因的種子（在清空土地前判斷）
+	labNote, err := s.labHarvest(ctx, t, farm, plot, crop.Code, mutation)
 	if err != nil {
 		return "", 0, "", err
 	}

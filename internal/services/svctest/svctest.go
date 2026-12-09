@@ -88,7 +88,8 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 				return err
 			}
 		}
-		// 種子實驗室的雜交作物（Migration 0039；商店不賣）：價格 = 雙親的總和 × 1.5
+		// 種子實驗室的雜交作物（Migration 0039、0054；商店不賣）：價格 = 雙親的總和 × 倍率（seedlab.HybridPriceOf）；
+		// 二代雜交的親本是前面的雜交作物，所以依 Hybrids 順序邊算邊記
 		prices := map[string][2]int{}
 		for _, c := range balance.InitialCrops {
 			prices[c.Code] = [2]int{c.SeedPrice, c.SellPrice}
@@ -98,10 +99,12 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 		}
 		for i, c := range seedlab.HybridCrops {
 			a, b := prices[seedlab.Hybrids[i].A], prices[seedlab.Hybrids[i].B]
-			if _, err := tx.Exec(ctx, upd, c.Code, c.Name, c.GrowSeconds, seedlab.HybridPrice(a[0], b[0]), c.HarvestQty,
-				seedlab.HybridPrice(a[1], b[1]), c.VariantCode, c.VariantName, false); err != nil {
+			seed, sell := seedlab.HybridPriceOf(c.Code, a[0], b[0]), seedlab.HybridPriceOf(c.Code, a[1], b[1])
+			if _, err := tx.Exec(ctx, upd, c.Code, c.Name, c.GrowSeconds, seed, c.HarvestQty,
+				sell, c.VariantCode, c.VariantName, false); err != nil {
 				return err
 			}
+			prices[c.Code] = [2]int{seed, sell}
 		}
 		var animals []string
 		for _, a := range balance.InitialAnimals {

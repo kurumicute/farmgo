@@ -229,7 +229,8 @@ type Hybrid struct {
 	Minutes   int
 }
 
-// Hybrids 12 種雜交作物的組合（固定；成功率與時間見 Current().Hybrids）。作物本身由 Migration 0039 寫入 crop_types，商店不賣。
+// Hybrids 雜交作物的組合（固定；成功率與時間見 Current().Hybrids）。作物本身由 Migration 0039（12 種）、0054（10 種）
+// 寫入 crop_types，商店不賣。親本可以是雜交作物（二代雜交，2026-12-09）。
 var Hybrids = []Hybrid{
 	{A: "wheat", B: "corn", Code: "golden_grain"},
 	{A: "carrot", B: "tomato", Code: "rainbow_carrot"},
@@ -243,6 +244,17 @@ var Hybrids = []Hybrid{
 	{A: "grape", B: "watermelon", Code: "jade_grape"},
 	{A: "amber_melon", B: "watermelon", Code: "dawn_melon"},
 	{A: "moonflower", B: "tomato", Code: "crimson_moon_flower"},
+	// 2026-12-09 新增 10 種（Migration 0054）：機制型與搭配機器、設施的特殊作物，效果見 Traits；最後兩種要用雜交作物當親本（二代雜交）
+	{A: "wheat", B: "carrot", Code: "flash_sprout"},
+	{A: "watermelon", B: "moonflower", Code: "slumber_melon"},
+	{A: "grape", B: "moonflower", Code: "gem_berry"},
+	{A: "wheat", B: "tomato", Code: "spore_wheat"},
+	{A: "pumpkin", B: "grape", Code: "woodear_gourd"},
+	{A: "carrot", B: "watermelon", Code: "sugar_beet"},
+	{A: "amber_melon", B: "corn", Code: "resin_cone"},
+	{A: "strawberry", B: "corn", Code: "herb_berry"},
+	{A: "lantern_gourd", B: "corn", Code: "gear_gourd"},
+	{A: "rainbow_carrot", B: "moonflower", Code: "prism_flower"},
 }
 
 // CurrentHybrids 雜交組合與目前的成功率、時間（依 Hybrids 順序）。
@@ -259,6 +271,64 @@ func CurrentHybrids() []Hybrid {
 
 // HybridPrice 雜交作物的基礎價格 = 雙親價格總和 × 1.5（四捨五入）。
 func HybridPrice(a, b int) int { return ((a+b)*3 + 1) / 2 }
+
+// HybridPricePct 雜交作物的價格倍率（雙親價格總和的 %）：沒列出的是 150（HybridPrice）。
+// 2026-12-09 新增的作物依玩法調整（Migration 0054 用同樣的倍率）：速生型便宜、長時間與二代雜交比較貴、
+// 有附加效果（掉素材、菇房加成、加工）的作物賣價比較低。
+var HybridPricePct = map[string]int{
+	"flash_sprout": 60, "slumber_melon": 180, "gem_berry": 110, "spore_wheat": 100, "woodear_gourd": 140,
+	"sugar_beet": 60, "resin_cone": 100, "herb_berry": 100, "gear_gourd": 100, "prism_flower": 200,
+}
+
+// HybridPriceOf 雜交作物 code 的價格（雙親價格 a、b；依 HybridPricePct 四捨五入）。
+func HybridPriceOf(code string, a, b int) int {
+	pct, ok := HybridPricePct[code]
+	if !ok {
+		return HybridPrice(a, b)
+	}
+	return ((a+b)*pct + 50) / 100
+}
+
+// ---------- 特殊作物的效果（2026-12-09） ----------
+
+// Drop 收成時額外得到的素材：每次收成 ChanceBP 機率得到 Min–Max 個（放素材背包）。
+type Drop struct {
+	Material string
+	Min, Max int
+	ChanceBP int
+}
+
+// HarvestDrops 收成時會額外掉素材的雜交作物（和水晶作物一樣在收成時發放，自動收割機收成也算）。
+var HarvestDrops = map[string]Drop{
+	"woodear_gourd": {"sawdust", 1, 2, 10_000}, // 木屑：地下菇房、自動菇房機
+	"resin_cone":    {MatResin, 1, 2, 10_000},  // 樹脂：雜交成功率
+	"herb_berry":    {MatHerb, 1, 2, 10_000},   // 藥草：雜交縮短時間、育苗、幸運香包
+	"gear_gourd":    {"gear", 1, 1, 2_500},     // 齒輪：機器製作、遺跡修復
+}
+
+// RollDrop 這次收成掉的素材數量（u1 決定掉不掉、u2 決定數量；不會掉時回傳 0）。
+func RollDrop(d Drop, u1, u2 float64) int {
+	if d.Max <= 0 || int(u1*10_000) >= d.ChanceBP {
+		return 0
+	}
+	lo := max(1, d.Min)
+	hi := max(lo, d.Max)
+	return min(hi, lo+int(u2*float64(hi-lo+1)))
+}
+
+// Traits 特殊作物的效果說明（種子庫詳情、實驗室說明顯示；數值和程式一致）。只有取得過這種作物的種子才看得到。
+var Traits = map[string]string{
+	"flash_sprout":  "⚡ 速生：20 分鐘就成熟，單價很低；常上線勤收的人每小時收益最高，也最常擲到取回種子",
+	"slumber_melon": "💤 長眠：要 48 小時才成熟，單價最高；適合不常上線，或交給🚜 自動收割機",
+	"gem_berry":     "💎 硬殼：一次只收 2 顆但單價高，不太佔倉庫；每次最多被偷 1 顆",
+	"spore_wheat":   "🍄 菌絲：農田每種 1 格，🍄 地下菇房的稀有菇機率 +3%（最多 +15%，自動菇房機收成也算）",
+	"woodear_gourd": "🪵 菇木：每次收成額外得到 1–2 個木屑，🍄 自動菇房機會自動拿去補菇床",
+	"sugar_beet":    "🍬 糖料：直接賣很便宜，在果醬工坊做成黑糖蜜才值錢，適合交給🏭 自動加工機",
+	"resin_cone":    "🍯 松脂：每次收成額外得到 1–2 個樹脂（雜交時提高成功率）",
+	"herb_berry":    "🌿 百草：每次收成額外得到 1–2 個藥草（雜交縮短時間、育苗、幸運香包）",
+	"gear_gourd":    "⚙️ 機巧：每次收成有 25% 機率額外得到 1 個齒輪（製作機器、修復遺跡）",
+	"prism_flower":  "🌈 七彩：二代雜交作物，培育成功率最低，但每小時收益是雜交作物裡最高的",
+}
 
 // HybridCodes 雜交作物代碼（依 Hybrids 順序）。
 func HybridCodes() []string {
@@ -500,7 +570,7 @@ func RollCloneCopies(herb bool, u float64) int {
 // MutateDuration 突變研究的時間。
 func MutateDuration() time.Duration { return time.Duration(Current().MutateMinutes) * time.Minute }
 
-// CropSpec 雜交作物的目錄資料（測試夾具用來重設；正式資料由 Migration 0039 寫入）。售價由雙親依 HybridPrice 計算。
+// CropSpec 雜交作物的目錄資料（測試夾具用來重設；正式資料由 Migration 0039、0054 寫入）。價格由雙親依 HybridPriceOf 計算。
 type CropSpec struct {
 	Code, Name               string
 	GrowSeconds, HarvestQty  int
@@ -508,7 +578,7 @@ type CropSpec struct {
 	Seasons                  []string // nil = 不限
 }
 
-// HybridCrops 12 種雜交作物（依 Hybrids 順序）。
+// HybridCrops 雜交作物（依 Hybrids 順序；0039 的 12 種＋0054 的 10 種）。
 var HybridCrops = []CropSpec{
 	{"golden_grain", "黃金穀物", 7200, 3, "sun_grain", "太陽穀", nil},
 	{"rainbow_carrot", "彩虹蘿蔔", 14400, 4, "aurora_carrot", "極光蘿蔔", []string{"spring", "autumn", "winter"}},
@@ -522,4 +592,15 @@ var HybridCrops = []CropSpec{
 	{"jade_grape", "翡翠葡萄", 72000, 5, "imperial_jade_grape", "帝王翡翠葡萄", []string{"spring", "summer", "autumn"}},
 	{"dawn_melon", "曙光瓜", 72000, 3, "corona_melon", "日冕瓜", nil},
 	{"crimson_moon_flower", "赤月花", 64800, 3, "blood_moon_flower", "血月花", []string{"spring", "winter"}},
+	// 2026-12-09 新增（Migration 0054）
+	{"flash_sprout", "閃電芽菜", 1200, 2, "thunder_sprout", "雷光芽菜", nil},
+	{"slumber_melon", "沉睡巨瓜", 172800, 4, "dream_melon", "夢境巨瓜", []string{"spring", "summer", "winter"}},
+	{"gem_berry", "寶石莓", 57600, 2, "diamond_berry", "鑽石莓", nil},
+	{"spore_wheat", "菌絲麥", 10800, 3, "golden_spore_wheat", "金孢麥", nil},
+	{"woodear_gourd", "菇木瓜", 43200, 4, "ancient_wood_gourd", "古木瓜", []string{"summer", "autumn"}},
+	{"sugar_beet", "糖蜜甜菜", 36000, 4, "crystal_beet", "晶糖甜菜", nil},
+	{"resin_cone", "琥珀松果", 28800, 3, "golden_cone", "金松果", nil},
+	{"herb_berry", "百草莓", 21600, 4, "ginseng_berry", "人蔘莓", []string{"spring", "summer", "winter"}},
+	{"gear_gourd", "齒輪瓜", 43200, 3, "brass_gourd", "黃銅瓜", nil},
+	{"prism_flower", "七彩星花", 86400, 3, "aurora_prism_flower", "極光星花", []string{"spring", "autumn", "winter"}},
 }

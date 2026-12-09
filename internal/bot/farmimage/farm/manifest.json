@@ -220,6 +220,96 @@
         "code": "blood_moon_flower",
         "ready": "crops/crimson_moon_flower/variant_ready.png"
       }
+    },
+    "flash_sprout": {
+      "unripe": "crops/flash_sprout/unripe.png",
+      "ready": "crops/flash_sprout/ready.png",
+      "withered": "crops/flash_sprout/withered.png",
+      "variant": {
+        "code": "thunder_sprout",
+        "ready": "crops/flash_sprout/variant_ready.png"
+      }
+    },
+    "slumber_melon": {
+      "unripe": "crops/slumber_melon/unripe.png",
+      "ready": "crops/slumber_melon/ready.png",
+      "withered": "crops/slumber_melon/withered.png",
+      "variant": {
+        "code": "dream_melon",
+        "ready": "crops/slumber_melon/variant_ready.png"
+      }
+    },
+    "gem_berry": {
+      "unripe": "crops/gem_berry/unripe.png",
+      "ready": "crops/gem_berry/ready.png",
+      "withered": "crops/gem_berry/withered.png",
+      "variant": {
+        "code": "diamond_berry",
+        "ready": "crops/gem_berry/variant_ready.png"
+      }
+    },
+    "spore_wheat": {
+      "unripe": "crops/spore_wheat/unripe.png",
+      "ready": "crops/spore_wheat/ready.png",
+      "withered": "crops/spore_wheat/withered.png",
+      "variant": {
+        "code": "golden_spore_wheat",
+        "ready": "crops/spore_wheat/variant_ready.png"
+      }
+    },
+    "woodear_gourd": {
+      "unripe": "crops/woodear_gourd/unripe.png",
+      "ready": "crops/woodear_gourd/ready.png",
+      "withered": "crops/woodear_gourd/withered.png",
+      "variant": {
+        "code": "ancient_wood_gourd",
+        "ready": "crops/woodear_gourd/variant_ready.png"
+      }
+    },
+    "sugar_beet": {
+      "unripe": "crops/sugar_beet/unripe.png",
+      "ready": "crops/sugar_beet/ready.png",
+      "withered": "crops/sugar_beet/withered.png",
+      "variant": {
+        "code": "crystal_beet",
+        "ready": "crops/sugar_beet/variant_ready.png"
+      }
+    },
+    "resin_cone": {
+      "unripe": "crops/resin_cone/unripe.png",
+      "ready": "crops/resin_cone/ready.png",
+      "withered": "crops/resin_cone/withered.png",
+      "variant": {
+        "code": "golden_cone",
+        "ready": "crops/resin_cone/variant_ready.png"
+      }
+    },
+    "herb_berry": {
+      "unripe": "crops/herb_berry/unripe.png",
+      "ready": "crops/herb_berry/ready.png",
+      "withered": "crops/herb_berry/withered.png",
+      "variant": {
+        "code": "ginseng_berry",
+        "ready": "crops/herb_berry/variant_ready.png"
+      }
+    },
+    "gear_gourd": {
+      "unripe": "crops/gear_gourd/unripe.png",
+      "ready": "crops/gear_gourd/ready.png",
+      "withered": "crops/gear_gourd/withered.png",
+      "variant": {
+        "code": "brass_gourd",
+        "ready": "crops/gear_gourd/variant_ready.png"
+      }
+    },
+    "prism_flower": {
+      "unripe": "crops/prism_flower/unripe.png",
+      "ready": "crops/prism_flower/ready.png",
+      "withered": "crops/prism_flower/withered.png",
+      "variant": {
+        "code": "aurora_prism_flower",
+        "ready": "crops/prism_flower/variant_ready.png"
+      }
     }
   },
   "animals": {

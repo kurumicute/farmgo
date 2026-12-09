@@ -136,3 +136,25 @@ func roundTripJSON(t *testing.T, v map[string]any) map[string]any {
 	}
 	return out
 }
+
+// TestSporeBonus 菌絲麥（種子實驗室，2026-12-09）：每格 +3 個百分點，最多 +15；其他作物沒有加成。
+func TestSporeBonus(t *testing.T) {
+	if SporeBonus(nil) != 0 || SporeBonus([]string{"wheat", "corn"}) != 0 {
+		t.Fatal("沒有菌絲作物時不加成")
+	}
+	if got := SporeBonus([]string{"spore_wheat", "wheat", "spore_wheat"}); got != 6 {
+		t.Fatal(got)
+	}
+	many := make([]string, 10)
+	for i := range many {
+		many[i] = "spore_wheat"
+	}
+	if got := SporeBonus(many); got != SporeRareMaxPct {
+		t.Fatal(got)
+	}
+	// 加成直接加在稀有菇機率上：0 個木屑 5% + 15% = 20%，u = 0.19 → 稀有
+	mix := Mix([]string{"wheat"})
+	if got := RollWith(mix, 0, 1, SporeBonus(many), seq(0.5, 0.19)); got[0] != "lingzhi" {
+		t.Fatalf("應為靈芝：%v", got)
+	}
+}

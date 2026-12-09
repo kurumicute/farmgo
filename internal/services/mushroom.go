@@ -54,6 +54,7 @@ type MushroomCellarView struct {
 	Beds        []MushroomBedView
 	Nutrients   []MushroomNutrientView // 只列出目前有的養分
 	Planted     int                    // 上方農田有作物的格數
+	SporePct    int                    // 上方農田的菌絲作物提供的稀有菇機率加成（百分點，2026-12-09）
 	Sawdust     int                    // 持有的木屑
 	ReadyCount  int
 	NextReadyAt *time.Time
@@ -178,6 +179,7 @@ func (r *RanchService) MushroomCellar(ctx context.Context, playerID int64) (Mush
 			}
 		}
 		mix := mushroom.Mix(crops)
+		v.SporePct = mushroom.SporeBonus(crops)
 		pct := mushroom.MixPct(mix)
 		for _, code := range mushroom.NutrientOrder {
 			if mix[code] == 0 {
@@ -372,6 +374,7 @@ func (r *RanchService) harvestMushrooms(ctx context.Context, t *db.Tx, farm *mod
 		return "", 0, err
 	}
 	mix := mushroom.Mix(crops)
+	extraRare += mushroom.SporeBonus(crops) // 菌絲麥（種子實驗室，2026-12-09）
 	got := map[string]int{}
 	rare := 0
 	for k, i := range ready[:fit] {

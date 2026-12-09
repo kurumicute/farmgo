@@ -68,6 +68,9 @@ func (p *Panel) buildCellar(_ context.Context, data any) (*ui.Embed, error) {
 	if v.Planted == 0 {
 		nutrients = []string{p.s("上方農田沒有作物，只有基本的穀物養分 → 香菇／✨靈芝")}
 	}
+	if v.SporePct > 0 { // 菌絲麥（種子實驗室，2026-12-09）
+		nutrients = append(nutrients, p.f("🍄 菌絲作物：每個菇床的稀有菇機率 **+%d%%**（最多 +%d%%）", v.SporePct, mushroom.SporeRareMaxPct))
+	}
 	var beds []string
 	for _, b := range v.Beds {
 		state := "⏳ " + tsv(b.ReadyAt)

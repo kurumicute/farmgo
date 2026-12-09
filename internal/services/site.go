@@ -373,6 +373,10 @@ var guideKeys = []guideKey{
 		}
 		for _, code := range balance.RecipeOrder {
 			rc := balance.Recipes[code]
+			// 原料是雜交作物的配方（例如黑糖蜜）不列出：介紹網站不公開雜交作物（2026-12-09）
+			if slices.ContainsFunc(rc.InputOrder, seedlab.IsHybrid) {
+				continue
+			}
 			inputs := []siteNameQty{}
 			for _, item := range rc.InputOrder {
 				// 原料除了作物、加工品，還有動物產品（雞蛋、牛奶、羊毛）與素材（藥草），要查完整的物品名稱
@@ -594,12 +598,16 @@ func buildCards(e *guideEnv) (any, error) {
 		boss = map[string]any{"name": sc.Name, "interval_days": sc.IntervalDays,
 			"time": fmt.Sprintf("%02d:%02d", sc.SpawnHour, sc.SpawnMinute)}
 	}
+	// 不公開原料是雜交作物的加工品（2026-12-09，例如黑糖蜜）
+	publicRecipes := slices.DeleteFunc(slices.Clone(balance.RecipeOrder), func(c string) bool {
+		return slices.ContainsFunc(balance.Recipes[c].InputOrder, seedlab.IsHybrid)
+	})
 	return map[string]any{
 		"qualities":     names(balance.QualityOrder, func(q string) string { return balance.Qualities[q] }),
 		"mutations":     names([]string{"giant", "golden", "fast", "variant"}, func(m string) string { return balance.Mutations[m] }),
 		"animals":       animalNames,
 		"buildings":     buildings,
-		"recipes":       names(balance.RecipeOrder, func(c string) string { return balance.Recipes[c].Name }),
+		"recipes":       names(publicRecipes, func(c string) string { return balance.Recipes[c].Name }),
 		"defenses":      names(balance.DefenseOrder, func(c string) string { return balance.DefenseOf(c).Name }),
 		"tools":         tools,
 		"areas":         names(exploration.AreaOrder, func(c string) string { return exploration.AreaOf(c).Name }),

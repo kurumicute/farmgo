@@ -535,6 +535,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}
 		if sel.Hybrid {
 			detail = append(detail, p.s("🌟 雜交作物：商店買不到，只能自己培育或由朋友分享。"))
+			if trait := seedlab.Traits[sel.CropCode]; trait != "" { // 特殊作物的效果（2026-12-09）
+				detail = append(detail, p.s(trait))
+			}
 		}
 		switch {
 		case sel.OffSeason != "":
@@ -797,8 +800,9 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 		mother, st.mother = nil, 0
 	}
 	father := findSeed(v, st.father)
-	// 配方隱藏（2026-11-14）：任兩顆種子都能試驗配對，不再只列出相容的種子
-	if father == nil || father.Busy || mother == nil || father.ID == mother.ID {
+	// 配方隱藏（2026-11-14）：任兩顆種子都能試驗配對，不再只列出相容的種子。
+	// 2026-12-09 父本選單一開始就顯示（不用等選好母本，介面才不會跳動），可以先選父本；母本改選成同一顆時清掉父本
+	if father == nil || father.Busy || (mother != nil && father.ID == mother.ID) {
 		father, st.father = nil, 0
 	}
 	if st.resin && v.Materials[seedlab.MatResin] == 0 {
@@ -835,7 +839,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 				p.f("不能雜交或失敗時得到%s種子，材料退回。", p.s(mother.CropName)))
 		}
 	} else {
-		preview = append(preview, p.s("先選母本，再選父本。不同品種的組合要自己試驗，成功雜交出新作物就會記進配方表。"))
+		preview = append(preview, p.s("選好母本與父本（先選哪個都可以）。不同品種的組合要自己試驗，成功雜交出新作物就會記進配方表。"))
 	}
 	var mats []string
 	if st.resin {
@@ -861,7 +865,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 	}
 	found := len(table)
 	if hidden := len(hybrids) - found; hidden > 0 {
-		table = append(table, p.f("❔ 還有 **%d** 種配方沒有發現：把兩種**不同的一般作物或稀有作物**配對試試看！", hidden))
+		table = append(table, p.f("❔ 還有 **%d** 種配方沒有發現：把兩種**不同的作物**配對試試看，有些配方要用**雜交作物**當親本！", hidden))
 	}
 	tableTitle := p.f("雜交配方（已發現 %d/%d）", found, len(hybrids))
 	e.Description = runes(sections(
@@ -892,22 +896,27 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 		e.Description += p.f("\n\n🔄 母本選單共 %d 頁（目前第 %d 頁）：要改選其他頁的種子，打開母本選單，選最上面的「上一頁」或最下面的「下一頁」。",
 			mPages, mPage+1)
 	}
-	if mother != nil {
-		var fathers []services.LabSeedView
-		for _, s := range v.Seeds {
-			if !s.Busy && s.ID != mother.ID {
-				fathers = append(fathers, s)
-			}
+	// 父本選單一開始就顯示（2026-12-09 使用者反映：選完母本才冒出父本選單，介面跳動容易按錯）。
+	// 選好母本後不列母本那顆；還沒選母本時說明只顯示種子本身。
+	var fathers []services.LabSeedView
+	for _, s := range mothers {
+		if mother == nil || s.ID != mother.ID {
+			fathers = append(fathers, s)
 		}
-		fsel := ""
-		if father != nil {
-			fsel = fmt.Sprint(father.ID)
-		}
-		if len(fathers) == 0 {
-			e.Description += p.s("\n\n⚠️ 種子庫沒有其他可以配對的種子。")
-		}
+	}
+	fsel := ""
+	if father != nil {
+		fsel = fmt.Sprint(father.ID)
+	}
+	if mother != nil && len(fathers) == 0 {
+		e.Description += p.s("\n\n⚠️ 種子庫沒有其他可以配對的種子。")
+	}
+	if len(fathers) > 0 {
 		p.seedSelect(p.s("♂ 選擇父本"), fathers, &st.fatherCrop, &st.fatherPage, 2, fsel,
 			func(s services.LabSeedView) option {
+				if mother == nil {
+					return option{seedOptionLabel(s), fmt.Sprint(s.ID), seedOptionDesc(s), cropEmoji(s.CropCode)}
+				}
 				result := p.s("改良") + name(mother.CropCode)
 				if s.CropCode != mother.CropCode {
 					result = p.s("❔ 試驗雜交")
@@ -919,17 +928,12 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			}, func(id int64) { st.father = id }, "lab_cross")
 	}
 	// 作物篩選（2026-11-30 改成和種子庫一樣的獨立選單）：母本、父本各自一個篩選選單，放在各自的選單下面，
-	// 選好之後也一直顯示，隨時可以改篩選、改選其他種子（使用者要求分開，不然選完母本就不能換）。
+	// 一直顯示，隨時可以改篩選、改選其他種子（使用者要求分開，不然選完母本就不能換）。
+	// 父本的篩選依所有可用的種子決定要不要顯示（不扣掉母本），選母本前後選單列數才不會變。
 	// 5 列都給種子選單與篩選用，水晶催化劑改成最後一列的切換按鈕。
 	p.cropFilterMenu("♀ ", mothers, &st.motherCrop, &st.motherFilterPage, &st.motherPage, p.s("所有作物的種子一起列出"), 1, p.goToFn("lab_cross"))
-	if mother != nil {
-		var fathers []services.LabSeedView
-		for _, s := range mothers {
-			if s.ID != mother.ID {
-				fathers = append(fathers, s)
-			}
-		}
-		p.cropFilterMenu("♂ ", fathers, &st.fatherCrop, &st.fatherFilterPage, &st.fatherPage, p.s("所有作物的種子一起列出"), 3, p.goToFn("lab_cross"))
+	if len(fathers) > 0 {
+		p.cropFilterMenu("♂ ", mothers, &st.fatherCrop, &st.fatherFilterPage, &st.fatherPage, p.s("所有作物的種子一起列出"), 3, p.goToFn("lab_cross"))
 	}
 	toggle := func(label, emoji string, on *bool, have int) {
 		style := ui.Secondary

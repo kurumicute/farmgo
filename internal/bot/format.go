@@ -36,7 +36,10 @@ var (
 		// 種子實驗室的雜交作物（Migration 0039）
 		"golden_grain": "🌾", "rainbow_carrot": "🥕", "purple_berry": "🫐", "honey_melon": "🍈", "lantern_gourd": "🏮",
 		"starry_night_flower": "🌌", "ruby_corn": "🌽", "sakura_wheat": "🌸", "sunset_squash": "🌇", "jade_grape": "🍇",
-		"dawn_melon": "🌅", "crimson_moon_flower": "🌺"}
+		"dawn_melon": "🌅", "crimson_moon_flower": "🌺",
+		// 2026-12-09 新增（Migration 0054）
+		"flash_sprout": "⚡", "slumber_melon": "💤", "gem_berry": "💎", "spore_wheat": "🍄", "woodear_gourd": "🪵",
+		"sugar_beet": "🍬", "resin_cone": "🌰", "herb_berry": "🌿", "gear_gourd": "⚙️", "prism_flower": "🌈"}
 	AnimalEmoji   = map[string]string{"chicken": "🐔", "cow": "🐄", "sheep": "🐑"}
 	MaterialEmoji = map[string]string{"wood": "🪵", "stone": "🪨", "copper_ore": "🟠", "iron_ore": "⛓️", "resin": "🍯",
 		"herb": "🌿", "gear": "⚙️", "crystal": "💎", "ancient_core": "🌳", "machine_core": "🔩", "fake_coin": "🪙"}

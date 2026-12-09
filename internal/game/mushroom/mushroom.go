@@ -85,6 +85,21 @@ func Mix(cropCodes []string) map[string]int {
 	return out
 }
 
+// SporeRarePct 種子實驗室的菌絲作物（2026-12-09）：上方農田每種 1 格，稀有菇機率 +N 個百分點。
+var SporeRarePct = map[string]int{"spore_wheat": 3}
+
+// SporeRareMaxPct 菌絲作物加成的上限（百分點）。
+const SporeRareMaxPct = 15
+
+// SporeBonus 上方農田的菌絲作物提供的稀有菇機率加成（百分點，不超過 SporeRareMaxPct）；cropCodes 同 Mix。
+func SporeBonus(cropCodes []string) int {
+	total := 0
+	for _, c := range cropCodes {
+		total += SporeRarePct[c]
+	}
+	return min(SporeRareMaxPct, total)
+}
+
 // MixPct 各養分的比例（%，依 NutrientOrder，四捨五入），介面顯示用。
 func MixPct(mix map[string]int) map[string]int {
 	total := 0

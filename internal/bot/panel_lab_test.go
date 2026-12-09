@@ -54,14 +54,23 @@ func TestLabPageFlow(t *testing.T) {
 
 	// 雜交：配方隱藏（2026-11-14），還沒發現的配方只顯示數量；父本列出其他所有種子（小麥、玉米）
 	p.click("雜交培育")
-	contains(t, p.Text, "雜交配方（已發現 0/12", "還有 **12** 種配方沒有發現")
+	contains(t, p.Text, "雜交配方（已發現 0/22", "還有 **22** 種配方沒有發現")
 	if strings.Contains(p.Text, "黃金穀物") {
 		t.Fatal("沒發現的配方不應該顯示：" + p.Text)
 	}
 	// 兩種以上作物時，母本選單下面是獨立的「♀ 🔎 篩選作物」選單（2026-11-30 改成和種子庫一樣）
+	// 父本選單與篩選一開始就顯示（2026-12-09），選母本前後介面不跳動
 	mothers := p.options("選擇母本")
-	if len(mothers) != 3 || p.selectMenu("♀ 🔎 篩選作物") == nil || p.selectMenu("♂ 🔎 篩選作物") != nil {
+	if len(mothers) != 3 || p.selectMenu("♀ 🔎 篩選作物") == nil || p.selectMenu("♂ 🔎 篩選作物") == nil ||
+		len(p.options("選擇父本")) != 3 {
 		t.Fatal(mothers)
+	}
+	// 可以先選父本；母本改選成同一顆時父本清掉
+	p.choose("選擇父本", mothers[0])
+	contains(t, p.Text, "♂ 父本：")
+	p.choose("選擇母本", mothers[0])
+	if strings.Contains(p.Text, "♂ 父本：") {
+		t.Fatal("母本和父本不能是同一顆：" + p.Text)
 	}
 	p.choose("♀ 🔎 篩選作物", cropFilterPrefix+"corn")
 	if got := p.options("選擇母本（只看玉米）"); len(got) != 1 || got[0] != mothers[2] {
@@ -114,7 +123,7 @@ func TestLabPageFlow(t *testing.T) {
 	contains(t, p.Text, "雜交成功", "黃金穀物", "📖 發現新配方：小麥 × 玉米 → 黃金穀物")
 	// 發現後配方表就看得到
 	p.goPage("lab_cross")
-	contains(t, p.Text, "雜交配方（已發現 1/12", "小麥 × 玉米 → **黃金穀物**", "還有 **11** 種配方沒有發現")
+	contains(t, p.Text, "雜交配方（已發現 1/22", "小麥 × 玉米 → **黃金穀物**", "還有 **21** 種配方沒有發現")
 	p.goPage("lab")
 
 	// 種子庫：選黃金穀物種到第 1 格

@@ -22,7 +22,7 @@ func TestInsertAndQuery(t *testing.T) {
 	var codes, notBuyable []string
 	repotestQuery(t, e, "SELECT code FROM crop_types ORDER BY code", &codes)
 	repotestQuery(t, e, "SELECT code FROM crop_types WHERE NOT shop_buyable ORDER BY code", &notBuyable)
-	// 一般作物 8 種、稀有作物 2 種、種子實驗室的雜交作物 12 種（Migration 0039，商店不賣）
+	// 一般作物 8 種、稀有作物 2 種、種子實驗室的雜交作物 22 種（Migration 0039、0054，商店不賣）
 	want := []string{"amber_melon", "carrot", "corn", "grape", "moonflower", "pumpkin", "strawberry", "tomato", "watermelon", "wheat"}
 	wantNotBuyable := []string{"amber_melon", "moonflower"}
 	for _, c := range seedlab.HybridCrops {

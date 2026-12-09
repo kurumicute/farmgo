@@ -20,7 +20,7 @@ func seq(vals ...float64) func() float64 {
 }
 
 func TestHybridTable(t *testing.T) {
-	if len(Hybrids) != 12 {
+	if len(Hybrids) != 22 { // 0039 的 12 種＋0054 的 10 種（2026-12-09）
 		t.Fatalf("雜交作物 %d 種", len(Hybrids))
 	}
 	seenCode := map[string]bool{}
@@ -38,9 +38,19 @@ func TestHybridTable(t *testing.T) {
 		if h.SuccessBP <= 0 || h.SuccessBP > 10_000 || h.Minutes < 60 || h.Minutes > 180 { // 預設 1–3 小時
 			t.Errorf("%s 數值不合理：%+v", h.Code, h)
 		}
-		// 雙親都是現有作物（不是雜交作物）
-		if IsHybrid(h.A) || IsHybrid(h.B) {
-			t.Errorf("%s 的雙親不能是雜交作物", h.Code)
+		// 雙親：現有作物；二代雜交（2026-12-09）最多一個親本是「排在前面、本身雙親都是現有作物」的雜交作物
+		if IsHybrid(h.A) && IsHybrid(h.B) {
+			t.Errorf("%s 的雙親不能都是雜交作物", h.Code)
+		}
+		for _, parent := range []string{h.A, h.B} {
+			if !IsHybrid(parent) {
+				continue
+			}
+			pa, pb := HybridParents(parent)
+			if IsHybrid(pa) || IsHybrid(pb) || slices.IndexFunc(Hybrids, func(x Hybrid) bool { return x.Code == parent }) >
+				slices.IndexFunc(Hybrids, func(x Hybrid) bool { return x.Code == h.Code }) {
+				t.Errorf("%s 的親本 %s 必須是排在前面的一代雜交作物", h.Code, parent)
+			}
 		}
 		if FindHybrid(h.B, h.A) == nil || FindHybrid(h.A, h.B).Code != h.Code {
 			t.Errorf("%s 雙親順序不應影響結果", h.Code)
@@ -71,6 +81,76 @@ func TestHybridCropsMatchTable(t *testing.T) {
 	// 雙親價格總和 × 1.5，四捨五入
 	if HybridPrice(11, 20) != 47 || HybridPrice(10, 20) != 45 || HybridPrice(1, 0) != 2 {
 		t.Fatal(HybridPrice(11, 20), HybridPrice(10, 20))
+	}
+	// 2026-12-09 的作物各自的倍率（和 Migration 0054 相同）；沒列出的仍是 × 1.5
+	if HybridPriceOf("golden_grain", 11, 20) != 47 || HybridPriceOf("flash_sprout", 11, 15) != 16 ||
+		HybridPriceOf("sugar_beet", 15, 130) != 87 || HybridPriceOf("slumber_melon", 130, 450) != 1044 {
+		t.Fatal(HybridPriceOf("flash_sprout", 11, 15), HybridPriceOf("sugar_beet", 15, 130), HybridPriceOf("slumber_melon", 130, 450))
+	}
+	for code := range HybridPricePct {
+		if !IsHybrid(code) {
+			t.Errorf("價格倍率的 %s 不是雜交作物", code)
+		}
+	}
+	// 每種 2026-12-09 的作物都有效果說明；掉素材的作物要在說明與掉落表都有
+	for _, c := range HybridCrops[12:] {
+		if Traits[c.Code] == "" {
+			t.Errorf("%s 沒有效果說明", c.Code)
+		}
+	}
+	for code, d := range HarvestDrops {
+		if !IsHybrid(code) || Traits[code] == "" || d.Min < 1 || d.Max < d.Min || d.ChanceBP <= 0 || d.ChanceBP > 10_000 {
+			t.Errorf("%s 掉落設定不合理：%+v", code, d)
+		}
+	}
+}
+
+// TestRollDrop 收成掉素材（2026-12-09）：機率與數量範圍。
+func TestRollDrop(t *testing.T) {
+	sure := Drop{"resin", 1, 2, 10_000}
+	if RollDrop(sure, 0.99, 0) != 1 || RollDrop(sure, 0.99, 0.49) != 1 || RollDrop(sure, 0.5, 0.5) != 2 || RollDrop(sure, 0, 0.9999) != 2 {
+		t.Fatal("一定掉落時應為 1–2 個")
+	}
+	quarter := Drop{"gear", 1, 1, 2_500}
+	if RollDrop(quarter, 0.2499, 0.9) != 1 || RollDrop(quarter, 0.25, 0) != 0 {
+		t.Fatal("25% 掉落的邊界錯誤")
+	}
+	if RollDrop(Drop{"herb", 0, 0, 10_000}, 0, 0) != 0 {
+		t.Fatal("沒有數量時不掉")
+	}
+}
+
+// TestOldSnapshotWithoutNewHybrids 2026-12-09 之前存的設定快照沒有新增的雜交作物：用預設值，其他調整過的值照樣生效。
+func TestOldSnapshotWithoutNewHybrids(t *testing.T) {
+	featurecfg.Reset()
+	defer featurecfg.Reset()
+	raw, _ := featurecfg.DeepCopy(DefaultValue())
+	hybrids := raw["hybrids"].(map[string]any)
+	for _, c := range HybridCrops[12:] {
+		delete(hybrids, c.Code)
+	}
+	hybrids["golden_grain"] = map[string]any{"success_bp": 8800, "minutes": 75}
+	raw["build_gold"] = 7000
+	v, err := featurecfg.Validate(ConfigKey, raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	featurecfg.SetCurrent(ConfigKey, v)
+	if Current().BuildGold != 7000 {
+		t.Fatal("舊快照的其他設定應該照樣生效")
+	}
+	if h := FindHybrid("wheat", "corn"); h.SuccessBP != 8800 || h.Minutes != 75 {
+		t.Fatalf("%+v", h)
+	}
+	if h := FindHybrid("carrot", "wheat"); h == nil || h.Code != "flash_sprout" || h.SuccessBP != 7000 || h.Minutes != 60 {
+		t.Fatalf("新作物應該用預設值：%+v", h)
+	}
+	// 二代雜交：親本是雜交作物，順序不影響
+	if h := FindHybrid("moonflower", "rainbow_carrot"); h == nil || h.Code != "prism_flower" {
+		t.Fatalf("%+v", h)
+	}
+	if !Compatible("lantern_gourd", "corn") || Compatible("lantern_gourd", "rainbow_carrot") {
+		t.Fatal("二代雜交的相容判斷錯誤")
 	}
 }
 
@@ -114,7 +194,7 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		func(v featurecfg.Value) { v["clone_two_bp"], v["clone_three_bp"] = 1000, 2000 },
 		func(v featurecfg.Value) { v["clone_max_batches"] = 26 },
 		func(v featurecfg.Value) { v["library_capacity"] = 201 },
-		func(v featurecfg.Value) { delete(v["hybrids"].(map[string]any), "dawn_melon") },
+		func(v featurecfg.Value) { v["hybrids"].(map[string]any)["dawn_melon"] = 5 },
 		func(v featurecfg.Value) { v["build_gold"] = 1.5 },
 	} {
 		raw, _ := featurecfg.DeepCopy(DefaultValue())

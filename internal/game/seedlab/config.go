@@ -88,6 +88,17 @@ var defaultHybrids = map[string]HybridSetting{
 	"jade_grape":          {5000, 150},
 	"dawn_melon":          {4500, 180},
 	"crimson_moon_flower": {4000, 180},
+	// 2026-12-09 新增（Migration 0054）
+	"flash_sprout":  {7000, 60},
+	"slumber_melon": {4000, 180},
+	"gem_berry":     {4500, 150},
+	"spore_wheat":   {6500, 90},
+	"woodear_gourd": {5500, 150},
+	"sugar_beet":    {5500, 150},
+	"resin_cone":    {5500, 120},
+	"herb_berry":    {6000, 90},
+	"gear_gourd":    {4000, 180},
+	"prism_flower":  {3500, 180},
 }
 
 // DefaultConfig 預設設定（每次回傳新的副本）。
@@ -285,9 +296,14 @@ func parseConfig(raw featurecfg.Value) (*Config, error) {
 		return nil, gameerr.Validationf("雜交組合的設定格式不正確。")
 	}
 	for _, h := range Hybrids {
+		if _, exists := hybrids[h.Code]; !exists {
+			// 之後新增的雜交作物（例如 2026-12-09 的 10 種）：之前存的快照沒有時用預設值，不讓整份設定失效
+			c.Hybrids[h.Code] = defaults.Hybrids[h.Code]
+			continue
+		}
 		m, ok := featurecfg.AsMap(hybrids[h.Code])
 		if !ok {
-			return nil, gameerr.Validationf("缺少雜交作物「%s」的設定。", h.Code)
+			return nil, gameerr.Validationf("雜交作物「%s」的設定格式不正確。", h.Code)
 		}
 		success, err := featurecfg.IntValue(m["success_bp"], h.Code+" 的成功率", 0, 10_000)
 		if err != nil {

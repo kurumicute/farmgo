@@ -108,7 +108,8 @@ const WitherSeconds = 16 * 3600
 const StealMaxPerAction = 2
 
 // StealMaxPerCrop 個別作物每次最多偷幾個（沒列出的用 StealMaxPerAction）
-var StealMaxPerCrop = map[string]int{"wheat": 1}
+// 寶石莓（種子實驗室，2026-12-09）一次只收 2 顆，硬殼每次最多被偷 1 顆
+var StealMaxPerCrop = map[string]int{"wheat": 1, "gem_berry": 1}
 
 func StealMax(cropCode string) int {
 	if v, ok := StealMaxPerCrop[cropCode]; ok {
@@ -382,7 +383,7 @@ type Recipe struct {
 var RecipeOrder = []string{"flour", "bread", "strawberry_jam", "tomato_jam", "grape_jam", "pumpkin_jam", "watermelon_jam",
 	"shiitake_bread", "mushroom_soup", "enoki_pancake", "lingzhi_cake", "truffle_bread", "glowcap_pie",
 	"mixed_jam", "cheese", "butter", "mayonnaise", "cake", "strawberry_cake", "lucky_sachet", "pet_treat",
-	"honey_cake", "honey_milk"}
+	"honey_cake", "honey_milk", "molasses"}
 
 var Recipes = map[string]Recipe{
 	"flour":          {"麵粉", "mill", map[string]int{"wheat": 3}, []string{"wheat"}, "flour", 1, 30 * 60, []string{"麵粉"}},
@@ -415,6 +416,8 @@ var Recipes = map[string]Recipe{
 	// Go 版新增（2026-11-20）：蜂箱（game/beehive）產的蜂蜜；售價約為原料售價的 1.6 倍（同乳製品）
 	"honey_cake": {"蜂蜜蛋糕", "bakery", map[string]int{"honey": 3, "flour": 2}, []string{"honey", "flour"}, "honey_cake", 1, 60 * 60, []string{"蜂蜜蛋糕"}},
 	"honey_milk": {"蜂蜜牛奶", "dairy", map[string]int{"honey": 1, "milk": 2}, []string{"honey", "milk"}, "honey_milk", 1, 30 * 60, []string{"蜂蜜牛奶"}},
+	// Go 版新增（2026-12-09）：種子實驗室的雜交作物「糖蜜甜菜」只有加工才值錢（直接賣很便宜），適合交給自動加工機
+	"molasses": {"黑糖蜜", "jam_workshop", map[string]int{"sugar_beet": 3}, []string{"sugar_beet"}, "molasses", 1, 75 * 60, []string{"黑糖蜜", "糖蜜"}},
 }
 
 const (
@@ -435,7 +438,7 @@ var GoodOrder = []string{"flour", "bread", "strawberry_jam", "tomato_jam", "grap
 	"shiitake", "button_mushroom", "enoki", "lingzhi", "truffle", "glowcap",
 	"shiitake_bread", "mushroom_soup", "enoki_pancake", "lingzhi_cake", "truffle_bread", "glowcap_pie",
 	"mixed_jam", "cheese", "butter", "mayonnaise", "cake", "strawberry_cake", "lucky_sachet", "pet_treat",
-	"honey", "honey_cake", "honey_milk"}
+	"honey", "honey_cake", "honey_milk", "molasses"}
 
 var Goods = map[string]Good{
 	"flour":          {"麵粉", 45, []string{"麵粉"}},
@@ -473,6 +476,8 @@ var Goods = map[string]Good{
 	"honey":      {"蜂蜜", 300, []string{"蜂蜜"}},     // 2026-11-21 使用者要求 80 → 300
 	"honey_cake": {"蜂蜜蛋糕", 520, []string{"蜂蜜蛋糕"}}, // 蜂蜜 ×3＋麵粉 ×2 = 330
 	"honey_milk": {"蜂蜜牛奶", 320, []string{"蜂蜜牛奶"}}, // 蜂蜜＋牛奶 ×2 = 200
+	// Go 版新增（2026-12-09）：糖蜜甜菜 ×3 = 261（以 Migration 0054 的預設售價 87 計），約 3 倍（果醬是 2.9 倍）
+	"molasses": {"黑糖蜜", 780, []string{"黑糖蜜", "糖蜜"}},
 }
 
 // ---------- 群組共同任務 ----------

@@ -19,6 +19,7 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
@@ -1417,6 +1418,25 @@ func (s *GameService) PlantLabSeeds(ctx context.Context, playerID int64, seedIDs
 	})
 }
 
+// labMaterialDrop 收成時額外給 n 個素材（放素材背包）；素材背包放不下時不給，只回傳提示。回傳附加訊息。
+func (s *GameService) labMaterialDrop(ctx context.Context, t *db.Tx, farm *models.Farm, code string, n int) (string, error) {
+	name := exploration.Materials[code].Name
+	if err := s.ensureMaterialSpace(ctx, t, farm, n); err != nil {
+		if gameerr.Is(err, gameerr.WarehouseFull) {
+			return txf(ctx, "（素材背包已滿，沒有拿到%s）", txt(ctx, name)), nil
+		}
+		return "", err
+	}
+	if err := inventory.Add(ctx, t, farm.ID, code, n, "normal", "none"); err != nil {
+		return "", err
+	}
+	return txf(ctx, "（%s %s +%d）", materialEmoji[code], txt(ctx, name), n), nil
+}
+
+// materialEmoji 收成掉素材的訊息用（和面板的素材圖示相同）。
+var materialEmoji = map[string]string{seedlab.MatCrystal: "💎", seedlab.MatResin: "🍯", seedlab.MatHerb: "🌿", "gear": "⚙️",
+	exploration.Sawdust: "🪵"}
+
 // labGrowthPct 這格種的特殊種子的生長基因減少的百分比（不是特殊種子時為 0）。
 func labGrowthPct(ctx context.Context, t *db.Tx, plot *models.FarmPlot) (int, error) {
 	if plot.LabSeedID == nil {
@@ -1429,21 +1449,26 @@ func labGrowthPct(ctx context.Context, t *db.Tx, plot *models.FarmPlot) (int, er
 	return seedlab.GrowthReductionPct(seed.GeneGrowth), nil
 }
 
-// labHarvest 收成後（土地已清空前呼叫）：水晶作物額外給水晶；特殊種子有機會取回 1 顆同基因的種子（傳承）。回傳附加訊息。
-func (s *GameService) labHarvest(ctx context.Context, t *db.Tx, farm *models.Farm, plot *models.FarmPlot, mutation string) (string, error) {
+// labHarvest 收成後（土地已清空前呼叫）：水晶作物額外給水晶；會掉素材的雜交作物給素材（2026-12-09）；
+// 特殊種子有機會取回 1 顆同基因的種子（傳承）。回傳附加訊息。
+func (s *GameService) labHarvest(ctx context.Context, t *db.Tx, farm *models.Farm, plot *models.FarmPlot, cropCode, mutation string) (string, error) {
 	note := ""
 	if mutation == "crystal" {
 		n := balance.CrystalDropMin + int(s.LabRng()*float64(balance.CrystalDropMax-balance.CrystalDropMin+1))
 		n = min(n, balance.CrystalDropMax)
-		if err := s.ensureMaterialSpace(ctx, t, farm, n); err == nil {
-			if err := inventory.Add(ctx, t, farm.ID, seedlab.MatCrystal, n, "normal", "none"); err != nil {
+		got, err := s.labMaterialDrop(ctx, t, farm, seedlab.MatCrystal, n)
+		if err != nil {
+			return "", err
+		}
+		note += got
+	}
+	if d, ok := seedlab.HarvestDrops[cropCode]; ok {
+		if n := seedlab.RollDrop(d, s.LabRng(), s.LabRng()); n > 0 {
+			got, err := s.labMaterialDrop(ctx, t, farm, d.Material, n)
+			if err != nil {
 				return "", err
 			}
-			note += txf(ctx, "（💎 水晶 +%d）", n)
-		} else if gameerr.Is(err, gameerr.WarehouseFull) {
-			note += txt(ctx, "（素材背包已滿，沒有拿到水晶）")
-		} else {
-			return "", err
+			note += got
 		}
 	}
 	if plot.LabSeedID == nil {
