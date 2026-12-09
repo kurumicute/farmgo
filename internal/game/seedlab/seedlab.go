@@ -327,7 +327,7 @@ var Traits = map[string]string{
 	"resin_cone":    "🍯 松脂：每次收成額外得到 1–2 個樹脂（雜交時提高成功率）",
 	"herb_berry":    "🌿 百草：每次收成額外得到 1–2 個藥草（雜交縮短時間、育苗、幸運香包）",
 	"gear_gourd":    "⚙️ 機巧：每次收成有 25% 機率額外得到 1 個齒輪（製作機器、修復遺跡）",
-	"prism_flower":  "🌈 七彩：二代雜交作物，培育成功率最低，但每小時收益是雜交作物裡最高的",
+	"prism_flower":  "🌈 七彩：二代雜交作物，培育成功率最低，但每小時收益是雜交作物裡最高的；育苗每次固定 1 顆（不會多得種子）",
 }
 
 // HybridCodes 雜交作物代碼（依 Hybrids 順序）。
@@ -540,9 +540,17 @@ func CloneFee(g Genes, sellPrice, baseQuantity int) int {
 	return (total + 99) / 100
 }
 
+// CloneMinutes 每次育苗的分鐘數：作物生長時間（growSeconds，作物本身的生長時間，不含基因與加速）× CloneGrowPct%，
+// 無條件進位，限制在 CloneMinMinutes–CloneMaxMinutes 之間（2026-12-09 使用者要求：生長時間越短，育苗越快）。
+func CloneMinutes(growSeconds int) int {
+	c := Current()
+	m := (max(0, growSeconds)*c.CloneGrowPct + 5999) / 6000
+	return max(c.CloneMinMinutes, min(c.CloneMaxMinutes, m))
+}
+
 // CloneDuration 排程 batches 次育苗的總時間。
-func CloneDuration(batches int) time.Duration {
-	return time.Duration(Current().CloneMinutes*max(1, batches)) * time.Minute
+func CloneDuration(growSeconds, batches int) time.Duration {
+	return time.Duration(CloneMinutes(growSeconds)*max(1, batches)) * time.Minute
 }
 
 // CloneChanceBP 每次育苗得到 2 顆以上、3 顆的機率（加藥草時各增加 CloneHerbBonusBP，上限 100%）。
@@ -555,8 +563,18 @@ func CloneChanceBP(herb bool) (two, three int) {
 	return min(10_000, two), min(10_000, three)
 }
 
+// cloneFixedCrops 育苗每次固定 1 顆的作物（2026-12-09 使用者要求：七彩星花不會多得種子，排程 N 次就是 N 顆）。
+var cloneFixedCrops = map[string]bool{"prism_flower": true}
+
+// CloneFixed 這種作物育苗是否每次固定 1 顆（沒有 2、3 顆的機率，加藥草也沒有用）。
+func CloneFixed(crop string) bool { return cloneFixedCrops[crop] }
+
 // RollCloneCopies 一次育苗得到的顆數（1–3）：u < 3 顆的機率 → 3；u < 2 顆以上的機率 → 2；否則 1。
-func RollCloneCopies(herb bool, u float64) int {
+// CloneFixed 的作物一律 1 顆。
+func RollCloneCopies(crop string, herb bool, u float64) int {
+	if CloneFixed(crop) {
+		return 1
+	}
 	two, three := CloneChanceBP(herb)
 	switch n := int(u * 10_000); {
 	case n < three:

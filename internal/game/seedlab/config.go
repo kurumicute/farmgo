@@ -47,7 +47,9 @@ type Config struct {
 	DominantBP            int // 優勢遺傳：每個基因直接繼承雙親中較高等級的機率（其餘機率才是母本、父本各半）
 	CloneFeePct           int // 育苗費用：這顆種子一次收成的售價（作物售價 × 收成數量，含產量基因）的 %（2026-11-16）
 	CloneHerb             int // 育苗加藥草（選用）時每次用掉的藥草
-	CloneMinutes          int // 每次育苗的時間
+	CloneGrowPct          int // 每次育苗的時間：作物生長時間的 %（2026-12-09 起依作物生長時間，原本固定 60 分鐘）
+	CloneMinMinutes       int // 每次育苗最短幾分鐘
+	CloneMaxMinutes       int // 每次育苗最長幾分鐘
 	CloneTwoBP            int // 每次育苗得到 2 顆以上的機率
 	CloneThreeBP          int // 每次育苗得到 3 顆的機率
 	CloneHerbBonusBP      int // 加藥草時，2 顆以上與 3 顆的機率各增加
@@ -123,6 +125,9 @@ var defaultHybrids = map[string]HybridSetting{
 // 2026-11-15 育苗改版（使用者要求）：只要金幣就能育苗，藥草改成選用；每次得到 1–3 顆（2 顆以上 30%、3 顆 10%，
 // 加藥草各 +20% → 50%、30%；平均 1.4 顆 → 1.8 顆）；一次可以排程 1–10 次（費用、時間 × 次數，最後一起領取）。
 //
+// 2026-12-09 育苗排程上限 10 → 30 次（使用者要求；設定可調到 50）。七彩星花育苗每次固定 1 顆（CloneFixed）。
+// 同日育苗時間改依作物生長時間（使用者要求，生長越快育苗越快）：每次 = 生長時間 × 20%，最短 10 分鐘、最長 12 小時。
+//
 // 2026-11-30 種子庫擴充 4 級 → 10 級（使用者要求加更多升級，MaxLibraryLevel 本來就是 10，不用 Migration）：
 // 後 6 級 12 萬／16 萬／20 萬／25 萬／30 萬／40 萬。正式環境已存過設定快照，要在管理網站「種子實驗室」補上價格才會生效。
 func DefaultConfig() *Config {
@@ -134,8 +139,8 @@ func DefaultConfig() *Config {
 		GeneUpBP: 2500, GeneDownBP: 200, InheritMutationBP: 5000, CrossMutationPerLvBP: 100,
 		MutateCrystal: 2, MutateBaseBP: 3000, MutatePerLevelBP: 500, MutateMaxBP: 9000,
 		InheritBP: 8500, ShareSendPerDay: 5, ShareReceiveSenders: 3,
-		DominantBP: 7000, CloneFeePct: 50, CloneHerb: 1, CloneMinutes: 60,
-		CloneTwoBP: 3000, CloneThreeBP: 1000, CloneHerbBonusBP: 2000, CloneMaxBatches: 10,
+		DominantBP: 7000, CloneFeePct: 50, CloneHerb: 1, CloneGrowPct: 20, CloneMinMinutes: 10, CloneMaxMinutes: 720,
+		CloneTwoBP: 3000, CloneThreeBP: 1000, CloneHerbBonusBP: 2000, CloneMaxBatches: 30,
 		GrowthPctPerLevel: 6, YieldPctPerLevel: 15, QualityBPPerLevel: 500, MutationBPPerLevel: 150,
 		VariantExpressBP: 6000, GlowExpressBP: 6000,
 		ExpIdentify: 2, ExpCross: 10, ExpCrossFail: 15, ExpMutate: 8, ExpClone: 3,
@@ -203,11 +208,13 @@ var intFields = []intField{
 	{"dominant_bp", "優勢遺傳（繼承較高親本）的機率", 0, 10_000, func(c *Config) *int { return &c.DominantBP }},
 	{"clone_fee_pct", "育苗費用（一次收成售價的 %）", 0, 1_000, func(c *Config) *int { return &c.CloneFeePct }},
 	{"clone_herb", "育苗加藥草時每次用掉的藥草", 1, 100, func(c *Config) *int { return &c.CloneHerb }},
-	{"clone_minutes", "每次育苗時間（分鐘）", 1, 1440, func(c *Config) *int { return &c.CloneMinutes }},
+	{"clone_grow_pct", "每次育苗時間（作物生長時間的 %）", 1, 500, func(c *Config) *int { return &c.CloneGrowPct }},
+	{"clone_min_minutes", "每次育苗最短時間（分鐘）", 1, 1440, func(c *Config) *int { return &c.CloneMinMinutes }},
+	{"clone_max_minutes", "每次育苗最長時間（分鐘）", 1, 10_080, func(c *Config) *int { return &c.CloneMaxMinutes }},
 	{"clone_two_bp", "育苗得到 2 顆以上的機率", 0, 10_000, func(c *Config) *int { return &c.CloneTwoBP }},
 	{"clone_three_bp", "育苗得到 3 顆的機率", 0, 10_000, func(c *Config) *int { return &c.CloneThreeBP }},
 	{"clone_herb_bonus_bp", "育苗加藥草增加的機率", 0, 10_000, func(c *Config) *int { return &c.CloneHerbBonusBP }},
-	{"clone_max_batches", "一次最多排程幾次育苗", 1, 25, func(c *Config) *int { return &c.CloneMaxBatches }},
+	{"clone_max_batches", "一次最多排程幾次育苗", 1, 50, func(c *Config) *int { return &c.CloneMaxBatches }},
 	{"share_send_per_day", "每天最多送出的種子", 0, 100, func(c *Config) *int { return &c.ShareSendPerDay }},
 	{"share_receive_senders", "每天最多收幾位玩家的分享", 1, 100, func(c *Config) *int { return &c.ShareReceiveSenders }},
 	{"growth_pct_per_level", "生長基因每級縮短的時間（%）", 0, 20, func(c *Config) *int { return &c.GrowthPctPerLevel }},
@@ -262,6 +269,9 @@ func parseConfig(raw featurecfg.Value) (*Config, error) {
 	}
 	if c.CloneThreeBP > c.CloneTwoBP {
 		return nil, gameerr.Validationf("育苗得到 3 顆的機率不能高於 2 顆以上的機率。")
+	}
+	if c.CloneMinMinutes > c.CloneMaxMinutes {
+		return nil, gameerr.Validationf("每次育苗最短時間不能長於最長時間。")
 	}
 	if c.MutateBaseBP > c.MutateMaxBP {
 		return nil, gameerr.Validationf("突變研究基礎成功率不能高於上限。")

@@ -29,10 +29,11 @@ type labState struct {
 	resin    bool
 	herb     bool
 	catalyst string // 基因代碼；"" = 不使用
-	// 育苗頁：選取的種子、排程次數（0 = 1 次）、是否加藥草
-	cloneSeed    int64
-	cloneBatches int
-	cloneHerb    bool
+	// 育苗頁：選取的種子、排程次數（0 = 1 次）、是否加藥草、次數選單的頁碼（上限超過 25 次時選單內翻頁）
+	cloneSeed      int64
+	cloneBatches   int
+	cloneHerb      bool
+	cloneBatchPage int
 	// 種子超過 25 顆（Discord 選單上限）時分頁：種子庫頁、雜交頁的母本與父本選單各自的頁碼
 	seedPage, motherPage, fatherPage int
 	// 種子庫頁的作物篩選（"" / cropFilterAll = 全部）與篩選選單的頁碼（2026-11-17）
@@ -546,8 +547,11 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			detail = append(detail, p.s("⚠️ 農田目前沒有空地：收成後空出來的土地就能種下這顆種子。"))
 		}
 		if v.Built {
-			detail = append(detail, p.f("🌱 育苗：%s 金、約 %s，得到 1–3 顆同基因的種子",
-				money(sel.CloneFee), p.dur(true, int(seedlab.CloneDuration(1).Seconds()))))
+			cloneLine := "🌱 育苗：%s 金、約 %s，得到 1–3 顆同基因的種子"
+			if seedlab.CloneFixed(sel.CropCode) {
+				cloneLine = "🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子"
+			}
+			detail = append(detail, p.f(cloneLine, money(sel.CloneFee), p.dur(true, cloneSeconds(*sel, 1))))
 			detail = append(detail, p.f("☢️ 突變研究：成功率 %s%%（加古代核心 %s%%），💎水晶 ×%d、約 %s",
 				bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, false)), bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, true)),
 				cfg.MutateCrystal, p.dur(true, int(seedlab.MutateDuration().Seconds()))))
@@ -662,7 +666,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			return nil
 		}, btn{emoji: "🌳", row: 3, disabled: !free || !crystals || v.Materials[seedlab.MatAncientCore] == 0})
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
-			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb = seedID, 1, false
+			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
 			p.goTo(ctx, it, "lab_clone", "")
 			return nil
 		}, btn{emoji: "🌱", style: ui.Success, row: 3, disabled: !free})
@@ -720,8 +724,17 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	batches := max(1, min(st.cloneBatches, cfg.CloneMaxBatches))
 	st.cloneBatches = batches
 	herbNeed := cfg.CloneHerb * batches
-	if st.cloneHerb && v.Materials[seedlab.MatHerb] < herbNeed {
+	// 七彩星花育苗每次固定 1 顆（2026-12-09），藥草沒有效果
+	fixed := seedlab.CloneFixed(sel.CropCode)
+	if st.cloneHerb && (fixed || v.Materials[seedlab.MatHerb] < herbNeed) {
 		st.cloneHerb = false
+	}
+	// 得到的顆數範圍（一般 1–3 顆；固定的作物每次 1 顆）
+	yield := func(n int) string {
+		if fixed {
+			return fmt.Sprint(n)
+		}
+		return fmt.Sprintf("%d–%d", n, n*3)
 	}
 	fee := sel.CloneFee
 	total := fee * batches
@@ -732,13 +745,20 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	chance := func(two, three int) string {
 		return p.f("1 顆 %s%%、2 顆 %s%%、3 顆 %s%%", bpPct(10_000-two), bpPct(two-three), bpPct(three))
 	}
-	herbLine := p.f("🌿 不加藥草：%s", chance(two, three))
-	herbLine2 := p.f("🌿 加藥草（每次 ×%d）：%s", cfg.CloneHerb, chance(htwo, hthree))
+	results := []string{p.f("💰 每次 %s 金幣、約 %s", money(fee), p.dur(true, cloneSeconds(*sel, 1))),
+		p.f("🌿 不加藥草：%s", chance(two, three)), p.f("🌿 加藥草（每次 ×%d）：%s", cfg.CloneHerb, chance(htwo, hthree))}
+	if fixed {
+		results = []string{results[0], p.f("🌈 %s育苗每次固定 **1** 顆（不會多得種子，不需要藥草）", p.s(sel.CropName))}
+	}
 	plan := []string{
 		p.f("排程 **%d** 次：%s 金幣%s，約 %s 後一起領取", batches, money(total),
 			map[bool]string{true: p.f("＋🌿藥草 ×%d", herbNeed), false: ""}[st.cloneHerb],
-			p.dur(true, int(seedlab.CloneDuration(batches).Seconds()))),
-		p.f("預計得到 **%d–%d** 顆（%s）", batches, batches*3, map[bool]string{true: p.s("加藥草"), false: p.s("不加藥草")}[st.cloneHerb]),
+			p.dur(true, cloneSeconds(*sel, batches))),
+	}
+	if fixed {
+		plan = append(plan, p.f("預計得到 **%d** 顆", batches))
+	} else {
+		plan = append(plan, p.f("預計得到 **%d–%d** 顆（%s）", batches, batches*3, map[bool]string{true: p.s("加藥草"), false: p.s("不加藥草")}[st.cloneHerb]))
 	}
 	if v.Gold < total {
 		plan = append(plan, p.f("❌ 金幣不足（目前 %s）", money(v.Gold)))
@@ -748,8 +768,7 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	}
 	e.Description = sections(
 		Section{Title: p.s("要育苗的種子"), Lines: []string{seedLine(*sel), sel.Genes.Text()}},
-		Section{Title: p.s("每次的結果"), Lines: []string{p.f("💰 每次 %s 金幣、約 %s", money(fee),
-			p.dur(true, int(seedlab.CloneDuration(1).Seconds()))), herbLine, herbLine2}},
+		Section{Title: p.s("每次的結果"), Lines: results},
 		Section{Title: p.s("這次排程"), Lines: plan},
 		"🧰 "+labMaterialLine(v, seedlab.MatHerb)+p.f("　💰 金幣 %s", money(v.Gold)),
 	)
@@ -758,10 +777,19 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	var counts []option
 	for n := 1; n <= cfg.CloneMaxBatches; n++ {
 		counts = append(counts, option{p.f("排程 %d 次", n), fmt.Sprint(n),
-			p.f("%s 金幣、約 %s、得到 %d–%d 顆", money(fee*n), p.dur(true, int(seedlab.CloneDuration(n).Seconds())), n, n*3), "🗓️"})
+			p.f("%s 金幣、約 %s、得到 %s 顆", money(fee*n), p.dur(true, cloneSeconds(*sel, n)), yield(n)), "🗓️"})
 	}
-	p.selectMenu(p.s("🗓️ 選擇育苗次數…"), counts, func(ctx context.Context, it ui.Interaction, value string) error {
-		st.cloneBatches, _ = strconv.Atoi(value)
+	// 上限超過 25 次（2026-12-09 預設 30 次）時選單內翻頁：第一項「上一頁」、最後一項「下一頁」
+	counts, cpg, cpages := pagedOptions(counts, st.cloneBatchPage)
+	st.cloneBatchPage = cpg
+	holder := p.s("🗓️ 選擇育苗次數…")
+	if cpages > 1 {
+		holder = p.f("🗓️ 選擇育苗次數（第 %d/%d 頁）…", cpg+1, cpages)
+	}
+	p.selectMenu(holder, counts, func(ctx context.Context, it ui.Interaction, value string) error {
+		if !turnPage(value, &st.cloneBatchPage, cpages) {
+			st.cloneBatches, _ = strconv.Atoi(value)
+		}
 		p.goTo(ctx, it, "lab_clone", "")
 		return nil
 	}, 0, fmt.Sprint(batches))
@@ -773,7 +801,7 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 		st.cloneHerb = !st.cloneHerb
 		p.goTo(ctx, it, "lab_clone", "")
 		return nil
-	}, btn{emoji: "🌿", style: herbStyle, row: 1, disabled: !st.cloneHerb && v.Materials[seedlab.MatHerb] < herbNeed})
+	}, btn{emoji: "🌿", style: herbStyle, row: 1, disabled: fixed || (!st.cloneHerb && v.Materials[seedlab.MatHerb] < herbNeed)})
 	seedID, herb := sel.ID, st.cloneHerb
 	p.button(p.f("開始育苗（%s 金）", money(total)), func(ctx context.Context, it ui.Interaction) error {
 		st.cloneSeed, st.seed = 0, 0
@@ -785,6 +813,11 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	p.nav(p.s("回種子庫"), "lab_seeds", btn{emoji: "🌰", row: 2})
 	p.labNav(2)
 	return e, nil
+}
+
+// cloneSeconds 這顆種子排程 batches 次育苗的總秒數（每次的時間依作物生長時間，2026-12-09）。
+func cloneSeconds(s services.LabSeedView, batches int) int {
+	return s.CloneMinutes * max(1, batches) * 60
 }
 
 // ---------- 雜交培育 ----------

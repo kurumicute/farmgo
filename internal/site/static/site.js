@@ -320,7 +320,11 @@
       if (l.dominant_pct != null) {
         setText("g-lab-dominant", String(l.dominant_pct));
         setText("g-lab-clone-herb", String(l.clone_herb));
-        setText("g-lab-clone-time", mins(l.clone_minutes));
+        if (l.clone_grow_pct != null) {
+          setText("g-lab-clone-grow-pct", String(l.clone_grow_pct));
+          setText("g-lab-clone-min", mins(l.clone_min_minutes));
+          setText("g-lab-clone-max-time", mins(l.clone_max_minutes));
+        }
         setText("g-lab-clone-fee-pct", String(l.clone_fee_pct));
         setText("g-lab-clone-fee-pct2", String(l.clone_fee_pct));
         setText("g-lab-clone-fee-example", num.format(Math.ceil((300 * 3 * l.clone_fee_pct) / 100)));

@@ -210,6 +210,50 @@ func TestLabClonePanel(t *testing.T) {
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成（3 次：1、1、1）", "種子庫 4／")
+
+	// 排程上限 30 次（2026-12-09）：超過 25 項時次數選單內翻頁
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	p.click("育苗")
+	if got := p.options("選擇育苗次數"); len(got) != 25 || got[0] != pagePrev || got[1] != "1" || got[24] != pageNext {
+		t.Fatal(got)
+	}
+	p.choose("選擇育苗次數", pageNext)
+	if got := p.options("選擇育苗次數（第 2/2 頁）"); len(got) != 9 || got[1] != "24" || got[7] != "30" {
+		t.Fatal(got)
+	}
+	p.choose("選擇育苗次數", "30")
+	contains(t, p.Text, "排程 **30** 次：450 金幣", "預計得到 **30–90** 顆")
+
+	// 七彩星花育苗每次固定 1 顆（2026-12-09）：機率 0 本來會得到 3 顆，藥草不能用
+	e.admin.LabRng = func() float64 { return 0 }
+	prism := e.scalar(`INSERT INTO lab_seeds (farm_id, breeder_farm_id, crop_code, gene_growth, gene_yield, gene_quality, gene_mutation)
+		SELECT id, id, 'prism_flower', 1, 1, 1, 1 FROM farms WHERE player_id = $1 RETURNING id`, pid).(int64)
+	e.setInventory(pid, "herb", 5)
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", fmt.Sprint(prism))
+	contains(t, p.Text, "固定得到 1 顆同基因的種子")
+	p.click("育苗")
+	contains(t, p.Text, "七彩星花育苗每次固定 **1** 顆")
+	if !p.button("加藥草").Disabled {
+		t.Fatal("七彩星花不能加藥草")
+	}
+	p.choose("選擇育苗次數", "3")
+	// 育苗時間依作物生長時間（2026-12-09）：七彩星花 grow_seconds = 86400 → 每次 24 小時 × 20% = 288 分鐘，3 次 14 小時 24 分
+	e.exec("UPDATE crop_types SET grow_seconds = 86400 WHERE code = 'prism_flower'")
+	p.choose("選擇育苗次數", "3")
+	contains(t, p.Text, "預計得到 **3** 顆", "約 14 小時 24 分")
+	p.click("開始育苗")
+	e.clock.Advance((14 * time.Hour).Seconds())
+	p.goPage("lab")
+	p.button("領取（0）")
+	e.clock.Advance((25 * time.Minute).Seconds())
+	p.goPage("lab")
+	p.click("領取（1）")
+	contains(t, p.Text, "育苗完成（3 次：1、1、1）：七彩星花種子")
+	if _, err := e.admin.StartClone(e.ctx, pid, prism, 1, true); err == nil || !strings.Contains(err.Error(), "不需要加藥草") {
+		t.Fatal(err)
+	}
 	e.checkLedger()
 }
 

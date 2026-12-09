@@ -192,7 +192,8 @@ func TestConfigDefaultsAndOverrides(t *testing.T) {
 		func(v featurecfg.Value) { v["gene_up_bp"], v["gene_down_bp"] = 6000, 5000 },
 		func(v featurecfg.Value) { v["level3_exp"] = 50 },
 		func(v featurecfg.Value) { v["clone_two_bp"], v["clone_three_bp"] = 1000, 2000 },
-		func(v featurecfg.Value) { v["clone_max_batches"] = 26 },
+		func(v featurecfg.Value) { v["clone_max_batches"] = 51 },
+		func(v featurecfg.Value) { v["clone_min_minutes"], v["clone_max_minutes"] = 60, 30 },
 		func(v featurecfg.Value) { v["library_capacity"] = 201 },
 		func(v featurecfg.Value) { v["hybrids"].(map[string]any)["dawn_melon"] = 5 },
 		func(v featurecfg.Value) { v["build_gold"] = 1.5 },
@@ -352,8 +353,14 @@ func TestCloneFee(t *testing.T) {
 			t.Errorf("%+v 售價 %d 收成 %d：%d，應該是 %d", c.g, c.price, c.base, got, c.want)
 		}
 	}
-	if CloneDuration(1) != time.Hour || CloneDuration(3) != 3*time.Hour {
-		t.Fatal(CloneDuration(1), CloneDuration(3))
+	// 育苗時間依作物生長時間（2026-12-09）：生長時間 × 20%（無條件進位），最短 10 分鐘、最長 12 小時
+	for _, c := range []struct{ grow, want int }{{1200, 10}, {3600, 12}, {3601, 13}, {28800, 96}, {86400, 288}, {172800, 576}, {300000, 720}} {
+		if got := CloneMinutes(c.grow); got != c.want {
+			t.Errorf("生長 %d 秒：育苗 %d 分鐘，應該是 %d", c.grow, got, c.want)
+		}
+	}
+	if CloneDuration(86400, 3) != 3*288*time.Minute {
+		t.Fatal(CloneDuration(86400, 3))
 	}
 	// 不加藥草：3 顆 10%、2 顆以上 30%；加藥草各 +20%
 	for _, c := range []struct {
@@ -361,9 +368,16 @@ func TestCloneFee(t *testing.T) {
 		u    float64
 		want int
 	}{{false, 0.09, 3}, {false, 0.1, 2}, {false, 0.29, 2}, {false, 0.3, 1}, {true, 0.29, 3}, {true, 0.3, 2}, {true, 0.49, 2}, {true, 0.5, 1}} {
-		if got := RollCloneCopies(c.herb, c.u); got != c.want {
+		if got := RollCloneCopies("wheat", c.herb, c.u); got != c.want {
 			t.Errorf("藥草 %v、u=%v：%d 顆，應該是 %d", c.herb, c.u, got, c.want)
 		}
+		// 七彩星花固定 1 顆（2026-12-09）
+		if got := RollCloneCopies("prism_flower", c.herb, c.u); got != 1 {
+			t.Errorf("七彩星花 藥草 %v、u=%v：%d 顆，應該固定 1 顆", c.herb, c.u, got)
+		}
+	}
+	if !CloneFixed("prism_flower") || CloneFixed("gem_berry") || DefaultConfig().CloneMaxBatches != 30 {
+		t.Fatal("七彩星花應該固定 1 顆、排程上限預設 30 次")
 	}
 }
 

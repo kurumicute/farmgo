@@ -1144,7 +1144,9 @@ func buildSeedLab(rareSeeds []string) map[string]any {
 			"clone": c.ExpClone},
 		"level_exp": []int{c.LevelExp[2], c.LevelExp[3]}, "rare_seeds": rareSeeds,
 		// 2026-11-15 起：優勢遺傳、育苗
-		"dominant_pct": bpPct(c.DominantBP), "clone_herb": c.CloneHerb, "clone_minutes": c.CloneMinutes, "clone_fee_pct": c.CloneFeePct,
+		"dominant_pct": bpPct(c.DominantBP), "clone_herb": c.CloneHerb, "clone_fee_pct": c.CloneFeePct,
+		// 2026-12-09：育苗時間依作物生長時間（生長時間 × %，最短、最長分鐘數）
+		"clone_grow_pct": c.CloneGrowPct, "clone_min_minutes": c.CloneMinMinutes, "clone_max_minutes": c.CloneMaxMinutes,
 		"clone_max_batches": c.CloneMaxBatches, "clone_two_pct": bpPct(two), "clone_three_pct": bpPct(three),
 		"clone_herb_two_pct": bpPct(htwo), "clone_herb_three_pct": bpPct(hthree),
 		// 擴充與加速沙漏（2026-11-15）

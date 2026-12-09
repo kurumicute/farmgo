@@ -47,6 +47,7 @@ type LabSeedView struct {
 	Hybrid       bool   // 雜交作物
 	OffSeason    string // 現在不是這個作物的季節時，說明為什麼不能種（可以種時為 ""）
 	CloneFee     int    // 每次育苗的費用（seedlab.CloneFee：作物售價 × 一次收成數量 × %，2026-11-16）
+	CloneMinutes int    // 每次育苗的分鐘數（seedlab.CloneMinutes：依作物生長時間，2026-12-09）
 	GrowSeconds  int    // 種下澆水後實際的生長秒數（含所有加速與生長基因；只有 PlantableLabSeeds 會填，其他為 0，2026-11-19）
 }
 
@@ -260,6 +261,7 @@ func seedView(seed *models.LabSeed, cropsByCode map[string]*models.CropType) Lab
 		Hybrid: seedlab.IsHybrid(seed.CropCode)}
 	if c := cropsByCode[seed.CropCode]; c != nil {
 		v.CloneFee = seedlab.CloneFee(v.Genes, c.SellPrice, c.HarvestQuantity)
+		v.CloneMinutes = seedlab.CloneMinutes(c.GrowSeconds)
 	}
 	if seed.Mutation != "none" {
 		v.MutationName = balance.Mutations[seed.Mutation]
@@ -898,6 +900,7 @@ func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64,
 // StartClone 開始育苗（Go 版新增，2026-11-15）：在研究槽複製同基因、同世代的特殊種子，用來種滿農田。
 //   - 只要金幣（seedlab.CloneFee，作物售價 × 一次收成數量 × CloneFeePct%）就能育苗；藥草選用（每次 CloneHerb 個），提高得到 2、3 顆的機率。
 //   - 排程：一次 1–CloneMaxBatches 次，費用、藥草、時間 × 次數，全部完成後一起領取；每次得到 1–3 顆（seedlab.RollCloneCopies）。
+//   - 七彩星花（seedlab.CloneFixed）每次固定 1 顆，不能加藥草（2026-12-09）。
 //   - 不複製突變（避免水晶突變等無限複製）。種子庫要能放下每次至少 1 顆（含其他還沒領取的育苗）；多出來的照樣放進種子庫。
 func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, batches int, herb bool) (ActionResult, error) {
 	cfg := seedlab.Current()
@@ -924,6 +927,10 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		seed, err := storedSeed(ctx, t, farm.ID, seedID)
 		if err != nil {
 			return ActionResult{}, err
+		}
+		if herb && seedlab.CloneFixed(seed.CropCode) {
+			// 2026-12-09：七彩星花育苗固定每次 1 顆，藥草沒有效果，不讓玩家白白用掉
+			return ActionResult{}, gameerr.Validationf("%s育苗每次固定 1 顆，不需要加藥草。", s.cropName(ctx, t, seed.CropCode))
 		}
 		pending := 0
 		for _, j := range jobs {
@@ -965,7 +972,7 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if herbs > 0 {
 			stored[seedlab.MatHerb] = herbs
 		}
-		readyAt := now.Add(seedlab.CloneDuration(batches))
+		readyAt := now.Add(seedlab.CloneDuration(crop.GrowSeconds, batches))
 		if _, err := labrepo.AddJob(ctx, t, farm.ID, slot, "clone", seed.ID, nil, stored, now, readyAt); err != nil {
 			return ActionResult{}, err
 		}
@@ -982,7 +989,7 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 			return ActionResult{}, err
 		}
 		return result(txf(ctx, "🌱 %s，花費 %s 金幣，%s後完成。", desc, numfmt.Comma(fee),
-			rules.FormatDuration(int(seedlab.CloneDuration(batches).Seconds()))), farm.Gold, -fee, "", 0), nil
+			rules.FormatDuration(int(seedlab.CloneDuration(crop.GrowSeconds, batches).Seconds()))), farm.Gold, -fee, "", 0), nil
 	})
 }
 
@@ -1015,7 +1022,7 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	total, firstID := 0, int64(0)
 	rolls := make([]string, batches)
 	for i := range batches {
-		n := seedlab.RollCloneCopies(herbs > 0, s.LabRng())
+		n := seedlab.RollCloneCopies(seed.CropCode, herbs > 0, s.LabRng())
 		rolls[i] = fmt.Sprint(n)
 		for range n {
 			id, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: breeder, CropCode: seed.CropCode,

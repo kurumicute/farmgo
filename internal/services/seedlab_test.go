@@ -251,13 +251,13 @@ func TestSeedLabClone(t *testing.T) {
 		t.Fatal(fee, want)
 	}
 	_, err := e.s.StartClone(e.ctx, pid, wheat.ID, 0, false)
-	wantMsg(t, err, gameerr.Validation, "1–10 次")
-	_, err = e.s.StartClone(e.ctx, pid, wheat.ID, 11, false)
-	wantMsg(t, err, gameerr.Validation, "1–10 次")
+	wantMsg(t, err, gameerr.Validation, "1–30 次")
+	_, err = e.s.StartClone(e.ctx, pid, wheat.ID, 31, false)
+	wantMsg(t, err, gameerr.Validation, "1–30 次")
 	_, err = e.s.StartClone(e.ctx, pid, wheat.ID, 3, true)
 	wantMsg(t, err, gameerr.InsufficientItems, "藥草")
 
-	// 不加藥草、排程 3 次：小麥售價 15 × 收成 3 個（產量 2 級 +1）× 50% = 23，× 3 = 69 金幣、3 小時
+	// 不加藥草、排程 3 次：小麥售價 15 × 收成 3 個（產量 2 級 +1）× 50% = 23，× 3 = 69 金幣；測試的小麥 60 秒就成熟，育苗每次最短 10 分鐘 × 3 = 30 分鐘
 	gold := e.gold(pid)
 	r := e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 3, false))
 	if !strings.Contains(r.Message, "開始育苗 ×3 次") || !strings.Contains(r.Message, "花費 69 金幣") || fee != 23 || r.GoldDelta != -3*fee {
@@ -274,14 +274,14 @@ func TestSeedLabClone(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "研究槽已滿")
 	_, err = e.s.PlantLabSeed(e.ctx, pid, wheat.ID, 1)
 	wantMsg(t, err, gameerr.Validation, "培育中")
-	e.clock.Advance((2 * time.Hour).Seconds())
+	e.clock.Advance((29 * time.Minute).Seconds())
 	_, err = e.s.CollectLab(e.ctx, pid)
 	wantMsg(t, err, gameerr.Validation, "還沒完成")
 
 	// 3 次分別擲 0.05（3 顆）、0.2（2 顆）、0.9（1 顆）→ 6 顆
 	rolls := []float64{0.05, 0.2, 0.9}
 	e.s.LabRng = func() float64 { v := rolls[0]; rolls = append(rolls[1:], 0.9); return v }
-	e.clock.Advance(time.Hour.Seconds())
+	e.clock.Advance(time.Minute.Seconds())
 	r = e.ok(e.s.CollectLab(e.ctx, pid))
 	if !strings.Contains(r.Message, "育苗完成（3 次：3、2、1）") || !strings.Contains(r.Message, "**+6**") {
 		t.Fatal(r.Message)

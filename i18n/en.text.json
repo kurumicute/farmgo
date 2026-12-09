@@ -187,7 +187,11 @@
  "%s 第 %d 代": "%s Gen %d",
  "%s 第 %d 階段：%s": "%s Stage %d: %s",
  "%s 買了 %s ×%d，花費 %d 金幣%s。": "%s Bought %s ×%d for %d Gold%s.",
- "%s 金幣、約 %s、得到 %d–%d 顆": "%s Gold, about %s, gets %d–%d seeds",
+ "%s 金幣、約 %s、得到 %s 顆": "%s Gold, about %s, gets %s seeds",
+ "🌈 %s育苗每次固定 **1** 顆（不會多得種子，不需要藥草）": "🌈 %s always gives exactly **1** seed per propagation (no extra seeds, no herbs needed)",
+ "預計得到 **%d** 顆": "Expect **%d** seeds",
+ "🗓️ 選擇育苗次數（第 %d/%d 頁）…": "🗓️ Pick how many propagations (page %d/%d)…",
+ "%s育苗每次固定 1 顆，不需要加藥草。": "%s always gives exactly 1 seed per propagation, so no herbs are needed.",
  "%s 金（%s 個）": "%s Gold (%s)",
  "%s 需要 %d、只有 %d": "%s needs %d, only have %d",
  "%s 領養了%s！牠會出現在農場上。現在是 Lv0：%s；升到 Lv1 需要 %s 金幣：%s。%s": "%s You adopted a %s! It'll show up on your farm. It's Lv0 now: %s; reaching Lv1 costs %s Gold: %s.%s",
@@ -2986,6 +2990,7 @@
  "🌱 育苗 ×%d 次：%s 第 %d 代（%s）": "🌱 Propagate ×%d: %s Gen %d (%s)",
  "🌱 育苗：%s 第 %d 代（%s）×%d": "🌱 Propagate: %s Gen %d (%s) ×%d",
  "🌱 育苗：%s 金、約 %s，得到 1–3 顆同基因的種子": "🌱 Propagate: %s Gold, about %s, get 1–3 seeds with the same genes",
+ "🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子": "🌱 Propagate: %s Gold, about %s, always get exactly 1 seed with the same genes",
  "🌱 農田沒有空地，收成後才能種下這顆種子": "🌱 No empty plots — harvest first, then plant this seed",
  "🌱 選擇要做成種子的作物…": "🌱 Pick a crop to turn into seeds…",
  "🌾 %d 格作物成熟了，可以收成": "🌾 %d plots are ripe and ready to harvest",
@@ -4284,5 +4289,5 @@
  "🍯 松脂：每次收成額外得到 1–2 個樹脂（雜交時提高成功率）": "🍯 Resin: every harvest gives 1–2 extra Resin (raises crossbreeding success)",
  "🌿 百草：每次收成額外得到 1–2 個藥草（雜交縮短時間、育苗、幸運香包）": "🌿 Herbal: every harvest gives 1–2 extra Herbs (faster crossbreeding, seedlings, Lucky Sachets)",
  "⚙️ 機巧：每次收成有 25% 機率額外得到 1 個齒輪（製作機器、修復遺跡）": "⚙️ Clockwork: every harvest has a 25% chance to give 1 extra Gear (machines, ruin repairs)",
- "🌈 七彩：二代雜交作物，培育成功率最低，但每小時收益是雜交作物裡最高的": "🌈 Prismatic: a second-generation hybrid with the lowest breeding success, but the best earnings per hour of any hybrid"
+ "🌈 七彩：二代雜交作物，培育成功率最低，但每小時收益是雜交作物裡最高的；育苗每次固定 1 顆（不會多得種子）": "🌈 Prismatic: a second-generation hybrid with the lowest breeding success, but the best earnings per hour of any hybrid; propagation always gives exactly 1 seed per run (no extra seeds)"
 }

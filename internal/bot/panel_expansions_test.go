@@ -61,8 +61,8 @@ func TestHourglassAndLabExpansionPanel(t *testing.T) {
 		t.Fatal(got)
 	}
 	p.choose("使用加速沙漏", "lab:1")
-	contains(t, p.Text, "使用加速沙漏，研究槽 #1", "→ 30 分 0 秒")
-	e.clock.Advance((30 * time.Minute).Seconds())
+	contains(t, p.Text, "使用加速沙漏，研究槽 #1", "→ 5 分 0 秒") // 小麥育苗 10 分鐘（育苗最短時間）
+	e.clock.Advance((5 * time.Minute).Seconds())
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成")
