@@ -1,6 +1,6 @@
 package services
 
-// 農場賽跑（Go 版新增，2026-12-10）：一整期的流程（建立 → 報名 → 分組 → 下注 → 劇本 → 直播 → 公布）、
+// 動物競賽（Go 版新增，2026-12-10）：一整期的流程（建立 → 報名 → 分組 → 下注 → 劇本 → 直播 → 公布）、
 // 報名不足取消退費、金幣守恆、公布前不洩漏名次。
 
 import (
@@ -334,13 +334,17 @@ func TestRaceFullCycle(t *testing.T) {
 		t.Fatalf("比賽當天的日報公布冠軍（名字跳脫）：%q", txt)
 	}
 
-	// 下一期：上一期結束（第 4 天 00:00）後才建立
-	if r := e.raceSettle(); r.Created != 0 {
-		t.Fatal("上一期還沒結束")
+	// 下一期：自動排程預先排好（2026-12-10），接在上一期結束（第 4 天 00:00）之後，到時間才開放報名
+	e.raceSettle()
+	if st := e.raceStatus(spectator); st.NextStart == nil || !st.NextStart.Equal(time.Date(2026, 12, 13, 0, 0, 0, 0, clock.TaipeiTZ)) {
+		t.Fatalf("預告下一期：%+v", st.NextStart)
+	}
+	if n := e.scalar("SELECT count(*) FROM race_meets WHERE status = 'entry'"); n != racing.Current().PlanAhead {
+		t.Fatalf("預先排好 %d 期：%d", racing.Current().PlanAhead, n)
 	}
 	e.clock.Set(time.Date(2026, 12, 13, 0, 0, 30, 0, clock.TaipeiTZ))
-	if r := e.raceSettle(); r.Created != 1 {
-		t.Fatal("第 4 天建立下一期")
+	if st := e.raceStatus(spectator); st.Meet == nil {
+		t.Fatal("第 4 天開放下一期")
 	}
 }
 

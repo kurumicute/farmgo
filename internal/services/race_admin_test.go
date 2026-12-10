@@ -1,6 +1,6 @@
 package services
 
-// 農場賽跑的管理功能（2026-12-10）：關閉自動排程、自己排期、改時間、取消退費、調整保底基金。
+// 動物競賽的管理功能（2026-12-10）：關閉自動排程、自己排期、改時間、取消退費、調整保底基金。
 
 import (
 	"strings"
@@ -141,18 +141,53 @@ func TestRaceAdminSchedule(t *testing.T) {
 		t.Fatalf("取消後面板：%+v", st)
 	}
 
-	// 打開自動排程：取消的那一期結束（開跑後 3 小時）以後，從下一個台灣 00:00 開始
+	// 打開自動排程：接在取消的那一期（結束 = 開跑後 3 小時）之後，從下一個台灣 00:00 開始，預先排好 3 期
 	e.raceConfig(featurecfg.Value{"auto_schedule": 1})
 	e.clock.Set(h(8.5))
-	if r := e.raceSettle(); r.Created != 0 {
-		t.Fatalf("取消的那一期還沒到結束時間：%+v", r)
-	}
-	e.clock.Set(h(9.5))
 	if r := e.raceSettle(); r.Created != 1 {
 		t.Fatalf("自動排程：%+v", r)
 	}
-	if st := e.raceStatus(spectator); st.Meet != nil || st.NextStart == nil || !st.NextStart.Equal(time.Date(2026, 12, 11, 0, 0, 0, 0, clock.TaipeiTZ)) {
+	tp := func(d, hr int) time.Time { return time.Date(2026, 12, d, hr, 0, 0, 0, clock.TaipeiTZ) }
+	if st := e.raceStatus(spectator); st.Meet != nil || st.NextStart == nil || !st.NextStart.Equal(tp(11, 0)) {
 		t.Fatalf("自動排程的開始時間：%+v", st)
+	}
+	if r := e.raceSettle(); r.Created != 0 {
+		t.Fatalf("已經排好 3 期：%+v", r)
+	}
+	auto := must[[]RaceMeetAdmin](t)(NewMonitorService(e.d, e.clock).RaceMeets(e.ctx, 30))
+	if len(auto) != 4 || auto[0].Manual || !auto[3].Manual || auto[0].Phase != racing.PhaseNew {
+		t.Fatalf("預先排好的期別：%+v", auto)
+	}
+	starts := map[int64]RaceMeetAdmin{}
+	for _, m := range auto[:3] {
+		starts[m.StartsAt.Unix()] = m
+	}
+	a1, a2, a3 := starts[tp(11, 0).Unix()], starts[tp(14, 0).Unix()], starts[tp(17, 0).Unix()]
+	if a1.ID == 0 || a2.ID == 0 || a3.ID == 0 || !a1.RaceAt.Equal(tp(13, 21)) {
+		t.Fatalf("每 3 天一期：%+v", auto)
+	}
+
+	// 改過時間的期別算「自訂」，重排時不動；其他照新規則（一期 2 天）接在後面
+	edit := RaceMeetInput{StartsAt: &a1.StartsAt, EntryCloseAt: a1.EntryCloseAt, BetCloseAt: a1.BetCloseAt, RaceAt: a1.RaceAt,
+		HeatGapMinutes: 5, TickSeconds: 10, Reason: "改成自訂"}
+	if m := must[RaceMeetAdmin](t)(e.a.UpdateRaceMeet(e.ctx, "root", a1.ID, edit)); !m.Manual || !m.EndsAt.Equal(tp(14, 0)) {
+		t.Fatalf("改過的期別：%+v", m)
+	}
+	e.raceConfig(featurecfg.Value{"auto_schedule": 1, "cycle_days": 2})
+	if n := must[int](t)(e.a.ReplanRaceMeets(e.ctx, "root", "")); n != 2 {
+		t.Fatalf("重排 2 期：%d", n)
+	}
+	want := map[int64][2]time.Time{a1.ID: {tp(11, 0), tp(13, 21)}, a2.ID: {tp(14, 0), tp(15, 21)}, a3.ID: {tp(16, 0), tp(17, 21)}}
+	for _, m := range must[[]RaceMeetAdmin](t)(NewMonitorService(e.d, e.clock).RaceMeets(e.ctx, 30)) {
+		if w, ok := want[m.ID]; ok && (!m.StartsAt.Equal(w[0]) || !m.RaceAt.Equal(w[1])) {
+			t.Fatalf("第 %d 期重排後：%v～%v", m.ID, m.StartsAt, m.RaceAt)
+		}
+	}
+	if n := must[int](t)(e.a.ReplanRaceMeets(e.ctx, "root", "")); n != 2 {
+		t.Fatalf("再重排一次結果相同：%d", n)
+	}
+	if r := e.raceSettle(); r.Created != 0 {
+		t.Fatalf("重排後還是 3 期：%+v", r)
 	}
 
 	// 保底基金
@@ -163,7 +198,7 @@ func TestRaceAdminSchedule(t *testing.T) {
 		t.Fatal("不能超過上限")
 	}
 	meets := must[[]RaceMeetAdmin](t)(NewMonitorService(e.d, e.clock).RaceMeets(e.ctx, 30))
-	if len(meets) != 2 || meets[0].Status != "entry" || meets[1].Status != "canceled" {
+	if len(meets) != 4 || meets[0].Status != "entry" || meets[3].Status != "canceled" {
 		t.Fatalf("期別一覽：%+v", meets)
 	}
 	e.invariant()

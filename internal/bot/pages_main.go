@@ -84,7 +84,7 @@ func (p *Panel) registerPages() {
 		"badges":          {p.loadBadges, p.buildBadges},
 		"reputation":      {p.loadReputation, p.buildReputation},
 		"town":            {p.loadTown, p.buildTown}, // 群組小鎮（2026-11-29）
-		"race":            {p.loadRace, p.buildRace}, // 農場賽跑（2026-12-10）
+		"race":            {p.loadRace, p.buildRace}, // 動物競賽（2026-12-10）
 		"town_board":      {p.loadTownBoard, p.buildTownBoard},
 		"town_shop":       {p.loadTownShop, p.buildTownShop},
 		"town_records":    {p.loadTownRecords, p.buildTownRecords},
@@ -703,7 +703,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
 	{"casino", "賭場", "【冒險】用作物比大小", "🎰"},
 	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
-	{"race", "農場賽跑", "【冒險】養選手、報名比賽、押前三名", "🏇"}, // 2026-12-10
+	{"race", "動物競賽", "【冒險】養選手、報名比賽、押前三名", "🏇"}, // 2026-12-10
 	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
 	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
 	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},  // 2026-12-04

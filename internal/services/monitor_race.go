@@ -1,6 +1,6 @@
 package services
 
-// 監控：農場賽跑（Go 版新增，2026-12-10）。給監控網站「農場賽跑」分頁顯示目前這一期的狀態。
+// 監控：動物競賽（Go 版新增，2026-12-10）。給監控網站「動物競賽」分頁顯示目前這一期的狀態。
 // 不讀劇本、不回傳名次以外的公布前資訊：直播中的組別只顯示「直播中」，公布後才有派彩與銷毀的數字。
 // 不回傳玩家或選手名稱。
 
@@ -29,7 +29,7 @@ type RaceHeatStats struct {
 	ToFund    int64     `json:"to_fund"`
 }
 
-// RaceStats 農場賽跑目前的狀態。
+// RaceStats 動物競賽目前的狀態。
 type RaceStats struct {
 	MeetID       int64           `json:"meet_id"`
 	Status       string          `json:"status"`
@@ -64,7 +64,7 @@ type raceHeatStatRow struct {
 	Results   *heatResults `db:"results"`
 }
 
-// RaceStats 農場賽跑統計（唯讀）。
+// RaceStats 動物競賽統計（唯讀）。
 func (m *MonitorService) RaceStats(ctx context.Context) (*RaceStats, error) {
 	now := m.Now()
 	return readOnlyValue(ctx, m, func(t *db.Tx) (*RaceStats, error) {

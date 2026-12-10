@@ -1,4 +1,4 @@
-// Package race 農場賽跑（Go 版新增，2026-12-10，Migration 0055；設計見專案根目錄「金幣回收第三波_新玩法四項_流程圖.md」第 2 節）。
+// Package race 動物競賽（Go 版新增，2026-12-10，Migration 0055；設計見專案根目錄「金幣回收第三波_新玩法四項_流程圖.md」第 2 節）。
 //
 // 純規則，不碰資料庫：
 //   - race.go：設定（管理網站「新功能設定」的 race，featurecfg key = ConfigKey）。
@@ -81,8 +81,9 @@ type Config struct {
 	Weights      [3]int
 	FundCap      int
 
-	// 2026-12-10 使用者要求：管理網站「🏇 農場賽跑」分頁可以調整的其他數值（預設值等於原本寫死的常數）
+	// 2026-12-10 使用者要求：管理網站「🏇 動物競賽」分頁可以調整的其他數值（預設值等於原本寫死的常數）
 	AutoSchedule   bool   // 自動排程：每 CycleDays 天自動開一期；關閉時只有管理員排的期別
+	PlanAhead      int    // 自動排程預先排好幾期（含目前這一期；排好的期別可以在管理網站修改或取消）
 	PotentialMin   int    // 買選手時每項潛力的隨機範圍
 	PotentialMax   int    //
 	PotentialLimit int    // 潛力上限（含傳承加成；資料庫 CHECK 到 200）
@@ -114,6 +115,7 @@ var intFields = []struct {
 	{"heat_gap_minutes", "各組間隔（分鐘）", 3, 60, 5, func(c *Config) *int { return &c.HeatGapMinutes }},
 	{"tick_seconds", "直播每回合秒數", 5, 30, 10, func(c *Config) *int { return &c.TickSeconds }},
 	{"bet_close_minutes", "開跑前幾分鐘停止下注", 5, 720, 60, func(c *Config) *int { return &c.BetCloseMinutes }},
+	{"plan_ahead", "自動排程預先排好幾期（含目前這一期）", 1, 10, 3, func(c *Config) *int { return &c.PlanAhead }},
 	{"racer_price", "選手價格", 1, 10_000_000, 20_000, func(c *Config) *int { return &c.RacerPrice }},
 	{"rename_price", "改名費", 0, 1_000_000, 1_000, func(c *Config) *int { return &c.RenamePrice }},
 	{"train_base", "訓練基本費", 1, 1_000_000, 500, func(c *Config) *int { return &c.TrainBase }},
@@ -314,5 +316,5 @@ func Current() *Config {
 }
 
 func init() {
-	featurecfg.Register(ConfigKey, "農場賽跑", defaults, ValidateConfig)
+	featurecfg.Register(ConfigKey, "動物競賽", defaults, ValidateConfig)
 }

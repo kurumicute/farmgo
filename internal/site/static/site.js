@@ -570,7 +570,7 @@
     setText("g-rm-gap", r.min_gap_minutes);
     setText("g-rm-daily", r.daily_max);
     setText("g-rm-pause", r.pause_hours);
-    const race = e.race; // 農場賽跑（2026-12-10）
+    const race = e.race; // 動物競賽（2026-12-10）
     if (race) {
       setText("g-race-level", `Lv.${race.min_level}`);
       setText("g-race-price", num.format(race.racer_price));

@@ -92,7 +92,7 @@ func (b *Bot) Run(ctx context.Context) error {
 	var wg sync.WaitGroup
 	loops := []func(context.Context){func(ctx context.Context) { b.Reg.Run(ctx, SweepInterval) }, b.latencyLoop, b.memberSweepLoop, b.topggLoop,
 		b.reminderLoop,      // 提醒私訊只有 Bot 能發，不論背景結算由誰執行（2026-12-04）
-		b.raceBroadcastLoop} // 農場賽跑的官方頻道直播（2026-12-10；頻道留空時不做事）
+		b.raceBroadcastLoop} // 動物競賽的官方頻道直播（2026-12-10；頻道留空時不做事）
 	if b.Settings.BackgroundTasksRunner == "bot" {
 		b.Log.Info("背景結算由 Bot 執行", "interval_seconds", b.Settings.RankingSettleIntervalSeconds)
 		loops = append(loops, b.settleLoop)
@@ -378,8 +378,8 @@ func (b *Bot) settleLoop(ctx context.Context) {
 		if settled != nil && (settled.FishCups > 0 || settled.Popular > 0) { // 週末釣魚大賽、人氣王（2026-12-04）
 			b.Log.Info("已結算每週活動", "fish_cup_groups", settled.FishCups, "popular_badges", settled.Popular)
 		}
-		if settled != nil && settled.Race.Any() { // 農場賽跑（2026-12-10）
-			b.Log.Info("農場賽跑", "created", settled.Race.Created, "grouped", settled.Race.Grouped, "canceled", settled.Race.Canceled,
+		if settled != nil && settled.Race.Any() { // 動物競賽（2026-12-10）
+			b.Log.Info("動物競賽", "created", settled.Race.Created, "grouped", settled.Race.Grouped, "canceled", settled.Race.Canceled,
 				"scripted", settled.Race.Scripted, "settled", settled.Race.Settled, "finished", settled.Race.Finished)
 		}
 		if !sleep(ctx, interval) {

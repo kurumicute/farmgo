@@ -4,7 +4,7 @@
 // 只取 next_check_at 已到的農場，整批查狀態後呼叫 Decide，先把事件標記為已提醒再送私訊（寧可漏發也不重複發）。
 //
 // 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、NPC 新訂單（2026-12-05）、世界 Boss 開始（2026-12-06）、
-// 農場賽跑開跑前 5 分鐘（有報名或下注的組別，2026-12-10）、釣魚大賽開始。
+// 動物競賽開跑前 5 分鐘（有報名或下注的組別，2026-12-10）、釣魚大賽開始。
 // 菇床與蜂箱的狀態存在 farm_tools 的 JSON，由服務層算出成熟／存滿的時間後放進 Snapshot（這裡不碰設定）。
 package reminder
 
@@ -36,10 +36,10 @@ const (
 	KindHoney   = "honey"    // 蜂蜜滿了
 	KindOrders  = "orders"   // NPC 新訂單（2026-12-05 使用者要求）
 	KindBoss    = "boss"     // 世界 Boss 開始（2026-12-06 使用者要求）
-	KindRace    = "race"     // 農場賽跑開跑前 5 分鐘（2026-12-10 使用者要求；只提醒有報名或下注的組別）
+	KindRace    = "race"     // 動物競賽開跑前 5 分鐘（2026-12-10 使用者要求；只提醒有報名或下注的組別）
 )
 
-// RaceNotice 農場賽跑在開跑前多久提醒。
+// RaceNotice 動物競賽在開跑前多久提醒。
 const RaceNotice = 5 * time.Minute
 
 // Kinds 提醒項目的顯示順序。
@@ -53,7 +53,7 @@ var (
 	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindRace: "農場賽跑開跑", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -72,7 +72,7 @@ type Config struct {
 	BatchSize   int           // 每批幾座農場
 	MaxPerRound int           // 每一輪最多檢查幾座農場（剩下的下一輪繼續）
 	MaxInterval time.Duration // 同一座農場最久多久檢查一次
-	MinGap      time.Duration // 兩則私訊的最短間隔（快乾枯、賽跑開跑除外）
+	MinGap      time.Duration // 兩則私訊的最短間隔（快乾枯、競賽開跑除外）
 	DailyMax    int           // 每人每天最多幾則
 	Online      time.Duration // 這段時間內有打開面板就不提醒
 	RatePerSec  int           // 全 Bot 每秒最多送幾則
@@ -399,7 +399,7 @@ func Decide(cfg *Config, st State, s Snapshot, now time.Time) Decision {
 			time.Duration(st.FarmID%int64(Spread/time.Minute)) * time.Minute)
 		return keep()
 	}
-	// 快乾枯與賽跑開跑有時效，不受最短間隔限制（2026-12-10：賽跑晚送就過了開跑時間）
+	// 快乾枯與競賽開跑有時效，不受最短間隔限制（2026-12-10：賽跑晚送就過了開跑時間）
 	urgent := slices.ContainsFunc(fresh, func(e Event) bool { return e.Kind == KindWither || e.Kind == KindRace })
 	if st.LastDM != nil && !urgent && now.Before(st.LastDM.Add(cfg.MinGap)) {
 		d.Next = st.LastDM.Add(cfg.MinGap)
@@ -434,9 +434,9 @@ func Text(lang string, e Event) string {
 		return i18n.Text(lang, "🐉 世界 Boss 出現了！到「🐉 世界 Boss」捐獻物資，一起討伐")
 	case KindRace:
 		if e.N > 1 {
-			return i18n.Sprintf(lang, "🏇 你報名或下注的 %d 組農場賽跑快開跑了！", e.N)
+			return i18n.Sprintf(lang, "🏇 你報名或下注的 %d 組動物競賽快開跑了！", e.N)
 		}
-		return i18n.Text(lang, "🏇 你報名或下注的農場賽跑再 5 分鐘就要開跑了！")
+		return i18n.Text(lang, "🏇 你報名或下注的動物競賽再 5 分鐘就要開跑了！")
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

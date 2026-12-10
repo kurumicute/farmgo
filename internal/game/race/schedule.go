@@ -131,3 +131,15 @@ func FrameAt(start time.Time, tick time.Duration, now time.Time) int {
 	}
 	return min(int(now.Sub(start)/tick), FrameResult)
 }
+
+// NextAuto 自動排程接在 prevEnd 之後的下一期（2026-12-10：可以預先排好幾期）。
+// 算出來的這一期已經來不及報名（設定改過或停機太久）時，改排再下一期。
+func (c *Config) NextAuto(prevEnd, now time.Time) MeetTimes {
+	start := c.NextStart(prevEnd, now)
+	m := c.Times(start)
+	for !now.Before(m.EntryClose) {
+		start = start.Add(time.Duration(c.CycleDays) * 24 * time.Hour)
+		m = c.Times(start)
+	}
+	return m
+}

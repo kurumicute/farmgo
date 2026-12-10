@@ -291,7 +291,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
-		// 農場賽跑（2026-12-10）：有報名或下注、還沒公布的組別，開跑前 5 分鐘提醒
+		// 動物競賽（2026-12-10）：有報名或下注、還沒公布的組別，開跑前 5 分鐘提醒
 		race, err := groupTimes(ctx, t, `SELECT x.farm_id, h.start_at - make_interval(secs => $3) AS at
 			FROM race_heats h JOIN (
 				SELECT heat_id, farm_id FROM race_entries WHERE farm_id = ANY($1) AND heat_id IS NOT NULL
@@ -432,9 +432,9 @@ func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush 
 func raceReminderTail(lang string) string {
 	c := racing.Current()
 	if c.BroadcastChannelID == "" {
-		return "\n" + i18n.Text(lang, "比賽結束後在「🏇 農場賽跑」公布名次與派彩。")
+		return "\n" + i18n.Text(lang, "比賽結束後在「🏇 動物競賽」公布名次與派彩。")
 	}
-	tail := "\n" + i18n.Text(lang, "比賽在官方群組的頻道直播，結束後在「🏇 農場賽跑」公布名次與派彩。")
+	tail := "\n" + i18n.Text(lang, "比賽在官方群組的頻道直播，結束後在「🏇 動物競賽」公布名次與派彩。")
 	if c.OfficialInviteURL != "" {
 		tail += "\n🔗 " + c.OfficialInviteURL
 	}

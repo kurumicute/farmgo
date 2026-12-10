@@ -158,7 +158,7 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		if err != nil {
 			return err
 		}
-		race, err := raceNews(ctx, t, start) // 農場賽跑：報名截止、比賽日預告、各組冠軍（2026-12-10）
+		race, err := raceNews(ctx, t, start) // 動物競賽：報名截止、比賽日預告、各組冠軍（2026-12-10）
 		if err != nil {
 			return err
 		}

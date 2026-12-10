@@ -1,6 +1,6 @@
 package services
 
-// 農場賽跑的背景工作（RunBackgroundSettlement 每輪呼叫一次 SettleRaces）：
+// 動物競賽的背景工作（RunBackgroundSettlement 每輪呼叫一次 SettleRaces）：
 //  1. 沒有進行中的一期時，建立下一期（race_meets.starts_at 唯一，重複執行不會多建）。
 //  2. 報名截止：不足 HeatMin 隻 → 取消、全額退報名費；否則鎖定能力（snapshot）、抽距離、依實力分組、算勝率，
 //     報名費依比例放進保底基金（其餘銷毀），並把保底基金平均撥給各組當作額度（fund_quota）。
@@ -40,7 +40,7 @@ func (r RaceTick) Any() bool {
 	return r.Created+r.Grouped+r.Canceled+r.Scripted+r.Settled+r.Finished > 0
 }
 
-// SettleRaces 推進農場賽跑的賽程。
+// SettleRaces 推進動物競賽的賽程。
 func (s *GameService) SettleRaces(ctx context.Context) (RaceTick, error) {
 	var out RaceTick
 	c := racing.Current()
@@ -113,32 +113,36 @@ func (s *GameService) SettleRaces(ctx context.Context) (RaceTick, error) {
 	return out, nil
 }
 
+// ensureRaceMeet 自動排程：讓還沒結束的期別（含排好、還沒開放報名的）保持 PlanAhead 期，回傳是否新增了期別。
+// 新的一期接在最晚結束的那一期之後（取消的期別也算，所以取消預先排好的一期等於跳過那個時段）。
 func (s *GameService) ensureRaceMeet(ctx context.Context, t *db.Tx, c *racing.Config, now time.Time) (bool, error) {
-	// 還有沒結束的期別（包括管理員排好、還沒開放報名的）時不自動開新的一期（2026-12-10）
-	if pending, _, err := db.QueryValue[bool](ctx, t,
-		"SELECT EXISTS (SELECT 1 FROM race_meets WHERE status IN ('entry', 'betting', 'racing'))"); err != nil || pending {
-		return false, err
-	}
-	last, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+" FROM race_meets ORDER BY starts_at DESC LIMIT 1")
+	pending, _, err := db.QueryValue[int](ctx, t,
+		"SELECT count(*)::int FROM race_meets WHERE status IN ('entry', 'betting', 'racing')")
 	if err != nil {
 		return false, err
 	}
-	var prevEnd time.Time
-	if last != nil {
-		if now.Before(last.EndsAt) {
-			return false, nil
+	created := false
+	for ; pending < c.PlanAhead; pending++ {
+		prevEnd, _, err := db.QueryValue[time.Time](ctx, t, "SELECT COALESCE(max(ends_at), 'epoch') FROM race_meets")
+		if err != nil {
+			return created, err
 		}
-		prevEnd = last.EndsAt
-	}
-	start := c.NextStart(prevEnd, now)
-	m := c.Times(start)
-	if !now.Before(m.EntryClose) { // 設定改過或停機太久：這一期已經來不及報名，等下一期
-		return false, nil
-	}
-	tag, err := t.Exec(ctx, `INSERT INTO race_meets (starts_at, ends_at, entry_close_at, bet_close_at, race_at, heat_gap_seconds, tick_seconds, created_at)
+		if prevEnd.Unix() <= 0 {
+			prevEnd = time.Time{}
+		}
+		m := c.NextAuto(prevEnd, now)
+		if m.Start.Sub(now) > racing.ManualMaxAhead { // 不排太遠（一期 7 天 × 10 期也在 60 天內）
+			break
+		}
+		tag, err := t.Exec(ctx, `INSERT INTO race_meets (starts_at, ends_at, entry_close_at, bet_close_at, race_at, heat_gap_seconds, tick_seconds, created_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8) ON CONFLICT ON CONSTRAINT uq_race_meets_starts_at DO NOTHING`,
-		m.Start, m.End, m.EntryClose, m.BetClose, m.RaceAt, int(m.HeatGap/time.Second), int(m.Tick/time.Second), now)
-	return err == nil && tag.RowsAffected() == 1, err
+			m.Start, m.End, m.EntryClose, m.BetClose, m.RaceAt, int(m.HeatGap/time.Second), int(m.Tick/time.Second), now)
+		if err != nil || tag.RowsAffected() != 1 {
+			return created, err
+		}
+		created = true
+	}
+	return created, nil
 }
 
 type entryLock struct {
@@ -187,7 +191,7 @@ func (s *GameService) closeRaceEntries(ctx context.Context, t *db.Tx, c *racing.
 			if err := s.saveFarm(ctx, t, f, db.C("gold", f.Gold)); err != nil {
 				return "", err
 			}
-			if err := s.record(ctx, t, f, rules.EvRaceEntryRefund, fmt.Sprintf("第 %d 期農場賽跑報名不足 %d 隻取消，退回報名費 +%d",
+			if err := s.record(ctx, t, f, rules.EvRaceEntryRefund, fmt.Sprintf("第 %d 期動物競賽報名不足 %d 隻取消，退回報名費 +%d",
 				meetID, c.HeatMin, fee[id]), rec{GoldDelta: fee[id], SetContext: true}); err != nil {
 				return "", err
 			}
@@ -605,14 +609,14 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑報名到今天 %s 截止（目前 %d 隻，至少 %d 隻才開賽），在「🏇 農場賽跑」報名。",
+			out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽報名到今天 %s 截止（目前 %d 隻，至少 %d 隻才開賽），在「🏇 動物競賽」報名。",
 				m.ID, hm(m.EntryCloseAt), n, c.HeatMin))
 		case active && !m.RaceAt.Before(d1) && m.RaceAt.Before(d2):
-			line := fmt.Sprintf("🏇 今天 %s 起是第 %d 期農場賽跑比賽日！下注到 %s 截止", hm(m.RaceAt), m.ID, hm(m.BetCloseAt))
+			line := fmt.Sprintf("🏇 今天 %s 起是第 %d 期動物競賽比賽日！下注到 %s 截止", hm(m.RaceAt), m.ID, hm(m.BetCloseAt))
 			if c.BroadcastChannelID != "" {
 				line += "，比賽在官方群組的頻道直播。"
 			} else {
-				line += "，比完後在「🏇 農場賽跑」公布名次。"
+				line += "，比完後在「🏇 動物競賽」公布名次。"
 			}
 			out = append(out, line)
 		case m.Status == "canceled" && !m.EntryCloseAt.Before(d0) && m.EntryCloseAt.Before(d1):
@@ -622,9 +626,9 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 				return nil, err
 			}
 			if !byAdmin {
-				out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑報名不足 %d 隻，這一期取消，報名費已全額退回。", m.ID, c.HeatMin))
+				out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽報名不足 %d 隻，這一期取消，報名費已全額退回。", m.ID, c.HeatMin))
 			} else { // 管理員取消（2026-12-10）
-				out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑取消，報名費與下注已全額退回。", m.ID))
+				out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽取消，報名費與下注已全額退回。", m.ID))
 			}
 		case m.Status == "finished" && !m.RaceAt.Before(d0) && m.RaceAt.Before(d1):
 			type champ struct {
@@ -648,7 +652,7 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 				parts = append(parts, fmt.Sprintf("%s 組 %s **%s**（%s）", racing.HeatLetter(r.HeatNo), racing.Kinds[r.Kind].Emoji,
 					news.SafeName(r.Name), news.SafeName(r.Owner)))
 			}
-			out = append(out, fmt.Sprintf("🏆 第 %d 期農場賽跑冠軍：%s", m.ID, strings.Join(parts, "、")))
+			out = append(out, fmt.Sprintf("🏆 第 %d 期動物競賽冠軍：%s", m.ID, strings.Join(parts, "、")))
 		}
 	}
 	return out, nil

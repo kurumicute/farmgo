@@ -1,10 +1,11 @@
 package services
 
-// 農場賽跑的管理功能（2026-12-10 使用者要求：管理網站有專屬分頁，像世界 Boss 一樣自己決定什麼時候比）。
+// 動物競賽的管理功能（2026-12-10 使用者要求：管理網站有專屬分頁，像世界 Boss 一樣自己決定什麼時候比）。
 //   - RaceMeets：最近的期別（監控，唯讀）。
 //   - CreateRaceMeet：排一期（開放報名、報名截止、停止下注、開跑時間、直播節奏、距離）。
 //   - UpdateRaceMeet：改時間（報名中可以改全部；已分組、還沒停止下注時只能改停止下注、開跑與直播節奏）。
 //   - CancelRaceMeet：取消（還沒產生劇本前都可以）：退回報名費與下注、裝備次數還原、報名費放進基金的部分收回。
+//   - ReplanRaceMeets：自動排程的規則改過後，還沒開放報名的自動期別照新規則重排時間。
 //   - SetRaceFund：調整保底基金餘額。
 // 鎖的順序和玩家操作相同：race_meets → race_heats → farms（依 ID 由小到大）→ farm_racers → race_fund。
 
@@ -42,6 +43,7 @@ type RaceMeetAdmin struct {
 	Phase          string    `json:"phase"` // 可以修改時是 new／entry／betting，其他是空字串
 	Cancelable     bool      `json:"cancelable"`
 	CanceledBy     string    `json:"canceled_by"` // 管理員取消時的帳號
+	Manual         bool      `json:"manual"`      // 管理員排的或改過時間的（重排不會動）；false = 自動排程排的
 	CreatedAt      time.Time `json:"created_at"`
 }
 
@@ -65,6 +67,7 @@ type raceMeetAdminRow struct {
 	Bettors    int    `db:"bettors"`
 	BetTotal   int64  `db:"bet_total"`
 	CanceledBy string `db:"canceled_by"`
+	Manual     bool   `db:"manual"`
 }
 
 const raceMeetAdminSQL = `SELECT m.id, m.starts_at, m.ends_at, m.entry_close_at, m.bet_close_at, m.race_at, m.heat_gap_seconds,
@@ -75,7 +78,9 @@ const raceMeetAdminSQL = `SELECT m.id, m.starts_at, m.ends_at, m.entry_close_at,
 	(SELECT count(DISTINCT b.farm_id)::int FROM race_bets b WHERE b.meet_id = m.id) AS bettors,
 	(SELECT COALESCE(sum(b.amount), 0)::bigint FROM race_bets b WHERE b.meet_id = m.id) AS bet_total,
 	COALESCE((SELECT a.actor FROM admin_actions a WHERE a.action = 'cancel_race_meet' AND a.target_type = 'race_meet'
-		AND a.target_id = m.id ORDER BY a.id DESC LIMIT 1), '') AS canceled_by
+		AND a.target_id = m.id ORDER BY a.id DESC LIMIT 1), '') AS canceled_by,
+	EXISTS (SELECT 1 FROM admin_actions a WHERE a.action IN ('create_race_meet', 'update_race_meet') AND a.target_type = 'race_meet'
+		AND a.target_id = m.id) AS manual
 	FROM race_meets m`
 
 // racePhase 這一期現在可以怎麼改（"" = 不能改）。
@@ -94,7 +99,7 @@ func racePhase(m *meetRow, scripted bool, now time.Time) string {
 func (r raceMeetAdminRow) view(now time.Time) RaceMeetAdmin {
 	v := RaceMeetAdmin{ID: r.ID, Status: r.Status, StartsAt: r.StartsAt, EntryCloseAt: r.EntryCloseAt, BetCloseAt: r.BetCloseAt,
 		RaceAt: r.RaceAt, EndsAt: r.EndsAt, HeatGapMinutes: r.HeatGapSeconds / 60, TickSeconds: r.TickSeconds,
-		Entrants: r.Entrants, Heats: r.Heats, Bettors: r.Bettors, BetTotal: r.BetTotal, CanceledBy: r.CanceledBy, CreatedAt: r.CreatedAt}
+		Entrants: r.Entrants, Heats: r.Heats, Bettors: r.Bettors, BetTotal: r.BetTotal, CanceledBy: r.CanceledBy, Manual: r.Manual, CreatedAt: r.CreatedAt}
 	if r.Distance != nil {
 		v.Distance = *r.Distance
 	}
@@ -190,6 +195,7 @@ func (a *AdminService) CreateRaceMeet(ctx context.Context, actor string, in Race
 		if err := a.audit(ctx, t, actor, "create_race_meet", "race_meet", &id, withReason(map[string]any{"after": v}, reason)); err != nil {
 			return v, err
 		}
+		v.Manual = true
 		return v, nil
 	})
 }
@@ -273,6 +279,7 @@ func (a *AdminService) UpdateRaceMeet(ctx context.Context, actor string, id int6
 			withReason(map[string]any{"before": before, "after": after}, reason)); err != nil {
 			return after, err
 		}
+		after.Manual = true // 改過時間的期別重排時不動
 		return after, nil
 	})
 }
@@ -364,7 +371,7 @@ func (a *AdminService) CancelRaceMeet(ctx context.Context, actor string, id int6
 			if err := a.saveFarm(ctx, t, f, db.C("gold", f.Gold)); err != nil {
 				return before, err
 			}
-			desc := fmt.Sprintf("第 %d 期農場賽跑取消：退回", id)
+			desc := fmt.Sprintf("第 %d 期動物競賽取消：退回", id)
 			if fee[fid] > 0 {
 				desc += fmt.Sprintf("報名費 %d", fee[fid])
 			}
@@ -478,5 +485,69 @@ func (a *AdminService) SetRaceFund(ctx context.Context, actor string, balance in
 			return RaceFundAdmin{}, err
 		}
 		return RaceFundAdmin{Balance: balance, BurnedTotal: f.Burned}, nil
+	})
+}
+
+// ReplanRaceMeets 依目前的自動排程規則，重排還沒開放報名、也沒有被管理員排過或改過的期別（依期數順序接在其他期別之後）。
+// 回傳重排了幾期。
+func (a *AdminService) ReplanRaceMeets(ctx context.Context, actor, reasonText string) (int, error) {
+	reason, err := adminReason(reasonText)
+	if err != nil {
+		return 0, err
+	}
+	c := racing.Current()
+	return inTx(ctx, a.GameService, func(t *db.Tx) (int, error) {
+		now := a.now()
+		ids, err := db.QueryValues[int64](ctx, t, `SELECT m.id FROM race_meets m WHERE m.status = 'entry' AND m.starts_at > $1
+			AND NOT EXISTS (SELECT 1 FROM admin_actions a WHERE a.action IN ('create_race_meet', 'update_race_meet')
+				AND a.target_type = 'race_meet' AND a.target_id = m.id)
+			ORDER BY m.id FOR UPDATE`, now)
+		if err != nil || len(ids) == 0 {
+			return 0, err
+		}
+		prevEnd, _, err := db.QueryValue[time.Time](ctx, t,
+			"SELECT COALESCE(max(ends_at), 'epoch') FROM race_meets WHERE NOT (id = ANY($1))", ids)
+		if err != nil {
+			return 0, err
+		}
+		if prevEnd.Unix() <= 0 {
+			prevEnd = time.Time{}
+		}
+		before, err := db.QueryStructs[raceMeetAdminRow](ctx, t, raceMeetAdminSQL+" WHERE m.id = ANY($1) ORDER BY m.id", ids)
+		if err != nil {
+			return 0, err
+		}
+		// 開始時間先移到很久以前的暫存值，避免依序更新時撞到 starts_at 的唯一約束
+		if _, err := t.Exec(ctx, `UPDATE race_meets SET starts_at = 'epoch'::timestamptz + id * interval '1 second'
+			WHERE id = ANY($1)`, ids); err != nil {
+			return 0, err
+		}
+		changes := make([]map[string]any, 0, len(ids))
+		for i, id := range ids {
+			m := c.NextAuto(prevEnd, now)
+			// 只和不重排的期別比（重排的期別依序接在一起，彼此不會重疊）
+			other, ok, err := db.QueryValue[int64](ctx, t, `SELECT id FROM race_meets WHERE NOT (id = ANY($1))
+				AND status IN ('entry', 'betting', 'racing') AND starts_at < $3 AND ends_at > $2 ORDER BY starts_at LIMIT 1`,
+				ids, m.Start, m.End)
+			if err != nil {
+				return 0, err
+			}
+			if ok {
+				return 0, gameerr.Validationf("第 %d 期照新規則重排後會和第 %d 期的時間重疊：請先修改或取消第 %d 期。", id, other, other)
+			}
+			if _, err := t.Exec(ctx, `UPDATE race_meets SET starts_at = $2, ends_at = $3, entry_close_at = $4, bet_close_at = $5,
+				race_at = $6, heat_gap_seconds = $7, tick_seconds = $8 WHERE id = $1`,
+				id, m.Start, m.End, m.EntryClose, m.BetClose, m.RaceAt, int(m.HeatGap/time.Second), int(m.Tick/time.Second)); err != nil {
+				return 0, err
+			}
+			changes = append(changes, map[string]any{"id": id, "before": before[i].view(now), "after_starts_at": m.Start,
+				"after_race_at": m.RaceAt})
+			prevEnd = m.End
+		}
+		if err := a.audit(ctx, t, actor, "replan_race_meets", "race_meet", nil,
+			withReason(map[string]any{"meets": changes}, reason)); err != nil {
+			return 0, err
+		}
+		return len(ids), nil
 	})
 }

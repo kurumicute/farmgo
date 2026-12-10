@@ -49,11 +49,11 @@ func buildEngage() map[string]any {
 			"min_gap_minutes": int(r.MinGap.Minutes()), "online_minutes": int(r.Online.Minutes()),
 			"ready_delay_minutes": int(reminder.ReadyDelay.Minutes()), "wither_notice_hours": int(reminder.WitherNotice.Hours()),
 			"pause_hours": reminder.PauseHours},
-		"race": raceSiteInfo(racing.Current()), // 農場賽跑（2026-12-10）
+		"race": raceSiteInfo(racing.Current()), // 動物競賽（2026-12-10）
 	}
 }
 
-// raceSiteInfo 介紹網站的農場賽跑數值（不含直播頻道與邀請連結）。
+// raceSiteInfo 介紹網站的動物競賽數值（不含直播頻道與邀請連結）。
 func raceSiteInfo(c *racing.Config) map[string]any {
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "racer_price": c.RacerPrice, "train_free": c.TrainFree,
 		"gear_pct": c.GearPct, "gear_uses": c.GearUses, "retire_races": c.RetireRaces, "cycle_days": c.CycleDays,

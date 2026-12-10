@@ -55,7 +55,7 @@ var Badges = []Badge{
 	{"dove", "🕊️", "歸來者", 0, "回歸禮包（離開 30 天以上）"},        // 2026-12-04：回歸禮包，comeback.BadgeCode
 	{"fish_champion", "🎣", "釣魚冠軍", 0, "週末釣魚大賽第 1 名"},   // 2026-12-04：fishcup.BadgeCode
 	{"popular", "💖", "人氣王", 0, "參觀農場每週人氣第 1 名"},        // 2026-12-04：visit.BadgeCode
-	{"race_champion", "🏇", "賽跑冠軍", 0, "農場賽跑某一組跑第 1 名"}, // 2026-12-10：race.BadgeCode
+	{"race_champion", "🏇", "競賽冠軍", 0, "動物競賽某一組跑第 1 名"}, // 2026-12-10：race.BadgeCode
 }
 
 // FindBadge 依代碼找名牌。

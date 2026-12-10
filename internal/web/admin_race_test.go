@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 農場賽跑專屬分頁（2026-12-10）：期別一覽（唯讀）；排期、修改、取消、保底基金要登入，參數要檢查。
+// 動物競賽專屬分頁（2026-12-10）：期別一覽（唯讀）；排期、修改、取消、保底基金要登入，參數要檢查。
 func TestRaceAdminAPI(t *testing.T) {
 	e := setupPlayer(t, 0.2)
 	now := e.clock.Now()
@@ -59,6 +59,9 @@ func TestRaceAdminAPI(t *testing.T) {
 		t.Fatal(code, v)
 	}
 	if code, v := e.call("GET", "/api/monitor/race", nil); code != 200 || num(v["fund"]) != 1234 || v["auto_schedule"] != true {
+		t.Fatal(code, v)
+	}
+	if code, v := e.call("POST", "/api/admin/race/meets/replan", map[string]any{"reason": "重排"}); code != 200 || v["replanned"] == nil {
 		t.Fatal(code, v)
 	}
 }

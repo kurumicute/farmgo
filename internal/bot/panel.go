@@ -166,7 +166,7 @@ type Panel struct {
 	townItem       string // 建設點商店選取的道具
 	townRecordPage int    // 小鎮捐獻紀錄的頁碼
 	townRecordMine bool   // 捐獻紀錄只看自己的
-	raceHeat       int    // 農場賽跑頁選取的組別（2026-12-10）
+	raceHeat       int    // 動物競賽頁選取的組別（2026-12-10）
 	checkinNextAt  time.Time
 	lastShareAt    time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
 	welcomed       bool

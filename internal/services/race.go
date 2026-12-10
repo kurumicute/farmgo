@@ -1,6 +1,6 @@
 package services
 
-// 農場賽跑（Go 版新增，2026-12-10，Migration 0055；規則見 game/race，設計見「金幣回收第三波_新玩法四項_流程圖.md」第 2 節）。
+// 動物競賽（Go 版新增，2026-12-10，Migration 0055；規則見 game/race，設計見「金幣回收第三波_新玩法四項_流程圖.md」第 2 節）。
 //
 // 鎖的順序（避免死結）：race_meets → race_heats → farms（依 ID 由小到大）→ farm_racers → race_fund。
 //   - 報名：這一期 FOR SHARE → 自己的農場 → 選手。分組時對這一期 FOR UPDATE，報名與分組不會交錯。
@@ -104,14 +104,14 @@ type heatResults struct {
 
 func raceLocked(c *racing.Config) error {
 	if !c.Enabled {
-		return gameerr.Validationf("農場賽跑目前暫停中。")
+		return gameerr.Validationf("動物競賽目前暫停中。")
 	}
 	return nil
 }
 
 func raceLevel(c *racing.Config, level int) error {
 	if level < c.MinLevel {
-		return gameerr.Validationf("農場 Lv.%d 以上才開放農場賽跑（目前 Lv.%d）。", c.MinLevel, level)
+		return gameerr.Validationf("農場 Lv.%d 以上才開放動物競賽（目前 Lv.%d）。", c.MinLevel, level)
 	}
 	return nil
 }
@@ -125,7 +125,7 @@ func activeRacer(ctx context.Context, t *db.Tx, farmID int64, forUpdate bool) (*
 }
 
 func errNoRacer() error {
-	return gameerr.Validationf("你還沒有選手，先到賽跑場買一隻。")
+	return gameerr.Validationf("你還沒有選手，先到競賽場買一隻。")
 }
 
 func kindName(ctx context.Context, kind string) string {
@@ -203,7 +203,7 @@ type RaceBet struct {
 	Rank         int
 }
 
-// RaceStatus 賽跑場。
+// RaceStatus 競賽場。
 type RaceStatus struct {
 	Enabled           bool
 	MinLevel, Level   int
@@ -226,7 +226,7 @@ type RaceFeedItem struct {
 	Qty        int
 }
 
-// RaceStatus 賽跑場的狀態（只讀，不鎖）。
+// RaceStatus 競賽場的狀態（只讀，不鎖）。
 func (s *GameService) RaceStatus(ctx context.Context, playerID int64) (*RaceStatus, error) {
 	c := racing.Current()
 	return inTx(ctx, s, func(t *db.Tx) (*RaceStatus, error) {
@@ -489,7 +489,7 @@ func (s *GameService) RaceBuyRacer(ctx context.Context, playerID int64, kind, na
 		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 			return ActionResult{}, err
 		}
-		if err := s.record(ctx, t, farm, rules.EvRaceBuy, truncRunes(fmt.Sprintf("買賽跑選手 %s %s，金幣 -%d",
+		if err := s.record(ctx, t, farm, rules.EvRaceBuy, truncRunes(fmt.Sprintf("買競賽選手 %s %s，金幣 -%d",
 			racing.Kinds[kind].Name, name, c.RacerPrice), 200), rec{GoldDelta: -c.RacerPrice}); err != nil {
 			return ActionResult{}, err
 		}
@@ -653,7 +653,7 @@ func (s *GameService) RaceBuyGear(ctx context.Context, playerID int64, code stri
 			WHERE id = $1`, r.ID, code, c.GearUses); err != nil {
 			return ActionResult{}, err
 		}
-		if err := farm.pay(ctx, t, c.GearPrice, rules.EvRaceGear, fmt.Sprintf("買賽跑裝備 %s（%d 場），金幣 -%d", g.Name, c.GearUses, c.GearPrice)); err != nil {
+		if err := farm.pay(ctx, t, c.GearPrice, rules.EvRaceGear, fmt.Sprintf("買競賽裝備 %s（%d 場），金幣 -%d", g.Name, c.GearUses, c.GearPrice)); err != nil {
 			return ActionResult{}, err
 		}
 		msg := txf(ctx, "%s %s 裝上了！%s +%d%%，可以用 %d 場。", g.Emoji, txf(ctx, g.Name), txf(ctx, racing.StatNames[g.Stat]), c.GearPct, c.GearUses) +
@@ -747,10 +747,10 @@ func (s *GameService) RaceRegister(ctx context.Context, playerID int64) (ActionR
 			return ActionResult{}, gameerr.Validationf("這一期已經報名了。")
 		}
 		ref := &farmRef{Farm: farm, s: s}
-		if err := ref.pay(ctx, t, c.EntryFee, rules.EvRaceEntry, fmt.Sprintf("第 %d 期農場賽跑報名（%s），金幣 -%d", m.ID, r.Name, c.EntryFee)); err != nil {
+		if err := ref.pay(ctx, t, c.EntryFee, rules.EvRaceEntry, fmt.Sprintf("第 %d 期動物競賽報名（%s），金幣 -%d", m.ID, r.Name, c.EntryFee)); err != nil {
 			return ActionResult{}, err
 		}
-		msg := txf(ctx, "📝 %s 報名第 %d 期農場賽跑！", racerLabel(ctx, r), m.ID) +
+		msg := txf(ctx, "📝 %s 報名第 %d 期動物競賽！", racerLabel(ctx, r), m.ID) +
 			txf(ctx, "\n%s 報名截止、分組，之後開放下注；能力、狀態、裝備、跑法會在截止時鎖定。", tsText(m.EntryCloseAt)) +
 			txf(ctx, "\n報名不足 %d 隻時這一期取消，報名費全額退回。", c.HeatMin) + GoldChangeLang(i18n.LangOf(ctx), farm.Gold, -c.EntryFee)
 		return result(msg, farm.Gold, -c.EntryFee, "", 0), nil

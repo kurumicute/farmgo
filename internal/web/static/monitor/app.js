@@ -271,7 +271,7 @@ if (typeof document !== "undefined") {
     events: ["限時活動", "加成活動的效果、排程與啟用狀態"],
     community: ["任務與競賽", "群組任務進度、群組競賽排名與結算"],
     worldboss: ["世界 Boss", "群組後勤活動：建立與控制 Boss、補給與獎勵設定、捐獻與領獎紀錄"],
-    race: ["農場賽跑", "賽程（排期、改時間、取消退費）、目前這一期的狀態、保底基金與所有數值設定（需管理員）"],
+    race: ["動物競賽", "賽程（排期、改時間、取消退費）、目前這一期的狀態、保底基金與所有數值設定（需管理員）"],
     leaderboard: ["排行榜", "總排行榜、群組內排行與群組總排行（名次以後端排序為準）"],
     rewards: ["排名獎勵", "每日／每週／每月排名獎勵規則與結算紀錄"],
     steals: ["偷菜與防守", "偷菜成功與被阻止紀錄、各農場防守設施"],
@@ -1234,6 +1234,8 @@ if (typeof document !== "undefined") {
     world_boss_schedule_create: "新增 Boss 排程", world_boss_schedule_update: "修改 Boss 排程",
     world_boss_schedule_delete: "刪除 Boss 排程", world_boss_schedule_enable: "啟用 Boss 排程",
     world_boss_schedule_disable: "停用 Boss 排程",
+    create_race_meet: "排一期動物競賽", update_race_meet: "修改動物競賽時間", cancel_race_meet: "取消動物競賽",
+    replan_race_meets: "重排動物競賽", set_race_fund: "調整競賽保底基金",
     set_greenhouse_level: "調整溫室等級", set_pet_level: "調整寵物等級", grant_title: "給予稱號", revoke_title: "移除稱號",
     set_active_title: "設定使用中稱號", set_checkin_streak: "調整連續簽到", set_achievement_claimed: "調整成就領取",
     set_codex_entry: "調整圖鑑", reset_weekly_purchases: "重設每週特賣購買量",
@@ -1243,6 +1245,7 @@ if (typeof document !== "undefined") {
     quest: "任務", competition: "競賽", crop: "作物", crop_genetics: "作物品質", animal_type: "動物", fish_type: "魚類",
     fishing_gear: "釣具", fishing_settings: "釣魚設定", event: "活動", player: "玩家", ranking_rule: "排名獎勵",
     ranking_settlement: "排名結算", world_boss: "世界 Boss", world_boss_schedule: "Boss 排程", feature_settings: "新功能設定",
+    race_meet: "動物競賽", race_fund: "競賽保底基金",
   };
   // 紀錄內容的常見欄位名稱
   const DETAIL_LABELS = {
@@ -5612,8 +5615,8 @@ if (typeof document !== "undefined") {
   }
 
   // ----- 只有開關與整數欄位的設定（Go 版新增，2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊）-----
-  // textFields（2026-12-10 農場賽跑）：[key, 標籤, 提示文字, 最多幾個字]；格式由後端驗證
-  // fields 裡的字串是分類標題（2026-12-10 農場賽跑）
+  // textFields（2026-12-10 動物競賽）：[key, 標籤, 提示文字, 最多幾個字]；格式由後端驗證
+  // fields 裡的字串是分類標題（2026-12-10 動物競賽）
   function intFieldsCard(key, enabledLabel, desc, note, allFields, textFields = []) {
     const c = featureKey(key).current;
     const fields = allFields.filter((f) => typeof f !== "string");
@@ -5646,7 +5649,8 @@ if (typeof document !== "undefined") {
       el("p", { className: "muted small", text: note }),
     ]);
     return featureCard(key, desc, body, () => {
-      const value = { enabled: enabled.checked ? 1 : 0 };
+      // 卡片上沒有的欄位照目前的值送出（動物競賽的排程規則在「賽程」的表單，2026-12-10）
+      const value = { ...featureKey(key).current, enabled: enabled.checked ? 1 : 0 };
       fields.forEach(([k, label, lo, hi], i) => { value[k] = intIn(inputs[i], label, lo, hi); });
       textFields.forEach(([k], i) => { value[k] = texts[i].value.trim(); });
       return [value, [diffRow(enabledLabel, flag(c.enabled), flag(value.enabled)),
@@ -5655,7 +5659,7 @@ if (typeof document !== "undefined") {
     });
   }
 
-  // ----- 農場賽跑（Go 版新增，2026-12-10；同日改成專屬分頁「農場賽跑」）-----
+  // ----- 動物競賽（Go 版新增，2026-12-10；同日改成專屬分頁「動物競賽」）-----
   const RACE_STATUS = { entry: "報名中", betting: "下注中", racing: "比賽日", finished: "已結束", canceled: "已取消" };
   const RACE_STATUS_TONES = { entry: "info", betting: "info", racing: "good", finished: "muted", canceled: "bad" };
   const RACE_PHASE = { waiting: "等待開跑", live: "直播中", judging: "等待結算", settled: "已公布" };
@@ -5664,18 +5668,13 @@ if (typeof document !== "undefined") {
   const RACE_WEATHER = { sunny: "晴天", rainy: "雨天", cloudy: "陰天" };
   const race = { meets: [], stats: null, editing: null };
 
-  // 設定卡片（放在「農場賽跑」分頁，不在「新功能設定」）。字串項目是分類標題。
+  // 設定卡片（放在「動物競賽」分頁，不在「新功能設定」）。字串項目是分類標題。
   function raceCard() {
-    return intFieldsCard("race", "開放農場賽跑", "養選手、報名比賽、押前三名；比賽在官方群組的頻道直播",
-      "改時間設定時，進行中的這一期照舊，下一期才套用；派彩相關的設定（抽成、保底倍數、權重、保底基金上限）會影響還沒公布的組別，" +
+    return intFieldsCard("race", "開放動物競賽", "養選手、報名比賽、押前三名；比賽在官方群組的頻道直播",
+      "自動排程的時間規則在上面「賽程」的「📅 自動排程」表單。派彩相關的設定（抽成、保底倍數、權重、保底基金上限）會影響還沒公布的組別，" +
       "請在沒有比賽的期間調整。直播頻道 ID 留空 = 不直播（比賽照常結算）；Bot 在頻道需要「檢視頻道、傳送訊息、嵌入連結、附加檔案」權限。" +
       "邀請連結有填時，開跑前的提醒私訊會附上連結。萬分比：10000 = 100%。",
-      ["📅 自動排程（關閉「自動排程」時這幾項只當作「排一期」表單的預設值）",
-        ["auto_schedule", "自動排程（1 = 開、0 = 只有自己排的期別）", 0, 1],
-        ["cycle_days", "一期幾天", 1, 7], ["entry_close_hours", "期初後幾小時報名截止", 1, 160],
-        ["race_hour", "最後一天幾點開跑", 0, 23], ["bet_close_minutes", "開跑前幾分鐘停止下注", 5, 720],
-        ["heat_gap_minutes", "各組間隔（分鐘）", 3, 60], ["tick_seconds", "直播每回合秒數", 5, 30],
-        "🐾 選手",
+      ["🐾 選手",
         ["min_level", "開放等級", 1, 100], ["racer_price", "選手價格", 1, 10000000], ["rename_price", "改名費", 0, 1000000],
         ["potential_min", "潛力最低", 1, 200], ["potential_max", "潛力最高", 1, 200], ["potential_limit", "潛力上限（含傳承）", 1, 200],
         ["legacy_pct", "每隻退休選手讓下一隻潛力 +", 0, 50], ["legacy_max", "傳承加成上限", 0, 100],
@@ -5709,7 +5708,7 @@ if (typeof document !== "undefined") {
     try {
       [stats, meets] = await Promise.all([fetchJson("/api/monitor/race"), fetchJson("/api/monitor/race/meets")]);
     } catch (err) {
-      showError(`農場賽跑載入失敗：${err.message}`);
+      showError(`動物競賽載入失敗：${err.message}`);
       return;
     }
     race.stats = stats;
@@ -5718,7 +5717,7 @@ if (typeof document !== "undefined") {
     renderRaceMeets();
     if (extra.admin.loggedIn) {
       if (!$("race-meet-form").firstChild) renderRaceForm();
-      loadRaceSettings();
+      loadRaceSettings().then(() => { if (!$("race-auto").firstChild) renderRaceAuto(); });
     }
   }
 
@@ -5777,7 +5776,7 @@ if (typeof document !== "undefined") {
       if (m.status === "entry" && m.phase === "new") status = "已排定";
       if (m.status === "canceled") status += m.canceled_by ? `（${m.canceled_by}）` : "（報名不足）";
       const tr = el("tr", {}, [
-        td(m.id, "num"), el("td", {}, [badge(status, m.phase === "new" ? "neutral" : RACE_STATUS_TONES[m.status] || "muted")]),
+        td(m.id, "num"), td(m.manual ? "自訂" : "自動"), el("td", {}, [badge(status, m.phase === "new" ? "neutral" : RACE_STATUS_TONES[m.status] || "muted")]),
         td(fmtTime(m.starts_at)), td(fmtTime(m.entry_close_at)), td(fmtTime(m.bet_close_at)), td(fmtTime(m.race_at)),
         td(m.distance ? RACE_DISTANCES[m.distance] : "隨機"), td(fmtNum(m.entrants), "num"), td(fmtNum(m.heats), "num"),
         td(m.bettors ? `${fmtNum(m.bettors)} 人／${fmtNum(m.bet_total)}` : "—", "num"), el("td", {}, ops),
@@ -5785,7 +5784,143 @@ if (typeof document !== "undefined") {
       if (race.editing && race.editing.id === m.id) tr.classList.add("selected");
       return tr;
     });
-    replaceRows($("race-meet-rows"), rows, "還沒有任何一期", 11);
+    replaceRows($("race-meet-rows"), rows, "還沒有任何一期", 12);
+  }
+
+  // ----- 自動排程的規則（2026-12-10 使用者要求「自動排程也可以編輯」）-----
+  // 時間的算法和 Go 的 race.Config.Times／NextStart／NextAuto 相同（台灣時間 UTC+8，沒有日光節約）
+  const RACE_DAY = 86400000, TAIPEI_OFFSET = 8 * 3600000;
+  const raceMidnight = (t) => Math.floor((t + TAIPEI_OFFSET) / RACE_DAY) * RACE_DAY - TAIPEI_OFFSET;
+  function raceTimes(r, start) {
+    const raceAt = start + (r.cycle_days - 1) * RACE_DAY + r.race_hour * 3600000;
+    return { start, entryClose: start + r.entry_close_hours * 3600000, betClose: raceAt - r.bet_close_minutes * 60000,
+      raceAt, end: start + r.cycle_days * RACE_DAY };
+  }
+  function raceNextAuto(r, prevEnd, now) {
+    const cycle = r.cycle_days * RACE_DAY;
+    let start;
+    if (!prevEnd) {
+      start = raceMidnight(now);
+    } else {
+      start = prevEnd;
+      if (raceMidnight(start) !== start) start = raceMidnight(start) + RACE_DAY;
+      const behind = now - start;
+      if (behind >= cycle) start += Math.floor(behind / cycle) * cycle;
+    }
+    let m = raceTimes(r, start);
+    while (now >= m.entryClose) m = raceTimes(r, m.start + cycle);
+    return m;
+  }
+  const RACE_WEEKDAY = "日一二三四五六";
+  function raceDay(t) {
+    const d = new Date(t + TAIPEI_OFFSET);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getUTCMonth() + 1}/${d.getUTCDate()}（${RACE_WEEKDAY[d.getUTCDay()]}）${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+  }
+
+  const RACE_AUTO_FIELDS = [
+    ["plan_ahead", "預先排好幾期（含目前這一期）", 1, 10], ["cycle_days", "一期幾天", 1, 7],
+    ["entry_close_hours", "開放報名後幾小時截止", 1, 160], ["race_hour", "最後一天幾點開跑（台灣時間）", 0, 23],
+    ["bet_close_minutes", "開跑前幾分鐘停止下注", 5, 720], ["heat_gap_minutes", "各組間隔（分鐘）", 3, 60],
+    ["tick_seconds", "直播每回合秒數", 5, 30],
+  ];
+
+  function renderRaceAuto() {
+    const c = featureKey("race").current;
+    const auto = el("input");
+    auto.type = "checkbox";
+    auto.checked = !!c.auto_schedule;
+    const inputs = RACE_AUTO_FIELDS.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
+    const replan = el("input");
+    replan.type = "checkbox";
+    replan.checked = true;
+    const preview = el("div", { className: "muted small" });
+    const read = () => {
+      const r = {};
+      RACE_AUTO_FIELDS.forEach(([k], i) => { r[k] = Number(inputs[i].value); });
+      return r;
+    };
+    // 會被重排的期別：還沒開放報名、不是管理員排的或改過的
+    const replanned = () => race.meets.filter((m) => m.phase === "new" && !m.manual);
+    const update = () => {
+      const r = read();
+      if (RACE_AUTO_FIELDS.some(([k, , lo, hi]) => !Number.isInteger(r[k]) || r[k] < lo || r[k] > hi)) {
+        preview.replaceChildren(document.createTextNode("數值超出範圍。"));
+        return;
+      }
+      const hh = (h) => `${String(h).padStart(2, "0")}:00`;
+      const ec = r.entry_close_hours, raceMin = r.race_hour * 60 - r.bet_close_minutes;
+      const lines = [`規則：每 ${r.cycle_days} 天一期，第 1 天 00:00 開放報名 → 第 ${Math.floor(ec / 24) + 1} 天 ${hh(ec % 24)} 報名截止 → ` +
+        `第 ${r.cycle_days} 天 ${raceMin >= 0 ? `${String(Math.floor(raceMin / 60)).padStart(2, "0")}:${String(raceMin % 60).padStart(2, "0")}` : "（前一天）"} 停止下注、` +
+        `${hh(r.race_hour)} 開跑。`];
+      const skip = new Set(replanned().map((m) => m.id));
+      let prevEnd = 0;
+      for (const m of race.meets) {
+        if (skip.has(m.id)) continue;
+        prevEnd = Math.max(prevEnd, new Date(m.ends_at).getTime());
+      }
+      const pending = race.meets.filter((m) => ["entry", "betting", "racing"].includes(m.status) && !skip.has(m.id)).length;
+      const n = Math.max(0, r.plan_ahead - pending);
+      const now = Date.now();
+      for (let i = 0; i < n; i += 1) {
+        const m = raceNextAuto(r, prevEnd, now);
+        lines.push(`・${raceDay(m.start)} 開放報名、${raceDay(m.entryClose)} 截止、${raceDay(m.raceAt)} 開跑`);
+        prevEnd = m.end;
+      }
+      if (n === 0) lines.push("・目前排好的期別已經夠了，不會再開新的一期。");
+      preview.replaceChildren(...lines.map((t) => el("div", { text: t })));
+    };
+    inputs.forEach((x) => x.addEventListener("input", update));
+    const n = replanned().length;
+    const save = smallButton("儲存排程規則", async () => {
+      const r = read();
+      for (const [k, label, lo, hi] of RACE_AUTO_FIELDS) {
+        if (!Number.isInteger(r[k]) || r[k] < lo || r[k] > hi) { toast(`${label}要是 ${lo}～${hi} 的整數。`, "bad"); return; }
+      }
+      const cur = featureKey("race").current; // 數值設定卡片可能剛儲存過，用最新的設定
+      const value = { ...cur, ...r, auto_schedule: auto.checked ? 1 : 0 };
+      const diff = [diffRow("自動排程", cur.auto_schedule ? "開" : "關", value.auto_schedule ? "開" : "關"),
+        ...RACE_AUTO_FIELDS.map(([k, label]) => diffRow(label, String(cur[k]), String(value[k])))].filter(Boolean);
+      const doReplan = replan.checked && n > 0;
+      if (!diff.length && !doReplan) { toast("排程規則沒有變更。", "bad"); return; }
+      const answer = await confirmDialog({
+        title: "儲存自動排程規則", diff,
+        message: doReplan ? `另外會把還沒開放報名的 ${n} 期自動期別照新規則重排時間（管理員排的或改過的期別不動）。`
+          : "已經排好的期別不變；之後新開的期別照新規則。",
+        confirmText: "確認儲存", reason: { label: "原因（選填，會寫進管理紀錄）", min: 0, max: 200 },
+      });
+      if (!answer.ok) return;
+      try {
+        if (diff.length) await sendAdminRequest("PUT", "/api/admin/feature-settings/race", value);
+        if (doReplan) {
+          const v = await sendAdminRequest("POST", "/api/admin/race/meets/replan", { reason: answer.reason || "" });
+          toast(`已儲存排程規則，重排了 ${v.replanned} 期。`, "good");
+        } else {
+          toast("已儲存排程規則。", "good");
+        }
+      } catch (err) {
+        toast(`儲存失敗：${err.message}`, "bad");
+        return;
+      }
+      await refreshFeatureCard("race", "排程規則已儲存。");
+      $("race-auto").replaceChildren();
+      loadRace();
+    }, "primary");
+    update();
+    $("race-auto").replaceChildren(el("div", { className: "subpanel" }, [
+      el("h3", { text: "📅 自動排程" }),
+      el("div", { className: "controls" }, [
+        el("label", { className: "check" }, [auto, document.createTextNode(" 開啟自動排程（關閉時只有自己排的期別，已經排好的期別照舊）")])]),
+      el("div", { className: "controls" }, RACE_AUTO_FIELDS.map(([, label], i) => labeled(label, inputs[i]))),
+      preview,
+      el("div", { className: "controls" }, [
+        el("label", { className: "check" }, [replan, document.createTextNode(
+          n ? ` 同時把還沒開放報名的 ${n} 期自動期別照新規則重排` : " 同時重排還沒開放報名的自動期別（目前沒有）")]),
+        save]),
+      el("p", { className: "muted small", text: "自動排程會讓「還沒結束的期別」保持「預先排好幾期」，新的一期接在最晚結束的那一期之後。" +
+        "排好的期別在上面的賽程表可以個別修改或取消；取消預先排好的一期等於跳過那個時段。改過時間的期別會標成「自訂」，重排時不會動。" +
+        "排程規則儲存後，進行中的期別照舊。" }),
+    ]));
   }
 
   // 排一期／修改：預設值照目前的自動排程設定（報名到明天、後天晚上開跑）
@@ -5865,7 +6000,7 @@ if (typeof document !== "undefined") {
         ["每回合", m ? `${m.tick_seconds} 秒` : "—", `${body.tick_seconds} 秒`],
         ["距離", m ? RACE_DISTANCES[m.distance || ""] : "—", RACE_DISTANCES[body.distance]]];
       const answer = await confirmDialog({
-        title: m ? `修改第 ${m.id} 期` : "排一期農場賽跑", diff: m ? diff.filter(([, a, b]) => a !== b) : diff,
+        title: m ? `修改第 ${m.id} 期` : "排一期動物競賽", diff: m ? diff.filter(([, a, b]) => a !== b) : diff,
         confirmText: m ? "確認修改" : "確認排定", reason: { label: "原因（選填，會寫進管理紀錄）", min: 0, max: 200 },
       });
       if (!answer.ok) return;
@@ -5989,7 +6124,7 @@ if (typeof document !== "undefined") {
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.filter(([k]) => !FEATURE_ELSEWHERE.has(k)).map(([, build]) => build()),
-      el("p", { className: "muted small", text: "農場賽跑的設定在「農場賽跑」分頁。" }));
+      el("p", { className: "muted small", text: "動物競賽的設定在「動物競賽」分頁。" }));
   }
 
   // 儲存／還原後重新讀取設定：該區塊與其他沒有未儲存修改的區塊都更新（保留展開狀態），有未儲存修改的區塊不受影響
@@ -6023,7 +6158,7 @@ if (typeof document !== "undefined") {
   async function loadFeatureSettings(force = false) {
     if (!extra.admin.loggedIn) return;
     // 表單只在進入分頁或按「重新載入」時建立，自動更新不會蓋掉正在編輯的內容
-    // （「農場賽跑」分頁可能已經先讀過設定，這時還要建立這一頁的表單）
+    // （「動物競賽」分頁可能已經先讀過設定，這時還要建立這一頁的表單）
     if (features.data && !force && $("fs-body").querySelector("[data-feature-key]")) return;
     try {
       features.data = await sendAdminRequest("GET", "/api/admin/feature-settings");
@@ -6205,7 +6340,7 @@ if (typeof document !== "undefined") {
     fishing: [loadFishing],
     community: [loadCommunity, loadCatalog],
     worldboss: [loadWorldBoss],  // 目錄提供任務表單的動物產品選項
-    race: [loadRace], // 農場賽跑（2026-12-10）
+    race: [loadRace], // 動物競賽（2026-12-10）
     genetics: [loadGenetics],
     backpack: [loadBackpack],
     events: [loadCatalog],

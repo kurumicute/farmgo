@@ -1,7 +1,7 @@
 package discordio
 
-// 農場賽跑的官方頻道直播迴圈（Go 版新增，2026-12-10；畫面與認領見 services/race_broadcast.go、game/race/commentary.go）。
-//   - 只在管理功能「新功能設定 → 農場賽跑」的 broadcast_channel_id 這一個頻道直播；留空時不直播，比賽照常結算。
+// 動物競賽的官方頻道直播迴圈（Go 版新增，2026-12-10；畫面與認領見 services/race_broadcast.go、game/race/commentary.go）。
+//   - 只在管理功能「新功能設定 → 動物競賽」的 broadcast_channel_id 這一個頻道直播；留空時不直播，比賽照常結算。
 //   - 每 2 秒認領一次：開跑前 1 分鐘發一則訊息（入場），之後每回合編輯同一則訊息，公布時改成成績。
 //     不管多少人在看，每一組每 10 秒只更新 1 則訊息；面板不提供直播（人多時會卡住 Bot）。
 //   - Discord 回 429 時 discordgo 依 Retry-After 自動等待；訊息被刪掉（10008）時下一輪重新發一則。

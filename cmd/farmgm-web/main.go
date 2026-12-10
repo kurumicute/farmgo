@@ -166,8 +166,8 @@ func autoSettle(ctx context.Context, log *slog.Logger, svc settler, interval tim
 		if settled != nil && (settled.FishCups > 0 || settled.Popular > 0) { // 週末釣魚大賽、人氣王（2026-12-04）
 			log.Info("已結算每週活動", "fish_cup_groups", settled.FishCups, "popular_badges", settled.Popular)
 		}
-		if settled != nil && settled.Race.Any() { // 農場賽跑（2026-12-10）
-			log.Info("農場賽跑", "created", settled.Race.Created, "grouped", settled.Race.Grouped, "canceled", settled.Race.Canceled,
+		if settled != nil && settled.Race.Any() { // 動物競賽（2026-12-10）
+			log.Info("動物競賽", "created", settled.Race.Created, "grouped", settled.Race.Grouped, "canceled", settled.Race.Canceled,
 				"scripted", settled.Race.Scripted, "settled", settled.Race.Settled, "finished", settled.Race.Finished)
 		}
 		t := time.NewTimer(interval)

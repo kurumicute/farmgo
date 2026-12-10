@@ -1,6 +1,6 @@
 package web
 
-// 農場賽跑（Go 版新增，2026-12-10 使用者要求的專屬分頁）：期別一覽（唯讀），管理員排期、改時間、取消、調整保底基金。
+// 動物競賽（Go 版新增，2026-12-10 使用者要求的專屬分頁）：期別一覽（唯讀），管理員排期、改時間、取消、重排自動期別、調整保底基金。
 
 import (
 	"net/http"
@@ -17,6 +17,7 @@ func (a *App) raceRoutes() {
 	a.adminRoute("POST /api/admin/race/meets", a.createRaceMeet)
 	a.adminRoute("PUT /api/admin/race/meets/{meet_id}", a.updateRaceMeet)
 	a.adminRoute("POST /api/admin/race/meets/{meet_id}/cancel", a.cancelRaceMeet)
+	a.adminRoute("POST /api/admin/race/meets/replan", a.replanRaceMeets)
 	a.adminRoute("PUT /api/admin/race/fund", a.setRaceFund)
 }
 
@@ -91,4 +92,14 @@ func (a *App) setRaceFund(w http.ResponseWriter, r *http.Request, actor string) 
 	}
 	v, err := a.admin.SetRaceFund(ctxOf(r), actor, int64(b["balance"].(int)), b["reason"].(string))
 	respondValue(w, r, v, err)
+}
+
+// replanRaceMeets 還沒開放報名的自動期別照目前的自動排程規則重排時間（2026-12-10）。
+func (a *App) replanRaceMeets(w http.ResponseWriter, r *http.Request, actor string) {
+	b, ok := parseBody(w, r, str("reason").opt("").length(0, services.AdminReasonMaxLen))
+	if !ok {
+		return
+	}
+	n, err := a.admin.ReplanRaceMeets(ctxOf(r), actor, b["reason"].(string))
+	respondValue(w, r, map[string]int{"replanned": n}, err)
 }

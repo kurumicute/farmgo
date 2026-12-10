@@ -1,6 +1,6 @@
 package bot
 
-// 農場賽跑（Go 版新增，2026-12-10；規則見 game/race，服務見 services/race.go）。
+// 動物競賽（Go 版新增，2026-12-10；規則見 game/race，服務見 services/race.go）。
 // 面板不提供直播（人多時每 10 秒更新會卡住 Bot）：直播期間只顯示「正在官方群組直播中、約幾點公布」，
 // 公布之後才顯示名次與派彩。直播只在官方群組的頻道（discordio/race_broadcast.go）。
 
@@ -148,13 +148,13 @@ func (p *Panel) raceSelectedHeat(m *services.RaceMeet) *services.RaceHeat {
 func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(*services.RaceStatus)
 	c := racing.Current()
-	e := &ui.Embed{Title: p.s("🏇 ✦ 農場賽跑 ✦"), Color: Gold}
+	e := &ui.Embed{Title: p.s("🏇 ✦ 動物競賽 ✦"), Color: Gold}
 	intro := p.f("養一隻選手、訓練、報名比賽；其他玩家可以押你的選手跑進前三名。每 %d 天一期，比賽在官方群組的頻道直播，結束後才公布名次。", c.CycleDays)
 	if !c.AutoSchedule { // 只有管理員排的期別（2026-12-10）
 		intro = p.s("養一隻選手、訓練、報名比賽；其他玩家可以押你的選手跑進前三名。比賽時間由官方公布，在官方群組的頻道直播，結束後才公布名次。")
 	}
 	if !v.Enabled {
-		e.Description = p.s("農場賽跑目前暫停中。")
+		e.Description = p.s("動物競賽目前暫停中。")
 		p.navBack(0)
 		return e, nil
 	}
@@ -228,7 +228,7 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	if m != nil && (m.MyEntry || len(m.MyBets) > 0) && m.Status != "finished" && m.Status != "canceled" {
-		now = append(now, p.s("🔔 想在開跑前 5 分鐘收到私訊：「更多功能 → 🔔 提醒設定」勾選「🏇 農場賽跑開跑」。"))
+		now = append(now, p.s("🔔 想在開跑前 5 分鐘收到私訊：「更多功能 → 🔔 提醒設定」勾選「🏇 動物競賽開跑」。"))
 	}
 	parts = append(parts, Section{Title: p.s("📅 本期"), Lines: now})
 	e.Description = runes(sections(parts...), 4000)

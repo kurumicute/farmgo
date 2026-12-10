@@ -75,7 +75,7 @@ var EventTypes = []string{
 	"town_donate",
 	// 0052 參觀農場＋按讚（Go 版新增）
 	"visit_like",
-	// 0055 農場賽跑（Go 版新增）
+	// 0055 動物競賽（Go 版新增）
 	"race_buy",
 	"race_train",
 	"race_gear",

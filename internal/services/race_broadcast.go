@@ -1,6 +1,6 @@
 package services
 
-// 農場賽跑的官方頻道直播：Bot 每 2 秒呼叫 ClaimRaceFrames，拿到「這一刻該播的畫面」後發文或編輯同一則訊息。
+// 動物競賽的官方頻道直播：Bot 每 2 秒呼叫 ClaimRaceFrames，拿到「這一刻該播的畫面」後發文或編輯同一則訊息。
 //   - 認領用 FOR UPDATE SKIP LOCKED，並在同一筆交易先記下播到第幾個畫面；新發的訊息先記 "pending:<秒>"，
 //     部署時新舊 Bot 短暫同時執行也不會各發一則（pending 超過 PendingTimeout 視為上一個 Bot 已經中斷）。
 //   - 劇本只在這裡讀，而且只產生目前時間的那一個畫面；公布畫面要等背景工作結算完（settled_at）才會出現。
