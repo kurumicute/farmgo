@@ -37,6 +37,7 @@ import (
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/pets"
 	"farmgm/internal/game/pond"
+	racing "farmgm/internal/game/race"
 	"farmgm/internal/game/reminder"
 	"farmgm/internal/game/reputation"
 	"farmgm/internal/game/seedlab"
@@ -58,7 +59,8 @@ var FeatureKeys = []string{checkin.ConfigKey, pets.ConfigKey, specialshop.Config
 	pond.ConfigKey, dailyprice.ConfigKey, // 2026-11-24：魚塘、消耗品每日加價
 	town.ConfigKey,                          // 2026-11-29：群組小鎮
 	freshness.ConfigKey, comeback.ConfigKey, // 2026-12-04：新鮮收成、回歸禮包
-	fishcup.ConfigKey, visit.ConfigKey, reminder.ConfigKey} // 2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊
+	fishcup.ConfigKey, visit.ConfigKey, reminder.ConfigKey, // 2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊
+	racing.ConfigKey} // 2026-12-10：農場賽跑
 
 // CodexEditable 可在管理網站調整的圖鑑分類（魚類圖鑑來自 farm_fish，不能在這裡改）。
 var CodexEditable = []string{"crop", "animal", "goods", "material"}

@@ -469,6 +469,7 @@
   - **頒獎圖**（同日，使用者提供素材）：公布成績時附上一張 JPEG（`farmimage/race.go` 的 `RacePodium`，約 1672×941）：底圖 `farm/race/podium.jpg`（使用者的 3.png）、前三名的慶祝姿勢 `farm/race/<種類>_cheer.png`（從使用者的 1.png 下排去背裁切）、農場主名稱寫在每一階上方的木牌（太長時縮字級→拆兩行→截斷加「…」；字型沒有的字如 emoji 略過）。名字是畫在圖上，不會 @ 到任何人。圖畫不出來時照樣公布文字。
     - 字型：`farm/fonts/NotoSansTC-Bold.otf`（Noto Sans CJK TC Bold，從 notofonts/noto-cjk 官方 GitHub 下載，SIL Open Font License 1.1，全文 `farm/fonts/OFL.txt`），以 go:embed 打包，Bot 執行檔多約 7 MB；不用改 Dockerfile。新增依賴 `golang.org/x/image v0.26.0`（配合目前的 Go 1.23 與 x/sync、x/text 版本，其他依賴沒有變）。
     - 出閘圖不做（使用者決定：參賽不只 3 隻，比賽中用文字進度條）；使用者的 2.png（跑道）沒有使用。
+  - **套用時補上**：移植包漏了 `services/progress_admin.go`，`FeatureKeys` 沒有 `race`，管理網站「新功能設定」載入失敗（`Cannot read properties of undefined (reading 'current')`）；已把 `racing.ConfigKey` 加到最後，`progress_admin_test.go` 的順序檢查同步加上 `race`。正式環境的直播頻道（`broadcast_channel_id` = 1580535118504665088，「🏇動物競賽」）2026-12-10 以 SQL 寫入 `feature_settings`。
   - 測試：`game/race` 的 `TestWinProbsFloor`、`TestTop3ProbsMatchesDraw`、`TestSettleRandomGuarantee`（3,000 次隨機下注：押中一定賺、從基金拿的不超過額度、金幣守恆）、`TestScript`；`farmimage` 的 `TestRacePodium`（長名字、emoji、不到 3 名；`FARMGM_STYLE_PREVIEW=資料夾` 時輸出預覽圖）；資料庫的 `TestRaceFullCycle`（含提醒提前、開跑前 6 分鐘不送／5 分鐘送、日報三種段落）、`TestRaceCanceledRefund`（含取消的日報）；介紹網站 `TestGuideHasEngageFeatures`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -1306,8 +1307,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/pond.go` | `d2d22f864def8dd6b6bb4add95144324d8515b869f9c79aa64f3c7136dbc1e6d` |
 | `internal/services/pond_test.go` | `96856883fcc1f333dc744b06423c6b6c03ac50cb6d56feceec8ee6b651b47cb9` |
 | `internal/services/progress.go` | `f6976625a37e6168771c60f01bcb907f6f64bf5ec21f7d3ec35edaf1b0176a0b` |
-| `internal/services/progress_admin.go` | `b71a32e7db594eb3d9d5c0a3ff73489bb0b70ec6104872f35e763c1e2fd77333` |
-| `internal/services/progress_admin_test.go` | `dbefeab700cc1050bf7af97c7dd495ae7a42cb107d4e651e6fafefdfd12e2e0c` |
+| `internal/services/progress_admin.go` | `e22409de98fc32b1b11189ea8c5fdd54f87132fa8ed697914295751789047c1d` |
+| `internal/services/progress_admin_test.go` | `9b5773c42359552b1dbdb5a9f6eb4604f0bf0b1959fc23b3743eed62f5a6ab7c` |
 | `internal/services/progress_test.go` | `dfcc76cc616b3618654e0091f3175b4fe13d4f367412617852301ee4ef08ed74` |
 | `internal/services/questboard.go` | `cb0b11d67a0afed045726b129d95e7b4e71e55a960ed345b69f10591fba3bea4` |
 | `internal/services/questboard_test.go` | `f1e640205e6d659345aa6d81daf19ec1195f4f202257d8f1a5511184beaa0624` |
