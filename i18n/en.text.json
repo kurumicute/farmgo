@@ -4394,5 +4394,14 @@
  "比賽結束後在「🏇 動物競賽」公布名次與派彩。": "Rankings and payouts are posted in “🏇 Animal Race” after the race.",
  "比賽在官方群組的頻道直播，結束後在「🏇 動物競賽」公布名次與派彩。": "The race is broadcast live in the official server's channel; rankings and payouts are posted in “🏇 Animal Race” afterwards.",
  "🔔 想在開跑前 5 分鐘收到私訊：「更多功能 → 🔔 提醒設定」勾選「🏇 動物競賽開跑」。": "🔔 Want a DM 5 minutes before the start? In “More → 🔔 Reminder Settings”, check “🏇 Animal Race starting”.",
- "你 10 分鐘內有打開面板就不提醒；兩則私訊至少間隔 1 小時（快乾枯、競賽開跑除外），每天最多 8 則": "No reminder if you opened the panel in the last 10 minutes; at least 1 hour between DMs (except withering crops and race starts), up to 8 per day"
+ "你 10 分鐘內有打開面板就不提醒；兩則私訊至少間隔 1 小時（快乾枯、競賽開跑除外），每天最多 8 則": "No reminder if you opened the panel in the last 10 minutes; at least 1 hour between DMs (except withering crops and race starts), up to 8 per day",
+ "\n🎲 這次%s沒有長出來（每次種下有 %v%% 機率出現）；種子本身的詞條還在，收成取回的種子照樣帶著。": "\n🎲 %s didn't show up this time (%v%% chance each planting). The seed still carries its trait, and seeds you get back at harvest keep it too.",
+ "確認突變研究": "Confirm Mutation",
+ "確認突變＋古代核心": "Confirm Mutation + Core",
+ "💎水晶 ×%d": "💎Crystal ×%d",
+ "、古代核心 ×1": ", Ancient Core ×1",
+ "⚠️ 要讓%s種子做突變研究嗎？成功率 %s%%，消耗 %s，約 %s。": "⚠️ Start Mutation Research on this %s seed? Success rate %s%%, costs %s, takes about %s.",
+ "成功時目前的「%s」會換成另一種突變（不會相同）；失敗時保持原樣。": "On success, its current “%s” is replaced by a different mutation; on failure it stays as it is.",
+ "成功時種子帶上一種突變；失敗時保持原樣。": "On success, the seed gains a mutation; on failure it stays as it is.",
+ "確定的話再按一次「%s」。": "If you're sure, press “%s” again."
 }

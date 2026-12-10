@@ -567,3 +567,30 @@ func TestLabDiscardSeeds(t *testing.T) {
 	p.goPage("lab_seeds")
 	contains(t, p.Text, "特殊種子 1／25") // 失敗時整筆交易不生效，另一顆還在
 }
+
+// 突變研究要按兩次確認（2026-12-10 使用者要求）：第一次只顯示成功率與消耗，第二次才開始。
+func TestLabMutateConfirm(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setLevel(pid, 5)
+	e.setGold(pid, 100_000)
+	p.goPage("lab")
+	p.click("建造實驗室")
+	p.click("確認建造")
+	e.setInventory(pid, "seed_wheat", 1)
+	e.setInventory(pid, seedlab.MatCrystal, seedlab.Current().MutateCrystal)
+	p.goPage("lab")
+	p.choose("鑑定一般種子", "wheat")
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	p.click("突變研究")
+	contains(t, p.Text, "要讓小麥種子做突變研究嗎", "成功時種子帶上一種突變", "再按一次「確認突變研究」")
+	if n := e.scalar("SELECT count(*)::int FROM lab_jobs"); n != int32(0) {
+		t.Fatal("第一次只確認，不開始研究")
+	}
+	p.click("確認突變研究")
+	if n := e.scalar("SELECT count(*)::int FROM lab_jobs"); n != int32(1) {
+		t.Fatal("第二次才開始研究")
+	}
+}

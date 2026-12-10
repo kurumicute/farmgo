@@ -641,18 +641,26 @@ func TestLabSeedVariantAndGlowExpressByChance(t *testing.T) {
 	e := setup(t)
 	pid := e.labOwner("阿明", e.group("主群組"))
 	e.s.LabRng = func() float64 { return 0.9 }
+	msg := ""
 	plant := func(plot int, mutation string, express float64) string {
 		seed := e.identify(pid, "wheat")
 		e.exec("UPDATE lab_seeds SET mutation = $2 WHERE id = $1", seed.ID, mutation)
 		e.rolls(0.999, 0.999, express) // 品質：普通；一般突變：沒有；最後一個是種子突變是否出現
-		e.ok(e.s.PlantLabSeed(e.ctx, pid, seed.ID, plot))
+		msg = e.ok(e.s.PlantLabSeed(e.ctx, pid, seed.ID, plot)).Message
 		return e.text("SELECT mutation FROM farm_plots WHERE plot_number = $1", plot)
 	}
 	if got := plant(1, "variant", 0.59); got != "variant" {
 		t.Fatal(got)
 	}
+	if strings.Contains(msg, "沒有長出來") {
+		t.Fatal(msg)
+	}
 	if got := plant(2, "variant", 0.6); got != "none" {
 		t.Fatal(got)
+	}
+	// 沒長出來時說明種子的詞條還在（2026-12-10）
+	if !strings.Contains(msg, "這次珍稀變種沒有長出來（每次種下有 60% 機率出現）") || !strings.Contains(msg, "詞條還在") {
+		t.Fatal(msg)
 	}
 	if got := plant(3, "glow", 0.7); got != "none" {
 		t.Fatal(got)

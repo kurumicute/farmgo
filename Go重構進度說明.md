@@ -455,6 +455,10 @@
   - **排程上限 10 → 30 次**（`CloneMaxBatches` 預設 30，管理網站可調 1–50）。次數選單超過 25 項時選單內翻頁（`labState.cloneBatchPage`、`pagedOptions`）。**正式環境存過設定快照（`clone_max_batches` = 10），部署後要到管理網站「種子實驗室」改成 30 才會生效。**
   - **育苗時間改依作物生長時間**（原本每次固定 60 分鐘）：每次 = 作物本身的生長時間（`crop_types.grow_seconds`，不含基因與加速）× `clone_grow_pct`（預設 20%），無條件進位，限制在 `clone_min_minutes`（10）～`clone_max_minutes`（180，使用者要求最長 3 小時）分鐘（`seedlab.CloneMinutes`、`CloneDuration(growSeconds, batches)`；`LabSeedView.CloneMinutes`）。設定 `clone_minutes` 移除；舊快照沒有新的三個 key 時用預設值，所以正式環境不用另外改設定。以正式環境的生長時間：小麥 10 分（最短）、玉米 36 分、草莓 96 分、葡萄與南瓜以上（生長 15 小時以上）都是 3 小時（最長）。正式環境的 `seedlab` 設定已用 SQL 寫入 `clone_max_batches` 30、`clone_grow_pct` 20、`clone_min_minutes` 10、`clone_max_minutes` 180 並移除舊的 `clone_minutes`，再以 Redis `PUBLISH farmgm:cache "features …"` 通知各程序（2026-12-09）。介紹網站改成「作物生長時間的 X%（最短、最長）」（`/api/guide` 的 `clone_grow_pct`、`clone_min_minutes`、`clone_max_minutes`）。
   - 測試：`TestCloneFee`（七彩星花固定 1 顆、育苗時間）、`TestSeedLabClone`（上限 30）、`TestLabClonePanel`（選單翻頁、七彩星花育苗與時間）；`TestHourglassOnLabAndCellar`、`TestHourglassAndLabExpansionPanel` 依新的育苗時間（測試作物最短 10 分鐘）調整。
+- **2026-12-10 種子實驗室：突變研究按兩次確認；詞條沒長出來時說明**（使用者轉述玩家反映「種有詞條的種子，拿回來變成普通的」，並要求突變加確認鍵）：
+  - 查證：收成取回的種子用的是種子本身的突變（測試重現：珍稀變種這次沒長出來，取回的種子仍是珍稀變種）；正式環境的突變研究紀錄也沒有「有詞條 → 沒有突變」的情況（成功只會換成另一種，失敗保持原樣）。玩家看到的是 11/26 削弱的效果：珍稀變種、夜光每次種下 60% 出現，沒出現時這次的作物是普通的。
+  - 種下時這次沒長出來，訊息多一行「🎲 這次珍稀變種沒有長出來（每次種下有 60% 機率出現）；種子本身的詞條還在，收成取回的種子照樣帶著。」（`plantLabSeed`；測試 `TestLabSeedVariantAndGlowExpressByChance`）。
+  - 「突變研究」「突變研究＋古代核心」按第一次只顯示成功率、消耗、時間與「目前的突變會被換掉」的提醒，按鈕變成紅色的「確認突變研究／確認突變＋古代核心」，再按一次才開始（`labMutateNotice`；測試 `TestLabMutateConfirm`）。
 - **2026-12-10（使用者要求）品評會停辦**：移除 `game/fair`、`services/fair.go`、`bot/pages_fair.go` 與「🧭 更多功能」的入口，以及只有品評會用到的翻譯字串。**不需要 Migration**：`fair_entries`、`fair_votes` 兩張表與 `fair_entry`、`fair_reward` 交易類型都保留（舊交易紀錄、監控網站仍會用到），`models/fair.go`、`dbtest.GameTables` 也保留。停辦時還沒結算的報名（正式環境 2026-12-07 那週有 6 件）由背景結算的 `RefundActiveFairs`（`services/fair_refund.go`，取代 `SettleDueFairs`）退回報名費與作品，記成 `fair_reward`「品評會停辦：退回報名費 … 與作品 …」，狀態改成 `refunded`。測試：`TestRefundActiveFairs`（取代 `TestFair`；`game/fair` 的規則測試一併移除）。
 - **2026-12-10（使用者要求，Go 版新增）農場賽跑**：需要 **Migration 0055**（`migrations/versions/0055_farm_race.py`，`db.AlembicHead` 改成 0055；**正式環境要先升級資料庫，Go 版才會通過啟動檢查**）。設計見 [`金幣回收第三波_新玩法四項_流程圖.md`](金幣回收第三波_新玩法四項_流程圖.md) 第 2 節（同一份文件的學院、商隊、傳承**還沒實作**）。
   - 玩法：Lv.3 以上養 1 隻選手（小馬／賽豬／賽鴨，能力從 0 開始練）、訓練（越練越貴、每天第 4 次起 ×2）、餵作物補狀態、買裝備、報名（3,000）；每 3 天一期，報名截止分組（每組 5～8 隻）後開放下注「押進前三名」，比賽日 21:00 起各組間隔 5 分鐘在**官方群組的一個頻道**文字直播（約 3 分半，事件 54 個＋衝線與公布 3 種旁白），公布後才派彩。全部數值在管理網站「新功能設定 → 農場賽跑」調整。
@@ -923,7 +927,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `dca8ed46cdfe9a97707dfaea05782d914c2c76f6a43187db17a483483c10c2d2` |
-| `i18n/en.text.json` | `51b237b5ab633781a1045116f6a28913f5c3750d0344a67ac0181e9c402629f6` |
+| `i18n/en.text.json` | `8df6ebceb2aa8d5e02fdaf85a94216e5577bc52269bac47e8f07bad67adb1df1` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
 | `i18n/site/en.json` | `1a8bd8bd9eaafcf8b61b7f2d4a85633c033006e92bcb1820d1eeb2ed7e94cc60` |
@@ -983,7 +987,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_fishing.go` | `0e02eb8c85987a6c70c7109f1e6e39c6366ed1eb7e633e3b1da440432f74ba37` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
 | `internal/bot/pages_grouporder.go` | `ba90d6fcfd7c68451615d309baca4ed7d9f1272b80804a6d085e9e437bf1139d` |
-| `internal/bot/pages_lab.go` | `fa5cae186056f94859f53845985bb126c7da1c24bb36f6558061fd46e65cd354` |
+| `internal/bot/pages_lab.go` | `6a261c6bd037122518927ac94e192a35c9eb348804d0e035894ff6b6e972f337` |
 | `internal/bot/pages_main.go` | `0c62247fa3b7e577c238fc74625bb7b7fcf053b6843475c72ff662b35d2435af` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
@@ -1006,7 +1010,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
-| `internal/bot/panel_lab_test.go` | `dedbcdeab83b70c8c2e2955ba33edf4bd470cbec3bc3e9b97d294afc181ee3bb` |
+| `internal/bot/panel_lab_test.go` | `3743acda1176968b5609c74f88fea696daed27bab98983769b25db1dff12e8db` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -1344,9 +1348,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/reminder_test.go` | `b25b0788b628e55225b59c13c13b16c57caeed7f434fe88d095e236facc70693` |
 | `internal/services/retry.go` | `ba146e2ae2ceca83016f2af28ee78a44af39f946325459e372dc994c267c5385` |
 | `internal/services/ruins_test.go` | `80565e5b64a40c7d283bb7ecfaad5cafd3c4a1ac34853a216d38d609618d40d6` |
-| `internal/services/seedlab.go` | `0153ec005f194468a3eddfae0cedb24c3499f0e2cf5ecc8de52e34ce4c6d7cb0` |
+| `internal/services/seedlab.go` | `cdd279f5ea2c0b6249ec33558f7fb6e678986892068c7611fee14b6b922bb78a` |
 | `internal/services/seedlab_hybrid_test.go` | `c82ca09d3242ca5975ff7bb335c6b32dd31480f56db3a89e997a43591901eb64` |
-| `internal/services/seedlab_test.go` | `6fccd35f3d30282475c55a181562ab663b29179a986c4e551b0e44f921e6e981` |
+| `internal/services/seedlab_test.go` | `1716ce1207b8353d0a650bacdcc77fcb45d06b2e6ea83e76f8832de6b5a97efc` |
 | `internal/services/service.go` | `c7977cf4bfd5d4ab1127c88a0d1ad4323b96215f829109e5c6171a59dbe025e6` |
 | `internal/services/site.go` | `76861f1be6286d0ab908c0a24d962f45fb71a6d68bf71c027066eb0565e8a0c5` |
 | `internal/services/site_engage.go` | `f39ac39b1f780999c4ad798a855cbcbe1e613b71b818ac816d3b33c753467dd6` |

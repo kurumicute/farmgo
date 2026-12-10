@@ -1329,6 +1329,11 @@ func (s *GameService) plantLabSeed(ctx context.Context, t *db.Tx, farm *models.F
 	if seconds != nil {
 		tail = txf(ctx, "已自動澆水，%s後成熟。", rules.FormatDuration(*seconds))
 	}
+	// 珍稀變種、夜光作物這次沒長出來時說清楚：種子本身的詞條還在（2026-12-10 玩家以為種子變成普通的）
+	if seed.Mutation != "none" && (plot.Mutation == nil || *plot.Mutation != seed.Mutation) {
+		tail += txf(ctx, "\n🎲 這次%s沒有長出來（每次種下有 %v%% 機率出現）；種子本身的詞條還在，收成取回的種子照樣帶著。",
+			txt(ctx, balance.Mutations[seed.Mutation]), bpPct(seedlab.ExpressBP(seed.Mutation)))
+	}
 	return txf(ctx, "🧪 已在第 %d 格種下特殊%s種子（%s）%s，%s", plotNumber, crop.Name,
 		labrepo.GenesOf(seed).Text(), label, tail), crop, nil
 }

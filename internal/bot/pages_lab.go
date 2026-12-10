@@ -651,20 +651,28 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}
 		free := v.Built && v.FreeSlots > 0
 		crystals := v.Materials[seedlab.MatCrystal] >= cfg.MutateCrystal
-		p.button(p.s("突變研究"), func(ctx context.Context, it ui.Interaction) error {
-			p.lab.seed = 0
-			p.act(ctx, it, p.call("start_mutation", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().StartMutation(ctx, p.playerID, seedID, false)
-			}), actOpts{page: "lab", noProgress: true})
-			return nil
-		}, btn{emoji: "☢️", style: ui.Primary, row: 3, disabled: !free || !crystals})
-		p.button(p.s("突變研究＋古代核心"), func(ctx context.Context, it ui.Interaction) error {
-			p.lab.seed = 0
-			p.act(ctx, it, p.call("start_mutation", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().StartMutation(ctx, p.playerID, seedID, true)
-			}), actOpts{page: "lab", noProgress: true})
-			return nil
-		}, btn{emoji: "🌳", row: 3, disabled: !free || !crystals || v.Materials[seedlab.MatAncientCore] == 0})
+		// 突變研究要按兩次確認（2026-12-10 使用者要求：選好種子後誤按就直接開始）
+		mutateButton := func(label, confirmLabel, emoji string, core bool, style ui.Style, disabled bool) {
+			key := fmt.Sprintf("mutate:%d:%v", seedID, core)
+			if p.confirm == key {
+				label, style = confirmLabel, ui.Danger
+			}
+			p.button(label, func(ctx context.Context, it ui.Interaction) error {
+				if p.confirm != key {
+					p.confirm = key
+					p.refresh(ctx, it, p.labMutateNotice(sel, core, confirmLabel), nil, p.s("重繪"), time.Time{})
+					return nil
+				}
+				p.lab.seed = 0
+				p.act(ctx, it, p.call("start_mutation", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().StartMutation(ctx, p.playerID, seedID, core)
+				}), actOpts{page: "lab", noProgress: true})
+				return nil
+			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled})
+		}
+		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals)
+		mutateButton(p.s("突變研究＋古代核心"), p.s("確認突變＋古代核心"), "🌳", true, ui.Secondary,
+			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0)
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
 			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
 			p.goTo(ctx, it, "lab_clone", "")
@@ -708,6 +716,23 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}, btn{emoji: "🌰", row: 4, style: style, disabled: v.Gold < v.NextLibraryPrice})
 	}
 	return e, nil
+}
+
+// labMutateNotice 突變研究按第一次時的確認說明（2026-12-10）。
+func (p *Panel) labMutateNotice(sel *services.LabSeedView, core bool, confirmLabel string) string {
+	cfg := seedlab.Current()
+	cost := p.f("💎水晶 ×%d", cfg.MutateCrystal)
+	if core {
+		cost += p.s("、古代核心 ×1")
+	}
+	msg := p.f("⚠️ 要讓%s種子做突變研究嗎？成功率 %s%%，消耗 %s，約 %s。", p.s(sel.CropName),
+		bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, core)), cost, p.dur(true, int(seedlab.MutateDuration().Seconds())))
+	if sel.Mutation != "" && sel.Mutation != "none" {
+		msg += "\n" + p.f("成功時目前的「%s」會換成另一種突變（不會相同）；失敗時保持原樣。", sel.MutationName)
+	} else {
+		msg += "\n" + p.s("成功時種子帶上一種突變；失敗時保持原樣。")
+	}
+	return msg + "\n" + p.f("確定的話再按一次「%s」。", confirmLabel)
 }
 
 // ---------- 育苗（2026-11-15） ----------
