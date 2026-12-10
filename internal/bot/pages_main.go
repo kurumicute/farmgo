@@ -39,7 +39,6 @@ func (p *Panel) registerPages() {
 		"group_order":     {p.loadGroupOrder, p.buildGroupOrder},
 		"beehive":         {p.loadBeehive, p.buildBeehive},
 		"uproot":          {p.loadUproot, p.buildUproot},
-		"fair":            {p.loadFair, p.buildFair},
 		"treasure":        {p.loadTreasure, p.buildTreasure},
 		"lab":             {p.loadLab, p.buildLab},
 		"lab_seeds":       {p.loadLabSeeds, p.buildLabSeeds},
@@ -85,6 +84,7 @@ func (p *Panel) registerPages() {
 		"badges":          {p.loadBadges, p.buildBadges},
 		"reputation":      {p.loadReputation, p.buildReputation},
 		"town":            {p.loadTown, p.buildTown}, // 群組小鎮（2026-11-29）
+		"race":            {p.loadRace, p.buildRace}, // 農場賽跑（2026-12-10）
 		"town_board":      {p.loadTownBoard, p.buildTownBoard},
 		"town_shop":       {p.loadTownShop, p.buildTownShop},
 		"town_records":    {p.loadTownRecords, p.buildTownRecords},
@@ -703,10 +703,10 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
 	{"casino", "賭場", "【冒險】用作物比大小", "🎰"},
 	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
+	{"race", "農場賽跑", "【冒險】養選手、報名比賽、押前三名", "🏇"}, // 2026-12-10
 	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
 	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
 	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},  // 2026-12-04
-	{"fair", "品評會", "【社交】每週作品比賽：評審評分＋人氣投票", "🎀"},   // 2026-11-20
 	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"}, // 2026-11-29
 	{"quests", "任務競賽", "【社交】群組任務與競賽", "📜"},
 	{"group", "群組", "【社交】所屬群組、轉移農場", "👥"},

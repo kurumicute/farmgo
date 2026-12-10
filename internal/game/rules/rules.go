@@ -99,6 +99,15 @@ const (
 	EvTownDonate EventType = "town_donate" // 捐給小鎮建築（升級募集或維護基金）
 	// 參觀農場＋按讚（Go 版新增，Migration 0052）
 	EvVisitLike EventType = "visit_like" // 按讚的人得到的金幣
+	// 農場賽跑（Go 版新增，Migration 0055）
+	EvRaceBuy         EventType = "race_buy"          // 買選手、幫選手改名
+	EvRaceTrain       EventType = "race_train"        // 訓練
+	EvRaceGear        EventType = "race_gear"         // 買裝備
+	EvRaceFeed        EventType = "race_feed"         // 用作物餵食（不花金幣）
+	EvRaceEntry       EventType = "race_entry"        // 報名費
+	EvRaceEntryRefund EventType = "race_entry_refund" // 報名不足 5 隻，退回報名費
+	EvRaceBet         EventType = "race_bet"          // 下注
+	EvRacePayout      EventType = "race_payout"       // 押中前三名的派彩
 )
 
 // EventTypeOrder 事件類型的定義順序（Python EventType 列舉順序）。
@@ -111,6 +120,7 @@ var EventTypeOrder = []EventType{
 	EvRuinsGuardian, EvRumorTreasure, EvSeedLab, EvSeedShare, EvAidGift, EvAidWater,
 	EvReputationDonate, EvAuctionBid, EvAuctionRefund, EvAuctionWin, EvFairEntry, EvFairReward, EvTownDonate,
 	EvVisitLike,
+	EvRaceBuy, EvRaceTrain, EvRaceGear, EvRaceFeed, EvRaceEntry, EvRaceEntryRefund, EvRaceBet, EvRacePayout,
 }
 
 var EventTypeLabels = map[EventType]string{
@@ -168,6 +178,14 @@ var EventTypeLabels = map[EventType]string{
 	EvFairReward:        "品評會獎金",
 	EvTownDonate:        "捐給小鎮",
 	EvVisitLike:         "參觀按讚",
+	EvRaceBuy:           "賽跑選手",
+	EvRaceTrain:         "賽跑訓練",
+	EvRaceGear:          "賽跑裝備",
+	EvRaceFeed:          "賽跑餵食",
+	EvRaceEntry:         "賽跑報名",
+	EvRaceEntryRefund:   "賽跑退費",
+	EvRaceBet:           "賽跑下注",
+	EvRacePayout:        "賽跑派彩",
 	EvAidWater:          "幫忙拔草",
 }
 

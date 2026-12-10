@@ -570,6 +570,22 @@
     setText("g-rm-gap", r.min_gap_minutes);
     setText("g-rm-daily", r.daily_max);
     setText("g-rm-pause", r.pause_hours);
+    const race = e.race; // 農場賽跑（2026-12-10）
+    if (race) {
+      setText("g-race-level", `Lv.${race.min_level}`);
+      setText("g-race-price", num.format(race.racer_price));
+      setText("g-race-free", race.train_free);
+      setText("g-race-gear-pct", race.gear_pct);
+      setText("g-race-gear-uses", race.gear_uses);
+      setText("g-race-retire", race.retire_races);
+      setText("g-race-cycle", race.cycle_days);
+      setText("g-race-fee", num.format(race.entry_fee));
+      setText("g-race-hour", `${String(race.race_hour).padStart(2, "0")}:00`);
+      setText("g-race-min", race.heat_min);
+      setText("g-race-bet-min", num.format(race.bet_min));
+      setText("g-race-bet-max", num.format(race.bet_max_per_meet));
+      setText("g-race-mult", race.min_mult.map((x) => `${x}%`).join("／"));
+    }
   }
 
   // 魚塘（Go 版新增，2026-11-25）：各級價格與倍率、成長、天氣、繁殖與魚飼料（管理網站可調整）

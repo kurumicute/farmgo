@@ -19,6 +19,7 @@ import (
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/npcorder"
+	racing "farmgm/internal/game/race"
 	"farmgm/internal/game/reminder"
 )
 
@@ -290,6 +291,15 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
+		// 農場賽跑（2026-12-10）：有報名或下注、還沒公布的組別，開跑前 5 分鐘提醒
+		race, err := groupTimes(ctx, t, `SELECT x.farm_id, h.start_at - make_interval(secs => $3) AS at
+			FROM race_heats h JOIN (
+				SELECT heat_id, farm_id FROM race_entries WHERE farm_id = ANY($1) AND heat_id IS NOT NULL
+				UNION SELECT heat_id, farm_id FROM race_bets WHERE farm_id = ANY($1)) x ON x.heat_id = h.id
+			WHERE h.reveal_at > $2 AND h.settled_at IS NULL`, ids, now, reminder.RaceNotice.Seconds())
+		if err != nil {
+			return out{}, err
+		}
 		var (
 			uID    []int64
 			uNext  []time.Time
@@ -309,7 +319,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 				st.Sent = map[string]string{}
 			}
 			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
-				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID]}
+				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID], RaceAt: race[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
 			}
@@ -330,7 +340,11 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 				GuildID: deref(r.GuildID), ChannelID: deref(r.ChannelID), Lang: r.Lang, FailCount: r.FailCount,
 				prevSent: r.Sent, prevLast: r.LastDMAt, prevDay: r.DMDay, prevCount: r.DMCount}
 			for _, e := range d.Send {
-				job.Lines = append(job.Lines, reminder.Text(r.Lang, e))
+				line := reminder.Text(r.Lang, e)
+				if e.Kind == reminder.KindRace {
+					line += raceReminderTail(r.Lang)
+				}
+				job.Lines = append(job.Lines, line)
 			}
 			jobs = append(jobs, job)
 		}
@@ -412,4 +426,17 @@ func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush 
 		}
 	}
 	return mush, honey, orders, err
+}
+
+// raceReminderTail 賽跑提醒的第二行：有設定直播頻道時說在官方群組直播（有邀請連結就附上），沒有時說結束後在面板公布。
+func raceReminderTail(lang string) string {
+	c := racing.Current()
+	if c.BroadcastChannelID == "" {
+		return "\n" + i18n.Text(lang, "比賽結束後在「🏇 農場賽跑」公布名次與派彩。")
+	}
+	tail := "\n" + i18n.Text(lang, "比賽在官方群組的頻道直播，結束後在「🏇 農場賽跑」公布名次與派彩。")
+	if c.OfficialInviteURL != "" {
+		tail += "\n🔗 " + c.OfficialInviteURL
+	}
+	return tail
 }

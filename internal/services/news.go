@@ -158,7 +158,11 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		if err != nil {
 			return err
 		}
-		data.Town = append(cup, data.Town...)
+		race, err := raceNews(ctx, t, start) // 農場賽跑：報名截止、比賽日預告、各組冠軍（2026-12-10）
+		if err != nil {
+			return err
+		}
+		data.Town = append(append(cup, race...), data.Town...)
 		if data.ItemNames, err = catalog.ItemNames(ctx, t); err != nil {
 			return err
 		}

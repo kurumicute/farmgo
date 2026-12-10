@@ -3,7 +3,8 @@
 // 純函式：輸入農場的狀態快照與提醒設定，決定這次要提醒哪些事件、下一次什麼時候再檢查。Bot 的 reminderLoop 每分鐘
 // 只取 next_check_at 已到的農場，整批查狀態後呼叫 Decide，先把事件標記為已提醒再送私訊（寧可漏發也不重複發）。
 //
-// 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、NPC 新訂單（2026-12-05）、世界 Boss 開始（2026-12-06）、釣魚大賽開始。
+// 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、NPC 新訂單（2026-12-05）、世界 Boss 開始（2026-12-06）、
+// 農場賽跑開跑前 5 分鐘（有報名或下注的組別，2026-12-10）、釣魚大賽開始。
 // 菇床與蜂箱的狀態存在 farm_tools 的 JSON，由服務層算出成熟／存滿的時間後放進 Snapshot（這裡不碰設定）。
 package reminder
 
@@ -35,20 +36,24 @@ const (
 	KindHoney   = "honey"    // 蜂蜜滿了
 	KindOrders  = "orders"   // NPC 新訂單（2026-12-05 使用者要求）
 	KindBoss    = "boss"     // 世界 Boss 開始（2026-12-06 使用者要求）
+	KindRace    = "race"     // 農場賽跑開跑前 5 分鐘（2026-12-10 使用者要求；只提醒有報名或下注的組別）
 )
 
+// RaceNotice 農場賽跑在開跑前多久提醒。
+const RaceNotice = 5 * time.Minute
+
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "農場賽跑開跑", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -67,7 +72,7 @@ type Config struct {
 	BatchSize   int           // 每批幾座農場
 	MaxPerRound int           // 每一輪最多檢查幾座農場（剩下的下一輪繼續）
 	MaxInterval time.Duration // 同一座農場最久多久檢查一次
-	MinGap      time.Duration // 兩則私訊的最短間隔（快乾枯除外）
+	MinGap      time.Duration // 兩則私訊的最短間隔（快乾枯、賽跑開跑除外）
 	DailyMax    int           // 每人每天最多幾則
 	Online      time.Duration // 這段時間內有打開面板就不提醒
 	RatePerSec  int           // 全 Bot 每秒最多送幾則
@@ -178,6 +183,7 @@ type Snapshot struct {
 	HoneyAt   *time.Time  // 蜂箱存滿的時間（沒有蜂箱時 nil）
 	OrdersAt  *time.Time  // 打開 NPC 訂單頁會有新訂單的時間（npcorder.State.NewOrdersAt；沒開過訂單頁時 nil）
 	BossAt    []time.Time // 看得到的世界 Boss（全服與所在群組、還沒結束也沒暫停）的開始時間
+	RaceAt    []time.Time // 有報名或下注、還沒公布的賽跑組別的提醒時間（開跑前 RaceNotice）
 	LastSeen  *time.Time  // 上次打開面板的時間
 }
 
@@ -297,7 +303,7 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 	for _, x := range []struct {
 		kind  string
 		times []time.Time
-	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}} {
+	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}, {KindRace, s.RaceAt}} {
 		if !slices.Contains(kinds, x.kind) {
 			continue
 		}
@@ -393,7 +399,8 @@ func Decide(cfg *Config, st State, s Snapshot, now time.Time) Decision {
 			time.Duration(st.FarmID%int64(Spread/time.Minute)) * time.Minute)
 		return keep()
 	}
-	urgent := slices.ContainsFunc(fresh, func(e Event) bool { return e.Kind == KindWither })
+	// 快乾枯與賽跑開跑有時效，不受最短間隔限制（2026-12-10：賽跑晚送就過了開跑時間）
+	urgent := slices.ContainsFunc(fresh, func(e Event) bool { return e.Kind == KindWither || e.Kind == KindRace })
 	if st.LastDM != nil && !urgent && now.Before(st.LastDM.Add(cfg.MinGap)) {
 		d.Next = st.LastDM.Add(cfg.MinGap)
 		return keep()
@@ -425,6 +432,11 @@ func Text(lang string, e Event) string {
 		return i18n.Text(lang, "🧑‍🌾 有新的 NPC 訂單上門了，打開「NPC 訂單」看看客人要什麼")
 	case KindBoss:
 		return i18n.Text(lang, "🐉 世界 Boss 出現了！到「🐉 世界 Boss」捐獻物資，一起討伐")
+	case KindRace:
+		if e.N > 1 {
+			return i18n.Sprintf(lang, "🏇 你報名或下注的 %d 組農場賽跑快開跑了！", e.N)
+		}
+		return i18n.Text(lang, "🏇 你報名或下注的農場賽跑再 5 分鐘就要開跑了！")
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

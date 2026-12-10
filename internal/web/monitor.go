@@ -316,4 +316,9 @@ func (a *App) monitorRoutes3() {
 		v, err := a.monitor.ReminderStats(ctxOf(r))
 		respondValue(w, r, v, err)
 	})
+	// 農場賽跑狀態（Go 版新增，2026-12-10；不含名次、劇本與玩家名稱）
+	m.HandleFunc("GET /api/monitor/race", func(w http.ResponseWriter, r *http.Request) {
+		v, err := a.monitor.RaceStats(ctxOf(r))
+		respondValue(w, r, v, err)
+	})
 }

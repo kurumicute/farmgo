@@ -5610,24 +5610,93 @@ if (typeof document !== "undefined") {
   }
 
   // ----- 只有開關與整數欄位的設定（Go 版新增，2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊）-----
-  function intFieldsCard(key, enabledLabel, desc, note, fields) {
+  // textFields（2026-12-10 農場賽跑）：[key, 標籤, 提示文字, 最多幾個字]；格式由後端驗證
+  function intFieldsCard(key, enabledLabel, desc, note, fields, textFields = []) {
     const c = featureKey(key).current;
     const flag = (v) => (v ? "是" : "否");
     const enabled = el("input");
     enabled.type = "checkbox";
     enabled.checked = !!c.enabled;
     const inputs = fields.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
+    const texts = textFields.map(([k, , hint, maxLen]) => {
+      const x = el("input");
+      x.type = "text";
+      x.value = c[k] == null ? "" : String(c[k]);
+      x.placeholder = hint;
+      x.maxLength = maxLen;
+      x.classList.add("reason-input");
+      return x;
+    });
     const body = el("div", {}, [
       el("div", { className: "controls" }, [labeled(enabledLabel, enabled),
         ...fields.map(([, label], i) => el("label", { className: "inline", text: label + " " }, [inputs[i]]))]),
+      ...textFields.map(([, label], i) => labeled(label, texts[i])),
       el("p", { className: "muted small", text: note }),
     ]);
     return featureCard(key, desc, body, () => {
       const value = { enabled: enabled.checked ? 1 : 0 };
       fields.forEach(([k, label, lo, hi], i) => { value[k] = intIn(inputs[i], label, lo, hi); });
+      textFields.forEach(([k], i) => { value[k] = texts[i].value.trim(); });
       return [value, [diffRow(enabledLabel, flag(c.enabled), flag(value.enabled)),
-        ...fields.map(([k, label]) => diffRow(label, String(c[k]), String(value[k])))].filter(Boolean)];
+        ...fields.map(([k, label]) => diffRow(label, String(c[k]), String(value[k]))),
+        ...textFields.map(([k, label]) => diffRow(label, String(c[k] ?? "") || "（空）", value[k] || "（空）"))].filter(Boolean)];
     });
+  }
+
+  // ----- 農場賽跑（Go 版新增，2026-12-10）-----
+  const RACE_STATUS = { entry: "報名中", betting: "下注中", racing: "比賽日", finished: "已結束", canceled: "已取消（報名不足）" };
+  const RACE_PHASE = { waiting: "等待開跑", live: "直播中", judging: "等待結算", settled: "已公布" };
+  const RACE_BROADCAST = { no_channel: "未設定頻道", not_posted: "還沒發文", posted: "已發文", done: "直播結束" };
+
+  function raceCard() {
+    const card = intFieldsCard("race", "開放農場賽跑", "養選手、報名比賽、押前三名；比賽在官方群組的頻道直播",
+      "改時間設定時，進行中的這一期照舊，下一期才套用；派彩相關的設定（抽成、保底倍數、權重、保底基金上限）會影響還沒公布的組別，" +
+      "請在沒有比賽的期間調整。直播頻道 ID 留空 = 不直播（比賽照常結算）；Bot 在頻道需要「檢視頻道、傳送訊息、嵌入連結」權限。" +
+      "邀請連結有填時，面板會多一個「前往官方群組觀看」按鈕。",
+      [["min_level", "開放等級", 1, 100], ["cycle_days", "一期幾天", 1, 7], ["entry_close_hours", "期初後幾小時報名截止", 1, 160],
+        ["race_hour", "最後一天幾點開跑", 0, 23], ["heat_gap_minutes", "各組間隔（分鐘）", 3, 60],
+        ["tick_seconds", "直播每回合秒數", 5, 30], ["bet_close_minutes", "開跑前幾分鐘停止下注", 5, 720],
+        ["racer_price", "選手價格", 1, 10000000], ["rename_price", "改名費", 0, 1000000],
+        ["train_base", "訓練基本費", 1, 1000000], ["train_growth_bp", "訓練費每點能力倍率（萬分比）", 0, 5000],
+        ["train_free", "每天前幾次訓練原價", 0, 20], ["gear_price", "裝備價格", 1, 10000000], ["gear_uses", "裝備可用場數", 1, 50],
+        ["gear_pct", "裝備加成 %", 0, 50], ["feed_gain", "每個作物加多少狀態", 1, 100], ["feed_max", "一次最多餵幾個", 1, 100],
+        ["decay_per_day", "狀態每天下降", 0, 100], ["retire_races", "跑幾場退休", 1, 200],
+        ["legacy_pct", "退休選手讓下一隻潛力增加", 0, 50], ["legacy_max", "潛力增加上限", 0, 100],
+        ["entry_fee", "報名費", 0, 10000000], ["entry_fund_pct", "報名費進保底基金 %", 0, 100],
+        ["heat_min", "每組最少（開賽門檻）", 2, 8], ["heat_max", "每組最多", 2, 11], ["style_pct", "跑法相合加成 %", 0, 50],
+        ["floor_cap_bp", "保底勝率上限（萬分比）", 0, 5000], ["floor_ratio_pct", "保底勝率 = 平均勝率的 %", 0, 100],
+        ["bet_min", "最少押多少", 100, 1000000], ["bet_max_per_meet", "每人每期最多押多少", 100, 1000000000],
+        ["cut_pct", "下注抽成 %", 1, 50], ["cut_burn_pct", "抽成裡銷毀的 %", 0, 100],
+        ["min_mult_1", "第 1 名保底倍數 %", 101, 1000], ["min_mult_2", "第 2 名保底倍數 %", 101, 1000],
+        ["min_mult_3", "第 3 名保底倍數 %", 101, 1000], ["weight_1", "第 1 名分紅權重", 1, 100],
+        ["weight_2", "第 2 名分紅權重", 1, 100], ["weight_3", "第 3 名分紅權重", 1, 100],
+        ["fund_cap", "保底基金上限", 0, 1000000000]],
+      [["broadcast_channel_id", "官方直播頻道 ID", "留空 = 不直播（Discord 頻道的數字 ID）", 21],
+        ["official_invite_url", "官方群組邀請連結", "留空 = 不顯示（https://discord.gg/…）", 100]]);
+    const stats = el("p", { className: "muted small", text: "賽跑狀態載入中…" });
+    card.querySelector("summary").nextElementSibling.after(stats);
+    fetchJson("/api/monitor/race").then((s) => {
+      const parts = [`保底基金 ${fmtNum(s.fund)} 金・累計銷毀 ${fmtNum(s.burned_total)} 金・現役選手 ${fmtNum(s.racers)} 隻・` +
+        `直播頻道：${s.broadcast_channel_set ? "已設定" : "未設定（不直播）"}`];
+      if (s.meet_id) {
+        parts.push(`第 ${s.meet_id} 期：${RACE_STATUS[s.status] || s.status}・報名 ${fmtNum(s.entrants)} 隻・下注 ${fmtNum(s.bettors)} 人` +
+          (s.distance ? `・${s.distance}` : ""));
+        for (const h of s.heats || []) {
+          let line = `第 ${h.heat_no} 組（${fmtNum(h.entrants)} 隻）：${RACE_PHASE[h.phase] || h.phase}・獎池 ${fmtNum(h.pool)}・` +
+            `基金額度 ${fmtNum(h.fund_quota)}・直播 ${RACE_BROADCAST[h.broadcast] || h.broadcast}`;
+          if (h.phase === "settled") {
+            line += `・押中 ${fmtNum(h.winners)} 人、派彩 ${fmtNum(h.paid)}、銷毀 ${fmtNum(h.burned)}、` +
+              `從基金補 ${fmtNum(h.from_fund)}、進基金 ${fmtNum(h.to_fund)}`;
+          }
+          parts.push(line);
+        }
+      }
+      stats.replaceChildren(...parts.flatMap((t, i) => (i ? [el("br"), document.createTextNode(t)] : [document.createTextNode(t)])));
+    }).catch((err) => {
+      stats.textContent = `賽跑狀態載入失敗：${err.message}`;
+      stats.classList.add("is-error");
+    });
+    return card;
   }
 
   function fishcupCard() {
@@ -5678,7 +5747,7 @@ if (typeof document !== "undefined") {
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
     ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
-    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard]];
+    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["race", raceCard]];
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.map(([, build]) => build()));

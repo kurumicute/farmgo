@@ -55,7 +55,7 @@ func (p *Panel) buildReminder(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	rules := []string{
 		p.s("Bot 只在有事時私訊你：同一件事只提醒一次，多件事合併成一則"),
-		p.s("你 10 分鐘內有打開面板就不提醒；兩則私訊至少間隔 1 小時（快乾枯除外），每天最多 8 則"),
+		p.s("你 10 分鐘內有打開面板就不提醒；兩則私訊至少間隔 1 小時（快乾枯、賽跑開跑除外），每天最多 8 則"),
 		p.s("私訊只寫你的農場狀態；不想收時按私訊裡的「暫停 24 小時」或在這裡關閉"),
 	}
 	var status string
