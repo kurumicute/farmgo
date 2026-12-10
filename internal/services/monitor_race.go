@@ -1,6 +1,6 @@
 package services
 
-// 監控：農場賽跑（Go 版新增，2026-12-10）。給監控網站「新功能設定」的農場賽跑卡顯示目前這一期的狀態。
+// 監控：農場賽跑（Go 版新增，2026-12-10）。給監控網站「農場賽跑」分頁顯示目前這一期的狀態。
 // 不讀劇本、不回傳名次以外的公布前資訊：直播中的組別只顯示「直播中」，公布後才有派彩與銷毀的數字。
 // 不回傳玩家或選手名稱。
 
@@ -46,6 +46,8 @@ type RaceStats struct {
 	BurnedTotal  int64           `json:"burned_total"`
 	Racers       int             `json:"racers"` // 現役選手
 	Channel      bool            `json:"broadcast_channel_set"`
+	Enabled      bool            `json:"enabled"`       // 2026-12-10：專屬分頁顯示
+	AutoSchedule bool            `json:"auto_schedule"` //
 	ServerTime   time.Time       `json:"server_time"`
 }
 
@@ -66,14 +68,15 @@ type raceHeatStatRow struct {
 func (m *MonitorService) RaceStats(ctx context.Context) (*RaceStats, error) {
 	now := m.Now()
 	return readOnlyValue(ctx, m, func(t *db.Tx) (*RaceStats, error) {
-		s := &RaceStats{ServerTime: now, Channel: racing.Current().BroadcastChannelID != ""}
+		c := racing.Current()
+		s := &RaceStats{ServerTime: now, Channel: c.BroadcastChannelID != "", Enabled: c.Enabled, AutoSchedule: c.AutoSchedule}
 		if err := t.QueryRow(ctx, "SELECT balance, burned_total FROM race_fund WHERE id = 1").Scan(&s.Fund, &s.BurnedTotal); err != nil {
 			return nil, err
 		}
 		if err := t.QueryRow(ctx, "SELECT count(*)::int FROM farm_racers WHERE retired_at IS NULL").Scan(&s.Racers); err != nil {
 			return nil, err
 		}
-		mt, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+" FROM race_meets ORDER BY starts_at DESC LIMIT 1")
+		mt, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+" FROM race_meets WHERE starts_at <= $1 ORDER BY starts_at DESC LIMIT 1", now)
 		if err != nil || mt == nil {
 			return s, err
 		}

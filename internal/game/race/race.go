@@ -81,6 +81,21 @@ type Config struct {
 	Weights      [3]int
 	FundCap      int
 
+	// 2026-12-10 使用者要求：管理網站「🏇 農場賽跑」分頁可以調整的其他數值（預設值等於原本寫死的常數）
+	AutoSchedule   bool   // 自動排程：每 CycleDays 天自動開一期；關閉時只有管理員排的期別
+	PotentialMin   int    // 買選手時每項潛力的隨機範圍
+	PotentialMax   int    //
+	PotentialLimit int    // 潛力上限（含傳承加成；資料庫 CHECK 到 200）
+	TrainGainMin   int    // 一次訓練增加的能力
+	TrainGainMax   int    //
+	ConditionLow   int    // 狀態 0 時的實力係數 %
+	ConditionHigh  int    // 狀態 100 時的實力係數 %
+	PonySunnyPct   int    // 小馬晴天加成 %
+	PigLongPct     int    // 賽豬長距離加成 %
+	DuckRainyPct   int    // 賽鴨雨天加成 %
+	Tickets        [3]int // 第 1／2／3 名得到的訓練券
+	NewCondition   int    // 新選手的初始狀態
+
 	// 官方頻道直播（字串，先留空）
 	BroadcastChannelID string
 	OfficialInviteURL  string
@@ -131,10 +146,25 @@ var intFields = []struct {
 	{"weight_2", "第 2 名分紅權重", 1, 100, 2, func(c *Config) *int { return &c.Weights[1] }},
 	{"weight_3", "第 3 名分紅權重", 1, 100, 1, func(c *Config) *int { return &c.Weights[2] }},
 	{"fund_cap", "保底基金上限", 0, 1_000_000_000, 1_000_000, func(c *Config) *int { return &c.FundCap }},
+	// 2026-12-10：原本寫死的數值
+	{"potential_min", "潛力最低", 1, PotentialCap, 60, func(c *Config) *int { return &c.PotentialMin }},
+	{"potential_max", "潛力最高", 1, PotentialCap, 100, func(c *Config) *int { return &c.PotentialMax }},
+	{"potential_limit", "潛力上限（含傳承加成）", 1, PotentialCap, 150, func(c *Config) *int { return &c.PotentialLimit }},
+	{"train_gain_min", "每次訓練最少加幾點", 1, 50, 1, func(c *Config) *int { return &c.TrainGainMin }},
+	{"train_gain_max", "每次訓練最多加幾點", 1, 50, 3, func(c *Config) *int { return &c.TrainGainMax }},
+	{"condition_low_pct", "狀態 0 時的實力 %", 10, 100, 80, func(c *Config) *int { return &c.ConditionLow }},
+	{"condition_high_pct", "狀態 100 時的實力 %", 100, 300, 120, func(c *Config) *int { return &c.ConditionHigh }},
+	{"pony_sunny_pct", "小馬晴天加成 %", 0, 100, 5, func(c *Config) *int { return &c.PonySunnyPct }},
+	{"pig_long_pct", "賽豬長距離加成 %", 0, 100, 5, func(c *Config) *int { return &c.PigLongPct }},
+	{"duck_rainy_pct", "賽鴨雨天加成 %", 0, 100, 10, func(c *Config) *int { return &c.DuckRainyPct }},
+	{"ticket_1", "第 1 名得到的訓練券", 0, 50, 3, func(c *Config) *int { return &c.Tickets[0] }},
+	{"ticket_2", "第 2 名得到的訓練券", 0, 50, 2, func(c *Config) *int { return &c.Tickets[1] }},
+	{"ticket_3", "第 3 名得到的訓練券", 0, 50, 1, func(c *Config) *int { return &c.Tickets[2] }},
+	{"new_condition", "新選手的初始狀態", 0, 100, 50, func(c *Config) *int { return &c.NewCondition }},
 }
 
 func defaults() featurecfg.Value {
-	v := featurecfg.Value{"enabled": 1, "broadcast_channel_id": "", "official_invite_url": ""}
+	v := featurecfg.Value{"enabled": 1, "auto_schedule": 1, "broadcast_channel_id": "", "official_invite_url": ""}
 	for _, f := range intFields {
 		v[f.key] = f.def
 	}
@@ -184,15 +214,21 @@ func stringField(raw featurecfg.Value, key string) (string, bool) {
 
 func parse(raw featurecfg.Value) (*Config, error) {
 	c := &Config{}
-	enabled := 1
-	if v, ok := raw["enabled"]; ok {
-		n, err := featurecfg.IntValue(v, "是否開放", 0, 1)
-		if err != nil {
-			return nil, err
+	flag := func(key, label string) (bool, error) {
+		v, ok := raw[key]
+		if !ok { // 舊快照沒有這個 key：預設開啟
+			return true, nil
 		}
-		enabled = n
+		n, err := featurecfg.IntValue(v, label, 0, 1)
+		return n == 1, err
 	}
-	c.Enabled = enabled == 1
+	var err error
+	if c.Enabled, err = flag("enabled", "是否開放"); err != nil {
+		return nil, err
+	}
+	if c.AutoSchedule, err = flag("auto_schedule", "自動排程"); err != nil {
+		return nil, err
+	}
 	for _, f := range intFields {
 		v, ok := raw[f.key]
 		if !ok { // 之後新增的 key：舊快照沒有時用預設值
@@ -220,6 +256,10 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		return nil, gameerr.Validationf("分紅權重要依名次遞減（第 1 名 ≥ 第 2 名 ≥ 第 3 名）。")
 	case c.BetMin > c.BetMaxPerMet:
 		return nil, gameerr.Validationf("最少押注不能大於每人每期上限。")
+	case c.PotentialMin > c.PotentialMax || c.PotentialMax > c.PotentialLimit:
+		return nil, gameerr.Validationf("潛力要符合：最低 ≤ 最高 ≤ 上限。")
+	case c.TrainGainMin > c.TrainGainMax:
+		return nil, gameerr.Validationf("每次訓練最少加的點數不能大於最多加的點數。")
 	case c.HeatGapMinutes*60 < IntroSeconds+RevealTicks*c.TickSeconds+30:
 		return nil, gameerr.Validationf("各組間隔太短：每組直播需要約 %d 秒（入場 %d 秒＋%d 回合 × %d 秒），間隔至少要再多 30 秒。",
 			IntroSeconds+RevealTicks*c.TickSeconds, IntroSeconds, RevealTicks, c.TickSeconds)
@@ -245,7 +285,7 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := featurecfg.Value{"enabled": b01(c.Enabled), "broadcast_channel_id": c.BroadcastChannelID,
+	out := featurecfg.Value{"enabled": b01(c.Enabled), "auto_schedule": b01(c.AutoSchedule), "broadcast_channel_id": c.BroadcastChannelID,
 		"official_invite_url": c.OfficialInviteURL}
 	for _, f := range intFields {
 		out[f.key] = *f.get(c)

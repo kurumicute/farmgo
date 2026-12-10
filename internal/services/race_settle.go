@@ -45,7 +45,7 @@ func (s *GameService) SettleRaces(ctx context.Context) (RaceTick, error) {
 	var out RaceTick
 	c := racing.Current()
 	now := s.now()
-	if c.Enabled {
+	if c.Enabled && c.AutoSchedule {
 		created, err := inTx(ctx, s, func(t *db.Tx) (bool, error) { return s.ensureRaceMeet(ctx, t, c, now) })
 		if err != nil {
 			return out, err
@@ -114,6 +114,11 @@ func (s *GameService) SettleRaces(ctx context.Context) (RaceTick, error) {
 }
 
 func (s *GameService) ensureRaceMeet(ctx context.Context, t *db.Tx, c *racing.Config, now time.Time) (bool, error) {
+	// 還有沒結束的期別（包括管理員排好、還沒開放報名的）時不自動開新的一期（2026-12-10）
+	if pending, _, err := db.QueryValue[bool](ctx, t,
+		"SELECT EXISTS (SELECT 1 FROM race_meets WHERE status IN ('entry', 'betting', 'racing'))"); err != nil || pending {
+		return false, err
+	}
 	last, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+" FROM race_meets ORDER BY starts_at DESC LIMIT 1")
 	if err != nil {
 		return false, err
@@ -219,6 +224,9 @@ func (s *GameService) closeRaceEntries(ctx context.Context, t *db.Tx, c *racing.
 		flagOf[f.ID] = f
 	}
 	distance := racing.PickDistance(raceRand)
+	if m.Distance != nil && *m.Distance != "" { // 管理員排期時指定的距離（2026-12-10）
+		distance = *m.Distance
+	}
 	wx := weather.Today(m.RaceAt).Code
 	var list []racing.Entrant
 	var strengths []float64
@@ -512,7 +520,7 @@ func (s *GameService) settleRaceHeat(ctx context.Context, t *db.Tx, c *racing.Co
 	if _, err := t.Exec(ctx, "SELECT id FROM farm_racers WHERE id = ANY($1) ORDER BY id FOR UPDATE", racerIDs); err != nil {
 		return 0, err
 	}
-	tickets := []int{3, 2, 1}
+	tickets := c.Tickets
 	for r, idx := range sc.Order {
 		e := entries[idx]
 		rank := r + 1
@@ -608,7 +616,16 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 			}
 			out = append(out, line)
 		case m.Status == "canceled" && !m.EntryCloseAt.Before(d0) && m.EntryCloseAt.Before(d1):
-			out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑報名不足 %d 隻，這一期取消，報名費已全額退回。", m.ID, c.HeatMin))
+			byAdmin, _, err := db.QueryValue[bool](ctx, t, `SELECT EXISTS (SELECT 1 FROM admin_actions
+				WHERE action = 'cancel_race_meet' AND target_type = 'race_meet' AND target_id = $1)`, m.ID)
+			if err != nil {
+				return nil, err
+			}
+			if !byAdmin {
+				out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑報名不足 %d 隻，這一期取消，報名費已全額退回。", m.ID, c.HeatMin))
+			} else { // 管理員取消（2026-12-10）
+				out = append(out, fmt.Sprintf("🏇 第 %d 期農場賽跑取消，報名費與下注已全額退回。", m.ID))
+			}
 		case m.Status == "finished" && !m.RaceAt.Before(d0) && m.RaceAt.Before(d1):
 			type champ struct {
 				HeatNo int    `db:"heat_no"`

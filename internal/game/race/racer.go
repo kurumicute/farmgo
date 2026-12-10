@@ -32,24 +32,21 @@ const (
 
 	// NameMaxRunes 選手名字最多幾個字（資料庫 CHECK 1～12）。
 	NameMaxRunes = 12
-	// PotentialMin、PotentialMax 購買時每項潛力的隨機範圍（再加上傳承加成）。
-	PotentialMin = 60
-	PotentialMax = 100
-	// PotentialLimit 潛力的上限（資料庫 CHECK 到 200）。
-	PotentialLimit = 150
+	// PotentialCap 潛力設定的最大值（資料庫 CHECK 到 200）；實際的範圍與上限在設定裡（potential_min／max／limit）。
+	PotentialCap = 200
 )
 
-// Kind 選手種類。
+// Kind 選手種類（特色的加成數值在設定裡，見 Config.KindTrait）。
 type Kind struct {
-	Code, Emoji, Name, Strength, Trait string
+	Code, Emoji, Name, Strength string
 }
 
 var (
 	KindOrder = []string{KindPony, KindPig, KindDuck}
 	Kinds     = map[string]Kind{
-		KindPony: {KindPony, "🐎", "小馬", "速度", "晴天 +5%"},
-		KindPig:  {KindPig, "🐖", "賽豬", "耐力", "長距離 +5%"},
-		KindDuck: {KindDuck, "🦆", "賽鴨", "爆發", "雨天 +10%"},
+		KindPony: {KindPony, "🐎", "小馬", "速度"},
+		KindPig:  {KindPig, "🐖", "賽豬", "耐力"},
+		KindDuck: {KindDuck, "🦆", "賽鴨", "爆發"},
 	}
 	StyleOrder = []string{StyleLeader, StyleStalker, StyleCloser}
 	Styles     = map[string]struct{ Emoji, Name, Desc, Distance string }{
@@ -121,17 +118,19 @@ func ValidName(name string) (string, error) {
 // LegacyBonus 跑滿退休的選手有 retired 隻時，新選手每項潛力的加成。
 func (c *Config) LegacyBonus(retired int) int { return min(retired*c.LegacyPct, c.LegacyMax) }
 
-// RollPotential 購買時的潛力：每項 PotentialMin～PotentialMax 隨機，再加上傳承加成。rng 回傳 [0, 1)。
-func RollPotential(rng func() float64, bonus int) Stats {
+// RollPotential 購買時的潛力：每項 PotentialMin～PotentialMax 隨機，再加上傳承加成（不超過 PotentialLimit）。rng 回傳 [0, 1)。
+func (c *Config) RollPotential(rng func() float64, bonus int) Stats {
 	roll := func() int {
-		v := PotentialMin + int(rng()*float64(PotentialMax-PotentialMin+1))
-		return min(v+bonus, PotentialLimit)
+		v := c.PotentialMin + min(int(rng()*float64(c.PotentialMax-c.PotentialMin+1)), c.PotentialMax-c.PotentialMin)
+		return max(1, min(v+bonus, c.PotentialLimit, PotentialCap))
 	}
 	return Stats{roll(), roll(), roll()}
 }
 
-// TrainGain 一次訓練增加的能力（1～3）。
-func TrainGain(rng func() float64) int { return 1 + int(rng()*3) }
+// TrainGain 一次訓練增加的能力（TrainGainMin～TrainGainMax）。
+func (c *Config) TrainGain(rng func() float64) int {
+	return c.TrainGainMin + min(int(rng()*float64(c.TrainGainMax-c.TrainGainMin+1)), c.TrainGainMax-c.TrainGainMin)
+}
 
 // TrainFee 能力合計為 total 時，當天第 n 次（1 起算）訓練的費用。
 func (c *Config) TrainFee(total, n int) int {
@@ -157,5 +156,8 @@ func (c *Config) ConditionNow(cond int, at, now time.Time) int {
 	return max(0, cond-days*c.DecayPerDay)
 }
 
-// ConditionFactor 狀態係數 0.8～1.2。
-func ConditionFactor(cond int) float64 { return 0.8 + 0.4*float64(min(max(cond, 0), 100))/100 }
+// ConditionFactor 狀態係數：狀態 0 時 ConditionLow%、100 時 ConditionHigh%（預設 0.8～1.2）。
+func (c *Config) ConditionFactor(cond int) float64 {
+	lo, hi := float64(c.ConditionLow)/100, float64(c.ConditionHigh)/100
+	return lo + (hi-lo)*float64(min(max(cond, 0), 100))/100
+}

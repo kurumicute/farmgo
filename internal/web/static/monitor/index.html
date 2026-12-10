@@ -41,6 +41,7 @@
     <symbol id="i-droplet" viewBox="0 0 24 24"><path d="M12 2.7 6.3 8.4a8 8 0 1 0 11.4 0z"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="i-fish" viewBox="0 0 24 24"><path d="M3 12c3-5 9-6 13-3l5-3v12l-5-3c-4 3-10 2-13-3z"/><path d="M14.5 10.5h.01"/></symbol>
+    <symbol id="i-race" viewBox="0 0 24 24"><path d="M4 22V3"/><path d="M4 3h16v10H4"/><path d="M8 3v10M12 3v10M16 3v10M4 8h16"/></symbol>
     <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22a7 7 0 0 0 7-7c0-4-3-6-4-9-1 2-2 3-4 3 0-2-1-4-2-6-1 4-4 7-4 12a7 7 0 0 0 7 7z"/></symbol>
     <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></symbol>
   </svg>
@@ -74,6 +75,7 @@
         <button type="button" data-tab="events" title="限時活動"><svg class="icon"><use href="#i-calendar"/></svg><span>限時活動</span></button>
         <button type="button" data-tab="community" title="任務與競賽"><svg class="icon"><use href="#i-flag"/></svg><span>任務與競賽</span></button>
         <button type="button" data-tab="worldboss" title="世界 Boss"><svg class="icon"><use href="#i-flame"/></svg><span>世界 Boss</span></button>
+        <button type="button" data-tab="race" title="農場賽跑"><svg class="icon"><use href="#i-race"/></svg><span>農場賽跑</span></button>
         <button type="button" data-tab="leaderboard" title="排行榜"><svg class="icon"><use href="#i-trophy"/></svg><span>排行榜</span></button>
         <button type="button" data-tab="rewards" title="排名獎勵"><svg class="icon"><use href="#i-gift"/></svg><span>排名獎勵</span></button>
 
@@ -703,6 +705,37 @@
                 <div><h4>結算獎勵</h4><ul id="comp-awards" class="scroll-list"></ul></div>
               </div>
             </div>
+          </section>
+        </div>
+
+        <!-- ===== 農場賽跑（2026-12-10）===== -->
+        <div class="tab-panel" data-tab-panel="race" hidden>
+          <p class="guest-hint guest-only"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>目前為檢視模式。登入管理員後可以排期、修改時間、取消比賽，調整保底基金與所有數值。</p>
+          <section class="panel" aria-labelledby="race-title">
+            <div class="panel-head">
+              <h2 id="race-title">農場賽跑</h2>
+            </div>
+            <div id="race-status"><p class="muted">載入中…</p></div>
+          </section>
+          <section class="panel" aria-labelledby="race-meets-title">
+            <div class="panel-head">
+              <h2 id="race-meets-title">賽程</h2>
+            </div>
+            <p class="muted small">同一時間只能有一期。自動排程開啟時，沒有進行中或排好的期別就照「一期幾天、報名截止、開跑時間」自動開下一期；關閉時只會有你在下面排的期別。報名中可以改所有時間；已分組、還沒停止下注時只能改停止下注、開跑時間與直播節奏；停止下注後（劇本已產生）就不能改或取消。取消會退回報名費與下注、還原裝備場數。</p>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th class="num">期</th><th>狀態</th><th>開放報名</th><th>報名截止</th><th>停止下注</th><th>開跑</th><th>距離</th>
+                  <th class="num">報名</th><th class="num">組數</th><th class="num">下注</th><th>操作</th></tr></thead>
+                <tbody id="race-meet-rows"><tr><td colspan="11" class="empty is-loading">載入中…</td></tr></tbody>
+              </table>
+            </div>
+            <div id="race-meet-form" class="admin-only"></div>
+          </section>
+          <section class="panel admin-only" aria-labelledby="race-settings-title">
+            <div class="panel-head">
+              <h2 id="race-settings-title">數值設定</h2>
+            </div>
+            <div id="race-settings"><p class="muted">登入管理員後顯示。</p></div>
           </section>
         </div>
 

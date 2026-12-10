@@ -280,7 +280,7 @@ func TestTrainAndCondition(t *testing.T) {
 	if c.LegacyBonus(10) != 15 {
 		t.Fatal("傳承加成上限")
 	}
-	p := RollPotential(func() float64 { return 0.999 }, 15)
+	p := c.RollPotential(func() float64 { return 0.999 }, 15)
 	if p.Speed != 115 {
 		t.Fatalf("潛力 %v", p)
 	}
@@ -411,5 +411,80 @@ func TestStrength(t *testing.T) {
 	e.Gear = map[string]int{GearShoe: 3}
 	if c.Strength(e, DistMid, "cloudy") <= base {
 		t.Fatal("裝備沒有作用")
+	}
+}
+
+// 2026-12-10：原本寫死的數值改成設定，預設值和原本相同；舊快照（沒有新 key）照預設值。
+func TestConfigTunables(t *testing.T) {
+	old, err := parse(featurecfg.Value{"enabled": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !old.AutoSchedule || old.PotentialMin != 60 || old.PotentialMax != 100 || old.PotentialLimit != 150 ||
+		old.TrainGainMin != 1 || old.TrainGainMax != 3 || old.Tickets != [3]int{3, 2, 1} || old.NewCondition != 50 {
+		t.Fatalf("舊快照的預設值：%+v", old)
+	}
+	if old.ConditionFactor(0) != 0.8 || math.Abs(old.ConditionFactor(100)-1.2) > 1e-9 ||
+		old.KindBonus(KindDuck, DistMid, "rainy") != 1.1 || old.KindBonus(KindPony, DistMid, "rainy") != 1 {
+		t.Fatal("係數和原本相同")
+	}
+	if f, pct := old.KindTrait(KindPig); f != "長距離 +%d%%" || pct != 5 {
+		t.Fatal(f, pct)
+	}
+	c, err := parse(featurecfg.Value{"auto_schedule": 0, "potential_min": 80, "potential_max": 80, "potential_limit": 90,
+		"train_gain_min": 5, "train_gain_max": 5, "duck_rainy_pct": 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.AutoSchedule || c.RollPotential(rand.Float64, 50) != (Stats{90, 90, 90}) || c.TrainGain(rand.Float64) != 5 ||
+		c.KindBonus(KindDuck, DistMid, "rainy") != 1.3 {
+		t.Fatalf("自訂數值：%+v", c)
+	}
+	for _, bad := range []featurecfg.Value{
+		{"potential_min": 120, "potential_max": 100},
+		{"potential_max": 160, "potential_limit": 150},
+		{"train_gain_min": 4, "train_gain_max": 3},
+		{"auto_schedule": 2},
+	} {
+		if _, err := ValidateConfig(bad); err == nil {
+			t.Errorf("應該不合法：%v", bad)
+		}
+	}
+}
+
+func TestManualTimes(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, clock.TaipeiTZ)
+	h := func(n float64) time.Time { return now.Add(time.Duration(n * float64(time.Hour))) }
+	ok := ManualTimes{Start: now, EntryClose: h(1), BetClose: h(2), RaceAt: h(2), HeatGapMinutes: 5, TickSeconds: 10}
+	if err := ok.Validate(now, PhaseNew); err != nil {
+		t.Fatal(err)
+	}
+	if !ok.End().Equal(h(5)) {
+		t.Fatal(ok.End())
+	}
+	cases := map[string]ManualTimes{
+		"開放報名的時間不能早於現在": {Start: h(-1), EntryClose: h(1), BetClose: h(2), RaceAt: h(2), HeatGapMinutes: 5, TickSeconds: 10},
+		"報名截止要在開放報名之後":  {Start: h(1), EntryClose: h(1), BetClose: h(2), RaceAt: h(2), HeatGapMinutes: 5, TickSeconds: 10},
+		"開跑時間不能早於停止下注":  {Start: now, EntryClose: h(1), BetClose: h(2), RaceAt: h(1.5), HeatGapMinutes: 5, TickSeconds: 10},
+		"最多只能排到":        {Start: now, EntryClose: h(1), BetClose: h(2), RaceAt: h(24 * 61), HeatGapMinutes: 5, TickSeconds: 10},
+	}
+	for want, m := range cases {
+		if err := m.Validate(now, PhaseNew); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("想要「%s」，得到 %v", want, err)
+		}
+	}
+	// 下注中：報名截止已經過了沒關係，停止下注要在現在之後
+	betting := ManualTimes{Start: h(-10), EntryClose: h(-1), BetClose: h(1), RaceAt: h(1), HeatGapMinutes: 5, TickSeconds: 10}
+	if err := betting.Validate(now, PhaseBetting); err != nil {
+		t.Fatal(err)
+	}
+	betting.BetClose = h(-0.5)
+	if err := betting.Validate(now, PhaseBetting); err == nil {
+		t.Fatal("停止下注已經過了")
+	}
+	// 自動排程接在管理員排的一期之後：從下一個台灣 00:00 開始
+	c := cfg(t)
+	if got := c.NextStart(h(3), h(4)); !got.Equal(time.Date(2026, 12, 11, 0, 0, 0, 0, clock.TaipeiTZ)) {
+		t.Fatal(got)
 	}
 }

@@ -150,6 +150,9 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 	c := racing.Current()
 	e := &ui.Embed{Title: p.s("🏇 ✦ 農場賽跑 ✦"), Color: Gold}
 	intro := p.f("養一隻選手、訓練、報名比賽；其他玩家可以押你的選手跑進前三名。每 %d 天一期，比賽在官方群組的頻道直播，結束後才公布名次。", c.CycleDays)
+	if !c.AutoSchedule { // 只有管理員排的期別（2026-12-10）
+		intro = p.s("養一隻選手、訓練、報名比賽；其他玩家可以押你的選手跑進前三名。比賽時間由官方公布，在官方群組的頻道直播，結束後才公布名次。")
+	}
 	if !v.Enabled {
 		e.Description = p.s("農場賽跑目前暫停中。")
 		p.navBack(0)
@@ -165,7 +168,7 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 	if v.Racer != nil {
 		parts = append(parts, Section{Title: p.s("🐾 我的選手"), Lines: p.raceRacerLines(c, v.Racer)})
 	} else {
-		line := p.f("還沒有選手。一隻 %s 金，能力從 0 開始練，潛力（每項上限）隨機 %d～%d。", money(v.NextPrice), racing.PotentialMin, racing.PotentialMax)
+		line := p.f("還沒有選手。一隻 %s 金，能力從 0 開始練，潛力（每項上限）隨機 %d～%d。", money(v.NextPrice), c.PotentialMin, c.PotentialMax)
 		if v.NextPotentialPlus > 0 {
 			line += p.f("名人堂有 %d 隻，新選手潛力 +%d。", v.Retired, v.NextPotentialPlus)
 		}
@@ -186,6 +189,8 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 	heat := p.raceSelectedHeat(m)
 	var now []string // 限時的狀態放在最下面，貼近按鈕
 	switch {
+	case m == nil && v.NextStart != nil:
+		now = append(now, p.f("📅 下一期 %s 開放報名。", ts(v.NextStart, "f")))
 	case m == nil:
 		now = append(now, p.s("下一期準備中，稍後再來看看。"))
 	case m.Status == "entry":
@@ -282,7 +287,7 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 		var opts []option
 		for _, k := range racing.KindOrder {
 			kd := racing.Kinds[k]
-			opts = append(opts, option{p.f("買%s（%s 金）", p.s(kd.Name), money(v.NextPrice)), k, p.f("擅長%s，%s", p.s(kd.Strength), p.s(kd.Trait)), kd.Emoji})
+			opts = append(opts, option{p.f("買%s（%s 金）", p.s(kd.Name), money(v.NextPrice)), k, p.f("擅長%s，%s", p.s(kd.Strength), p.f(c.KindTrait(k))), kd.Emoji})
 		}
 		p.selectMenu(p.s("🐾 買一隻選手…"), opts, func(ctx context.Context, it ui.Interaction, kind string) error {
 			return it.SendModal(ctx, &ui.Modal{

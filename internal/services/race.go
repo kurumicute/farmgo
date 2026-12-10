@@ -212,8 +212,9 @@ type RaceStatus struct {
 	Retired           int // 名人堂（已退休）的隻數
 	NextPrice         int
 	NextPotentialPlus int
-	Meet              *RaceMeet // 進行中的一期（報名、下注、直播）
-	Last              *RaceMeet // 最近結束的一期（公布的名次）
+	Meet              *RaceMeet  // 進行中的一期（報名、下注、直播）
+	Last              *RaceMeet  // 最近結束的一期（公布的名次）
+	NextStart         *time.Time // 沒有進行中的一期時，管理員已經排好的下一期開放報名的時間（2026-12-10）
 	Fund              int64
 	InviteURL         string
 	FeedItems         []RaceFeedItem
@@ -258,7 +259,7 @@ func (s *GameService) RaceStatus(ctx context.Context, playerID int64) (*RaceStat
 			return nil, err
 		}
 		cur, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+
-			" FROM race_meets WHERE status IN ('entry', 'betting', 'racing') ORDER BY starts_at DESC LIMIT 1")
+			" FROM race_meets WHERE status IN ('entry', 'betting', 'racing') AND starts_at <= $1 ORDER BY starts_at DESC LIMIT 1", now)
 		if err != nil {
 			return nil, err
 		}
@@ -266,6 +267,11 @@ func (s *GameService) RaceStatus(ctx context.Context, playerID int64) (*RaceStat
 			if st.Meet, err = s.loadRaceMeet(ctx, t, c, cur, farm.ID, now); err != nil {
 				return nil, err
 			}
+		} else if next, ok, err := db.QueryValue[time.Time](ctx, t, `SELECT starts_at FROM race_meets
+			WHERE status = 'entry' AND starts_at > $1 ORDER BY starts_at LIMIT 1`, now); err != nil {
+			return nil, err
+		} else if ok {
+			st.NextStart = &next
 		}
 		last, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+
 			" FROM race_meets WHERE status IN ('finished', 'canceled') ORDER BY starts_at DESC LIMIT 1")
@@ -473,10 +479,10 @@ func (s *GameService) RaceBuyRacer(ctx context.Context, playerID int64, kind, na
 			return ActionResult{}, err
 		}
 		bonus := c.LegacyBonus(retired)
-		pot := racing.RollPotential(raceRand, bonus)
+		pot := c.RollPotential(raceRand, bonus)
 		now := s.now()
 		if _, err := t.Exec(ctx, `INSERT INTO farm_racers (farm_id, kind, name, pot_speed, pot_stamina, pot_burst, condition, condition_at, created_at)
-			VALUES ($1, $2, $3, $4, $5, $6, 50, $7, $7)`, farm.ID, kind, name, pot.Speed, pot.Stamina, pot.Burst, now); err != nil {
+			VALUES ($1, $2, $3, $4, $5, $6, $8, $7, $7)`, farm.ID, kind, name, pot.Speed, pot.Stamina, pot.Burst, now, c.NewCondition); err != nil {
 			return ActionResult{}, err
 		}
 		farm.Gold -= c.RacerPrice
@@ -562,7 +568,7 @@ func (s *GameService) RaceTrain(ctx context.Context, playerID int64, stat string
 			}
 			count++
 		}
-		gain := min(racing.TrainGain(raceRand), pot-cur)
+		gain := min(c.TrainGain(raceRand), pot-cur)
 		next := r.stats().With(stat, cur+gain)
 		if _, err := t.Exec(ctx, `UPDATE farm_racers SET speed = $2, stamina = $3, burst = $4, tickets = $5,
 			train_day = $6::date, train_count = $7 WHERE id = $1`, r.ID, next.Speed, next.Stamina, next.Burst, r.Tickets,
@@ -708,7 +714,7 @@ func (s *GameService) RaceRegister(ctx context.Context, playerID int64) (ActionR
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		now := s.now()
 		m, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+
-			" FROM race_meets WHERE status = 'entry' ORDER BY starts_at DESC LIMIT 1 FOR SHARE")
+			" FROM race_meets WHERE status = 'entry' AND starts_at <= $1 ORDER BY starts_at DESC LIMIT 1 FOR SHARE", now)
 		if err != nil {
 			return ActionResult{}, err
 		}

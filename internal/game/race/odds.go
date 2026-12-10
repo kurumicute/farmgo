@@ -68,25 +68,36 @@ func (c *Config) Strength(e Entrant, distance, weather string) float64 {
 	}
 	base := stat(StatSpeed, e.Stats.Speed)*d.Weights[0] + stat(StatStamina, e.Stats.Stamina)*d.Weights[1] +
 		stat(StatBurst, e.Stats.Burst)*d.Weights[2]
-	base *= ConditionFactor(e.Condition)
-	base *= KindBonus(e.Kind, distance, weather)
+	base *= c.ConditionFactor(e.Condition)
+	base *= c.KindBonus(e.Kind, distance, weather)
 	if Styles[e.Style].Distance == distance {
 		base *= 1 + float64(c.StylePct)/100
 	}
 	return base + 1
 }
 
-// KindBonus 種類特色：小馬晴天 +5%、賽豬長距離 +5%、賽鴨雨天 +10%。
-func KindBonus(kind, distance, weather string) float64 {
+// KindBonus 種類特色（預設小馬晴天 +5%、賽豬長距離 +5%、賽鴨雨天 +10%）。
+func (c *Config) KindBonus(kind, distance, weather string) float64 {
 	switch {
 	case kind == KindPony && weather == "sunny":
-		return 1.05
+		return 1 + float64(c.PonySunnyPct)/100
 	case kind == KindPig && distance == DistLong:
-		return 1.05
+		return 1 + float64(c.PigLongPct)/100
 	case kind == KindDuck && weather == "rainy":
-		return 1.10
+		return 1 + float64(c.DuckRainyPct)/100
 	}
 	return 1
+}
+
+// KindTrait 種類特色的說明（中文格式字串與數值，呼叫端自己翻譯，例如 p.f(format, pct)）。
+func (c *Config) KindTrait(kind string) (format string, pct int) {
+	switch kind {
+	case KindPony:
+		return "晴天 +%d%%", c.PonySunnyPct
+	case KindPig:
+		return "長距離 +%d%%", c.PigLongPct
+	}
+	return "雨天 +%d%%", c.DuckRainyPct
 }
 
 // ---------- 勝率 ----------
