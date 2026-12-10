@@ -489,29 +489,57 @@ func (s *GameService) settleRaceHeat(ctx context.Context, t *db.Tx, c *racing.Co
 			return 0, err
 		}
 	}
-	ids := make([]int64, 0, len(paid))
+	// 名次獎金（2026-12-10）：依同組隻數，記成「競賽獎勵」（不算淨賺金幣）
+	type prizeOf struct{ rank, gold int }
+	prizes := map[int64]prizeOf{}
+	res.Prizes = make([]int64, 0, 3)
+	for r, idx := range sc.Order {
+		if r >= 3 {
+			break
+		}
+		g := c.Prize(r+1, len(entries))
+		res.Prizes = append(res.Prizes, int64(g))
+		if g > 0 {
+			prizes[entries[idx].FarmID] = prizeOf{r + 1, g}
+		}
+	}
+	ids := make([]int64, 0, len(paid)+len(prizes))
 	for id := range paid {
 		ids = append(ids, id)
 		res.Paid += paid[id]
 	}
 	res.Winners = len(ids)
+	for id := range prizes {
+		if _, ok := paid[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
 	slices.Sort(ids)
 	for _, id := range ids {
 		f, err := farms.GetByID(ctx, t, id, true)
 		if err != nil {
 			return 0, err
 		}
-		if f == nil { // 農場已刪除：這份派彩銷毀
+		if f == nil { // 農場已刪除：這份派彩銷毀（名次獎金不發）
 			res.Burned += paid[id]
 			continue
 		}
-		f.Gold += int(paid[id])
+		pz := prizes[id]
+		f.Gold += int(paid[id]) + pz.gold
 		if err := s.saveFarm(ctx, t, f, db.C("gold", f.Gold)); err != nil {
 			return 0, err
 		}
-		if err := s.record(ctx, t, f, rules.EvRacePayout, fmt.Sprintf("第 %d 期 %s 組押中前三名：派彩 +%d（本金 %d）",
-			h.MeetID, racing.HeatLetter(h.HeatNo), paid[id], stake[id]), rec{GoldDelta: int(paid[id]), SetContext: true}); err != nil {
-			return 0, err
+		if paid[id] > 0 {
+			if err := s.record(ctx, t, f, rules.EvRacePayout, fmt.Sprintf("第 %d 期 %s 組押中前三名：派彩 +%d（本金 %d）",
+				h.MeetID, racing.HeatLetter(h.HeatNo), paid[id], stake[id]), rec{GoldDelta: int(paid[id]), SetContext: true}); err != nil {
+				return 0, err
+			}
+		}
+		if pz.gold > 0 {
+			if err := s.record(ctx, t, f, rules.EvCompetitionReward, fmt.Sprintf("動物競賽第 %d 期 %s 組第 %d 名獎金 +%d（%d 隻參賽）",
+				h.MeetID, racing.HeatLetter(h.HeatNo), pz.rank, pz.gold, len(entries)), rec{GoldDelta: pz.gold, SetContext: true}); err != nil {
+				return 0, err
+			}
 		}
 	}
 

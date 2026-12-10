@@ -488,3 +488,15 @@ func TestManualTimes(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestPrize(t *testing.T) {
+	c := cfg(t)
+	for _, tc := range []struct{ n, p1, p2, p3 int }{
+		{5, 30_000, 20_000, 10_000}, {6, 44_000, 28_000, 14_000}, {8, 72_000, 44_000, 22_000}, {10, 100_000, 60_000, 30_000},
+		{11, 114_000, 68_000, 34_000},
+	} {
+		if c.Prize(1, tc.n) != tc.p1 || c.Prize(2, tc.n) != tc.p2 || c.Prize(3, tc.n) != tc.p3 || c.Prize(4, tc.n) != 0 {
+			t.Fatalf("%d 隻：%d %d %d", tc.n, c.Prize(1, tc.n), c.Prize(2, tc.n), c.Prize(3, tc.n))
+		}
+	}
+}

@@ -93,13 +93,14 @@ const meetCols = `id, starts_at, ends_at, entry_close_at, bet_close_at, race_at,
 
 // heatResults 公布後存進 race_heats.results 的派彩摘要。
 type heatResults struct {
-	Order    []int `json:"order"` // 名次順序的編號（1 起算）
-	Winners  int   `json:"winners"`
-	Paid     int64 `json:"paid"`
-	Burned   int64 `json:"burned"`
-	ToFund   int64 `json:"to_fund"`
-	FromFund int64 `json:"from_fund"`
-	Total    int64 `json:"total"`
+	Order    []int   `json:"order"` // 名次順序的編號（1 起算）
+	Winners  int     `json:"winners"`
+	Paid     int64   `json:"paid"`
+	Burned   int64   `json:"burned"`
+	ToFund   int64   `json:"to_fund"`
+	FromFund int64   `json:"from_fund"`
+	Total    int64   `json:"total"`
+	Prizes   []int64 `json:"prizes,omitempty"` // 第 1～3 名的名次獎金（2026-12-10）
 }
 
 func raceLocked(c *racing.Config) error {
@@ -164,6 +165,7 @@ type RaceLane struct {
 	MaxBet        int64 // 下注期間這隻還能再押多少（保底獎金的上限；不含個人上限）
 	Rank          int
 	Margin        string
+	Prize         int64 // 名次獎金（公布後，前三名）
 	Mine          bool
 }
 
@@ -387,6 +389,9 @@ func (s *GameService) loadRaceMeet(ctx context.Context, t *db.Tx, c *racing.Conf
 		}
 		if l.Margin != nil {
 			rl.Margin = *l.Margin
+		}
+		if r := heats[i].Results; r != nil && rl.Rank >= 1 && rl.Rank <= len(r.Prizes) {
+			rl.Prize = r.Prizes[rl.Rank-1]
 		}
 		out.Heats[i].Lanes = append(out.Heats[i].Lanes, rl)
 	}

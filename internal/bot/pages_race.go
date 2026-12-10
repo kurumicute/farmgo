@@ -85,6 +85,9 @@ func (p *Panel) raceHeatLines(h services.RaceHeat, showOdds bool) []string {
 			if l.Rank == 1 && l.Margin != "" {
 				line += "　" + p.f("領先 %s", p.s(racing.MarginText(l.Margin)))
 			}
+			if l.Prize > 0 {
+				line += "　" + p.f("💰 獎金 %s", money(int(l.Prize)))
+			}
 		}
 		if showOdds {
 			line += "　" + p.f("%s　勝率 %s　前三 %s　被押 %s", p.raceStyle(l.Style), racePct(l.WinBP), racePct(l.Top3BP), money(int(l.BetTotal)))

@@ -486,6 +486,7 @@
     - 管理網站：「賽程」區新增「📅 自動排程」表單（開關、預先排幾期、一期幾天、報名截止、開跑時間、停止下注、各組間隔、每回合秒數），即時預覽規則與接下來幾期的日期（算法和 Go 相同），儲存時可以勾選同時重排；這幾項從數值設定卡片移出。`intFieldsCard` 儲存時以最新設定為底再蓋上卡片上的欄位，兩個表單不會互相蓋掉。管理操作紀錄補上動物競賽各操作的名稱。
     - 測試：`TestRaceFullCycle`（預先排好下一期）、`TestRaceAdminSchedule`（預先排 3 期、改過時間的變自訂、一期 2 天重排、重排兩次結果相同）、`TestRaceAdminAPI`（重排 API）。本機瀏覽器實際操作過排程表單儲存、數值卡片儲存不會蓋掉排程規則。
   - **訓練費少 50%**（同日，使用者要求）：`train_base` 預設 500 → 250。訓練費 = 基本費 × 成長倍率^能力合計（超過每天原價次數再 ×2），所以每一次都剛好減半。正式環境已經存過設定快照（`train_base` 500），改預設值不會生效，要在管理網站「動物競賽 → 數值設定」把「訓練基本費」改成 250。
+  - **名次獎金**（同日，使用者要求「前 3 名依參賽人數拿獎金：5 隻 30,000／20,000／10,000，10 隻 100,000／60,000／30,000，照比例分」）：每一組公布時，前三名的選手主人依同組隻數拿金幣，`Config.Prize`：5 隻與 10 隻時的金額之間（及以外）線性計算、無條件捨去（6 隻 44,000／28,000／14,000，8 隻 72,000／44,000／22,000，11 隻 114,000／68,000／34,000）。新設定 `prize5_1～3`、`prize10_1～3`（管理網站「🏆 名次獎金」）。記成 `competition_reward`（競賽獎勵，不算淨賺金幣；不需要 Migration）。和押注派彩的農場一起依 ID 由小到大鎖定；農場已刪除就不發。金額存進 `race_heats.results.prizes`，面板公布後在名次旁顯示「💰 獎金」。介紹網站說明一起改。測試：`TestPrize`、`TestRaceFullCycle`（6 隻一組的獎金與交易紀錄）。
   - **套用時補上**：移植包漏了 `services/progress_admin.go`，`FeatureKeys` 沒有 `race`，管理網站「新功能設定」載入失敗（`Cannot read properties of undefined (reading 'current')`）；已把 `racing.ConfigKey` 加到最後，`progress_admin_test.go` 的順序檢查同步加上 `race`。正式環境的直播頻道（`broadcast_channel_id` = 1580535118504665088，「🏇動物競賽」）2026-12-10 以 SQL 寫入 `feature_settings`。
   - 測試：`game/race` 的 `TestWinProbsFloor`、`TestTop3ProbsMatchesDraw`、`TestSettleRandomGuarantee`（3,000 次隨機下注：押中一定賺、從基金拿的不超過額度、金幣守恆）、`TestScript`；`farmimage` 的 `TestRacePodium`（長名字、emoji、不到 3 名；`FARMGM_STYLE_PREVIEW=資料夾` 時輸出預覽圖）；資料庫的 `TestRaceFullCycle`（含提醒提前、開跑前 6 分鐘不送／5 分鐘送、日報三種段落）、`TestRaceCanceledRefund`（含取消的日報）；介紹網站 `TestGuideHasEngageFeatures`。
 
@@ -922,10 +923,10 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `dca8ed46cdfe9a97707dfaea05782d914c2c76f6a43187db17a483483c10c2d2` |
-| `i18n/en.text.json` | `b930d0ca5171fc2266d7adbe5fd7ebd3f04f55ec13f5475b8dcb5883dc0983cd` |
+| `i18n/en.text.json` | `51b237b5ab633781a1045116f6a28913f5c3750d0344a67ac0181e9c402629f6` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `9aecad465bda9d3aab407413ec458cee1fb264e1ccc3955d94aa14f81b9bf602` |
+| `i18n/site/en.json` | `1a8bd8bd9eaafcf8b61b7f2d4a85633c033006e92bcb1820d1eeb2ed7e94cc60` |
 | `i18n/zh-TW.json` | `8d969897b4d490a07480191e9974e48745cfc9db4ca140809778d9c15d9ca6cb` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -987,7 +988,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
 | `internal/bot/pages_progress.go` | `fadc91f0ab16b968d2c0bc739ebeefa997c0fcbb07775ff748d73d4b5f1f0ba1` |
-| `internal/bot/pages_race.go` | `ebb19a8e8d0279eec5d4e55b521fd83b38a780e730a3e30ba2fb7c9f451b4b71` |
+| `internal/bot/pages_race.go` | `79aff02e13ce9eddc8c8990871eb24c0badd8440d0f8c8712b7267395b79f9ee` |
 | `internal/bot/pages_ranch.go` | `487f7c1bd9ae6ed7bed1126c25f52a424266b807fc4a2e5f84701e5ef37a2ca5` |
 | `internal/bot/pages_reminder.go` | `5824ca2d30bdaa67ab8bfeef0a34638d46c79b3e592d5872e4343cf08dda1ad0` |
 | `internal/bot/pages_shop.go` | `97c7dcb089343bff5cbafcb39ac333f20ddbe5a29cec3663f7dc77dc188c2c71` |
@@ -1118,9 +1119,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/race/events.go` | `81c0b73fd5626db0792878a21399b3db0913ab426716c8284c3ceddac9b211e0` |
 | `internal/game/race/odds.go` | `c63a9e0981184eae124ce113fd1080327c39886ef30bea7cd674d492ce952eba` |
 | `internal/game/race/payout.go` | `47a28175ba5eed6adf4c77dc5b17fad1f89f0696028c444ebfd5db1caec12bf9` |
-| `internal/game/race/race.go` | `23fc5ac586cb97c9a3262f3c246bcaf04bcef7a16d8b80a3dba95d18dbc7c80f` |
-| `internal/game/race/race_test.go` | `96d78f229fd7fadf64cd46e32f6d43bdf62badc4ac8c0004a5916ad74f15a4da` |
-| `internal/game/race/racer.go` | `b76f1b52b3c39bacf903122d039327b572fd200e6811f5ffbaf9a1214e0d426c` |
+| `internal/game/race/race.go` | `75ad0294d3f8e5491078fecea1eb9ea21f3a1144731cd092c24efc66a94f400a` |
+| `internal/game/race/race_test.go` | `0d39d29825b2900f51c167eb61f628a951e1af60b1d390c24d6648d2596d26e9` |
+| `internal/game/race/racer.go` | `29ae9b1378abe0d66681325cf1aaea3337abc4bc896ed7bc1a73b58032b10354` |
 | `internal/game/race/schedule.go` | `1262b49ee39d860bd7dfc5eccb4774860dae8a27c31f27d36fa2dc2cb669a30f` |
 | `internal/game/race/script.go` | `557f7de726769ef4f3ba817a6dc4e765931046db1928b2d0ba14f80ba7b2f5b8` |
 | `internal/game/ranking/ranking.go` | `2905962d2433a26abed5c7fc534431923951960a43b81d38e1bc31830501b02c` |
@@ -1329,12 +1330,12 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/progress_test.go` | `dfcc76cc616b3618654e0091f3175b4fe13d4f367412617852301ee4ef08ed74` |
 | `internal/services/questboard.go` | `cb0b11d67a0afed045726b129d95e7b4e71e55a960ed345b69f10591fba3bea4` |
 | `internal/services/questboard_test.go` | `f1e640205e6d659345aa6d81daf19ec1195f4f202257d8f1a5511184beaa0624` |
-| `internal/services/race.go` | `6255d34ec47c47ebd3e5a50d27987d540c6df76209dd603d650c2875551a38d1` |
+| `internal/services/race.go` | `f1c25b3a4e9c5c259b1f39df18bbdbf68f1015577e1e96e43c740872b5585e35` |
 | `internal/services/race_admin.go` | `7a5f0230619e4d3a1b8d36b5faf93bb1a61b07a0c743ab2846a4dce4067d8a10` |
 | `internal/services/race_admin_test.go` | `d43e6ab5dff692609ca91571b51cc7acdcae48c053d895609b1ad763e6e1adaf` |
 | `internal/services/race_broadcast.go` | `01c22fd6082d2cac580fc1d7a2207e7796560e7166df491d91f719bd75e3d489` |
-| `internal/services/race_settle.go` | `200d3d8f3e0dead3ee7ca52f632d37e638e61a3d3a862d93daec96ac7dafdc9e` |
-| `internal/services/race_test.go` | `212b637614f860635519b24496709b7b60746fb77a1efaccb23cab799b4b71fd` |
+| `internal/services/race_settle.go` | `3cde7dbaf25d372ab95d02cd0d73746319b2608f16033aeea05e870c4f2fe8e1` |
+| `internal/services/race_test.go` | `8fc8c173fcef06e3cbb1f72df8c4aa4a073935b3506dc85828cdf36a925097d5` |
 | `internal/services/ranch.go` | `e9fd965d31295bb2d1048f0f0bba80a33f11cc861e3eb5d597dc341324f98765` |
 | `internal/services/ranch_test.go` | `57376bbc85b88637f34bc488b540507034b59668ea7af284c21ded13a434a357` |
 | `internal/services/ranking.go` | `683f0f163b248105c3611136732f2076acd1b4ae180832e55adea38f86fa0b51` |
@@ -1370,7 +1371,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
 | `internal/site/site_test.go` | `749f0a9d5e1147475e0a2003d49be1bcd4fe71baf20caf5cfac391c9cdc406b4` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `15d2faeaa62f222ea7a76bc40f984bd89d2c90bcff604d6faff9a4933b714b97` |
+| `internal/site/static/index.html` | `a4de2a6712d033758181ea0fa64c6ab098d1a5857180615b84186df1db2fdd13` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
 | `internal/site/static/site.js` | `ef472dab428928799272bafd31b661c4f570a57b37cfff9104ed7739964716c7` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
@@ -1396,7 +1397,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/web/respond.go` | `869011e0448845d1d9106ff5d2ecaaf8c815d043a9b5e84b51c24f33d364d67b` |
 | `internal/web/schema.go` | `f0b0107ada37ebd88f1b71f73c1d9f3c2c48afcc69eae25203c24bffaf41b6a3` |
 | `internal/web/static/monitor/app.css` | `bd9614f8064676400f55ec63ef57ca93f5666c92d4444474cc49abd9f8bc1c37` |
-| `internal/web/static/monitor/app.js` | `fd87921ca921a4664c3fb7c9e52b4495ca3f74e2ce1fcac5a489149415ac8b10` |
+| `internal/web/static/monitor/app.js` | `d65aece012eb5ced9563505e920a802d407e10baa4d79e0fd2a0e03a3389ef58` |
 | `internal/web/static/monitor/index.html` | `f39334a80b0759f0c426844d49ee28b7bdad9a8a857e71fdb5e361fdc502bb1b` |
 | `internal/web/web.go` | `9eaccac6e212b75a7989999f8b32c0940be58d2416af0d2ac22015eddd4c387a` |
 | `internal/web/ws.go` | `dda2e1fd64b2f7f6adb5d31c531feebfb0e0956b3ea5a2ed7e93863c39bd8b9c` |

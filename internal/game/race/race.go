@@ -96,6 +96,8 @@ type Config struct {
 	DuckRainyPct   int    // 賽鴨雨天加成 %
 	Tickets        [3]int // 第 1／2／3 名得到的訓練券
 	NewCondition   int    // 新選手的初始狀態
+	Prizes5        [3]int // 名次獎金：同組 5 隻時第 1／2／3 名的金幣（2026-12-10 使用者要求）
+	Prizes10       [3]int // 同組 10 隻時；其他隻數依這兩點照比例算（Prize）
 
 	// 官方頻道直播（字串，先留空）
 	BroadcastChannelID string
@@ -115,6 +117,12 @@ var intFields = []struct {
 	{"heat_gap_minutes", "各組間隔（分鐘）", 3, 60, 5, func(c *Config) *int { return &c.HeatGapMinutes }},
 	{"tick_seconds", "直播每回合秒數", 5, 30, 10, func(c *Config) *int { return &c.TickSeconds }},
 	{"bet_close_minutes", "開跑前幾分鐘停止下注", 5, 720, 60, func(c *Config) *int { return &c.BetCloseMinutes }},
+	{"prize5_1", "名次獎金：同組 5 隻時第 1 名", 0, 100_000_000, 30_000, func(c *Config) *int { return &c.Prizes5[0] }},
+	{"prize5_2", "名次獎金：同組 5 隻時第 2 名", 0, 100_000_000, 20_000, func(c *Config) *int { return &c.Prizes5[1] }},
+	{"prize5_3", "名次獎金：同組 5 隻時第 3 名", 0, 100_000_000, 10_000, func(c *Config) *int { return &c.Prizes5[2] }},
+	{"prize10_1", "名次獎金：同組 10 隻時第 1 名", 0, 100_000_000, 100_000, func(c *Config) *int { return &c.Prizes10[0] }},
+	{"prize10_2", "名次獎金：同組 10 隻時第 2 名", 0, 100_000_000, 60_000, func(c *Config) *int { return &c.Prizes10[1] }},
+	{"prize10_3", "名次獎金：同組 10 隻時第 3 名", 0, 100_000_000, 30_000, func(c *Config) *int { return &c.Prizes10[2] }},
 	{"plan_ahead", "自動排程預先排好幾期（含目前這一期）", 1, 10, 3, func(c *Config) *int { return &c.PlanAhead }},
 	{"racer_price", "選手價格", 1, 10_000_000, 20_000, func(c *Config) *int { return &c.RacerPrice }},
 	{"rename_price", "改名費", 0, 1_000_000, 1_000, func(c *Config) *int { return &c.RenamePrice }},

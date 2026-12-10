@@ -4247,6 +4247,7 @@
  "🏁 已跑 %d／%d 場　🏆 %d／%d／%d　🎟️ 訓練券 %d": "🏁 Raced %d/%d　🏆 %d/%d/%d　🎟️ Training Tickets %d",
  "🏋️ 下一次訓練 %s 金（今天已付費訓練 %d 次，前 %d 次原價、之後每次 ×2）": "🏋️ Next training %s Gold (paid sessions today: %d; first %d at base price, then ×2 each)",
  "領先 %s": "won by %s",
+ "💰 獎金 %s": "💰 Prize %s",
  "%s　勝率 %s　前三 %s　被押 %s": "%s　Win %s　Top 3 %s　Bets %s",
  "⭐ 你的": "⭐ Yours",
  "第 %d 期": "Meet %d",

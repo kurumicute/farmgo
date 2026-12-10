@@ -161,3 +161,13 @@ func (c *Config) ConditionFactor(cond int) float64 {
 	lo, hi := float64(c.ConditionLow)/100, float64(c.ConditionHigh)/100
 	return lo + (hi-lo)*float64(min(max(cond, 0), 100))/100
 }
+
+// Prize 同組 n 隻時第 rank 名的獎金（2026-12-10 使用者要求）：5 隻與 10 隻時的金額之間（及以外）照比例算，無條件捨去，最少 0。
+// 預設 5 隻 30,000／20,000／10,000、10 隻 100,000／60,000／30,000，例如 8 隻是 72,000／44,000／22,000。
+func (c *Config) Prize(rank, n int) int {
+	if rank < 1 || rank > 3 {
+		return 0
+	}
+	p5, p10 := c.Prizes5[rank-1], c.Prizes10[rank-1]
+	return max(0, p5+(p10-p5)*(n-5)/5)
+}

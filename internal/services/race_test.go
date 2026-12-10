@@ -317,12 +317,25 @@ func TestRaceFullCycle(t *testing.T) {
 	if e.scalar("SELECT count(*) FROM farm_cosmetics WHERE code = $1", racing.BadgeCode) != 1 {
 		t.Fatal("冠軍名牌")
 	}
+	// 名次獎金（6 隻：44,000／28,000／14,000），記成競賽獎勵
+	if e.scalar("SELECT count(*) FROM game_transactions WHERE event_type = 'competition_reward'") != 3 ||
+		e.scalar("SELECT sum(gold_delta) FROM game_transactions WHERE event_type = 'competition_reward'") != 44_000+28_000+14_000 {
+		t.Fatal("前三名的名次獎金")
+	}
+	if len(res.Prizes) != 3 || res.Prizes[0] != 44_000 || res.Prizes[2] != 14_000 {
+		t.Fatalf("結果記下名次獎金：%+v", res.Prizes)
+	}
 	if !e.goldMatchesTransactions() {
 		t.Fatal("金幣與交易紀錄一致")
 	}
 	st = e.raceStatus(spectator)
 	if st.Meet != nil || st.Last == nil || st.Last.Status != "finished" || st.Last.Heats[0].Lanes[0].Rank == 0 {
 		t.Fatalf("公布後顯示名次：%+v", st.Last)
+	}
+	for _, l := range st.Last.Heats[0].Lanes {
+		if want := int64(racing.Current().Prize(l.Rank, 6)); l.Prize != want {
+			t.Fatalf("第 %d 名的獎金 %d（應為 %d）", l.Rank, l.Prize, want)
+		}
 	}
 	for _, b := range st.Last.MyBets {
 		if b.Payout == nil {
