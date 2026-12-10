@@ -485,6 +485,7 @@
     - 重排（`POST /api/admin/race/meets/replan`，`ReplanRaceMeets`）：還沒開放報名的自動期別依目前的規則、依期數順序重排時間，接在其他期別之後；和不重排的期別重疊時整批不改並提示。管理紀錄 `replan_race_meets`。
     - 管理網站：「賽程」區新增「📅 自動排程」表單（開關、預先排幾期、一期幾天、報名截止、開跑時間、停止下注、各組間隔、每回合秒數），即時預覽規則與接下來幾期的日期（算法和 Go 相同），儲存時可以勾選同時重排；這幾項從數值設定卡片移出。`intFieldsCard` 儲存時以最新設定為底再蓋上卡片上的欄位，兩個表單不會互相蓋掉。管理操作紀錄補上動物競賽各操作的名稱。
     - 測試：`TestRaceFullCycle`（預先排好下一期）、`TestRaceAdminSchedule`（預先排 3 期、改過時間的變自訂、一期 2 天重排、重排兩次結果相同）、`TestRaceAdminAPI`（重排 API）。本機瀏覽器實際操作過排程表單儲存、數值卡片儲存不會蓋掉排程規則。
+  - **訓練費少 50%**（同日，使用者要求）：`train_base` 預設 500 → 250。訓練費 = 基本費 × 成長倍率^能力合計（超過每天原價次數再 ×2），所以每一次都剛好減半。正式環境已經存過設定快照（`train_base` 500），改預設值不會生效，要在管理網站「動物競賽 → 數值設定」把「訓練基本費」改成 250。
   - **套用時補上**：移植包漏了 `services/progress_admin.go`，`FeatureKeys` 沒有 `race`，管理網站「新功能設定」載入失敗（`Cannot read properties of undefined (reading 'current')`）；已把 `racing.ConfigKey` 加到最後，`progress_admin_test.go` 的順序檢查同步加上 `race`。正式環境的直播頻道（`broadcast_channel_id` = 1580535118504665088，「🏇動物競賽」）2026-12-10 以 SQL 寫入 `feature_settings`。
   - 測試：`game/race` 的 `TestWinProbsFloor`、`TestTop3ProbsMatchesDraw`、`TestSettleRandomGuarantee`（3,000 次隨機下注：押中一定賺、從基金拿的不超過額度、金幣守恆）、`TestScript`；`farmimage` 的 `TestRacePodium`（長名字、emoji、不到 3 名；`FARMGM_STYLE_PREVIEW=資料夾` 時輸出預覽圖）；資料庫的 `TestRaceFullCycle`（含提醒提前、開跑前 6 分鐘不送／5 分鐘送、日報三種段落）、`TestRaceCanceledRefund`（含取消的日報）；介紹網站 `TestGuideHasEngageFeatures`。
 
@@ -1117,8 +1118,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/race/events.go` | `81c0b73fd5626db0792878a21399b3db0913ab426716c8284c3ceddac9b211e0` |
 | `internal/game/race/odds.go` | `c63a9e0981184eae124ce113fd1080327c39886ef30bea7cd674d492ce952eba` |
 | `internal/game/race/payout.go` | `47a28175ba5eed6adf4c77dc5b17fad1f89f0696028c444ebfd5db1caec12bf9` |
-| `internal/game/race/race.go` | `579547190eec9979cfc77f9d6c133556cd1f5ddbfbe991a47488b388efce8180` |
-| `internal/game/race/race_test.go` | `1d2230f917a04aa65d2b548b4dec1c160afa71e12e9241eac03a2f5967b9ba82` |
+| `internal/game/race/race.go` | `23fc5ac586cb97c9a3262f3c246bcaf04bcef7a16d8b80a3dba95d18dbc7c80f` |
+| `internal/game/race/race_test.go` | `96d78f229fd7fadf64cd46e32f6d43bdf62badc4ac8c0004a5916ad74f15a4da` |
 | `internal/game/race/racer.go` | `b76f1b52b3c39bacf903122d039327b572fd200e6811f5ffbaf9a1214e0d426c` |
 | `internal/game/race/schedule.go` | `1262b49ee39d860bd7dfc5eccb4774860dae8a27c31f27d36fa2dc2cb669a30f` |
 | `internal/game/race/script.go` | `557f7de726769ef4f3ba817a6dc4e765931046db1928b2d0ba14f80ba7b2f5b8` |
@@ -1333,7 +1334,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/race_admin_test.go` | `d43e6ab5dff692609ca91571b51cc7acdcae48c053d895609b1ad763e6e1adaf` |
 | `internal/services/race_broadcast.go` | `01c22fd6082d2cac580fc1d7a2207e7796560e7166df491d91f719bd75e3d489` |
 | `internal/services/race_settle.go` | `200d3d8f3e0dead3ee7ca52f632d37e638e61a3d3a862d93daec96ac7dafdc9e` |
-| `internal/services/race_test.go` | `bc75f102222d5284767b79ee41dc501ad7257c62aa12eb5e44437c65a25d259d` |
+| `internal/services/race_test.go` | `212b637614f860635519b24496709b7b60746fb77a1efaccb23cab799b4b71fd` |
 | `internal/services/ranch.go` | `e9fd965d31295bb2d1048f0f0bba80a33f11cc861e3eb5d597dc341324f98765` |
 | `internal/services/ranch_test.go` | `57376bbc85b88637f34bc488b540507034b59668ea7af284c21ded13a434a357` |
 | `internal/services/ranking.go` | `683f0f163b248105c3611136732f2076acd1b4ae180832e55adea38f86fa0b51` |

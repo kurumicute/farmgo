@@ -48,7 +48,7 @@ type Config struct {
 	// 選手
 	RacerPrice  int
 	RenamePrice int
-	TrainBase   int // 訓練費 = TrainBase × (1 + TrainGrowthBP/10000)^(能力合計)
+	TrainBase   int // 訓練費 = TrainBase × (1 + TrainGrowthBP/10000)^(能力合計)；預設 500 → 250（2026-12-10 使用者要求訓練費少 50%）
 	TrainGrowth int // 萬分比
 	TrainFree   int // 每天前幾次照原價，之後每次 ×2
 	GearPrice   int
@@ -118,7 +118,7 @@ var intFields = []struct {
 	{"plan_ahead", "自動排程預先排好幾期（含目前這一期）", 1, 10, 3, func(c *Config) *int { return &c.PlanAhead }},
 	{"racer_price", "選手價格", 1, 10_000_000, 20_000, func(c *Config) *int { return &c.RacerPrice }},
 	{"rename_price", "改名費", 0, 1_000_000, 1_000, func(c *Config) *int { return &c.RenamePrice }},
-	{"train_base", "訓練基本費", 1, 1_000_000, 500, func(c *Config) *int { return &c.TrainBase }},
+	{"train_base", "訓練基本費", 1, 1_000_000, 250, func(c *Config) *int { return &c.TrainBase }},
 	{"train_growth_bp", "訓練費每點能力的倍率（萬分比）", 0, 5_000, 600, func(c *Config) *int { return &c.TrainGrowth }},
 	{"train_free", "每天前幾次訓練照原價", 0, 20, 3, func(c *Config) *int { return &c.TrainFree }},
 	{"gear_price", "裝備價格", 1, 10_000_000, 10_000, func(c *Config) *int { return &c.GearPrice }},

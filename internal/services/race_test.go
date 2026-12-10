@@ -105,11 +105,11 @@ func TestRaceFullCycle(t *testing.T) {
 		t.Fatal("買選手扣款")
 	}
 
-	// 訓練：第 1 次 500（能力合計 0），每次 +1～3；第 4 次起 ×2
+	// 訓練：第 1 次 250（能力合計 0），每次 +1～3；第 4 次起 ×2
 	g0 := e.gold(pids[0])
 	r := e.ok(e.s.RaceTrain(e.ctx, pids[0], racing.StatSpeed, false))
-	if r.GoldDelta != -500 || e.gold(pids[0]) != g0-500 {
-		t.Fatalf("第一次訓練 500：%+v", r)
+	if r.GoldDelta != -250 || e.gold(pids[0]) != g0-250 {
+		t.Fatalf("第一次訓練 250：%+v", r)
 	}
 	for range 3 {
 		e.ok(e.s.RaceTrain(e.ctx, pids[0], racing.StatBurst, false))

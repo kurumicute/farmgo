@@ -267,7 +267,7 @@ func TestMaxBet(t *testing.T) {
 
 func TestTrainAndCondition(t *testing.T) {
 	c := cfg(t)
-	if c.TrainFee(0, 1) != 500 || c.TrainFee(0, 4) != 1000 || c.TrainFee(0, 5) != 2000 {
+	if c.TrainFee(0, 1) != 250 || c.TrainFee(0, 4) != 500 || c.TrainFee(0, 5) != 1000 {
 		t.Fatalf("訓練費 %d %d %d", c.TrainFee(0, 1), c.TrainFee(0, 4), c.TrainFee(0, 5))
 	}
 	if c.TrainFee(100, 1) <= c.TrainFee(99, 1) {
