@@ -18,11 +18,13 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/achievements"
 	"farmgm/internal/game/aid"
 	"farmgm/internal/game/auction"
 	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/checkin"
 	"farmgm/internal/game/comeback"
 	"farmgm/internal/game/cosmetics"
@@ -60,7 +62,8 @@ var FeatureKeys = []string{checkin.ConfigKey, pets.ConfigKey, specialshop.Config
 	town.ConfigKey,                          // 2026-11-29：群組小鎮
 	freshness.ConfigKey, comeback.ConfigKey, // 2026-12-04：新鮮收成、回歸禮包
 	fishcup.ConfigKey, visit.ConfigKey, reminder.ConfigKey, // 2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊
-	racing.ConfigKey} // 2026-12-10：動物競賽
+	racing.ConfigKey,                     // 2026-12-10：動物競賽
+	academy.ConfigKey, caravan.ConfigKey} // 2026-12-11：農業學院、商隊貿易
 
 // CodexEditable 可在管理網站調整的圖鑑分類（魚類圖鑑來自 farm_fish，不能在這裡改）。
 var CodexEditable = []string{"crop", "animal", "goods", "material"}

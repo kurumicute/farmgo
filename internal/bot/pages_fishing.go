@@ -325,6 +325,9 @@ func (p *Panel) buildWaiting(v services.FishingView) *ui.Embed {
 	e := &ui.Embed{Title: p.s("🎣 你已經拋出魚竿！"), Color: Sea, Description: p.f(
 		"🌊 水面很平靜……\n\n🐟 好像有東西靠近了！\n\n%s\n🎋 %s　🪢 %s　🪱 %s\n👀 魚上鉤時這個畫面會自動更新，「🎣 拉竿」按鈕亮起就快按！",
 		Line, pyStr(v.Rod), pyStr(v.Line), pyStr(v.Bait))}
+	if v.Academy != "" { // 學院：惜餌、大漁汛（2026-12-11）
+		e.Description += "\n" + v.Academy
+	}
 	p.button(p.s("拉竿"), p.noop, btn{emoji: "🎣", row: 0, disabled: true})
 	p.giveUpButton(v, 0)
 	return e
@@ -440,6 +443,9 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 		}
 		if v.CupNote != "" { // 週末釣魚大賽（2026-12-04）
 			e.Description += "\n" + v.CupNote
+		}
+		if v.Academy != "" { // 學院：雙魚上鉤（2026-12-11）
+			e.Description += "\n" + v.Academy
 		}
 		id := fish.ID
 		p.fishSelected = &id

@@ -32,7 +32,8 @@ func (x *ExplorationService) autoRanch(ctx context.Context, t *db.Tx, farm *mode
 	if err != nil {
 		return "", err
 	}
-	got := map[string]int{} // 產物名稱 → 數量
+	types = academyAnimals(farm, types) // 學院：省飼料、健康牧群（2026-12-11）
+	got := map[string]int{}             // 產物名稱 → 數量
 	var order []string
 	full := false
 	for i := range list {
@@ -41,7 +42,7 @@ func (x *ExplorationService) autoRanch(ctx context.Context, t *db.Tx, farm *mode
 			continue
 		}
 		at := types[a.AnimalCode]
-		qty, err := x.collect(ctx, t, farm, a, at)
+		qty, _, err := x.collect(ctx, t, farm, a, at, true)
 		if gameerr.Is(err, gameerr.WarehouseFull) {
 			full = true
 			break

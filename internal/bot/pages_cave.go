@@ -148,6 +148,7 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 	p.nav(p.s("機器"), "machines", btn{emoji: "🔧", row: 1})
 	p.nav(p.s("修復遺跡"), "ruins", btn{emoji: "🏛️", row: 1})
 	p.navBack(1)
+	p.nav(p.s("商隊貿易"), "caravan", btn{emoji: "🐫", row: 3}) // 2026-12-11
 	p.attachImage(e, d.image)
 	return e, nil
 }

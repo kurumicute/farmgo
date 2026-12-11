@@ -131,7 +131,7 @@ func HarvestSummary(details []HarvestDetail) string {
 		shown += fmt.Sprintf(" 等 %d 種", len(groups))
 	}
 	text := HarvestHighlight(details) + fmt.Sprintf("🧺 收成 %d 格，共 %d 個作物。", len(details), total) + "\n" + shown +
-		HarvestValueNote(details) + FreshNote(i18n.Default, details) + HedgehogNote(details)
+		HarvestValueNote(details) + FreshNote(i18n.Default, details) + AcademyNote(i18n.Default, details) + HedgehogNote(details)
 	var losses []string
 	if stolen != 0 {
 		losses = append(losses, fmt.Sprintf("被偷走 %d 個", stolen))
@@ -315,7 +315,7 @@ func HarvestSummaryLang(lang string, details []HarvestDetail) string {
 	if cat != 0 {
 		text += i18n.T(lang, "svc.harvest.cat_bonus", "n", cat)
 	}
-	text += FreshNote(lang, details)
+	text += FreshNote(lang, details) + AcademyNote(lang, details)
 	if n := hedgehogCount(details); n != 0 {
 		text += i18n.T(lang, "svc.harvest.hedgehog", "n", n)
 	}
@@ -349,6 +349,27 @@ func HedgehogNote(details []HarvestDetail) string {
 		return fmt.Sprintf("\n🦔 刺蝟吃掉害蟲，%d 格品質提升一級", n)
 	}
 	return ""
+}
+
+// AcademyNote 一鍵收成摘要裡學院特效的格數（大豐收、留種；2026-12-11）。
+func AcademyNote(lang string, details []HarvestDetail) string {
+	doubled, seeds := 0, 0
+	for _, d := range details {
+		if d.Doubled {
+			doubled++
+		}
+		if d.SeedBack {
+			seeds++
+		}
+	}
+	text := ""
+	if doubled > 0 {
+		text += i18n.Sprintf(lang, "\n🌟 大豐收！%d 格數量加倍", doubled)
+	}
+	if seeds > 0 {
+		text += i18n.Sprintf(lang, "\n🌰 留種拿回 %d 顆種子", seeds)
+	}
+	return text
 }
 
 // FreshNote 一鍵收成（含收成並重種）摘要裡新鮮收成的格數與品質提升的格數（2026-12-04；單格收成的訊息已逐格寫出）。

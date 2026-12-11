@@ -70,7 +70,7 @@ func (m *MonitorService) Ranch(ctx context.Context) ([]RanchRow, error) {
 				counts[b.BuildingCode]++
 			}
 			row := RanchRow{FarmID: f.ID, FarmName: f.Name, PlayerID: f.PlayerID, PlayerName: f.PlayerName, Gold: f.Gold,
-				Buildings: NewOrderedMap(), Capacity: counts["barn"] * balance.BarnSlots, Animals: []AnimalView{}}
+				Buildings: NewOrderedMap(), Capacity: counts["barn"] * perksOf(&f.Farm).BarnSlots, Animals: []AnimalView{}}
 			for _, code := range balance.BuildingOrder {
 				if n := counts[code]; n != 0 {
 					row.Buildings.Set(balance.BuildingOf(code).Name, n)
@@ -81,7 +81,7 @@ func (m *MonitorService) Ranch(ctx context.Context) ([]RanchRow, error) {
 				return nil, err
 			}
 			for _, a := range list {
-				v := NewAnimalView(a, now, types[a.AnimalCode])
+				v := NewAnimalView(a, now, academyAnimal(&f.Farm, types[a.AnimalCode]))
 				row.Animals = append(row.Animals, v)
 				switch v.State {
 				case "hungry":
@@ -588,7 +588,7 @@ func (m *MonitorService) AdminFarm(ctx context.Context, playerID int64) (*AdminF
 		if err != nil {
 			return nil, err
 		}
-		v.AnimalCapacity = barns * balance.BarnSlots
+		v.AnimalCapacity = barns * perksOf(farm).BarnSlots
 		animalList, err := ranch.ListAnimals(ctx, t, farm.ID, false)
 		if err != nil {
 			return nil, err

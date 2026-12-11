@@ -84,6 +84,11 @@ var EventTypes = []string{
 	"race_entry_refund",
 	"race_bet",
 	"race_payout",
+	// 0056 農業學院與商隊貿易（Go 版新增）
+	"academy_research",
+	"caravan_depart",
+	"caravan_upgrade",
+	"caravan_reward",
 }
 
 // QualityCodes 作物品質代碼（inventory_items／farm_plots 等的 quality CHECK）。

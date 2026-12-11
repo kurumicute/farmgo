@@ -81,6 +81,9 @@ type GameService struct {
 	PondRng func() float64
 	// 新鮮收成的品質提升擲骰（Go 版新增，2026-12-04）；測試可直接指定
 	FreshRng func() float64
+	// 農業學院的特效、商隊的盜賊與獎勵（Go 版新增，2026-12-11）；測試可直接指定
+	AcademyRng func() float64
+	CaravanRng func() float64
 
 	contextGroupID *int64
 }
@@ -103,6 +106,8 @@ func NewGameService(d *db.DB, opt Options) *GameService {
 		TreasureRng: rand.Float64,
 		PondRng:     rand.Float64,
 		FreshRng:    rand.Float64,
+		AcademyRng:  rand.Float64,
+		CaravanRng:  rand.Float64,
 	}
 	if s.clock == nil {
 		s.clock = clock.System{}
@@ -332,8 +337,14 @@ type (
 // activeEvents 生效中的活動（含每日天氣）；farm 不是 nil 且有所屬群組時，再加上群組的委託增益（2026-11-20）。
 func (s *GameService) activeEvents(ctx context.Context, t *db.Tx, farm *models.Farm) ([]*eventrules.Event, error) {
 	base, err := s.globalEvents(ctx, t)
-	if err != nil || farm == nil || farm.HomeGroupID == nil {
+	if err != nil || farm == nil {
 		return base, err
+	}
+	if ev := academyEvent(farm); ev != nil { // 農業學院・種植的品質與突變提升（2026-12-11）；base 是共用的，複製後再加
+		base = append(slices.Clone(base), ev)
+	}
+	if farm.HomeGroupID == nil {
+		return base, nil
 	}
 	buffs, err := s.boardBuffs(ctx, t, *farm.HomeGroupID)
 	if err != nil || len(buffs) == 0 {

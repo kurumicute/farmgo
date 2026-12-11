@@ -49,6 +49,8 @@ var (
 		"visit_like",  // 參觀按讚的小額金幣（2026-12-04）：互動獎勵，不算經營所得
 		// 動物競賽（2026-12-10）：養選手、報名、下注是消費，派彩是下注的結果，都不算經營所得
 		"race_buy", "race_train", "race_gear", "race_feed", "race_entry", "race_entry_refund", "race_bet", "race_payout",
+		// 農業學院、商隊貿易（2026-12-11）：研究費、路費、馬車升級都是純消費
+		"academy_research", "caravan_depart", "caravan_upgrade", "caravan_reward",
 	}
 )
 

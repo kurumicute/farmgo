@@ -83,8 +83,11 @@ func (p *Panel) registerPages() {
 		"titles":          {p.loadTitles, p.buildTitles},
 		"badges":          {p.loadBadges, p.buildBadges},
 		"reputation":      {p.loadReputation, p.buildReputation},
-		"town":            {p.loadTown, p.buildTown}, // 群組小鎮（2026-11-29）
-		"race":            {p.loadRace, p.buildRace}, // 動物競賽（2026-12-10）
+		"town":            {p.loadTown, p.buildTown},       // 群組小鎮（2026-11-29）
+		"race":            {p.loadRace, p.buildRace},       // 動物競賽（2026-12-10）
+		"academy":         {p.loadAcademy, p.buildAcademy}, // 農業學院（2026-12-11）
+		"caravan":         {p.loadCaravan, p.buildCaravan}, // 商隊貿易（2026-12-11）
+		"caravan_load":    {p.loadCaravanLoad, p.buildCaravanLoad},
 		"town_board":      {p.loadTownBoard, p.buildTownBoard},
 		"town_shop":       {p.loadTownShop, p.buildTownShop},
 		"town_records":    {p.loadTownRecords, p.buildTownRecords},
@@ -634,6 +637,18 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 	} else if td.TripReturnAt != nil {
 		hints = append(hints, t("trip_out", "area", td.TripArea, "time", ts(td.TripReturnAt)))
 	}
+	if h, ok := academyHint(t, td); h != "" { // 農業學院、商隊（2026-12-11）
+		hints = append(hints, h)
+		if ok {
+			add(todoGo{label: t("go_academy"), page: "academy", emoji: "🎓"})
+		}
+	}
+	if h, ok := caravanHint(t, td); h != "" {
+		hints = append(hints, h)
+		if ok {
+			add(todoGo{label: t("go_caravan"), page: "caravan", emoji: "🐫"})
+		}
+	}
 	// 蜂箱、NPC 訂單與藏寶圖（2026-11-20）
 	// 2026-11-22 使用者要求：「收蜂蜜」按鈕移到農田頁，總覽只留提示
 	if h := d.status.Beehive; h != nil && h.Honey > 0 {
@@ -694,7 +709,8 @@ func (p *Panel) openMore(ctx context.Context, it ui.Interaction, page string) {
 // Discord 下拉選單沒有分隔線，分組標在說明的開頭（【生產】等；2026-11-18）；最近用過的入口另外放在最下面一列。
 var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"craft", "加工", "【生產】磨坊、烘焙坊、果醬工坊、乳品工坊", "🏭"},
-	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"}, // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
+	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"},      // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
+	{"academy", "農業學院", "【生產】花金幣研究，四條路線永久加成", "🎓"}, // 2026-12-11
 	{"defense", "防守", "【生產】稻草人、警戒犬、巡查券", "🛡️"},
 	{"prices", "作物價格", "【生產】今天的市場價格", "📈"},
 	{"orders", "NPC 訂單", "【生產】客人的限時訂單，報酬比市價高", "🧑‍🌾"}, // 2026-11-20

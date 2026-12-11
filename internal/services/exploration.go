@@ -1479,7 +1479,7 @@ func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *mo
 	done, total, stopped := 0, 0, ""
 	var details []HarvestDetail
 	for _, p := range targets {
-		_, qty, _, err := x.harvestLocked(ctx, t, farm, &p.FarmPlot, p.Crop, &details, false)
+		_, qty, _, err := x.harvestLocked(ctx, t, farm, &p.FarmPlot, p.Crop, &details, harvestMachine)
 		if gameerr.Is(err, gameerr.WarehouseFull) {
 			stopped = txf(ctx, "倉庫已滿，還有 %d 格沒收。", len(targets)-done)
 			break
@@ -1547,14 +1547,21 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 		if err != nil {
 			return "", err
 		}
-		busy, err := ranch.BusyOrder(ctx, t, farm.ID, rc.Building, now)
+		active, err := ranch.ActiveOrders(ctx, t, farm.ID, rc.Building, now)
 		if err != nil {
 			return "", err
 		}
-		switch {
-		case n == 0:
+		free := 0 // 空著的生產線（加工學院 Lv.30 有兩條）
+		for line := 1; line <= perksOf(farm).Lines; line++ {
+			if !slices.ContainsFunc(active, func(o models.CraftOrder) bool { return o.Line == line }) {
+				free++
+			}
+		}
+		if n == 0 {
 			notes = append(notes, txf(ctx, "自動加工機：需要先建造%s。", balance.BuildingOf(rc.Building).Name))
-		case busy == nil:
+			free = 0
+		}
+		for ; free > 0; free-- {
 			quantity := balance.CraftMaxQuantity
 			for _, item := range rc.InputOrder {
 				have, err := craftStock(ctx, t, farm.ID, item) // 巨型、快速生長、水晶作物也能加工
@@ -1563,13 +1570,14 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 				}
 				quantity = min(quantity, have/rc.Inputs[item])
 			}
-			if quantity >= 1 {
-				if _, err := x.startOrder(ctx, t, farm, craftSpec{code, rc.Name, rc.Building, rc.Inputs, rc.InputOrder,
-					rc.Output, rc.OutputQty, rc.Seconds}, quantity, "自動加工機："); err != nil {
-					return "", err
-				}
-				notes = append(notes, txf(ctx, "🏭 自動加工機開始加工 %d 份%s。", rc.OutputQty*quantity, rc.Name))
+			if quantity < 1 {
+				break
 			}
+			if _, err := x.startOrder(ctx, t, farm, craftSpec{code, rc.Name, rc.Building, rc.Inputs, rc.InputOrder,
+				rc.Output, rc.OutputQty, rc.Seconds}, quantity, "自動加工機："); err != nil {
+				return "", err
+			}
+			notes = append(notes, txf(ctx, "🏭 自動加工機開始加工 %d 份%s。", rc.OutputQty*quantity, rc.Name))
 		}
 	}
 	return strings.Join(notes, " "), nil

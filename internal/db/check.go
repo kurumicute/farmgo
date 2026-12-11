@@ -11,7 +11,7 @@ import (
 )
 
 // AlembicHead Go 版程式對應的 Alembic 版本。
-const AlembicHead = "0055" // 0055：動物競賽（2026-12-10）
+const AlembicHead = "0056" // 0056：農業學院與商隊貿易（2026-12-11）
 
 // StartupCheckError 啟動檢查失敗。
 type StartupCheckError struct{ Msg string }

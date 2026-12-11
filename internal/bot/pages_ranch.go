@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
@@ -92,9 +93,10 @@ func (p *Panel) collectAll(ctx context.Context) (string, error) {
 		return "", gameerr.Validationf("目前沒有可以收集的動物產品。")
 	}
 	ok := 0
-	var failed []string
+	var failed, extra []string
+	count := map[string]int{} // 學院特效 → 觸發幾次（2026-12-11）
 	for _, n := range ready {
-		_, err := Call(ctx, p.cmds.Runner, "collect_animal", func(ctx context.Context) (services.ActionResult, error) {
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "collect_animal", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().CollectAnimal(ctx, p.playerID, n)
 		})
 		if err != nil {
@@ -105,8 +107,19 @@ func (p *Panel) collectAll(ctx context.Context) (string, error) {
 			return "", err
 		}
 		ok++
+		for _, x := range r.Extra {
+			if count[x]++; count[x] == 1 {
+				extra = append(extra, x)
+			}
+		}
 	}
 	text := p.f("收集 %d 隻動物的產品。", ok)
+	if len(extra) > 0 {
+		for i, x := range extra {
+			extra[i] = fmt.Sprintf("%s ×%d", x, count[x])
+		}
+		text += p.f("🎓 學院：%s。", strings.Join(extra, p.s("、")))
+	}
 	if len(failed) > 0 {
 		text += p.s(" 未完成：") + strings.Join(failed[:min(3, len(failed))], p.s("；"))
 	}
@@ -149,7 +162,7 @@ func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 		petLines[i] = petLine(x)
 	}
 	e := &ui.Embed{Title: p.f("🐔 ✦ 動物（%d/%d）✦", st.Used, st.Capacity), Color: Green, Description: sections(
-		p.f("🏚️ %s **%d/%d** 座（每座 %d 個欄位，%s 金）", p.s(barn.Name), barns, barn.MaxPerFarm, balance.BarnSlots, money(barn.Price)),
+		p.f("🏚️ %s **%d/%d** 座（每座 %d 個欄位，%s 金）", p.s(barn.Name), barns, barn.MaxPerFarm, d.workshop.BarnSlots, money(barn.Price)),
 		mine,
 		Section{Title: p.s("🐾 寵物（顯示在農場上，不佔畜舍）"), Lines: petLines},
 		Section{Title: p.s("🛒 動物商店"), Lines: shop, Sep: "\n\n"},
@@ -493,7 +506,11 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 			ready := busy.ReadyAt
 			state = p.f("⚙️ 加工中：%s ×%d，%s完成", p.s(busy.RecipeName), busy.OutputQuantity, ts(&ready))
 			if q := ws.Queued[code]; q != 0 {
-				state += p.f("\n　⏳ 排隊 %d 張（最多 %d 張）", q, balance.CraftQueueMax)
+				state += p.f("\n　⏳ 排隊 %d 張（最多 %d 張）", q, ws.QueueMax)
+			}
+			if x := ws.Second[code]; x != nil && x.State == "in_progress" { // 學院「雙生產線」（2026-12-11）
+				ready := x.ReadyAt
+				state += p.f("\n　⚙️ 第二條線：%s ×%d，%s完成", p.s(x.RecipeName), x.OutputQuantity, ts(&ready))
 			}
 		case busy != nil:
 			state = p.f("✅ %s 完成，可以領取", p.s(busy.RecipeName))
@@ -580,7 +597,7 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 			h = p.picker.PriceText + "\n" + h
 		}
 		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n%s\n設施忙碌時新訂單會排隊，完成後自動接著加工（每種設施最多 %d 張）",
-			p.picker.Label, h, balance.CraftQueueMax), false)
+			p.picker.Label, h, ws.QueueMax), false)
 	}
 	ready := 0
 	for _, o := range d.orders {
@@ -644,7 +661,7 @@ func (p *Panel) buildBuild(_ context.Context, data any) (*ui.Embed, error) {
 		b := balance.BuildingOf(code)
 		var use string
 		if code == "barn" {
-			use = p.f("安置動物（每座 %d 隻）", balance.BarnSlots)
+			use = p.f("安置動物（每座 %d 隻）", ws.BarnSlots)
 		} else {
 			var names []string
 			for _, r := range d.recipes {

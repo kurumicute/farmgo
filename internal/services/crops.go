@@ -13,6 +13,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
@@ -248,6 +249,10 @@ func (s *GameService) plantWith(ctx context.Context, t *db.Tx, farm *models.Farm
 	quantity := genetics.HarvestQuantity(crop.HarvestQuantity, mutation, settings, h.Value)
 	if labSeed != nil {
 		quantity += seedlab.YieldBonus(labSeed.GeneYield, crop.HarvestQuantity)
+	}
+	// 農業學院・種植（2026-12-11）：和活動的收成加成合計不超過上限；小數部分換成多 1 個的機率（作物一次只收幾個，直接捨去會沒有效果）
+	if pct := min(perksOf(farm).HarvestPct, balance.EventMaxHarvestBonusPct-h.Value); pct > 0 {
+		quantity += petrules.BonusQuantity(genetics.HarvestQuantity(crop.HarvestQuantity, mutation, settings, 0), pct, s.AcademyRng())
 	}
 	if err := farms.Plant(ctx, t, plot, crop.ID, quantity, now, quality, mutation); err != nil {
 		return "", nil, err
@@ -573,7 +578,7 @@ func (s *GameService) HarvestCrop(ctx context.Context, playerID int64, plotNumbe
 			return ActionResult{}, gameerr.New(gameerr.PlotWithered, "第 %d 格的%s已經乾枯，請用 clear %d 清除。", plotNumber, crop.Name, plotNumber)
 		}
 		var details []HarvestDetail
-		message, quantity, item, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, true)
+		message, quantity, item, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, harvestManual)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -590,11 +595,32 @@ func (s *GameService) HarvestCrop(ctx context.Context, playerID int64, plotNumbe
 	})
 }
 
+// harvestMode 誰在收成。
+type harvestMode int
+
+const (
+	harvestMachine harvestMode = iota // 自動收割機
+	harvestManual                     // 玩家手動
+	harvestFeast                      // 豐收祭（學院種植 Lv.30，2026-12-11）：視同手動，數量加倍
+)
+
+// freshnessOf 新鮮收成的設定，加上學院「保鮮手藝」延長的時間。
+func freshnessOf(p academy.Perks) *freshness.Config {
+	c := freshness.Current()
+	if p.FreshMinutes == 0 {
+		return c
+	}
+	out := *c
+	out.WindowMinutes += p.FreshMinutes
+	return &out
+}
+
 // harvestLocked 收成一格已成熟、已鎖定的土地；倉庫不足時在修改任何資料前回傳 WarehouseFull 錯誤。
 // details：要產生結果摘要時傳入，收成成功後加入這格的明細。
-// manual：玩家手動收成（單格、一鍵收成、收成並重種）；自動收割機傳 false，沒有新鮮收成加成（2026-12-04）。
+// mode：玩家手動收成（單格、一鍵收成、收成並重種、豐收祭）才有新鮮收成加成（2026-12-04）與學院的手動特效（2026-12-11）。
 func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.Farm, plot *models.FarmPlot,
-	crop *models.CropType, details *[]HarvestDetail, manual bool) (string, int, string, error) {
+	crop *models.CropType, details *[]HarvestDetail, mode harvestMode) (string, int, string, error) {
+	manual, perks := mode != harvestMachine, perksOf(farm)
 	active, err := s.activeEvents(ctx, t, farm)
 	if err != nil {
 		return "", 0, "", err
@@ -628,11 +654,18 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	}
 	catBonus := petrules.BonusQuantity(quantity, catPct, s.PetRng())
 	quantity += catBonus
+	// 農業學院（2026-12-11）：豐收祭全部加倍；平常手動收成有機率「大豐收」加倍（兩個不疊加）
+	doubled := false
+	if mode == harvestFeast {
+		quantity *= academy.Current().FeastMult
+	} else if manual && s.academyHit(perks.DoublePct) {
+		quantity, doubled = quantity*2, true
+	}
 	quality, mutation := deref(plot.Quality), deref(plot.Mutation)
 	// 新鮮收成（2026-12-04）：成熟後一段時間內手動收成，X% 機率品質提升一級；和刺蝟分開擲骰，兩個都中可以升兩級
 	fresh, freshUp := false, false
 	if manual && plot.ReadyAt != nil {
-		if fc := freshness.Current(); fc.Fresh(crop.GrowSeconds, *plot.ReadyAt, s.now()) {
+		if fc := freshnessOf(perks); fc.Fresh(crop.GrowSeconds, *plot.ReadyAt, s.now()) {
 			fresh = true
 			quality, freshUp = petrules.UpgradeQuality(quality, fc.UpgradePct, s.freshRng())
 		}
@@ -675,6 +708,13 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	if err != nil {
 		return "", 0, "", err
 	}
+	// 學院「留種」：商店買得到的一般種子才有（特殊種子有自己的取回機率）；素材背包放不下就不給
+	seedBack := false
+	if manual && plot.LabSeedID == nil && crop.ShopBuyable && s.academyHit(perks.SeedPct) {
+		if seedBack, err = s.giveExtra(ctx, t, farm, rules.SeedItemCode(crop.Code), 1); err != nil {
+			return "", 0, "", err
+		}
+	}
 	if err := farms.Clear(ctx, t, plot); err != nil { // 收成後土地清空，同一批作物不會再發放
 		return "", 0, "", err
 	}
@@ -701,6 +741,12 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	}
 	if upgraded {
 		note += fmt.Sprintf("（🦔 刺蝟吃掉害蟲，品質提升為%s）", balance.Qualities[quality])
+	}
+	if doubled {
+		note += "（🌟 大豐收，數量加倍）"
+	}
+	if seedBack {
+		note += "（🌰 留種，拿回 1 顆種子）"
 	}
 	note += labNote
 	var applied []eventrules.Applied
@@ -731,7 +777,8 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 			shown = ProduceNameLang(lang, crop.Code, crop.Name, crop.VariantCode, crop.VariantName, mutation) + GeneticsLabelLang(lang, quality, mutation)
 		}
 		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus,
-			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp})
+			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp,
+			Doubled: doubled, SeedBack: seedBack})
 	}
 	return message, quantity, item, nil
 }
@@ -1032,7 +1079,7 @@ func (s *GameService) harvestAll(ctx context.Context, playerID int64, replant bo
 					return err
 				}
 				fromLab := plot.LabSeedID != nil // 收成會清掉土地，先記下是不是特殊種子種的
-				_, quantity, _, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, true)
+				_, quantity, _, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, harvestManual)
 				if gameerr.Is(err, gameerr.WarehouseFull) {
 					stopped = tr(ctx, "svc.harvest.stopped", "n", len(plots)-done, "reason", err.Error())
 					break

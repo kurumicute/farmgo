@@ -86,6 +86,10 @@ func (f *FishingService) cupCatch(ctx context.Context, t *db.Tx, farm *models.Fa
 	if !cfg.Enabled || row.ContextGroupID == nil || !fishcup.Running(now) {
 		return "", nil
 	}
+	// 大漁汛（學院釣魚 Lv.30，2026-12-11）期間拋竿的魚不算成績：指定魚常是稀有魚，機率會變成兩倍多，對其他人不公平
+	if tide, err := f.tideCovers(ctx, t, farm, row.StartedAt); err != nil || tide {
+		return "", err
+	}
 	week := fishcup.WeekStart(now)
 	target, ok, err := cupFish(ctx, t, week)
 	if err != nil || !ok || target.Code != row.FishCode {

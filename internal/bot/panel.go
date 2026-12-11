@@ -167,6 +167,11 @@ type Panel struct {
 	townRecordPage int    // 小鎮捐獻紀錄的頁碼
 	townRecordMine bool   // 捐獻紀錄只看自己的
 	raceHeat       int    // 動物競賽頁選取的組別（2026-12-10）
+	academyBranch  string // 農業學院頁選取的路線（2026-12-11）
+	caravanRoute   string // 商隊裝貨頁：路線、貨物、護衛（2026-12-11）
+	caravanCargo   []services.CaravanCargo
+	caravanGuard   int
+	caravanShown   *caravanScene // 剛領取的商隊畫面
 	checkinNextAt  time.Time
 	lastShareAt    time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
 	welcomed       bool
@@ -557,6 +562,7 @@ func (p *Panel) goTo(ctx context.Context, it ui.Interaction, page, notice string
 // resetPageState 換頁時清除的其他頁面狀態（Python goto 中的 fish_sell_ids、sell_keys）。
 func (p *Panel) resetPageState() {
 	p.sellKeys, p.fishSellIDs, p.pondSellIDs, p.uprootSel = nil, nil, nil, nil
+	p.caravanShown = nil
 }
 
 // actOpts act 的選項。

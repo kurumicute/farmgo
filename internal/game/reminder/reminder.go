@@ -4,7 +4,7 @@
 // 只取 next_check_at 已到的農場，整批查狀態後呼叫 Decide，先把事件標記為已提醒再送私訊（寧可漏發也不重複發）。
 //
 // 提醒項目：作物成熟、快乾枯、探險隊回來、研究完成、菇床長好、蜂蜜滿了、NPC 新訂單（2026-12-05）、世界 Boss 開始（2026-12-06）、
-// 動物競賽開跑前 5 分鐘（有報名或下注的組別，2026-12-10）、釣魚大賽開始。
+// 動物競賽開跑前 5 分鐘（有報名或下注的組別，2026-12-10）、學院研究完成與商隊回來（2026-12-11）、釣魚大賽開始。
 // 菇床與蜂箱的狀態存在 farm_tools 的 JSON，由服務層算出成熟／存滿的時間後放進 Snapshot（這裡不碰設定）。
 package reminder
 
@@ -37,23 +37,25 @@ const (
 	KindOrders  = "orders"   // NPC 新訂單（2026-12-05 使用者要求）
 	KindBoss    = "boss"     // 世界 Boss 開始（2026-12-06 使用者要求）
 	KindRace    = "race"     // 動物競賽開跑前 5 分鐘（2026-12-10 使用者要求；只提醒有報名或下注的組別）
+	KindAcademy = "academy"  // 學院研究完成（2026-12-11）
+	KindCaravan = "caravan"  // 商隊回來（2026-12-11）
 )
 
 // RaceNotice 動物競賽在開跑前多久提醒。
 const RaceNotice = 5 * time.Minute
 
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -184,6 +186,8 @@ type Snapshot struct {
 	OrdersAt  *time.Time  // 打開 NPC 訂單頁會有新訂單的時間（npcorder.State.NewOrdersAt；沒開過訂單頁時 nil）
 	BossAt    []time.Time // 看得到的世界 Boss（全服與所在群組、還沒結束也沒暫停）的開始時間
 	RaceAt    []time.Time // 有報名或下注、還沒公布的賽跑組別的提醒時間（開跑前 RaceNotice）
+	AcademyAt []time.Time // 還沒領取的學院研究完成時間
+	CaravanAt []time.Time // 還沒領取的商隊回來時間
 	LastSeen  *time.Time  // 上次打開面板的時間
 }
 
@@ -303,7 +307,8 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 	for _, x := range []struct {
 		kind  string
 		times []time.Time
-	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}, {KindRace, s.RaceAt}} {
+	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}, {KindRace, s.RaceAt},
+		{KindAcademy, s.AcademyAt}, {KindCaravan, s.CaravanAt}} {
 		if !slices.Contains(kinds, x.kind) {
 			continue
 		}
@@ -437,6 +442,10 @@ func Text(lang string, e Event) string {
 			return i18n.Sprintf(lang, "🏇 你報名或下注的 %d 組動物競賽快開跑了！", e.N)
 		}
 		return i18n.Text(lang, "🏇 你報名或下注的動物競賽再 5 分鐘就要開跑了！")
+	case KindAcademy:
+		return i18n.Text(lang, "🎓 農業學院的研究完成了，領取後才會生效，也才能開始下一項研究")
+	case KindCaravan:
+		return i18n.Sprintf(lang, "🐫 有 %d 支商隊回來了，可以領取獎勵", e.N)
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

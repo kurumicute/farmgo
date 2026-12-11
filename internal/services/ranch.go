@@ -210,6 +210,10 @@ type WorkshopStatus struct {
 	Capacity int
 	Animals  int
 	Gold     int
+	// 農業學院（2026-12-11）：第二條生產線加工中的訂單、每座畜舍幾隻、排隊上限
+	Second    map[string]*OrderView
+	BarnSlots int
+	QueueMax  int
 }
 
 type AnimalStatus struct {
@@ -369,7 +373,7 @@ func (r *RanchService) Build(ctx context.Context, playerID int64, key string) (A
 		}
 		extra := ""
 		if code == "barn" {
-			extra = txf(ctx, "，養殖容量 +%d", balance.BarnSlots)
+			extra = txf(ctx, "，養殖容量 +%d", perksOf(farm).BarnSlots)
 		}
 		return result(txf(ctx, "已建造%s（第 %d 座），花費 %d 金幣%s。", b.Name, slot, b.Price, extra), farm.Gold, -b.Price, code, 1), nil
 	})
@@ -419,9 +423,10 @@ func (r *RanchService) UpgradeBuilding(ctx context.Context, playerID int64, code
 	})
 }
 
-func (r *RanchService) capacity(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
-	n, err := ranch.CountBuildings(ctx, t, farmID, "barn")
-	return n * balance.BarnSlots, err
+// capacity 養殖容量：畜舍座數 × 每座隻數（學院「黃金畜舍」會增加）。
+func (s *GameService) capacity(ctx context.Context, t *db.Tx, farm *models.Farm) (int, error) {
+	n, err := ranch.CountBuildings(ctx, t, farm.ID, "barn")
+	return n * perksOf(farm).BarnSlots, err
 }
 
 func (r *RanchService) WorkshopStatus(ctx context.Context, playerID int64) (WorkshopStatus, error) {
@@ -435,7 +440,8 @@ func (r *RanchService) WorkshopStatus(ctx context.Context, playerID int64) (Work
 		if err != nil {
 			return WorkshopStatus{}, err
 		}
-		st := WorkshopStatus{Counts: map[string]int{}, Levels: map[string]int{}, Busy: map[string]*OrderView{}, Queued: map[string]int{}, Gold: farm.Gold}
+		st := WorkshopStatus{Counts: map[string]int{}, Levels: map[string]int{}, Busy: map[string]*OrderView{}, Queued: map[string]int{}, Gold: farm.Gold,
+			BarnSlots: perksOf(farm).BarnSlots, QueueMax: perksOf(farm).QueueMax, Second: map[string]*OrderView{}}
 		for _, code := range balance.BuildingOrder {
 			st.Counts[code] = 0
 		}
@@ -459,9 +465,17 @@ func (r *RanchService) WorkshopStatus(ctx context.Context, playerID int64) (Work
 				v := NewOrderView(orders[0], now, names)
 				st.Busy[code] = &v
 			}
-			st.Queued[code] = max(0, len(orders)-1)
+			running := min(1, len(orders))
+			for i := 1; i < len(orders); i++ {
+				if !orders[i].StartedAt.After(now) && st.Second[code] == nil { // 雙生產線：第二條線正在加工的訂單
+					v := NewOrderView(orders[i], now, names)
+					st.Second[code] = &v
+					running++
+				}
+			}
+			st.Queued[code] = len(orders) - running
 		}
-		if st.Capacity, err = r.capacity(ctx, t, farm.ID); err != nil {
+		if st.Capacity, err = r.capacity(ctx, t, farm); err != nil {
 			return WorkshopStatus{}, err
 		}
 		st.Animals, err = ranch.CountAnimals(ctx, t, farm.ID)
@@ -507,7 +521,7 @@ func (r *RanchService) BuyAnimals(ctx context.Context, playerID int64, key strin
 		if err != nil {
 			return ActionResult{}, err
 		}
-		capacity, err := r.capacity(ctx, t, farm.ID)
+		capacity, err := r.capacity(ctx, t, farm)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -556,6 +570,7 @@ func (r *RanchService) ListAnimals(ctx context.Context, playerID int64) ([]Anima
 		if err != nil {
 			return nil, err
 		}
+		types = academyAnimals(farm, types)
 		list, err := ranch.ListAnimals(ctx, t, farm.ID, false)
 		if err != nil {
 			return nil, err
@@ -580,7 +595,7 @@ func (r *RanchService) AnimalStatus(ctx context.Context, playerID int64) (Animal
 			return err
 		}
 		gold = farm.Gold
-		capacity, err = r.capacity(ctx, t, farm.ID)
+		capacity, err = r.capacity(ctx, t, farm)
 		return err
 	}); err != nil {
 		return AnimalStatus{}, err
@@ -629,7 +644,11 @@ func (r *RanchService) lockedAnimal(ctx context.Context, t *db.Tx, farm *models.
 		return nil, nil, gameerr.NotFoundf("沒有編號 %d 的動物。", animalNo)
 	}
 	at, err := animals.Get(ctx, t, a.AnimalCode, false)
-	return a, at, err
+	if err != nil || at == nil {
+		return a, at, err
+	}
+	v := academyAnimal(farm, *at) // 學院：省飼料、健康牧群（2026-12-11）
+	return a, &v, nil
 }
 
 func (r *RanchService) FeedAnimal(ctx context.Context, playerID int64, animalNo int) (ActionResult, error) {
@@ -686,6 +705,7 @@ func (r *RanchService) FeedAll(ctx context.Context, playerID int64) (ActionResul
 		if err != nil {
 			return ActionResult{}, err
 		}
+		types = academyAnimals(farm, types)
 		var fed, skipped []*models.FarmAnimal
 		spent := 0
 		for _, a := range hungry {
@@ -738,43 +758,74 @@ func (r *RanchService) CollectAnimal(ctx context.Context, playerID int64, animal
 			left := rules.FormatDuration(rules.RemainingSeconds(a.ReadyAt, now))
 			return ActionResult{}, gameerr.Validationf("%s#%d 還在生產中，還需要 %s。", at.Name, animalNo, left)
 		}
-		qty, err := r.collect(ctx, t, farm, a, *at)
+		qty, extra, err := r.collect(ctx, t, farm, a, *at, false)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "從%s#%d 收集了 %d 個%s。記得再次餵食以開始下一個週期。", at.Name, animalNo, qty, at.ProductName),
-			farm.Gold, 0, at.ProductCode, qty), nil
+		res := result(txf(ctx, "從%s#%d 收集了 %d 個%s。記得再次餵食以開始下一個週期。", at.Name, animalNo, qty, at.ProductName)+extraNote(ctx, extra),
+			farm.Gold, 0, at.ProductCode, qty)
+		res.Extra = extra
+		return res, nil
 	})
 }
 
 // collect 收集一隻已鎖定、產物已經好了的動物（呼叫端已確認狀態）；背包放不下時回傳 WarehouseFull，產品留在動物身上。
-func (r *RanchService) collect(ctx context.Context, t *db.Tx, farm *models.Farm, a *models.FarmAnimal, at models.AnimalType) (int, error) {
+// auto：自動牧場機收集（學院 Lv.10「機器適用」才有學院加成）；回傳收到的數量與觸發的學院特效（2026-12-11）。
+func (r *RanchService) collect(ctx context.Context, t *db.Tx, farm *models.Farm, a *models.FarmAnimal, at models.AnimalType, auto bool) (int, []string, error) {
 	qty := at.ProductQuantity
 	used, err := inventory.TotalQuantity(ctx, t, farm.ID)
 	if err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if used+qty > farm.WarehouseCapacity {
 		// 產品保留在動物身上，不會遺失
-		return 0, gameerr.New(gameerr.WarehouseFull,
+		return 0, nil, gameerr.New(gameerr.WarehouseFull,
 			"背包空間不足：目前 %d/%d，需要 %d 格才能收集%s。請先販售或使用物品清出空間，產品會保留到你領取為止。",
 			used, farm.WarehouseCapacity, qty, at.ProductName)
 	}
 	if err := inventory.Add(ctx, t, farm.ID, at.ProductCode, qty, "normal", "none"); err != nil {
-		return 0, err
+		return 0, nil, err
+	}
+	var extra []string
+	if p := perksOf(farm); !auto || p.RanchMachine {
+		if r.academyHit(p.RanchPct) {
+			ok, err := r.giveExtra(ctx, t, farm, at.ProductCode, at.ProductQuantity)
+			if err != nil {
+				return 0, nil, err
+			}
+			if ok {
+				qty += at.ProductQuantity
+				extra = append(extra, txt(ctx, "多得 1 份"))
+			}
+		}
+		for _, x := range []struct {
+			pct  int
+			code string
+		}{{p.ManurePct, balance.ItemFertilizer}, {p.TreatPct, balance.ItemPetTreat}} {
+			if !r.academyHit(x.pct) {
+				continue
+			}
+			ok, err := r.giveExtra(ctx, t, farm, x.code, 1)
+			if err != nil {
+				return 0, nil, err
+			}
+			if ok {
+				extra = append(extra, txf(ctx, "%s +1", txt(ctx, ItemName(x.code, nil))))
+			}
+		}
 	}
 	a.FedAt, a.ReadyAt = nil, nil
 	a.CyclesCompleted++
 	if _, err := db.UpdateByID(ctx, t, models.TableFarmAnimal, a.ID, db.C("fed_at", nil), db.C("ready_at", nil),
 		db.C("cycles_completed", a.CyclesCompleted)); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
 	if err := r.record(ctx, t, farm, rules.EvCollectAnimal,
-		fmt.Sprintf("從%s#%d 收集 %d 個%s", at.Name, a.AnimalNo, qty, at.ProductName),
+		truncRunes(fmt.Sprintf("從%s#%d 收集 %d 個%s", at.Name, a.AnimalNo, qty, at.ProductName)+extraNote(ctx, extra), 200),
 		rec{ItemCode: at.ProductCode, Quantity: qty}); err != nil {
-		return 0, err
+		return 0, nil, err
 	}
-	return qty, nil
+	return qty, extra, nil
 }
 
 // ReleaseAnimal 放生自己的一隻動物，空出畜舍欄位；不退款。產品還沒收集時不能放生（避免產品遺失）。
@@ -804,7 +855,7 @@ func (r *RanchService) ReleaseAnimal(ctx context.Context, playerID int64, animal
 		if state == rules.AnimalProducing {
 			note = txt(ctx, "（正在生產中，這次的餵食不會退還）")
 		}
-		capacity, err := r.capacity(ctx, t, farm.ID)
+		capacity, err := r.capacity(ctx, t, farm)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -969,21 +1020,24 @@ type craftSpec struct {
 func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Farm, sp craftSpec, quantity int, source string) (ActionResult, error) {
 	buildingName := FacilityName(sp.Building)
 	now := r.now()
-	// 設施忙碌時新訂單排在最後一張之後（開始時間 = 前一張的完成時間），最多 CraftQueueMax 張未完成的訂單
+	// 設施忙碌時新訂單排在最後一張之後（開始時間 = 前一張的完成時間），最多 CraftQueueMax 張未完成的訂單。
+	// 農業學院・加工（2026-12-11）：排隊上限增加、雙生產線（培育器不算加工設施，維持原樣）
+	queueMax, lines := balance.CraftQueueMax, 1
+	if _, ok := balance.Recipes[sp.Code]; ok {
+		p := perksOf(farm)
+		queueMax, lines = p.QueueMax, p.Lines
+	}
 	active, err := ranch.ActiveOrders(ctx, t, farm.ID, sp.Building, now)
 	if err != nil {
 		return ActionResult{}, err
 	}
-	if len(active) >= balance.CraftQueueMax {
+	if len(active) >= queueMax {
 		ready := active[0].ReadyAt
 		left := rules.FormatDuration(rules.RemainingSeconds(&ready, now))
 		return ActionResult{}, gameerr.Validationf("%s的排隊訂單已滿（%d 張），訂單 #%d 還需要 %s完成，之後才能再開單。",
-			buildingName, balance.CraftQueueMax, active[0].ID, left)
+			buildingName, queueMax, active[0].ID, left)
 	}
-	start := now
-	if len(active) > 0 {
-		start = active[len(active)-1].ReadyAt
-	}
+	line, start, after := pickLine(active, lines, now)
 	levels, err := ranch.BuildingLevels(ctx, t, farm.ID) // 加工設施升級縮短加工時間（2026-11-17）；機器不在建築表，等級 0
 	if err != nil {
 		return ActionResult{}, err
@@ -1020,7 +1074,7 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	}
 	out := sp.OutputQty * quantity
 	order, err := addOrder(ctx, t, ranch.NewOrder{FarmID: farm.ID, RecipeCode: sp.Code, BuildingCode: sp.Building,
-		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress",
+		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress", Line: line,
 		StartedAt: start, ReadyAt: start.Add(time.Duration(upgrades.CraftSeconds(sp.Seconds*quantity, levels[sp.Building])) * time.Second)})
 	if err != nil {
 		return ActionResult{}, err
@@ -1036,8 +1090,8 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 		return ActionResult{}, err
 	}
 	wait := ""
-	if len(active) > 0 {
-		wait = txf(ctx, "排在訂單 #%d 之後，", active[len(active)-1].ID)
+	if after != nil {
+		wait = txf(ctx, "排在訂單 #%d 之後，", after.ID)
 	}
 	return result(txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name,
 		used, wait, rules.FormatDuration(rules.RemainingSeconds(&order.ReadyAt, now))), farm.Gold, 0, sp.Output, out), nil
@@ -1085,7 +1139,7 @@ func (r *RanchService) CollectCraft(ctx context.Context, playerID, orderID int64
 }
 
 // CancelCraft 取消一張還沒完成的加工訂單（加工中或排隊中；Go 版新增，Python 沒有）：退回全部原料、刪除訂單，
-// 同一座設施排在它後面的訂單依序往前遞補（開始與完成時間提早被取消訂單剩下的時間）。已完成待領取的訂單不能取消。
+// 同一座設施、同一條生產線排在它後面的訂單依序往前遞補（開始與完成時間提早被取消訂單剩下的時間）。已完成待領取的訂單不能取消。
 // 資料表的狀態只有 in_progress／collected，所以取消是刪除訂單，另寫一筆交易紀錄（種類沿用 craft_start，說明為取消）。
 func (r *RanchService) CancelCraft(ctx context.Context, playerID, orderID int64) (ActionResult, error) {
 	return inTx(ctx, r.GameService, func(t *db.Tx) (ActionResult, error) {
@@ -1146,8 +1200,8 @@ func (r *RanchService) CancelCraft(ctx context.Context, playerID, orderID int64)
 		// 後面的訂單往前遞補：提早的時間 = 這張訂單還沒用掉的加工時間
 		shift := order.ReadyAt.Sub(maxTime(order.StartedAt, now))
 		if _, err := t.Exec(ctx, `UPDATE craft_orders SET started_at = started_at - $1::interval, ready_at = ready_at - $1::interval
-			WHERE farm_id = $2 AND building_code = $3 AND status = 'in_progress' AND started_at >= $4 AND id <> $5`,
-			fmt.Sprintf("%d microseconds", shift.Microseconds()), farm.ID, order.BuildingCode, order.ReadyAt, order.ID); err != nil {
+			WHERE farm_id = $2 AND building_code = $3 AND status = 'in_progress' AND started_at >= $4 AND id <> $5 AND line = $6`,
+			fmt.Sprintf("%d microseconds", shift.Microseconds()), farm.ID, order.BuildingCode, order.ReadyAt, order.ID, order.Line); err != nil {
 			return ActionResult{}, err
 		}
 		if _, err := t.Exec(ctx, "DELETE FROM craft_orders WHERE id = $1", order.ID); err != nil {
@@ -1198,18 +1252,25 @@ func (r *RanchService) collectOrder(ctx context.Context, t *db.Tx, farm *models.
 	if err := inventory.Add(ctx, t, farm.ID, order.OutputCode, order.OutputQuantity, "normal", "none"); err != nil {
 		return ActionResult{}, err
 	}
+	bonus, extra, err := r.craftExtras(ctx, t, farm, order, names, source != "", now) // 農業學院・加工（2026-12-11）；source 有值 = 自動加工機
+	if err != nil {
+		return ActionResult{}, err
+	}
+	got := order.OutputQuantity + bonus
 	order.Status, order.CollectedAt = "collected", &now
 	if _, err := db.UpdateByID(ctx, t, models.TableCraftOrder, order.ID, db.C("status", order.Status),
 		db.C("collected_at", now)); err != nil {
 		return ActionResult{}, err
 	}
 	if err := r.record(ctx, t, farm, rules.EvCraftCollect,
-		fmt.Sprintf("%s領取訂單 #%d：%d 份%s", source, order.ID, order.OutputQuantity, outName),
-		rec{ItemCode: order.OutputCode, Quantity: order.OutputQuantity}); err != nil {
+		truncRunes(fmt.Sprintf("%s領取訂單 #%d：%d 份%s", source, order.ID, got, outName)+extraNote(ctx, extra), 200),
+		rec{ItemCode: order.OutputCode, Quantity: got}); err != nil {
 		return ActionResult{}, err
 	}
-	return result(txf(ctx, "已領取訂單 #%d：%d 份%s。", order.ID, order.OutputQuantity, outName),
-		farm.Gold, 0, order.OutputCode, order.OutputQuantity), nil
+	res := result(txf(ctx, "已領取訂單 #%d：%d 份%s。", order.ID, got, outName)+extraNote(ctx, extra),
+		farm.Gold, 0, order.OutputCode, got)
+	res.Extra = extra
+	return res, nil
 }
 
 // ---------- 商品販售 ----------

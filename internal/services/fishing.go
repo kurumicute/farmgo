@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/rand/v2"
 	"slices"
@@ -30,6 +31,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
@@ -310,6 +312,7 @@ type FishingView struct {
 	Stale          bool   // 畫面已經更新過（重複點擊），這次操作沒有執行
 	Fragment       string // 這次釣到魚時撿到的藏寶圖碎片（"" = 沒有，2026-11-20）
 	CupNote        string // 這次釣到的魚算進週末釣魚大賽的成績行（"" = 不算，2026-12-04）
+	Academy        string // 學院特效的說明：拋竿時（惜餌、大漁汛）或釣到時（雙魚上鉤）（2026-12-11）
 
 	// 人機確認
 	Note        string
@@ -544,7 +547,7 @@ func (f *FishingService) sessionView(ctx context.Context, t *db.Tx, row *models.
 		if farm, err := farms.GetByID(ctx, t, row.FarmID, false); err != nil {
 			return v, err
 		} else if farm != nil {
-			v.BasketCapacity = autofish.BasketCapacity(farm.FishBasketLevel, settings.BasketCapacity)
+			v.BasketCapacity = basketCapacity(farm, settings.BasketCapacity)
 		}
 	}
 	return v, nil
@@ -608,7 +611,7 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 			expired = active.Status == "casting" && now.After(active.ReactDeadline)
 		}
 		ov := FishingOverview{PlayerName: player.DisplayName, Level: farm.Level, Gold: farm.Gold,
-			BasketCapacity: autofish.BasketCapacity(farm.FishBasketLevel, settings.BasketCapacity), BasketLevel: farm.FishBasketLevel,
+			BasketCapacity: basketCapacity(farm, settings.BasketCapacity), BasketLevel: farm.FishBasketLevel,
 			AutoFish: auto, Active: active != nil && !expired, SettingsVersion: version,
 			BaseSuccessPct: settings.BaseSuccessPct}
 		view := func(kind string) *GearView {
@@ -628,7 +631,7 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		if err != nil {
 			return FishingOverview{}, err
 		}
-		ov.Chances = fishing.RarityChances(settings.RarityBP, effects)
+		ov.Chances = fishing.RarityChances(settings.RarityBP, academyFishEffects(effects, perksOf(farm)))
 		if ov.Basket, err = fishrepo.BasketCount(ctx, t, farm.ID); err != nil {
 			return FishingOverview{}, err
 		}
@@ -920,7 +923,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if bait.Owned.Quantity <= 0 {
 		return FishingView{}, gameerr.New(gameerr.InsufficientItems, "%s用完了，請到釣具商店補充魚餌。", bait.Gear.Name)
 	}
-	capacity := autofish.BasketCapacity(farm.FishBasketLevel, settings.BasketCapacity)
+	capacity := basketCapacity(farm, settings.BasketCapacity)
 	n, err := fishrepo.BasketCount(ctx, t, farm.ID)
 	if err != nil {
 		return FishingView{}, err
@@ -942,7 +945,20 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if err != nil {
 		return FishingView{}, err
 	}
-	rarity := fishing.RollRarity(settings.RarityBP, effects, rng)
+	// 農業學院・釣魚（2026-12-11，只有手動釣魚）：稀有度加成、快速上鉤、惜餌；大漁汛期間不出現普通魚
+	perks := perksOf(farm)
+	effects = academyFishEffects(effects, perks)
+	rarityBP := settings.RarityBP
+	tide, err := f.tideCovers(ctx, t, farm, now)
+	if err != nil {
+		return FishingView{}, err
+	}
+	if tide && len(pools["rare"])+len(pools["epic"])+len(pools["legendary"]) > 0 { // 只剩普通魚可釣時照常出普通魚
+		delete(pools, "common") // PickFish 找不到魚時會先往低稀有度找，所以普通魚也要從名單拿掉
+		rarityBP = maps.Clone(rarityBP)
+		rarityBP["common"] = 0
+	}
+	rarity := fishing.RollRarity(rarityBP, effects, rng)
 	ftype, ok := pickFish(pools, rarity, rng)
 	if !ok {
 		return FishingView{}, gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
@@ -950,11 +966,14 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	weight := fishing.RollWeight(ftype.MinWeightG, ftype.MaxWeightG, rng)
 	price := fishing.FishPrice(ftype.MinPrice, ftype.MaxPrice, ftype.MinWeightG, ftype.MaxWeightG, weight)
 	state := fishing.NewFight(settings, ftype.Rarity, ftype.Difficulty, equipped["line"].Gear.Effects, rng)
-	biteAt := now.Add(secondsDur(fishing.BiteWaitSeconds(settings, bait.Gear.Effects, rng)))
+	biteAt := now.Add(secondsDur(fishing.BiteWaitSeconds(settings, biteEffects(bait.Gear.Effects, perks), rng)))
 	reactDeadline := biteAt.Add(secondsDur(fishing.ReactionSeconds(settings, equipped["rod"].Gear.Effects)))
 	// 扣魚餌與建立 Session 在同一筆交易
-	if _, err := db.UpdateByID(ctx, t, "farm_fishing_gear", bait.Owned.ID, db.C("quantity", bait.Owned.Quantity-1)); err != nil {
-		return FishingView{}, err
+	baitSaved := f.academyHit(perks.BaitPct)
+	if !baitSaved {
+		if _, err := db.UpdateByID(ctx, t, "farm_fishing_gear", bait.Owned.ID, db.C("quantity", bait.Owned.Quantity-1)); err != nil {
+			return FishingView{}, err
+		}
 	}
 	snap := map[string]gearSnap{}
 	for k, e := range equipped {
@@ -984,7 +1003,14 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	row := &models.FishingSession{ID: id, FarmID: farm.ID, Status: "casting", SettingsVersion: version, Settings: rawSettings,
 		Gear: gearJSON, FishCode: ftype.Code, Rarity: ftype.Rarity, WeightG: weight, Price: price, State: stateJSON,
 		StartedAt: now, BiteAt: biteAt, ReactDeadline: reactDeadline, ContextGroupID: groupID}
-	return f.sessionView(ctx, t, row, now)
+	v, err := f.sessionView(ctx, t, row, now)
+	if baitSaved {
+		v.Academy = txt(ctx, "🪱 惜餌：這次沒有消耗魚餌！")
+	}
+	if tide {
+		v.Academy = strings.TrimSpace(v.Academy + "\n" + txt(ctx, "🌊 大漁汛中：不會出現普通魚"))
+	}
+	return v, err
 }
 
 // ---------- 防腳本（呼叫端都已鎖定農場列） ----------
@@ -1212,7 +1238,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 		if err != nil {
 			return FishingView{}, err
 		}
-		stale, fragment, cup := false, "", ""
+		stale, fragment, cup, twin := false, "", "", ""
 		if row != nil {
 			active, err := expire(ctx, t, row, now)
 			if err != nil {
@@ -1230,11 +1256,15 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 					stale = true // 畫面已經更新過（重複點擊），不重複執行
 				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup); err != nil {
 					return FishingView{}, err
+				} else if row.Status == "landed" { // 學院「雙魚上鉤」（2026-12-11）
+					if twin, err = f.twinFish(ctx, t, farm, row, now); err != nil {
+						return FishingView{}, err
+					}
 				}
 			}
 		}
 		v, err := f.target(ctx, t, farm, row, now)
-		v.Stale, v.Fragment, v.CupNote = stale, fragment, cup
+		v.Stale, v.Fragment, v.CupNote, v.Academy = stale, fragment, cup, twin
 		return v, err
 	})
 }
@@ -1302,6 +1332,54 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		return f.grantFragment(ctx, t, farm, treasure.SourceFish) // 藏寶圖碎片（2026-11-20；自動釣魚機不掉）
 	}
 	return "", nil
+}
+
+// twinFish 學院「雙魚上鉤」（2026-12-11）：多給 1 條一樣的魚。session_id 留空、auto = true（比照自動釣魚機的魚）：
+// 不算週末釣魚大賽、不進釣魚排行榜；魚簍滿了就不給。
+func (f *FishingService) twinFish(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession, now time.Time) (string, error) {
+	if !f.academyHit(perksOf(farm).TwinPct) {
+		return "", nil
+	}
+	capacity, err := f.fishBasketCapacity(ctx, t, farm)
+	if err != nil {
+		return "", err
+	}
+	if n, err := fishrepo.BasketCount(ctx, t, farm.ID); err != nil || n >= capacity {
+		return "", err
+	}
+	if err := db.Insert(ctx, t, "farm_fish", db.C("farm_id", farm.ID), db.C("fish_code", row.FishCode), db.C("rarity", row.Rarity),
+		db.C("weight_g", row.WeightG), db.C("price", row.Price), db.C("caught_at", now), db.C("auto", true)); err != nil {
+		return "", err
+	}
+	return txt(ctx, "🐟 雙魚上鉤！多得 1 條一樣的魚。"), nil
+}
+
+// academyFishEffects 學院・釣魚每級的稀有度加成（回傳新的 map，不改動傳入的效果）。
+func academyFishEffects(effects fishing.Effects, p academy.Perks) fishing.Effects {
+	if len(p.FishBP) == 0 {
+		return effects
+	}
+	out := maps.Clone(effects)
+	if out == nil {
+		out = fishing.Effects{}
+	}
+	for r, bp := range p.FishBP {
+		out[r+"_bp"] += bp
+	}
+	return out
+}
+
+// biteEffects 學院「快速上鉤」：和魚餌的上鉤速度相加。
+func biteEffects(bait fishing.Effects, p academy.Perks) fishing.Effects {
+	if p.BitePct == 0 {
+		return bait
+	}
+	out := maps.Clone(bait)
+	if out == nil {
+		out = fishing.Effects{}
+	}
+	out["bite_speed_pct"] += p.BitePct
+	return out
 }
 
 // GiveUpFishing 收竿放棄（已扣的魚餌不退還）。
@@ -1372,9 +1450,12 @@ func (f *FishingService) FishBasket(ctx context.Context, playerID int64) (FishBa
 		if err != nil {
 			return FishBasket{}, err
 		}
-		out := FishBasket{Fish: []BasketFish{}, Capacity: autofish.BasketCapacity(farm.FishBasketLevel, settings.BasketCapacity),
+		out := FishBasket{Fish: []BasketFish{}, Capacity: basketCapacity(farm, settings.BasketCapacity),
 			Gold: farm.Gold, AutoFish: auto}
-		out.NextCapacity, out.NextPrice, _ = autofish.NextBasket(farm.FishBasketLevel)
+		var ok bool
+		if out.NextCapacity, out.NextPrice, ok = autofish.NextBasket(farm.FishBasketLevel); ok {
+			out.NextCapacity += perksOf(farm).BasketPlus // 學院「大魚簍」另外加
+		}
 		for _, r := range rows {
 			w, ok := best[r.Fish.FishCode]
 			out.Fish = append(out.Fish, BasketFish{NewFishView(r.Fish, r.Type), ok && w == r.Fish.WeightG})

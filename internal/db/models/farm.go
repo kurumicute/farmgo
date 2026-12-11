@@ -118,12 +118,19 @@ type Farm struct {
 	// 魚簍升級等級（Migration 0041，Go 版新增；0 = 沒有升級，容量見 autofish.BasketCapacity）
 	FishBasketLevel int `db:"fish_basket_level"`
 	// Migration 0046（金幣回收第二波，Go 版新增）
-	Badge            *string   `db:"badge"`              // 裝備的名牌代碼（game/cosmetics），NULL 不顯示
-	Theme            *string   `db:"theme"`              // 套用的農場主題代碼，NULL = 預設外觀
-	MaterialBagLevel int       `db:"material_bag_level"` // 素材背包擴充等級 0～10
-	Reputation       int       `db:"reputation"`         // 農場聲望（捐給農會的累積金幣）
-	CreatedAt        time.Time `db:"created_at"`         // server_default now()
-	UpdatedAt        time.Time `db:"updated_at"`         // server_default now()；Python onupdate=now()
+	Badge            *string `db:"badge"`              // 裝備的名牌代碼（game/cosmetics），NULL 不顯示
+	Theme            *string `db:"theme"`              // 套用的農場主題代碼，NULL = 預設外觀
+	MaterialBagLevel int     `db:"material_bag_level"` // 素材背包擴充等級 0～10
+	Reputation       int     `db:"reputation"`         // 農場聲望（捐給農會的累積金幣）
+	// Migration 0056（農業學院與商隊貿易，Go 版新增）：四條路線的等級、馬車等級、商隊位
+	AcademyPlant int       `db:"academy_plant"`
+	AcademyRanch int       `db:"academy_ranch"`
+	AcademyCraft int       `db:"academy_craft"`
+	AcademyFish  int       `db:"academy_fish"`
+	WagonLevel   int       `db:"wagon_level"`
+	CaravanSlots int       `db:"caravan_slots"`
+	CreatedAt    time.Time `db:"created_at"` // server_default now()
+	UpdatedAt    time.Time `db:"updated_at"` // server_default now()；Python onupdate=now()
 }
 
 func (Farm) TableName() string { return TableFarm }
@@ -446,6 +453,7 @@ type CraftOrder struct {
 	StartedAt      time.Time      `db:"started_at"`
 	ReadyAt        time.Time      `db:"ready_at"`
 	CollectedAt    *time.Time     `db:"collected_at"`
+	Line           int            `db:"line"` // 生產線 1／2（Migration 0056，加工學院 Lv.30「雙生產線」）
 }
 
 func (CraftOrder) TableName() string { return TableCraftOrder }

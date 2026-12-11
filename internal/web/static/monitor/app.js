@@ -5153,7 +5153,7 @@ if (typeof document !== "undefined") {
         el("label", { className: "inline", text: "剩餘時間減少 % " }, [cut]),
         el("label", { className: "inline", text: "剩餘少於幾秒不能用 " }, [minSec]),
       ]),
-      el("p", { className: "muted small", text: "在種子實驗室的研究槽（雜交、突變研究、育苗）或地下菇房使用；菇房一次對所有生長中的菇床生效。" }),
+      el("p", { className: "muted small", text: "在種子實驗室的研究槽（雜交、突變研究、育苗）、地下菇房或農業學院的研究使用；菇房一次對所有生長中的菇床生效。" }),
     ]);
     return featureCard("hourglass", "道具商店的消耗品「⏳ 加速沙漏」", body, () => {
       const value = { price: intIn(price, "價格", 1, 100000000), cut_pct: intIn(cut, "剩餘時間減少", 1, 99), min_seconds: intIn(minSec, "最短剩餘時間", 0, 86400) };
@@ -5659,6 +5659,63 @@ if (typeof document !== "undefined") {
     });
   }
 
+  // 農業學院、商隊貿易（Go 版新增，2026-12-11）
+  function academyCard() {
+    return intFieldsCard("academy", "開放研究", "花金幣與山洞素材研究種植、畜牧、加工、釣魚四條路線",
+      "關閉後不能開始新的研究，已經學會的效果和進行中的研究照常。第 n 級研究費 = 基本價 × 每級倍率的 (n-1) 次方，時間 n 小時（到上限為止）。" +
+      "改效果的數值會立刻影響所有已經研究的玩家。萬分比：100 = 1%。",
+      ["💰 研究費與時間",
+        ["min_level", "開放等級", 1, 100], ["base_price", "研究費基本價", 1, 10000000], ["growth_pct", "每級價格倍率 %", 100, 200],
+        ["hour_cap", "研究時間上限（小時）", 1, 168],
+        "📈 每級的效果",
+        ["plant_pct", "種植每級收成 +%", 0, 5], ["ranch_pct", "畜牧每級多 1 份的機率 %", 0, 3], ["craft_pct", "加工每級多 1 份的機率 %", 0, 3],
+        ["fish_rare_bp", "釣魚每級稀有 +（萬分比）", 0, 100], ["fish_epic_bp", "釣魚每級史詩 +（萬分比）", 0, 50], ["fish_legendary_bp", "釣魚每級傳說 +（萬分比）", 0, 20],
+        "🌾 種植的特效",
+        ["fresh_minutes", "保鮮手藝：新鮮收成延長（分鐘）", 0, 1440], ["quality_bp", "品質提升（萬分比）", 0, 1000], ["seed_pct", "留種機率 %", 0, 50],
+        ["mutation_bp", "突變提升（萬分比）", 0, 1000], ["double_pct", "大豐收機率 %", 0, 50],
+        "🐄 畜牧的特效",
+        ["manure_pct", "天然堆肥機率 %", 0, 50], ["cycle_pct", "健康牧群：生產時間 -%", 0, 50], ["feed_pct", "省飼料：餵食費用 -%", 0, 50],
+        ["treat_pct", "手作零食機率 %", 0, 50],
+        "🏭 加工的特效",
+        ["refund_pct", "精準下料機率 %", 0, 50], ["full_rolls", "滿載加工：多擲幾次", 0, 5], ["queue_plus", "擴大排程：多幾張", 0, 10],
+        ["glass_per_day", "時間管理：每天送幾個沙漏", 0, 5],
+        "🎣 釣魚的特效",
+        ["bait_pct", "惜餌機率 %", 0, 50], ["bite_pct", "快速上鉤 %", 0, 50], ["fragment_bp", "水底尋寶：碎片 +（萬分比）", 0, 2000],
+        ["basket_plus", "大魚簍：容量 +", 0, 500], ["twin_pct", "雙魚上鉤機率 %", 0, 50],
+        "👑 大師技能（Lv.30）與農學博士",
+        ["feast_days", "豐收祭冷卻（天）", 1, 60], ["feast_mult", "豐收祭倍數", 1, 5], ["barn_slots", "黃金畜舍：每座幾隻", 4, 8], ["craft_lines", "雙生產線：幾條線", 1, 2],
+        ["tide_minutes", "大漁汛持續（分鐘）", 1, 240], ["tide_days", "大漁汛每幾天 1 次", 1, 30], ["doctor_mult", "農學博士：機率特效 ×", 1, 3],
+        "🪨 研究素材（格式：等級:素材數量、素材數量；例如 5:木材5、藥草3；10:木材10）"],
+      [["materials_plant", "🌾 種植", "5:木材5、藥草3；10:…", 1000], ["materials_ranch", "🐄 畜牧", "5:木材5、藥草3；10:…", 1000],
+        ["materials_craft", "🏭 加工", "5:木材5、藥草3；10:…", 1000], ["materials_fish", "🎣 釣魚", "5:木材5、藥草3；10:…", 1000]]);
+  }
+
+  function caravanCard() {
+    return intFieldsCard("caravan", "開放出發", "用作物和加工品組商隊，去三個地方換素材與道具",
+      "關閉後不能出發，已經出發的商隊照常領取。每一趟的結果在出發時就決定，改設定不影響已經出發的商隊。抽獎次數 = 1 + 貨物價值 ÷ 每次抽獎的價值。" +
+      "獎勵只能填山洞素材、化肥、加速沙漏、幸運香包、寵物零食、藏寶圖碎片、特殊魚餌、深海誘餌、龍涎香餌。",
+      ["🐫 商隊",
+        ["min_level", "開放等級", 1, 100], ["slot_price", "第 2 支商隊的價格", 1, 1000000000], ["demand_pct", "本週需求的貨物價值 %", 100, 500],
+        ["storm_pct", "暴風出發路程時間 +%", 0, 200], ["min_value_pct", "最低貨物價值（每次抽獎價值的 %）", 0, 100],
+        "💰 路費與護衛",
+        ["toll_min", "最低路費", 0, 1000000], ["toll_pct", "路費（貨物價值的 %）", 0, 100], ["guard_pct", "每一級護衛（貨物價值的 %）", 0, 50],
+        "🦝 盜賊",
+        ["rob_0", "沒有護衛的盜賊機率 %", 0, 100], ["rob_1", "1 級護衛的盜賊機率 %", 0, 100], ["rob_2", "2 級護衛的盜賊機率 %", 0, 100], ["rob_3", "3 級護衛的盜賊機率 %", 0, 100],
+        ["loss_min", "被搶最少少掉 %", 0, 100], ["loss_max", "被搶最多少掉 %", 0, 100],
+        "🛒 馬車",
+        ["wagon_price", "馬車升級基本價", 1, 10000000], ["wagon_growth_pct", "馬車每級價格倍率 %", 100, 300], ["cap_base", "載貨量基本值", 1, 1000],
+        ["cap_per_level", "馬車每級載貨量 +", 0, 1000],
+        "🏜️ 沙漠綠洲",
+        ["oasis_hours", "時間（小時）", 1, 168], ["oasis_level", "開放等級", 1, 100], ["oasis_unit", "每次抽獎的價值", 100, 10000000],
+        "🏔️ 雪山小城",
+        ["snow_hours", "時間（小時）", 1, 168], ["snow_level", "開放等級", 1, 100], ["snow_unit", "每次抽獎的價值", 100, 10000000],
+        "⛵ 港口大城",
+        ["port_hours", "時間（小時）", 1, 168], ["port_level", "開放等級", 1, 100], ["port_unit", "每次抽獎的價值", 100, 10000000],
+        "🎁 獎勵（格式：名稱:權重:最少-最多，用；隔開；例如 樹脂:35:2-4；藥草:35:3-5）"],
+      [["oasis_drops", "🏜️ 沙漠綠洲", "樹脂:35:2-4；藥草:35:3-5", 1000], ["snow_drops", "🏔️ 雪山小城", "鐵礦:40:2-4；齒輪:25:1-2", 1000],
+        ["port_drops", "⛵ 港口大城", "水晶:45:2-3；古木核心:20:1-1", 1000]]);
+  }
+
   // ----- 動物競賽（Go 版新增，2026-12-10；同日改成專屬分頁「動物競賽」）-----
   const RACE_STATUS = { entry: "報名中", betting: "下注中", racing: "比賽日", finished: "已結束", canceled: "已取消" };
   const RACE_STATUS_TONES = { entry: "info", betting: "info", racing: "good", finished: "muted", canceled: "bad" };
@@ -6123,7 +6180,7 @@ if (typeof document !== "undefined") {
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
     ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
-    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["race", raceCard]];
+    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["race", raceCard]];
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.filter(([k]) => !FEATURE_ELSEWHERE.has(k)).map(([, build]) => build()),

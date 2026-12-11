@@ -12,6 +12,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/hourglass"
@@ -21,7 +22,7 @@ import (
 	labrepo "farmgm/internal/repositories/seedlab"
 )
 
-// HourglassTarget 可以使用沙漏的工作（Key：lab:<研究槽>、cellar）。
+// HourglassTarget 可以使用沙漏的工作（Key：lab:<研究槽>、cellar、academy）。
 type HourglassTarget struct {
 	Key       string
 	Label     string
@@ -73,6 +74,17 @@ func (s *GameService) hourglassTargets(ctx context.Context, t *db.Tx, farmID int
 		if left := j.ReadyAt.Sub(now); hourglass.Usable(left) {
 			out = append(out, HourglassTarget{Key: fmt.Sprintf("lab:%d", j.Slot),
 				Label: txf(ctx, "研究槽 #%d %s", j.Slot, labJobName(ctx, t, s, j)), Remaining: left})
+		}
+	}
+	// 農業學院的研究（2026-12-11）
+	job, err := academyResearch(ctx, t, farmID, lock)
+	if err != nil {
+		return nil, err
+	}
+	if job != nil {
+		if left := job.ReadyAt.Sub(now); hourglass.Usable(left) {
+			out = append(out, HourglassTarget{Key: "academy", Label: txf(ctx, "🎓 學院研究 %s Lv.%d", txt(ctx, academy.Branches[job.Branch].Name), job.TargetLevel),
+				Remaining: left})
 		}
 	}
 	tool, err := cellarTool(ctx, t, farmID, lock)
@@ -163,6 +175,24 @@ func (s *GameService) UseHourglass(ctx context.Context, playerID int64, key stri
 			}
 			line = txf(ctx, "地下菇房 %d 個菇床：最久的剩餘 %s → %s", n,
 				rules.FormatDuration(int(longest.Seconds())), rules.FormatDuration(int(longestAfter.Seconds())))
+		case key == "academy":
+			job, err := academyResearch(ctx, t, farm.ID, true)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if job == nil {
+				return ActionResult{}, gameerr.Validationf("學院目前沒有研究。")
+			}
+			left := job.ReadyAt.Sub(now)
+			if !hourglass.Usable(left) {
+				return ActionResult{}, gameerr.Validationf("學院的研究已經完成或快完成了，不需要%s。", name)
+			}
+			after := hourglass.Cut(left)
+			if _, err := t.Exec(ctx, "UPDATE academy_research SET ready_at = $2 WHERE farm_id = $1", farm.ID, now.Add(after)); err != nil {
+				return ActionResult{}, err
+			}
+			line = txf(ctx, "學院研究 %s Lv.%d：剩餘 %s → %s", txt(ctx, academy.Branches[job.Branch].Name), job.TargetLevel,
+				rules.FormatDuration(int(left.Seconds())), rules.FormatDuration(int(after.Seconds())))
 		default:
 			return ActionResult{}, gameerr.Validationf("沒有這個工作。")
 		}

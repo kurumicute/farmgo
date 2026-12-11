@@ -116,6 +116,7 @@ type NewOrder struct {
 	StartedAt      time.Time
 	ReadyAt        time.Time
 	CollectedAt    *time.Time
+	Line           int // 生產線 1／2（0 = 1；Migration 0056）
 }
 
 func AddOrder(ctx context.Context, t *db.Tx, v NewOrder) (*models.CraftOrder, error) {
@@ -127,6 +128,7 @@ func AddOrder(ctx context.Context, t *db.Tx, v NewOrder) (*models.CraftOrder, er
 		db.C("farm_id", v.FarmID), db.C("recipe_code", v.RecipeCode), db.C("building_code", v.BuildingCode),
 		db.C("quantity", v.Quantity), db.C("inputs", inputs), db.C("output_code", v.OutputCode),
 		db.C("output_quantity", v.OutputQuantity), db.C("started_at", v.StartedAt), db.C("ready_at", v.ReadyAt),
+		db.C("line", max(1, v.Line)),
 	}
 	if v.Status != "" {
 		cols = append(cols, db.C("status", v.Status))

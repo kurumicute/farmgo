@@ -7,7 +7,9 @@ import (
 	"maps"
 	"slices"
 
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/comeback"
 	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/freshness"
@@ -49,8 +51,27 @@ func buildEngage() map[string]any {
 			"min_gap_minutes": int(r.MinGap.Minutes()), "online_minutes": int(r.Online.Minutes()),
 			"ready_delay_minutes": int(reminder.ReadyDelay.Minutes()), "wither_notice_hours": int(reminder.WitherNotice.Hours()),
 			"pause_hours": reminder.PauseHours},
-		"race": raceSiteInfo(racing.Current()), // 動物競賽（2026-12-10）
+		"race":    raceSiteInfo(racing.Current()), // 動物競賽（2026-12-10）
+		"academy": academySiteInfo(),              // 農業學院、商隊貿易（2026-12-11）
+		"caravan": caravanSiteInfo(),
 	}
+}
+
+func academySiteInfo() map[string]any {
+	c := academy.Current()
+	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "max_level": academy.MaxLevel, "base_price": c.BasePrice,
+		"growth_pct": c.GrowthPct, "hour_cap": c.HourCap, "feast_days": c.FeastDays, "tide_minutes": c.TideMinutes}
+}
+
+func caravanSiteInfo() map[string]any {
+	c := caravan.Current()
+	routes := make([]map[string]any, len(caravan.RouteOrder))
+	for i, code := range caravan.RouteOrder {
+		r := caravan.Routes[code]
+		routes[i] = map[string]any{"name": r.Name, "emoji": r.Emoji, "level": c.UnlockLevel(code), "hours": c.Routes[code].Hours}
+	}
+	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "routes": routes, "toll_pct": c.TollPct,
+		"rob_pct": c.Rob[0], "slot_price": c.SlotPrice}
 }
 
 // raceSiteInfo 介紹網站的動物競賽數值（不含直播頻道與邀請連結）。

@@ -64,7 +64,11 @@ func pieceName(ctx context.Context, p string) string { return txt(ctx, treasure.
 // grantFragment 依來源擲骰掉落 1 片碎片（farm 必須已鎖定）；回傳附加在訊息後面的文字，沒有掉落時為 ""。
 func (s *GameService) grantFragment(ctx context.Context, t *db.Tx, farm *models.Farm, source string) (string, error) {
 	now := s.now()
-	if !treasure.Dropped(source, weather.HasLuck(now, weather.LuckRainbow), s.TreasureRng()) {
+	extra := 0
+	if source == treasure.SourceFish { // 農業學院「水底尋寶」（2026-12-11）
+		extra = perksOf(farm).FragmentBP
+	}
+	if !treasure.DroppedPlus(source, extra, weather.HasLuck(now, weather.LuckRainbow), s.TreasureRng()) {
 		return "", nil
 	}
 	return s.addPiece(ctx, t, farm, treasure.RandomPiece(s.TreasureRng()), now)

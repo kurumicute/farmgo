@@ -586,6 +586,24 @@
       setText("g-race-bet-max", num.format(race.bet_max_per_meet));
       setText("g-race-mult", race.min_mult.map((x) => `${x}%`).join("／"));
     }
+    const aca = e.academy; // 農業學院、商隊貿易（2026-12-11）
+    if (aca) {
+      setText("g-aca-level", `Lv.${aca.min_level}`);
+      setText("g-aca-max", `Lv.${aca.max_level}`);
+      setText("g-aca-base", num.format(aca.base_price));
+      setText("g-aca-growth", aca.growth_pct / 100);
+      setText("g-aca-hours", aca.hour_cap);
+      setText("g-aca-feast", aca.feast_days);
+      setText("g-aca-tide", aca.tide_minutes);
+    }
+    const car = e.caravan;
+    if (car) {
+      setText("g-car-level", `Lv.${car.min_level}`);
+      setList("g-car-routes", car.routes.map((x) => `${x.emoji} ${x.name}（Lv.${x.level}，${x.hours} 小時）`));
+      setText("g-car-toll", car.toll_pct);
+      setText("g-car-rob", car.rob_pct);
+      setText("g-car-slot", num.format(car.slot_price));
+    }
   }
 
   // 魚塘（Go 版新增，2026-11-25）：各級價格與倍率、成長、天氣、繁殖與魚飼料（管理網站可調整）

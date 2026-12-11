@@ -108,6 +108,11 @@ const (
 	EvRaceEntryRefund EventType = "race_entry_refund" // 報名不足 5 隻，退回報名費
 	EvRaceBet         EventType = "race_bet"          // 下注
 	EvRacePayout      EventType = "race_payout"       // 押中前三名的派彩
+	// 農業學院與商隊貿易（Go 版新增，Migration 0056）
+	EvAcademyResearch EventType = "academy_research" // 開始研究（扣金幣與素材）、研究完成升級
+	EvCaravanDepart   EventType = "caravan_depart"   // 商隊出發：扣貨物、路費與護衛費
+	EvCaravanUpgrade  EventType = "caravan_upgrade"  // 馬車升級、購買商隊位
+	EvCaravanReward   EventType = "caravan_reward"   // 商隊回來換到的素材與道具
 )
 
 // EventTypeOrder 事件類型的定義順序（Python EventType 列舉順序）。
@@ -121,6 +126,7 @@ var EventTypeOrder = []EventType{
 	EvReputationDonate, EvAuctionBid, EvAuctionRefund, EvAuctionWin, EvFairEntry, EvFairReward, EvTownDonate,
 	EvVisitLike,
 	EvRaceBuy, EvRaceTrain, EvRaceGear, EvRaceFeed, EvRaceEntry, EvRaceEntryRefund, EvRaceBet, EvRacePayout,
+	EvAcademyResearch, EvCaravanDepart, EvCaravanUpgrade, EvCaravanReward,
 }
 
 var EventTypeLabels = map[EventType]string{
@@ -186,6 +192,10 @@ var EventTypeLabels = map[EventType]string{
 	EvRaceEntryRefund:   "競賽退費",
 	EvRaceBet:           "競賽下注",
 	EvRacePayout:        "競賽派彩",
+	EvAcademyResearch:   "學院研究",
+	EvCaravanDepart:     "商隊出發",
+	EvCaravanUpgrade:    "商隊升級",
+	EvCaravanReward:     "商隊帶回",
 	EvAidWater:          "幫忙拔草",
 }
 

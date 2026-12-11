@@ -87,8 +87,11 @@ func WeekSite(now time.Time) Site {
 }
 
 // Dropped 這次是否掉落碎片（u ∈ [0, 1)）。
-func Dropped(source string, rainbow bool, u float64) bool {
-	bp := DropBP[source]
+func Dropped(source string, rainbow bool, u float64) bool { return DroppedPlus(source, 0, rainbow, u) }
+
+// DroppedPlus 同 Dropped，來源的機率另外加 extraBP（農業學院「水底尋寶」，2026-12-11）。
+func DroppedPlus(source string, extraBP int, rainbow bool, u float64) bool {
+	bp := DropBP[source] + extraBP
 	if rainbow {
 		bp *= RainbowMult
 	}

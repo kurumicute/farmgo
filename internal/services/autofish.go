@@ -113,7 +113,7 @@ func (s *GameService) fishBasketCapacity(ctx context.Context, t *db.Tx, farm *mo
 	if err != nil {
 		return 0, err
 	}
-	return autofish.BasketCapacity(farm.FishBasketLevel, settings.BasketCapacity), nil
+	return basketCapacity(farm, settings.BasketCapacity), nil
 }
 
 // autoFishFarm 讀農場；有自動釣魚機時鎖定農場並結算。沒有自動釣魚機時不鎖定（讀取畫面不用排隊）。

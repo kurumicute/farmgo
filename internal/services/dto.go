@@ -114,6 +114,8 @@ type HarvestDetail struct {
 	Sold     bool
 	Fresh    bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
 	FreshUp  bool // 新鮮收成讓這格品質提升一級
+	Doubled  bool // 學院「大豐收」讓這格數量加倍（2026-12-11）
+	SeedBack bool // 學院「留種」拿回 1 顆種子
 }
 
 // ActionResult 一次成功的遊戲操作結果。ItemCode 為 "" 表示 None。
@@ -123,7 +125,8 @@ type ActionResult struct {
 	GoldDelta int
 	ItemCode  string
 	Quantity  int
-	Success   bool // 例如偷菜被防守阻止時為 false（操作本身已完成並記錄）
+	Extra     []string // 觸發的學院特效（一鍵操作合計用；已經寫在 Message 裡，2026-12-11）
+	Success   bool     // 例如偷菜被防守阻止時為 false（操作本身已完成並記錄）
 }
 
 // result 建立成功的 ActionResult（Python 的預設 success=True）。

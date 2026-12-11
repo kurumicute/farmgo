@@ -1742,8 +1742,8 @@ func (a *AdminService) DeleteBuilding(ctx context.Context, actor string, playerI
 			if err != nil {
 				return err
 			}
-			if n > remaining*balance.BarnSlots {
-				return gameerr.Validationf("刪除後養殖容量只剩 %d，但目前有 %d 隻動物，請先刪除動物。", remaining*balance.BarnSlots, n)
+			if left := remaining * perksOf(farm).BarnSlots; n > left {
+				return gameerr.Validationf("刪除後養殖容量只剩 %d，但目前有 %d 隻動物，請先刪除動物。", left, n)
 			}
 		} else if remaining == 0 {
 			pending, err := exists(ctx, t, "SELECT id FROM craft_orders WHERE farm_id = $1 AND building_code = $2 "+
@@ -1784,11 +1784,10 @@ func (a *AdminService) AddAnimalsForPlayer(ctx context.Context, actor string, pl
 		if err != nil {
 			return nil, err
 		}
-		barns, err := ranch.CountBuildings(ctx, t, farm.ID, "barn")
+		capacity, err := a.capacity(ctx, t, farm)
 		if err != nil {
 			return nil, err
 		}
-		capacity := barns * balance.BarnSlots
 		used, err := ranch.CountAnimals(ctx, t, farm.ID)
 		if err != nil {
 			return nil, err

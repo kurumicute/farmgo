@@ -18,6 +18,7 @@ var GameTables = []string{
 	"fair_votes", "fair_entries", // 品評會（Migration 0048）
 	"group_order_contribs", "group_orders", // 群組合作訂單（Migration 0053）
 	"race_bets", "race_entries", "race_heats", "race_meets", "farm_racers", // 動物競賽（Migration 0055；race_fund 只有一列，改成歸零）
+	"academy_research", "farm_caravans", // 農業學院、商隊貿易（Migration 0056）
 	"farm_reminders", "farm_likes", "farm_popularity", "fishing_cup_entries", "fishing_cups", // 提醒私訊、參觀按讚、釣魚大賽（Migration 0052）
 	"town_logs", "town_prosperity_weeks", "farm_town_points", "town_gains", "town_autopay", "town_donations", "town_buildings", // 群組小鎮（Migration 0050）
 	"aid_logs",                                   // 送禮與互助（Migration 0044）
