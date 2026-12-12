@@ -54,6 +54,7 @@ type Config struct {
 	CloneThreeBP          int // 每次育苗得到 3 顆的機率
 	CloneHerbBonusBP      int // 加藥草時，2 顆以上與 3 顆的機率各增加
 	CloneMaxBatches       int // 一次最多排程幾次育苗
+	CloneMutationBP       int // 原本的種子有突變時，育苗得到的每顆種子複製這個突變的機率（2026-12-12，原本一律不複製）
 	ShareSendPerDay       int
 	ShareReceiveSenders   int
 	GrowthPctPerLevel     int
@@ -128,6 +129,8 @@ var defaultHybrids = map[string]HybridSetting{
 // 2026-12-09 育苗排程上限 10 → 30 次（使用者要求；設定可調到 50）。七彩星花育苗每次固定 1 顆（CloneFixed）。
 // 同日育苗時間改依作物生長時間（使用者要求，生長越快育苗越快）：每次 = 生長時間 × 20%，最短 10 分鐘、最長 3 小時（使用者要求）。
 //
+// 2026-12-12 育苗可以複製突變（使用者要求）：原本的種子有突變時，得到的每顆種子各有 10% 機率帶同樣的突變（原本一律不複製）。
+//
 // 2026-11-30 種子庫擴充 4 級 → 10 級（使用者要求加更多升級，MaxLibraryLevel 本來就是 10，不用 Migration）：
 // 後 6 級 12 萬／16 萬／20 萬／25 萬／30 萬／40 萬。正式環境已存過設定快照，要在管理網站「種子實驗室」補上價格才會生效。
 func DefaultConfig() *Config {
@@ -140,7 +143,7 @@ func DefaultConfig() *Config {
 		MutateCrystal: 2, MutateBaseBP: 3000, MutatePerLevelBP: 500, MutateMaxBP: 9000,
 		InheritBP: 8500, ShareSendPerDay: 5, ShareReceiveSenders: 3,
 		DominantBP: 7000, CloneFeePct: 50, CloneHerb: 1, CloneGrowPct: 20, CloneMinMinutes: 10, CloneMaxMinutes: 180,
-		CloneTwoBP: 3000, CloneThreeBP: 1000, CloneHerbBonusBP: 2000, CloneMaxBatches: 30,
+		CloneTwoBP: 3000, CloneThreeBP: 1000, CloneHerbBonusBP: 2000, CloneMaxBatches: 30, CloneMutationBP: 1000,
 		GrowthPctPerLevel: 6, YieldPctPerLevel: 15, QualityBPPerLevel: 500, MutationBPPerLevel: 150,
 		VariantExpressBP: 6000, GlowExpressBP: 6000,
 		ExpIdentify: 2, ExpCross: 10, ExpCrossFail: 15, ExpMutate: 8, ExpClone: 3,
@@ -215,6 +218,7 @@ var intFields = []intField{
 	{"clone_three_bp", "育苗得到 3 顆的機率", 0, 10_000, func(c *Config) *int { return &c.CloneThreeBP }},
 	{"clone_herb_bonus_bp", "育苗加藥草增加的機率", 0, 10_000, func(c *Config) *int { return &c.CloneHerbBonusBP }},
 	{"clone_max_batches", "一次最多排程幾次育苗", 1, 50, func(c *Config) *int { return &c.CloneMaxBatches }},
+	{"clone_mutation_bp", "育苗時每顆種子複製原本突變的機率", 0, 10_000, func(c *Config) *int { return &c.CloneMutationBP }},
 	{"share_send_per_day", "每天最多送出的種子", 0, 100, func(c *Config) *int { return &c.ShareSendPerDay }},
 	{"share_receive_senders", "每天最多收幾位玩家的分享", 1, 100, func(c *Config) *int { return &c.ShareReceiveSenders }},
 	{"growth_pct_per_level", "生長基因每級縮短的時間（%）", 0, 20, func(c *Config) *int { return &c.GrowthPctPerLevel }},

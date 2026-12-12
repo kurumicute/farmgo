@@ -776,7 +776,7 @@
  "今天已被 %d 人偷過｜%s": "Robbed by %d players today | %s",
  "今天（台灣時間 0 點重新計算）": "Today (resets at 00:00 Taiwan time)",
  "今日天氣・": "Today's weather:",
- "付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高），不含突變": "Pay Gold to copy a seed with the same genes and generation, 1–3 seeds each time (2+ seeds %s%%, 3 seeds %s%%; higher with herbs), mutations not included",
+ "付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高）": "Pay Gold to copy a seed with the same genes and generation, 1–3 seeds each time (2+ seeds %s%%, 3 seeds %s%%; higher with herbs)",
  "任務 #%d %s，無法領取獎勵。": "Quest #%d %s — no reward to claim.",
  "任務 #%d 已取消（原因：%s），無法領取獎勵。": "Quest #%d was cancelled (reason: %s), so there's no reward to claim.",
  "任務 #%d 目前為「%s」，不能取消。": "Quest #%d is \"%s\" and can't be cancelled.",
@@ -2313,7 +2313,7 @@
  "育苗得到 3 顆的機率": "Chance of 3 seeds from propagation",
  "育苗得到 3 顆的機率不能高於 2 顆以上的機率。": "The chance of 3 seeds from propagation can't be higher than the chance of 2+.",
  "育苗的研究經驗": "Research XP for propagation",
- "育苗的種子基因、世代和原本的一樣，但不會複製突變。完成前原本的種子不能種或雜交，完成後放回種子庫。": "Propagated seeds have the same genes and generation as the original but don't copy mutations. The original seed can't be planted or crossbred until it's done, then goes back to your Seed Vault.",
+ "育苗的種子基因、世代和原本的一樣；原本有突變時每顆有 %s%% 機率複製到。完成前原本的種子不能種或雜交，完成後放回種子庫。": "Propagated seeds have the same genes and generation as the original; if it has a mutation, each copy has a %s%% chance to carry it. The original seed can't be planted or crossbred until it's done, then goes back to your Seed Vault.",
  "育苗費用（一次收成售價的 %）": "Propagation fee (% of one harvest's value)",
  "背上有波浪花紋，成群在海面附近游動。": "Wavy stripes on its back; swims in schools near the surface.",
  "背包數量不足：只有 %d 個，不能捐獻 %d 個。": "Not enough in your Inventory: you only have %d, can't donate %d.",
@@ -2979,7 +2979,7 @@
  "🌱 #%d 育苗完成%s：%s種子 第 %d 代（%s）**+%d**，原本的種子也放回種子庫。": "🌱 #%d propagation done%s: %s seed Gen %d (%s) **+%d**, and the original seed went back to your Seed Vault.",
  "🌱 %s%s（1 個 → %d 顆種子）": "🌱 %s%s (1 crop → %d seeds)",
  "🌱 %s，花費 %s 金幣，%s後完成。": "🌱 %s for %s Gold, done in %s.",
- "🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高，不含突變），可以一次排程好幾次，用來種滿農田": "🌱 **Propagate**: pay Gold to copy a seed with the same genes, 1–3 seeds each time (better odds with herbs, mutations not copied); you can queue several at once to fill your plots",
+ "🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高；原本有突變時每顆 %s%% 機率複製），可以一次排程好幾次，用來種滿農田": "🌱 **Propagate**: pay Gold to copy a seed with the same genes, 1–3 seeds each time (better odds with herbs; if the original has a mutation, each copy has a %s%% chance to carry it); you can queue several at once to fill your plots",
  "🌱 ✦ 育苗 ✦": "🌱 ✦ Propagation ✦",
  "🌱 現在不是": "🌱 It's not",
  "🌱 用 %d 個%s做出 %d 顆%s種子。%s": "🌱 Turned %d %s into %d %s seeds.%s",
@@ -4637,5 +4637,10 @@
  "商隊帶回": "Caravan Returns",
  "在種子實驗室的研究槽（雜交、突變研究、育苗）、地下菇房或農業學院的研究使用，剩餘時間減半": "Use on a Seed Lab Research Slot (crossbreeding, mutation research, propagation), the Mushroom Cellar or Farm Academy research to halve the remaining time",
  "農業學院・種植": "Farm Academy: Planting",
- "種下的作物品質與突變機率提高": "Crops you plant have better quality and mutation chances"
+ "種下的作物品質與突變機率提高": "Crops you plant have better quality and mutation chances",
+ "原本的種子有突變時，得到的每顆種子有 %s%% 機率帶同樣的突變": "If the original seed has a mutation, each copy has a %s%% chance to carry the same mutation",
+ "✨ 每顆有 %s%% 機率複製到「%s」": "✨ Each copy has a %s%% chance to carry \"%s\"",
+ "\n✨ 其中 **%d** 顆複製到%s！": "\n✨ **%d** of them carried %s!",
+ "\n🎲 這次沒有複製到%s（每顆 %v%% 機率）；原本的種子還帶著。": "\n🎲 None of them carried %s this time (%v%% chance each); the original seed still has it.",
+ "育苗時每顆種子複製原本突變的機率": "Chance for each propagated seed to copy the original mutation"
 }

@@ -334,6 +334,7 @@
           setText("g-lab-clone-herb-two", String(l.clone_herb_two_pct));
           setText("g-lab-clone-herb-three", String(l.clone_herb_three_pct));
           setText("g-lab-clone-max", String(l.clone_max_batches));
+          if (l.clone_mutation_pct != null) setText("g-lab-clone-mut", String(l.clone_mutation_pct));
         if (l.library_step != null) {
           setText("g-lab-lib-step", String(l.library_step));
           setText("g-lab-lib-prices", l.library_prices.length ? l.library_prices.map((p) => num.format(p)).join(" → ") : "目前沒有開放");

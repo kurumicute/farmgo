@@ -741,7 +741,7 @@
  "的時間：種下後過了季節照樣長大、收成；種植選單只列出現在能種的作物，": ": planted crops keep growing and can be harvested after their season ends. The planting menu only lists crops you can plant now, and ",
  "的玩家（只有空地或乾枯作物的不會出現）。": " (players with only empty plots or withered crops won't appear).",
  "的種子「試驗雜交」；成功就會記進配方表（📖 發現新配方）": " and tap \"Test Crossbreed\"; if it works, it's added to your recipe list (📖 New recipe discovered)",
- "的種子（不複製突變），原本的種子也會放回種子庫，用來種滿農田。": " (mutations aren't copied). The original seed goes back to your Seed Vault too — perfect for filling your plots.",
+ "的種子（原本有突變時，每顆有": "; if the original has a mutation, each copy has a",
  "的配方（設施已建好、原料夠做 1 份以上），選好後按份數（最多": " (building ready, enough ingredients for at least 1 batch). Pick one, then choose how many batches (up to",
  "目前全服世界 Boss：${c.name}｜${c.state_label}｜HP ${num.format(c.hp)} / ${num.format(c.max_hp)}": "Current global World Boss: ${c.name} | ${c.state_label} | HP ${num.format(c.hp)} / ${num.format(c.max_hp)}",
  "目前全服世界 Boss：讀取中…": "Current Global World Boss: Loading…",
@@ -1113,7 +1113,7 @@
  "：「🧬 雜交培育」的配方表只列出": ": The recipe list in \"🧬 Crossbreed\" only shows ",
  "：一次可以排 1–": ": You can queue 1–",
  "：世界 Boss 分成 🌏": ": World Bosses come in two kinds: 🌏",
- "：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高，不含突變），可以一次排程好幾次。": ": Pay Gold to copy a seed with the same genes, 1–3 seeds per run (better odds with Herbs; mutations not included). You can queue several runs at once.",
+ "：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高；原本有突變時每顆有機會複製），可以一次排程好幾次。": ": Pay Gold to copy a seed with the same genes, 1–3 seeds per run (better odds with Herbs; if the original has a mutation, each copy may carry it). You can queue several runs at once.",
  "：伺服器之間比分數，截止後前": ": Servers compete for points, and the top",
  "：伺服器成員一起累積達到目標就完成，獎勵是": ": Server members work together toward a goal. Rewards are",
  "：作物在": ": when crops are ",
@@ -1529,5 +1529,6 @@
  "% 機率遇到盜賊，獎勵會變少；請護衛要另外付錢，可以降低機率。": "% chance of bandits cutting your rewards; guards cost extra and lower that chance.",
  "馬車可以升級載更多貨，也可以花": "Upgrade your wagon to carry more, or spend",
  "金幣買第 2 支商隊，同時跑兩條路線。": "Gold on a second caravan to run two routes at once.",
- "${x.emoji} ${x.name}（Lv.${x.level}，${x.hours} 小時）": "${x.emoji} ${x.name} (Lv.${x.level}, ${x.hours}h)"
+ "${x.emoji} ${x.name}（Lv.${x.level}，${x.hours} 小時）": "${x.emoji} ${x.name} (Lv.${x.level}, ${x.hours}h)",
+ "% 機率複製），原本的種子也會放回種子庫，用來種滿農田。": "% chance to carry it. The original seed goes back to your Seed Vault too — perfect for filling your plots."
 }

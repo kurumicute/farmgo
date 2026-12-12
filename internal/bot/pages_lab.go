@@ -160,7 +160,7 @@ func (p *Panel) labSeedSources() []string {
 	return []string{
 		p.s("🔬 **鑑定**：背包的一般種子 → 特殊種子（商店不賣的稀有種子，例如琥珀瓜、月光花，基因比較高）"),
 		p.s("🧬 **雜交／改良**：兩顆特殊種子培育出一顆新的（只消耗父本，母本放回種子庫）；不同品種配對成功會得到雜交作物"),
-		p.s("🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高，不含突變），可以一次排程好幾次，用來種滿農田"),
+		p.f("🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高；原本有突變時每顆 %s%% 機率複製），可以一次排程好幾次，用來種滿農田", bpPct(seedlab.Current().CloneMutationBP)),
 		p.f("🌾 **收成取回**：種下特殊種子，收成時有 %s%% 機率取回 1 顆同基因的種子", bpPct(seedlab.Current().InheritBP)),
 		p.f("🎁 **朋友分享**：同伺服器的玩家每天最多送 %d 顆，沒有實驗室也能收", seedlab.Current().ShareSendPerDay),
 		p.s("🍈 稀有的一般種子（琥珀瓜、月光花）來自⛰️ 山洞探險與🎁 每週特賣，拿到後可以鑑定；雜交作物的種子只能靠雜交、收成取回或朋友分享。"),
@@ -421,7 +421,8 @@ func (p *Panel) buildLabHelp(_ context.Context, _ any) (*ui.Embed, error) {
 			p.f("之後再有 %s%% 機率升 1 級、%s%% 機率降 1 級", bpPct(c.GeneUpBP), bpPct(c.GeneDownBP)),
 		}},
 		Section{Title: p.s("育苗"), Lines: []string{
-			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高），不含突變", bpPct(two), bpPct(three)),
+			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高）", bpPct(two), bpPct(three)),
+			p.f("原本的種子有突變時，得到的每顆種子有 %s%% 機率帶同樣的突變", bpPct(c.CloneMutationBP)),
 		}},
 		Section{Title: p.s("特殊種子怎麼來"), Lines: p.labSeedSources()},
 	), 4000)}
@@ -775,6 +776,9 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	if fixed {
 		results = []string{results[0], p.f("🌈 %s育苗每次固定 **1** 顆（不會多得種子，不需要藥草）", p.s(sel.CropName))}
 	}
+	if sel.MutationName != "" { // 2026-12-12 起育苗有機會複製突變
+		results = append(results, p.f("✨ 每顆有 %s%% 機率複製到「%s」", bpPct(cfg.CloneMutationBP), p.s(sel.MutationName)))
+	}
 	plan := []string{
 		p.f("排程 **%d** 次：%s 金幣%s，約 %s 後一起領取", batches, money(total),
 			map[bool]string{true: p.f("＋🌿藥草 ×%d", herbNeed), false: ""}[st.cloneHerb],
@@ -797,7 +801,7 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 		Section{Title: p.s("這次排程"), Lines: plan},
 		"🧰 "+labMaterialLine(v, seedlab.MatHerb)+p.f("　💰 金幣 %s", money(v.Gold)),
 	)
-	e.Footer = p.s("育苗的種子基因、世代和原本的一樣，但不會複製突變。完成前原本的種子不能種或雜交，完成後放回種子庫。")
+	e.Footer = p.f("育苗的種子基因、世代和原本的一樣；原本有突變時每顆有 %s%% 機率複製到。完成前原本的種子不能種或雜交，完成後放回種子庫。", bpPct(cfg.CloneMutationBP))
 
 	var counts []option
 	for n := 1; n <= cfg.CloneMaxBatches; n++ {

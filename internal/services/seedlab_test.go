@@ -283,7 +283,9 @@ func TestSeedLabClone(t *testing.T) {
 	e.s.LabRng = func() float64 { v := rolls[0]; rolls = append(rolls[1:], 0.9); return v }
 	e.clock.Advance(time.Minute.Seconds())
 	r = e.ok(e.s.CollectLab(e.ctx, pid))
-	if !strings.Contains(r.Message, "育苗完成（3 次：3、2、1）") || !strings.Contains(r.Message, "**+6**") {
+	// 擲完顆數後每顆再擲突變（2026-12-12 起 10% 複製原本的突變）：都是 0.9，所以這次都沒有複製到
+	if !strings.Contains(r.Message, "育苗完成（3 次：3、2、1）") || !strings.Contains(r.Message, "**+6**") ||
+		!strings.Contains(r.Message, "這次沒有複製到") || !strings.Contains(r.Message, "每顆 10% 機率") {
 		t.Fatal(r.Message)
 	}
 	v = e.lab(pid)
@@ -307,6 +309,17 @@ func TestSeedLabClone(t *testing.T) {
 	recs := must[[]LabRecordView](t)(e.s.LabRecords(e.ctx, pid, 10))
 	if recs[0].Kind != "clone" || !strings.Contains(recs[0].Text, "育苗：小麥 第 4 代") || !strings.Contains(recs[0].Text, "×6") {
 		t.Fatalf("%+v", recs[0])
+	}
+
+	// 再育苗 1 次：0.9 → 1 顆，突變擲 0.05 < 10% → 複製到夜光
+	e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 1, false))
+	rolls = []float64{0.9, 0.05}
+	e.clock.Advance((10 * time.Minute).Seconds())
+	if r = e.ok(e.s.CollectLab(e.ctx, pid)); !strings.Contains(r.Message, "**+1**") || !strings.Contains(r.Message, "其中 **1** 顆複製到") {
+		t.Fatal(r.Message)
+	}
+	if n := e.scalar("SELECT count(*)::int FROM lab_seeds WHERE crop_code = 'wheat' AND mutation = 'glow' AND id <> $1", wheat.ID); n != 1 {
+		t.Fatal(n)
 	}
 
 	// 加藥草（每次 1 個）：3 顆 30%、2 顆以上 50%；0.25 → 3 顆、0.45 → 2 顆

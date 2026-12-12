@@ -1147,7 +1147,8 @@ func buildSeedLab(rareSeeds []string) map[string]any {
 		"dominant_pct": bpPct(c.DominantBP), "clone_herb": c.CloneHerb, "clone_fee_pct": c.CloneFeePct,
 		// 2026-12-09：育苗時間依作物生長時間（生長時間 × %，最短、最長分鐘數）
 		"clone_grow_pct": c.CloneGrowPct, "clone_min_minutes": c.CloneMinMinutes, "clone_max_minutes": c.CloneMaxMinutes,
-		"clone_max_batches": c.CloneMaxBatches, "clone_two_pct": bpPct(two), "clone_three_pct": bpPct(three),
+		"clone_max_batches": c.CloneMaxBatches, "clone_mutation_pct": bpPct(c.CloneMutationBP), // 2026-12-12
+		"clone_two_pct": bpPct(two), "clone_three_pct": bpPct(three),
 		"clone_herb_two_pct": bpPct(htwo), "clone_herb_three_pct": bpPct(hthree),
 		// 擴充與加速沙漏（2026-11-15）
 		"library_step": c.LibraryStep, "library_prices": c.LibraryPrices, "extra_slot_prices": c.ExtraSlotPrices,

@@ -1024,17 +1024,25 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	for i := range batches {
 		n := seedlab.RollCloneCopies(seed.CropCode, herbs > 0, s.LabRng())
 		rolls[i] = fmt.Sprint(n)
-		for range n {
-			id, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: breeder, CropCode: seed.CropCode,
-				Genes: genes, Generation: seed.Generation, Mutation: "none"}, now)
-			if err != nil {
-				return "", 0, err
-			}
-			if firstID == 0 {
-				firstID = id
-			}
-		}
 		total += n
+	}
+	// 2026-12-12 起原本的種子有突變時，每顆各有 CloneMutationBP 的機率帶同樣的突變（原本一律不複製）。
+	// 先擲完每次的顆數再擲突變；沒有突變的種子不擲，不影響其他亂數。
+	withMutation := 0
+	for range total {
+		mutation := "none"
+		if seed.Mutation != "none" && seedlab.Success(seedlab.Current().CloneMutationBP, s.LabRng()) {
+			mutation = seed.Mutation
+			withMutation++
+		}
+		id, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: breeder, CropCode: seed.CropCode,
+			Genes: genes, Generation: seed.Generation, Mutation: mutation}, now)
+		if err != nil {
+			return "", 0, err
+		}
+		if firstID == 0 {
+			firstID = id
+		}
 	}
 	before := labrepo.SnapshotOf(seed)
 	before.Copies = total
@@ -1048,6 +1056,15 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	}
 	line := txf(ctx, "🌱 #%d 育苗完成%s：%s種子 第 %d 代（%s）**+%d**，原本的種子也放回種子庫。", j.Slot, times,
 		s.cropName(ctx, t, seed.CropCode), seed.Generation, genes.Text(), total)
+	if seed.Mutation != "none" {
+		mut := txt(ctx, balance.Mutations[seed.Mutation])
+		if withMutation > 0 {
+			line += txf(ctx, "\n✨ 其中 **%d** 顆複製到%s！", withMutation, mut)
+		} else {
+			line += txf(ctx, "\n🎲 這次沒有複製到%s（每顆 %v%% 機率）；原本的種子還帶著。", mut,
+				bpPct(seedlab.Current().CloneMutationBP))
+		}
+	}
 	capacity, err := s.libraryCap(ctx, t, farm.ID)
 	if err != nil {
 		return "", 0, err
