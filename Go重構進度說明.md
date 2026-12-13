@@ -502,6 +502,7 @@
   - 測試：兩個規則套件、`TestPickLine`、`TestAcademyHelpers`、`TestCaravanQuote`、`TestFeatureKeysComplete`、`TestAcademyPage`、`TestCaravanPages`（中英文畫面）、`TestCaravanPNG`；資料庫的 `TestAcademyResearch`、`TestHarvestFeast`、`TestAcademyCraft`、`TestAcademyRanch`、`TestAcademyFishing`、`TestAcademyMachines`、`TestAcademyCaravanReminders`、`TestCaravanTrip`、`TestCaravanSpecialRewards`。2026-12-11 以暫時的 PostgreSQL 16 容器跑完整測試，沒有失敗；Migration 0056 在空資料庫升版→降版→再升版成功（**沒有用正式環境的資料副本試過**）。
   - **套用移植包 20261211**（同日，原專案電腦）：68 個檔案和基準一致，直接套用。本機 PostgreSQL 16 的 `farmgm_test`、`farmgm_play` 都跑過 0056 升版→降版→再升版；完整測試（`-p 1`，連資料庫）全部通過；管理網站兩張新卡片用瀏覽器看過，數值正確。
 - **2026-12-12（使用者要求）育苗可以複製突變**：原本的種子有突變時，育苗得到的每顆種子各有 10% 機率帶同樣的突變（原本一律不複製）。新設定 `clone_mutation_bp`（`seedlab.Config.CloneMutationBP`，管理網站「種子實驗室 → 🌱 育苗」可調；正式環境已存的設定快照沒有這個 key，讀取時用預設 10%）。`collectClone` 先擲完每次的顆數再逐顆擲突變，沒有突變的種子不擲；領取訊息寫出幾顆複製到，或「這次沒有複製到（每顆 10% 機率）；原本的種子還帶著」。育苗頁、實驗室說明、介紹網站（`/api/guide` 的 `clone_mutation_pct`）與英文都改掉「不含突變」。測試：`TestSeedLabClone`。
+- **2026-12-13（使用者回報）物品名稱顯示成英文代碼**：物品用途頁（`bot/itemusage.go`）、學院素材、增益道具等不帶資料庫目錄（`ItemName(code, nil)`）的地方，只認得初始作物、加工品、道具與素材，所以幸運香包的做法顯示成「藥草 ×3＋wool ×1」。`services.ItemName` 的內建名稱改成和 `catalog.ListItems` 相同的規則：再加上動物產品（羊毛等）、稀有作物與雜交作物（含變種與「…種子」）、商隊的魚餌與藏寶圖碎片。測試：`TestItemNameBuiltin`（配方、學院素材、NPC 訂單、寶藏、商隊獎勵的代碼都要有中文名稱）。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -907,7 +908,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 590 列（2026-12-12 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 591 列（2026-12-13 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1329,6 +1330,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/grouporder_test.go` | `a0fe72553d9fe44ab0b69de096f5bb452ddefa03ae53b9dba5f483e49ec74cc8` |
 | `internal/services/helpers_test.go` | `51bdcba9ae26e2bffc8ac309dadcdc8f4ae05880bb4ad7a8565227c87888165c` |
 | `internal/services/hourglass.go` | `59b5e6ab5426dec865a4407065813e6a632168f82a4717f6e3dad66c51bf89ec` |
+| `internal/services/itemname_test.go` | `478e0a33d461fb6ee0abda10ff4d40c843f4a57e5969f853baa507d864b130b5` |
 | `internal/services/items.go` | `153ba51895e3df9230d4fcf9fae29ea599893db1d70d9f241d099e65d8cf68fa` |
 | `internal/services/items_test.go` | `f484c8e88b191bf9064c720bb7c834eca0292282967ef1ea322c0e03ff273179` |
 | `internal/services/jam_test.go` | `720a5ddb0ae73309585edb285c8249d00dfc3671dd67d17a3df95c8538fa261e` |
@@ -1364,7 +1366,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/race_broadcast.go` | `01c22fd6082d2cac580fc1d7a2207e7796560e7166df491d91f719bd75e3d489` |
 | `internal/services/race_settle.go` | `3cde7dbaf25d372ab95d02cd0d73746319b2608f16033aeea05e870c4f2fe8e1` |
 | `internal/services/race_test.go` | `8fc8c173fcef06e3cbb1f72df8c4aa4a073935b3506dc85828cdf36a925097d5` |
-| `internal/services/ranch.go` | `26d1f5aaa39c49d878bcd207c8ba7692b83db8ca18e51ee12490dc43bf438e80` |
+| `internal/services/ranch.go` | `a5868ef1759ede7612395a13c563fa548ac5f532aaa1974cee1a35ce9aa95400` |
 | `internal/services/ranch_test.go` | `57376bbc85b88637f34bc488b540507034b59668ea7af284c21ded13a434a357` |
 | `internal/services/ranking.go` | `683f0f163b248105c3611136732f2076acd1b4ae180832e55adea38f86fa0b51` |
 | `internal/services/ranking_test.go` | `0701621de69f1f78ef54108dc123efa9c5f917f9875463da86f74801f01b8c94` |

@@ -16,12 +16,14 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/craftprice"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/genetics"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
+	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/upgrades"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/animals"
@@ -66,9 +68,30 @@ func findCode(order []string, name func(string) string, aliases func(string) []s
 
 var cropNames = func() map[string]string {
 	m := map[string]string{}
-	for _, c := range balance.InitialCrops {
-		m[c.Code] = c.Name
+	// 沒有資料庫目錄（names 為 nil）時的內建名稱，和 catalog.ListItems 的規則相同（種子＝作物名稱＋「種子」），
+	// 才不會顯示成英文代碼（例如幸運香包的原料「wool」）。
+	crop := func(code, name, variant, variantName string) {
+		m[code], m[rules.SeedItemCode(code)] = name, name+"種子"
+		if variant != "" {
+			m[variant] = variantName
+		}
 	}
+	for _, c := range balance.InitialCrops {
+		crop(c.Code, c.Name, "", "")
+	}
+	for _, c := range exploration.DefaultRareCrops() {
+		crop(c.Code, c.Name, c.VariantCode, c.VariantName)
+	}
+	for _, c := range seedlab.HybridCrops {
+		crop(c.Code, c.Name, c.VariantCode, c.VariantName)
+	}
+	for _, a := range balance.InitialAnimals {
+		m[a.ProductCode] = a.ProductName
+	}
+	for code, name := range caravan.Baits {
+		m[code] = name
+	}
+	m[caravan.Fragment] = caravan.RewardName(caravan.Fragment)
 	return m
 }()
 
