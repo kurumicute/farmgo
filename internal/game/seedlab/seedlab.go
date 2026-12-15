@@ -374,7 +374,7 @@ const (
 	MatResin       = "resin"        // 樹脂（花粉）：提高雜交成功率
 	MatHerb        = "herb"         // 藥草（營養液）：縮短培育時間
 	MatCrystal     = "crystal"      // 水晶（催化劑）：指定 1 個基因升級機率提高；突變研究必要
-	MatAncientCore = "ancient_core" // 古代核心：突變研究機率加倍
+	MatAncientCore = "ancient_core" // 古木核心：突變研究機率加倍
 	MinJobMinutes  = 1
 )
 
@@ -505,7 +505,7 @@ func Success(successBP int, u float64) bool { return int(u*10_000) < successBP }
 
 // ---------- 突變研究 ----------
 
-// MutateChanceBP 突變研究成功率：基礎 + 突變基因每級加成，使用古代核心時加倍，不超過上限。
+// MutateChanceBP 突變研究成功率：基礎 + 突變基因每級加成，使用古木核心時加倍，不超過上限。
 func MutateChanceBP(geneMutation int, ancientCore bool) int {
 	c := Current()
 	bp := c.MutateBaseBP + c.MutatePerLevelBP*max(0, geneMutation-1)

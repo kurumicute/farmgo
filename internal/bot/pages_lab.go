@@ -553,7 +553,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 				cloneLine = "🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子"
 			}
 			detail = append(detail, p.f(cloneLine, money(sel.CloneFee), p.dur(true, cloneSeconds(*sel, 1))))
-			detail = append(detail, p.f("☢️ 突變研究：成功率 %s%%（加古代核心 %s%%），💎水晶 ×%d、約 %s",
+			detail = append(detail, p.f("☢️ 突變研究：成功率 %s%%（加古木核心 %s%%），💎水晶 ×%d、約 %s",
 				bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, false)), bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, true)),
 				cfg.MutateCrystal, p.dur(true, int(seedlab.MutateDuration().Seconds()))))
 		}
@@ -672,7 +672,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled})
 		}
 		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals)
-		mutateButton(p.s("突變研究＋古代核心"), p.s("確認突變＋古代核心"), "🌳", true, ui.Secondary,
+		mutateButton(p.s("突變研究＋古木核心"), p.s("確認突變＋古木核心"), "🌳", true, ui.Secondary,
 			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0)
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
 			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
@@ -724,7 +724,7 @@ func (p *Panel) labMutateNotice(sel *services.LabSeedView, core bool, confirmLab
 	cfg := seedlab.Current()
 	cost := p.f("💎水晶 ×%d", cfg.MutateCrystal)
 	if core {
-		cost += p.s("、古代核心 ×1")
+		cost += p.s("、古木核心 ×1")
 	}
 	msg := p.f("⚠️ 要讓%s種子做突變研究嗎？成功率 %s%%，消耗 %s，約 %s。", p.s(sel.CropName),
 		bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, core)), cost, p.dur(true, int(seedlab.MutateDuration().Seconds())))

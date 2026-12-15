@@ -192,7 +192,7 @@ type SeedLabView struct {
 	Seeds                         []LabSeedView // 種子庫（含培育中）
 	Capacity                      int
 	Identify                      []LabIdentifyOption
-	Materials                     map[string]int // 培育材料持有量（樹脂、藥草、水晶、古代核心）
+	Materials                     map[string]int // 培育材料持有量（樹脂、藥草、水晶、古木核心）
 	EmptyPlots                    []int          // 可以種下特殊種子的空地
 	SentToday                     int
 	ReceivedFrom                  []string // 今天分享給自己的玩家
@@ -844,7 +844,7 @@ func pctText(bp int) string {
 	return fmt.Sprintf("%.1f", float64(bp)/100)
 }
 
-// StartMutation 開始突變研究：消耗水晶 ×2（必要）與古代核心 ×1（選用，成功率加倍）。
+// StartMutation 開始突變研究：消耗水晶 ×2（必要）與古木核心 ×1（選用，成功率加倍）。
 func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64, ancientCore bool) (ActionResult, error) {
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		farm, err := s.lockedFarm(ctx, t, playerID)
