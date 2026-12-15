@@ -39,6 +39,7 @@ func (p *Panel) registerPages() {
 		"group_order":     {p.loadGroupOrder, p.buildGroupOrder},
 		"beehive":         {p.loadBeehive, p.buildBeehive},
 		"uproot":          {p.loadUproot, p.buildUproot},
+		"fertilize":       {p.loadFertilize, p.buildFertilize},
 		"treasure":        {p.loadTreasure, p.buildTreasure},
 		"lab":             {p.loadLab, p.buildLab},
 		"lab_seeds":       {p.loadLabSeeds, p.buildLabSeeds},
@@ -990,48 +991,17 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		}), actOpts{})
 		return nil
 	}, btn{emoji: "⬆️", row: 1, disabled: !ok, style: style})
-	var growing []services.PlotInfo
-	for _, pl := range s.Plots {
-		if pl.State == rules.PlotGrowing && !pl.Fertilized {
-			growing = append(growing, pl)
-		}
-	}
-	if fert := lineQty(bp.Consumables, balance.ItemFertilizer); len(growing) > 0 && fert > 0 {
-		// 2026-11-15 起可以複選：勾選要施肥的農田（最多持有的化肥數量），選完直接施肥
-		growing = growing[:min(len(growing), ui.MaxOptions)]
-		multi := &ui.Select{Placeholder: p.t("ui.plots.fertilize_placeholder", "have", fert, "pct", balance.FertilizerPct),
-			Row: 2, MinValues: 1, MaxValues: min(len(growing), fert),
-			OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
-				plots := make([]int, 0, len(values))
-				for _, v := range values {
-					if n, ok := parseDigits(v); ok {
-						plots = append(plots, n)
-					}
-				}
-				p.act(ctx, it, p.call("use_fertilizer", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().UseFertilizerPlots(ctx, p.playerID, plots)
-				}), actOpts{})
-				return nil
-			}}
-		for _, pl := range growing {
-			desc := p.t("ui.plots.fertilize_desc", "pct", balance.FertilizerPct)
-			if pl.RemainingSeconds > 0 {
-				desc += p.t("ui.plots.fertilize_left") + services.DurationLang(p.lang, pl.RemainingSeconds, false)
-			}
-			multi.Options = append(multi.Options, ui.SelectOption{Label: cut(fmt.Sprintf("#%d %s", pl.PlotNumber,
-				services.CropName(p.lang, deref(pl.CropCode), p.s(deref(pl.CropName)))), 100),
-				Value: fmt.Sprint(pl.PlotNumber), Emoji: "🧪", Description: cut(desc, 100)})
-		}
-		p.add(multi)
-	}
-	if worms := lineQty(bp.Consumables, balance.ItemEarthworm); worms > 0 {
-		// 第 3 列讓給特殊種子選單（2026-11-15）
-		p.button(p.t("ui.plots.earthworm", "n", worms), func(ctx context.Context, it ui.Interaction) error {
-			p.act(ctx, it, p.call("use_earthworm", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().UseEarthworm(ctx, p.playerID)
-			}), actOpts{})
-			return nil
-		}, btn{emoji: "🪱", row: 1})
+	// 2026-12-15 化肥改成獨立的「🧪 施肥」頁（可以全部施肥），不再在這裡放化肥選單：原本的選單佔第 2 列，
+	// 和特殊種子選單、作物篩選搶元件列。第 1 列只剩一個位置，化肥可用時蚯蚓也一起放進施肥頁。
+	fertUsable := len(fertilizable(s.Plots)) > 0 && lineQty(bp.Consumables, balance.ItemFertilizer) > 0
+	worms := lineQty(bp.Consumables, balance.ItemEarthworm)
+	switch {
+	case fertUsable && worms > 0:
+		p.nav(p.s("施肥／蚯蚓"), "fertilize", btn{emoji: "🧪", row: 1})
+	case fertUsable:
+		p.nav(p.s("施肥"), "fertilize", btn{emoji: "🧪", row: 1})
+	case worms > 0:
+		p.button(p.t("ui.plots.earthworm", "n", worms), p.useEarthworm, btn{emoji: "🪱", row: 1})
 	}
 	if empty := countState(s.Plots, rules.PlotEmpty); empty > 0 && len(d.labSeeds) > 0 {
 		// 種子實驗室的特殊種子（2026-11-15）：勾選要種的種子，每顆依序種到一格空地；沒有可種的特殊種子時不顯示

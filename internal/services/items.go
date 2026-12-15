@@ -200,6 +200,55 @@ func (s *GameService) UseFertilizerPlots(ctx context.Context, playerID int64, pl
 	})
 }
 
+// UseFertilizerAll 對所有可以施肥的土地施化肥（Go 版新增，2026-12-15 使用者要求）：生長中、這次種植還沒施過的土地；
+// 化肥不夠時剩餘時間最久的先施（減少的時間最多）。
+func (s *GameService) UseFertilizerAll(ctx context.Context, playerID int64) (ActionResult, error) {
+	name := balance.Items[balance.ItemFertilizer].Name
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		growing, err := s.plotsInState(ctx, t, farm, rules.PlotGrowing)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		growing = slices.DeleteFunc(growing, func(p *models.FarmPlot) bool { return p.Fertilized })
+		if len(growing) == 0 {
+			return ActionResult{}, gameerr.Validationf("沒有可以施%s的土地（要生長中，而且這次種植還沒施過）。", name)
+		}
+		have, err := inventory.GetQuantity(ctx, t, farm.ID, balance.ItemFertilizer, "normal", "none")
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if have <= 0 {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "沒有%s，請先到商店購買。", name)
+		}
+		slices.SortStableFunc(growing, func(a, b *models.FarmPlot) int {
+			if c := b.ReadyAt.Compare(*a.ReadyAt); c != 0 {
+				return c
+			}
+			return a.PlotNumber - b.PlotNumber
+		})
+		use := growing[:min(len(growing), have)]
+		slices.SortFunc(use, func(a, b *models.FarmPlot) int { return a.PlotNumber - b.PlotNumber })
+		nums := make([]string, len(use))
+		for i, p := range use {
+			if _, err := s.fertilizePlot(ctx, t, farm, p.PlotNumber); err != nil {
+				return ActionResult{}, err
+			}
+			nums[i] = fmt.Sprint(p.PlotNumber)
+		}
+		label := txt(ctx, name)
+		msg := txf(ctx, "已對 %d 格施%s（第 %s 格），剩餘時間各減少 %d%%。", len(use), label, strings.Join(nums, txt(ctx, "、")),
+			balance.FertilizerPct)
+		if left := len(growing) - len(use); left > 0 {
+			msg += "\n" + txf(ctx, "%s不夠，還有 %d 格沒施（剩餘時間最久的先施）。", label, left)
+		}
+		return result(msg, farm.Gold, 0, balance.ItemFertilizer, len(use)), nil
+	})
+}
+
 // fertilizePlot 對一格施化肥（交易內、農場已鎖定）。
 func (s *GameService) fertilizePlot(ctx context.Context, t *db.Tx, farm *models.Farm, plotNumber int) (string, error) {
 	name := balance.Items[balance.ItemFertilizer].Name

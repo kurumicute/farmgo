@@ -4642,5 +4642,20 @@
  "✨ 每顆有 %s%% 機率複製到「%s」": "✨ Each copy has a %s%% chance to carry \"%s\"",
  "\n✨ 其中 **%d** 顆複製到%s！": "\n✨ **%d** of them carried %s!",
  "\n🎲 這次沒有複製到%s（每顆 %v%% 機率）；原本的種子還帶著。": "\n🎲 None of them carried %s this time (%v%% chance each); the original seed still has it.",
- "育苗時每顆種子複製原本突變的機率": "Chance for each propagated seed to copy the original mutation"
+ "育苗時每顆種子複製原本突變的機率": "Chance for each propagated seed to copy the original mutation",
+ "沒有可以施%s的土地（要生長中，而且這次種植還沒施過）。": "No plot can take %s right now (it has to be growing and not fertilized yet this planting).",
+ "已對 %d 格施%s（第 %s 格），剩餘時間各減少 %d%%。": "Used %[2]s on %[1]d plots (Plot #%[3]s); remaining time -%[4]d%% each.",
+ "%s不夠，還有 %d 格沒施（剩餘時間最久的先施）。": "Not enough %s: %d plots were skipped (the ones with the most time left went first).",
+ "施肥／蚯蚓": "Fertilize / Earthworm",
+ "施肥": "Fertilize",
+ "🧪 施化肥": "🧪 Fertilizer",
+ "目前沒有可以施肥的土地。": "No plot can be fertilized right now.",
+ "🧪 持有化肥 **%d** 個：每格剩餘的生長時間 **-%d%%**，每次種植只能施一次。": "🧪 You have **%d** Fertilizer: each one cuts a plot's remaining growth time by **%d%%**, once per planting.",
+ "可以施肥的土地（%d 格）": "Plots you can fertilize (%d)",
+ "種下並澆水後的作物才能施肥。": "Only crops that are planted and watered can be fertilized.",
+ "沒有化肥了，可以到商店購買。": "You're out of Fertilizer. You can buy more at the shop.",
+ "化肥只夠 %d 格：按「施肥」會先施剩餘時間最久的土地，也可以在選單自己勾選。": "Fertilizer for %d plots only: the button fertilizes the plots with the most time left first, or pick plots in the menu.",
+ "按「全部施肥」一次施完，或在選單勾選要施肥的土地（可以複選）。": "Press \"Fertilize all\" to do every plot at once, or pick plots in the menu (multi-select).",
+ "全部施肥（%d 格）": "Fertilize all (%d plots)",
+ "施肥 %d 格（化肥只有 %d 個）": "Fertilize %d plots (only %d Fertilizer)"
 }

@@ -4,6 +4,7 @@ package bot
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -257,7 +258,8 @@ func TestLabClonePanel(t *testing.T) {
 	e.checkLedger()
 }
 
-// TestFertilizerMultiSelect 農田頁的化肥選單可以複選（2026-11-15）：勾選的每一格都施肥，最多選持有的數量。
+// TestFertilizerMultiSelect 施化肥頁的選單可以複選（2026-11-15；2026-12-15 從農田頁搬到「🧪 施肥」頁）：
+// 勾選的每一格都施肥，最多選持有的數量。農田頁不再有化肥選單。
 func TestFertilizerMultiSelect(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "阿明")
@@ -265,6 +267,10 @@ func TestFertilizerMultiSelect(t *testing.T) {
 	e.waterWheat(p)
 	e.setInventory(pid, "fertilizer", 2)
 	p.goPage("plots")
+	if p.selectMenu("勾選要施化肥的農田") != nil {
+		t.Fatal("農田頁不應該有化肥選單")
+	}
+	p.click("施肥")
 	s := p.selectMenu("勾選要施化肥的農田")
 	if s == nil || s.MaxValues != 2 || len(s.Options) < 2 {
 		t.Fatalf("%+v", s)
@@ -277,8 +283,41 @@ func TestFertilizerMultiSelect(t *testing.T) {
 	e.checkLedger()
 }
 
-// TestPlotsLabFilterFallback 農田頁同時有化肥選單時元件列不夠，特殊種子的作物篩選退回種子選單的第一項（2026-11-30）。
-func TestPlotsLabFilterFallback(t *testing.T) {
+// TestFertilizeAll 施化肥頁的「全部施肥」（2026-12-15）：化肥不夠時剩餘時間最久的先施；夠的時候全部施完。
+func TestFertilizeAll(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.waterWheat(p)
+	plots := e.scalar("SELECT count(*) FROM farm_plots p JOIN farms f ON f.id = p.farm_id WHERE f.player_id = $1", pid).(int64)
+	if plots < 3 {
+		t.Fatal(plots)
+	}
+	// 第 2 格剩最久，第 3 格第二久
+	e.exec(`UPDATE farm_plots SET ready_at = ready_at + make_interval(hours => CASE plot_number WHEN 2 THEN 5 WHEN 3 THEN 3 ELSE 0 END)
+		WHERE farm_id = (SELECT id FROM farms WHERE player_id = $1)`, pid)
+	e.setInventory(pid, "fertilizer", 2)
+	p.goPage("plots")
+	p.click("施肥")
+	p.click("施肥 2 格（化肥只有 2 個）")
+	contains(t, p.Text, "已對 2 格施化肥（第 2、3 格）", "還有 "+fmt.Sprint(plots-2)+" 格沒施")
+	if n := e.scalar(`SELECT string_agg(plot_number::text, ',' ORDER BY plot_number) FROM farm_plots p JOIN farms f ON f.id = p.farm_id
+		WHERE f.player_id = $1 AND p.fertilized`, pid); n != "2,3" {
+		t.Fatal(n)
+	}
+	e.setInventory(pid, "fertilizer", 10)
+	p.goPage("fertilize")
+	p.click(fmt.Sprintf("全部施肥（%d 格）", plots-2))
+	if n := e.scalar("SELECT count(*) FROM farm_plots p JOIN farms f ON f.id = p.farm_id WHERE f.player_id = $1 AND NOT p.fertilized", pid); n != int64(0) {
+		t.Fatal(n)
+	}
+	contains(t, p.Text, "目前沒有可以施肥的土地")
+	e.checkLedger()
+}
+
+// TestPlotsLabFilterWithFertilizer 農田頁有化肥可用時，特殊種子的作物篩選仍是獨立的選單
+// （2026-11-30 起化肥選單佔第 2 列時篩選要塞回種子選單第一項；2026-12-15 化肥搬到施肥頁後不再互相擠）。
+func TestPlotsLabFilterWithFertilizer(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "阿明")
 	pid := p.panel.playerID
@@ -288,18 +327,18 @@ func TestPlotsLabFilterFallback(t *testing.T) {
 		WHERE plot_number = 3 AND farm_id = (SELECT id FROM farms WHERE player_id = $1)`, pid)
 	e.exec(`INSERT INTO lab_seeds (farm_id, breeder_farm_id, crop_code, gene_growth, gene_yield, gene_quality, gene_mutation)
 		SELECT id, id, c, 3, 3, 3, 1 FROM farms, unnest(ARRAY['wheat', 'corn']) c WHERE player_id = $1`, pid)
+	e.setInventory(pid, "fertilizer", 2)
+	e.setInventory(pid, "earthworm", 1)
 	p.goPage("plots")
 	if p.selectMenu("篩選作物") == nil || p.selectMenu("勾選要施化肥的農田") != nil {
-		t.Fatal("沒有化肥選單時用獨立的篩選選單")
+		t.Fatal("有化肥時篩選仍是獨立選單，農田頁沒有化肥選單")
 	}
-	e.setInventory(pid, "fertilizer", 2)
-	p.goPage("plots")
-	if p.selectMenu("勾選要施化肥的農田") == nil || p.selectMenu("篩選作物") != nil {
-		t.Fatal("有化肥選單時篩選放回種子選單")
-	}
-	if got := p.options("勾選特殊種子"); len(got) != 3 || got[0] != cropFilterPrefix {
+	if got := p.options("勾選特殊種子"); len(got) != 2 || slices.Contains(got, cropFilterPrefix) {
 		t.Fatal(got)
 	}
+	p.click("施肥／蚯蚓")
+	p.button("蚯蚓")
+	p.button("施肥 2 格")
 }
 
 func mustInt(t *testing.T, s string) int64 {
