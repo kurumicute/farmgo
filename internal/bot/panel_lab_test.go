@@ -245,6 +245,7 @@ func TestLabClonePanel(t *testing.T) {
 	p.choose("選擇育苗次數", "3")
 	contains(t, p.Text, "預計得到 **3** 顆", "約 9 小時")
 	p.click("開始育苗")
+	t.Log(p.Text)
 	e.clock.Advance((8 * time.Hour).Seconds())
 	p.goPage("lab")
 	p.button("領取（0）")
@@ -632,4 +633,80 @@ func TestLabMutateConfirm(t *testing.T) {
 	if n := e.scalar("SELECT count(*)::int FROM lab_jobs"); n != int32(1) {
 		t.Fatal("第二次才開始研究")
 	}
+}
+
+// TestLabCancelPanel 取消研究（2026-12-16）：還在計時的研究可以取消，種子放回種子庫，材料與金幣全部退回。
+func TestLabCancelPanel(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setLevel(pid, 5)
+	e.setGold(pid, 100_000)
+	p.goPage("lab")
+	p.click("建造實驗室")
+	p.click("確認建造")
+	if !p.button("取消研究").Disabled {
+		t.Fatal("沒有進行中的研究時不能取消")
+	}
+	e.exec("UPDATE seed_labs SET extra_slots = 1") // 兩個研究槽
+	e.setInventory(pid, "seed_wheat", 2)
+	if _, err := e.admin.IdentifySeeds(e.ctx, pid, "wheat", 2); err != nil {
+		t.Fatal(err)
+	}
+	e.setInventory(pid, "crystal", 2)
+	e.setInventory(pid, "ancient_core", 1)
+	stored := func() int64 {
+		return e.scalar("SELECT count(*) FROM lab_seeds WHERE status = 'stored'").(int64)
+	}
+	seeds := func() []string {
+		p.goPage("lab_seeds")
+		return p.options("選擇種子")
+	}
+	// 研究槽 #1 突變研究＋古木核心、#2 育苗 ×2
+	p.choose("選擇種子", seeds()[0])
+	p.click("突變研究＋古木核心")
+	p.click("確認突變＋古木核心")
+	p.choose("選擇種子", seeds()[0])
+	p.click("育苗")
+	p.choose("選擇育苗次數", "2")
+	before := e.gold(pid)
+	p.click("開始育苗")
+	fee := before - e.gold(pid)
+	if stored() != 0 {
+		t.Fatal("兩顆種子都在研究中", stored(), p.Text)
+	}
+
+	p.goPage("lab")
+	p.click("取消研究")
+	contains(t, p.Text, "#1　☢️ 突變研究：小麥", "水晶 ×2", "古木核心 ×1", "#2　🌱 育苗 ×2 次：小麥", fmt.Sprintf("💰 %d 金幣", fee))
+	p.choose("選要取消的研究", "2")
+	p.click("確定取消研究槽 #2")
+	contains(t, p.Text, "已取消研究槽 #2 的育苗", fmt.Sprintf("退回：%d 金幣", fee))
+	if fee <= 0 || e.gold(pid) != before || stored() != 1 {
+		t.Fatal(e.gold(pid), before, fee)
+	}
+	p.goPage("lab")
+	p.click("取消研究")
+	p.choose("選要取消的研究", "1")
+	p.click("確定取消研究槽 #1")
+	contains(t, p.Text, "已取消研究槽 #1 的突變研究", "水晶 ×2", "古木核心 ×1")
+	p.goPage("lab")
+	contains(t, p.Text, "💎水晶 2", "古木核心 1", "#1　空的")
+	if stored() != 2 {
+		t.Fatal("種子要放回種子庫")
+	}
+	p.goPage("lab")
+	if !p.button("取消研究").Disabled {
+		t.Fatal("全部取消後按鈕要停用")
+	}
+	// 已完成的研究不能取消（要領取）
+	e.setInventory(pid, "crystal", 2)
+	p.choose("選擇種子", seeds()[0])
+	p.click("突變研究")
+	p.click("確認突變研究")
+	e.clock.Advance((24 * time.Hour).Seconds())
+	if _, err := e.admin.CancelLabJob(e.ctx, pid, 1); err == nil || !strings.Contains(err.Error(), "已經完成") {
+		t.Fatal(err)
+	}
+	e.checkLedger()
 }

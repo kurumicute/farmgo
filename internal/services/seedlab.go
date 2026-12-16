@@ -148,12 +148,14 @@ type LabJobView struct {
 	Slot       int
 	Kind       string // cross／mutate／clone
 	Mother     LabSeedView
-	Father     *LabSeedView // 突變研究為 nil
-	ResultName string       // 雜交成功時的品種
-	SuccessPct float64      // 成功率（%）
-	Unknown    bool         // 未發現的配方（ResultName 是「結果未知」，SuccessPct 不顯示）
-	Batches    int          // 育苗排程的次數（其他工作為 0）
-	Materials  string       // 使用的材料說明
+	Father     *LabSeedView   // 突變研究為 nil
+	ResultName string         // 雜交成功時的品種
+	SuccessPct float64        // 成功率（%）
+	Unknown    bool           // 未發現的配方（ResultName 是「結果未知」，SuccessPct 不顯示）
+	Batches    int            // 育苗排程的次數（其他工作為 0）
+	Materials  string         // 使用的材料說明
+	RefundMats map[string]int // 取消時退回的材料（2026-12-16）
+	RefundGold int            // 取消時退回的金幣（育苗費）
 	ReadyAt    time.Time
 	Ready      bool
 	Progress   float64 // 0..1
@@ -483,6 +485,7 @@ func (s *GameService) jobView(ctx context.Context, t *db.Tx, j models.LabJob, by
 	}
 	jv := LabJobView{Slot: j.Slot, Kind: j.Kind, Mother: seedView(mother, cropsByCode), ReadyAt: j.ReadyAt,
 		Ready: !now.Before(j.ReadyAt), Materials: materialText(j.Materials, names)}
+	jv.RefundMats, jv.RefundGold = labJobRefund(j)
 	total := j.ReadyAt.Sub(j.StartedAt).Seconds()
 	if total > 0 {
 		jv.Progress = math.Min(1, math.Max(0, now.Sub(j.StartedAt).Seconds()/total))
@@ -1141,6 +1144,121 @@ func (s *GameService) CollectLab(ctx context.Context, playerID int64) (ActionRes
 			return ActionResult{}, err
 		}
 		return result(strings.Join(lines, "\n")+txf(ctx, "\n研究經驗 +%d。%s", exp, lvNote), farm.Gold, 0, "", len(lines)), nil
+	})
+}
+
+// labJobRefund 取消研究時退回的材料與金幣（開始時消耗的全部）。
+func labJobRefund(j models.LabJob) (map[string]int, int) {
+	mats := map[string]int{}
+	gold := 0
+	add := func(code string, n int) {
+		if n > 0 {
+			mats[code] += n
+		}
+	}
+	switch j.Kind {
+	case "cross":
+		for _, m := range []string{seedlab.MatResin, seedlab.MatHerb} {
+			n, _ := toInt(j.Materials[m])
+			add(m, n)
+		}
+		if c, _ := j.Materials["catalyst"].(string); c != "" {
+			add(seedlab.MatCrystal, 1)
+		}
+	case "clone":
+		n, _ := toInt(j.Materials[seedlab.MatHerb])
+		add(seedlab.MatHerb, n)
+		gold, _ = toInt(j.Materials["clone_fee"])
+	default:
+		n, _ := toInt(j.Materials["mutate_crystal"])
+		add(seedlab.MatCrystal, n)
+		n, _ = toInt(j.Materials[seedlab.MatAncientCore])
+		add(seedlab.MatAncientCore, n)
+	}
+	return mats, max(0, gold)
+}
+
+// CancelLabJob 取消還沒完成的研究（Go 版新增，2026-12-16 使用者要求）：種子放回種子庫，
+// 開始時消耗的材料與金幣全部退回，不給研究經驗。已經完成的研究不能取消，要用「領取」。
+// 結果在領取時才決定，所以取消不會被拿來重擲結果。
+func (s *GameService) CancelLabJob(ctx context.Context, playerID int64, slot int) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if _, err := s.lockedLab(ctx, t, farm); err != nil {
+			return ActionResult{}, err
+		}
+		jobs, err := labrepo.OpenJobs(ctx, t, farm.ID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		i := slices.IndexFunc(jobs, func(j models.LabJob) bool { return j.Slot == slot })
+		if i < 0 {
+			return ActionResult{}, gameerr.Validationf("研究槽 #%d 是空的。", slot)
+		}
+		j := jobs[i]
+		now := s.now()
+		if !now.Before(j.ReadyAt) {
+			return ActionResult{}, gameerr.Validationf("研究槽 #%d 已經完成了，請按「領取」。", slot)
+		}
+		ids := []int64{j.MotherSeedID}
+		if j.FatherSeedID != nil {
+			ids = append(ids, *j.FatherSeedID)
+		}
+		slices.Sort(ids)
+		var names []string
+		for _, id := range ids {
+			seed, err := labrepo.GetSeed(ctx, t, id, true)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if seed == nil {
+				return ActionResult{}, fmt.Errorf("研究槽 #%d 的種子不存在", slot)
+			}
+			if err := labrepo.SetStatus(ctx, t, seed.ID, models.LabSeedStored, now); err != nil {
+				return ActionResult{}, err
+			}
+			names = append(names, s.cropName(ctx, t, seed.CropCode))
+		}
+		if err := labrepo.DeleteJob(ctx, t, j.ID); err != nil {
+			return ActionResult{}, err
+		}
+		mats, gold := labJobRefund(j)
+		var back []string
+		for _, code := range []string{seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore} {
+			n := mats[code]
+			if n == 0 {
+				continue
+			}
+			if err := inventory.Add(ctx, t, farm.ID, code, n, "normal", "none"); err != nil {
+				return ActionResult{}, err
+			}
+			back = append(back, fmt.Sprintf("%s ×%d", txt(ctx, ItemName(code, nil)), n))
+		}
+		if gold > 0 {
+			farm.Gold += gold
+			if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+				return ActionResult{}, err
+			}
+			back = append(back, txf(ctx, "%s 金幣", numfmt.Comma(gold)))
+		}
+		kind := txt(ctx, "突變研究")
+		switch j.Kind {
+		case "cross":
+			kind = txt(ctx, "雜交")
+		case "clone":
+			kind = txt(ctx, "育苗")
+		}
+		msg := txf(ctx, "已取消研究槽 #%d 的%s，%s種子已放回種子庫。", slot, kind, strings.Join(names, txt(ctx, "、")))
+		if len(back) > 0 {
+			msg += txf(ctx, "退回：%s。", strings.Join(back, txt(ctx, "、")))
+		}
+		if err := s.record(ctx, t, farm, rules.EvSeedLab, truncRunes(msg, 200), rec{GoldDelta: gold}); err != nil {
+			return ActionResult{}, err
+		}
+		return result("↩️ "+msg, farm.Gold, gold, "", 0), nil
 	})
 }
 

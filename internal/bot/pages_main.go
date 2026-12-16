@@ -46,6 +46,7 @@ func (p *Panel) registerPages() {
 		"lab_cross":       {p.loadLab, p.buildLabCross},
 		"lab_clone":       {p.loadLab, p.buildLabClone},
 		"lab_discard":     {p.loadLab, p.buildLabDiscard},
+		"lab_cancel":      {p.loadLab, p.buildLabCancel},
 		"decor":           {p.loadDecor, p.buildDecor},
 		"lab_records":     {p.loadLabRecords, p.buildLabRecords},
 		"lab_help":        {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},

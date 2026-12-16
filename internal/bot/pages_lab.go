@@ -47,6 +47,8 @@ type labState struct {
 	discard                        []int64
 	discardCrop                    string
 	discardPage, discardFilterPage int
+	// 取消研究頁（2026-12-16）：選取的研究槽（0 = 還沒選）
+	cancelSlot int
 }
 
 // pageOf 第 page 頁（每頁 ui.MaxOptions 項）的內容、修正後的頁碼與總頁數。
@@ -395,8 +397,99 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		}, 2, "")
 	}
 	p.nav(p.s("實驗室說明"), "lab_help", btn{emoji: "📖", row: 3})
+	// 取消研究（2026-12-16 使用者要求）：只有還在計時的研究槽可以取消
+	running := slices.ContainsFunc(v.Jobs, func(j services.LabJobView) bool { return !j.Ready })
+	p.button(p.s("取消研究"), func(ctx context.Context, it ui.Interaction) error {
+		p.lab.cancelSlot = 0
+		p.goTo(ctx, it, "lab_cancel", "")
+		return nil
+	}, btn{emoji: "↩️", row: 3, disabled: !running})
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 3})
 	p.navBack(3)
+	return e, nil
+}
+
+// labJobWhat 研究槽工作的簡短說明（取消研究頁用）。
+func (p *Panel) labJobWhat(j services.LabJobView) string {
+	switch {
+	case j.Kind == "cross" && j.Father != nil:
+		return p.f("🧬 雜交 %s × %s", p.s(j.Mother.CropName), p.s(j.Father.CropName))
+	case j.Kind == "clone":
+		return p.f("🌱 育苗 ×%d 次：%s", max(1, j.Batches), p.s(j.Mother.CropName))
+	}
+	return p.f("☢️ 突變研究：%s", p.s(j.Mother.CropName))
+}
+
+// labJobRefundText 取消時退回的東西。
+func (p *Panel) labJobRefundText(v services.SeedLabView, j services.LabJobView) string {
+	var parts []string
+	for _, code := range []string{seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore} {
+		if n := j.RefundMats[code]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s%s ×%d", lookupOr(MaterialEmoji, code, ""), p.s(lookupOr(v.MaterialNames, code, code)), n))
+		}
+	}
+	if j.RefundGold > 0 {
+		parts = append(parts, p.f("💰 %s 金幣", money(j.RefundGold)))
+	}
+	if len(parts) == 0 {
+		return p.s("（沒有消耗材料）")
+	}
+	return strings.Join(parts, p.s("、"))
+}
+
+// buildLabCancel 取消研究（2026-12-16）：選一個還在計時的研究槽，按兩次確認；種子放回種子庫，材料與金幣全部退回。
+func (p *Panel) buildLabCancel(_ context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.SeedLabView)
+	e := &ui.Embed{Title: p.s("↩️ ✦ 取消研究 ✦"), Color: Teal}
+	var running []services.LabJobView
+	for _, j := range v.Jobs {
+		if !j.Ready {
+			running = append(running, j)
+		}
+	}
+	if !slices.ContainsFunc(running, func(j services.LabJobView) bool { return j.Slot == p.lab.cancelSlot }) {
+		p.lab.cancelSlot = 0
+	}
+	var lines []string
+	var opts []option
+	for _, j := range running {
+		lines = append(lines, p.f("#%d　%s　⏳ %s\n　退回：%s", j.Slot, p.labJobWhat(j), tsv(j.ReadyAt), p.labJobRefundText(v, j)))
+		opts = append(opts, option{p.f("研究槽 #%d %s", j.Slot, p.labJobWhat(j)), fmt.Sprint(j.Slot),
+			p.f("剩餘 %s", p.dur(true, int(j.ReadyAt.Sub(v.Now).Seconds()))), "↩️"})
+	}
+	if len(lines) == 0 {
+		lines = []string{p.s("目前沒有還在進行的研究（已完成的研究請回實驗室按「領取」）。")}
+	}
+	e.Description = sections(
+		p.s("取消後種子放回種子庫，開始時用掉的材料和金幣**全部退回**，不會得到研究經驗；已完成的研究不能取消，請按「領取」。"),
+		Section{Title: p.s("進行中的研究"), Lines: lines},
+	)
+	if len(opts) > 0 {
+		holder := p.s("↩️ 選要取消的研究…")
+		if p.lab.cancelSlot > 0 {
+			holder = p.f("已選研究槽 #%d（可以改選）", p.lab.cancelSlot)
+		}
+		p.selectMenu(holder, opts, func(ctx context.Context, it ui.Interaction, value string) error {
+			n, ok := parseDigits(value)
+			if !ok {
+				return nil
+			}
+			p.lab.cancelSlot = n
+			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+			return nil
+		}, 0, "")
+	}
+	if slot := p.lab.cancelSlot; slot > 0 {
+		p.button(p.f("確定取消研究槽 #%d", slot), func(ctx context.Context, it ui.Interaction) error {
+			p.lab.cancelSlot = 0
+			p.act(ctx, it, p.call("cancel_lab_job", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().CancelLabJob(ctx, p.playerID, slot)
+			}), actOpts{page: "lab"})
+			return nil
+		}, btn{emoji: "⚠️", style: ui.Danger, row: 1})
+	}
+	p.labNav(2)
+	p.navBack(2)
 	return e, nil
 }
 

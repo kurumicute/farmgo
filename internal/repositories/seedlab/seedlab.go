@@ -130,6 +130,12 @@ func CollectJob(ctx context.Context, t *db.Tx, id int64, now time.Time) error {
 	return err
 }
 
+// DeleteJob 刪除還沒領取的工作（取消研究，2026-12-16）。
+func DeleteJob(ctx context.Context, t *db.Tx, id int64) error {
+	_, err := t.Exec(ctx, "DELETE FROM lab_jobs WHERE id = $1 AND collected_at IS NULL", id)
+	return err
+}
+
 // ---------- 培育紀錄 ----------
 
 // Snapshot 種子快照（培育紀錄的 mother／father）。

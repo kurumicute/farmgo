@@ -58,3 +58,21 @@ func TestPlotsCollectsHoney(t *testing.T) {
 	p.click("蜂箱")
 	contains(t, p.Text, "第 3 格的蜂箱")
 }
+
+// 農田沒有空地時留一個停用的選單說明原因（2026-12-16 使用者反映：要放蜂箱卻沒有選單）。
+func TestBeehiveNoEmptyPlot(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setLevel(pid, 3)
+	e.setGold(pid, 100_000)
+	e.setInventory(pid, "seed_wheat", 50)
+	if _, err := e.admin.PlantAll(e.ctx, pid, "wheat"); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("beehive")
+	contains(t, p.Text, "蜂箱只能放在**空地**上")
+	if s := p.selectMenu("農田沒有空地"); s == nil || !s.Disabled {
+		t.Fatal("沒有空地時要有停用的選單")
+	}
+}

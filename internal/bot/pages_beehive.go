@@ -165,12 +165,29 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 
 	// 放置／搬移：那一塊農田已經有蜂箱時是搬過去，沒有時放一個新的（2026-12-06）
 	var all []option
+	newSpots := 0 // 可以放「新」蜂箱的空地（還沒有蜂箱的農田）
 	for _, n := range v.EmptyPlots {
 		if i := hives.InField(beehive.Field(n)); i >= 0 {
 			all = append(all, option{p.f("把第 %d 格的蜂箱搬到第 %d 格", hives[i].Plot, n), fmt.Sprint(n),
 				p.f("%s 金幣，等級與蜂蜜保留", money(beehive.MoveFee())), "🐝"})
 		} else {
+			newSpots++
 			all = append(all, option{p.f("在第 %d 格放新蜂箱", n), fmt.Sprint(n), p.f("%s 金幣", money(beehive.Price(1))), "🐝"})
+		}
+	}
+	// 2026-12-16 使用者反映：要在第二塊農田放蜂箱卻沒有選單。蜂箱只能放在空地，
+	// 以前沒有空地時選單整個消失；現在留一個停用的選單說明原因。
+	if canAdd && newSpots == 0 {
+		reason := p.s("🐝 農田沒有空地：收成或剷除一格作物後才能放蜂箱")
+		if len(hives) > 0 {
+			reason = p.s("🐝 第二塊農田沒有空地：收成或剷除一格作物後才能放新蜂箱")
+		}
+		e.Description += "\n\n" + p.s("⚠️ 蜂箱只能放在**空地**上（不能放在種著作物的格子）。請先收成或剷除一格作物，空出來後這裡就會出現選項。")
+		if len(all) == 0 {
+			if s := p.selectMenu(reason, []option{{p.s("目前沒有空地"), "none", "", "🐝"}},
+				func(context.Context, ui.Interaction, string) error { return nil }, 1, ""); s != nil {
+				s.Disabled = true
+			}
 		}
 	}
 	if len(all) > 0 {
