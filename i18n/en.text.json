@@ -4149,7 +4149,7 @@
  "🪓 勾選要剷除的土地（第 %d／%d 頁）…": "🪓 Tick the plots to uproot (page %d/%d)…",
  "確定剷除 %d 格（不退種子）": "Uproot %d plots (no seed refund)",
  "🤝 ✦ 群組合作訂單 ✦": "🤝 ✦ Group Co-op Order ✦",
- "整個伺服器一起完成的大訂單！每交一個馬上拿基準售價的 %d%%；交齊後，有交貨的人再領完成獎勵（自己交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。": "A big order the whole server fills together! Every item you hand in pays %d%% of its base price right away. Once it's complete, everyone who delivered claims a bonus (%d%% of the value they delivered, plus %d Gold if they delivered at least %d Gold worth).",
+ "整個伺服器一起完成的大訂單！每交一個馬上拿基準售價的 %d%%；交齊後，有交貨的人再領完成獎勵（自己交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。": "A big order the whole server fills together! Every item you hand in pays %d%% of its base price right away. Once it's complete, everyone who delivered claims a bonus (%d%% of the value they delivered, plus %[4]d Gold if they delivered at least %[3]d Gold worth).",
  "⚠️ 合作訂單要在伺服器頻道裡打開面板才能使用（私訊沒有群組）。": "⚠️ Co-op orders only work in a panel opened in a server channel (DMs have no group).",
  "這一季沒有可以要的作物，暫時沒有合作訂單。": "No crops can be ordered this season, so there's no co-op order for now.",
  "⏰ %s到期（%d 小時內交齊）": "⏰ Due %s (fill it within %d hours)",
@@ -4680,5 +4680,11 @@
  "🐝 農田沒有空地：收成或剷除一格作物後才能放蜂箱": "🐝 No empty plot: harvest or clear a plot to place a beehive",
  "🐝 第二塊農田沒有空地：收成或剷除一格作物後才能放新蜂箱": "🐝 No empty plot in the second field: harvest or clear a plot to place a new beehive",
  "⚠️ 蜂箱只能放在**空地**上（不能放在種著作物的格子）。請先收成或剷除一格作物，空出來後這裡就會出現選項。": "⚠️ Beehives can only go on an **empty plot** (not on a plot with crops). Harvest or clear a plot first; once it's empty, it will show up here.",
- "目前沒有空地": "No empty plot right now"
+ "目前沒有空地": "No empty plot right now",
+ "活動 %+d%%": "Event %+d%%",
+ "🎁 分享給同伺服器的玩家（今天還能送 %d 顆，第 %d/%d 頁）…": "🎁 Share with a player in your server (%d more today, page %d/%d)…",
+ "🤝 合作訂單增益（交齊後 %d 小時）：%s": "🤝 Co-op order buffs (%d hours after completion): %s",
+ "✨ 全伺服器獲得增益 %s %s，持續 %d 小時！": "✨ The whole server gets a buff: %s %s for %d hours!",
+ "✨ 交齊後全伺服器隨機獲得一個委託增益 %d 小時（和委託板完成的同一種增益不重複疊加）。": "✨ When it's complete, the whole server gets a random request buff for %d hours (it doesn't stack with the same buff from the Request Board).",
+ "✨ 全伺服器增益：%s %s（%s結束）": "✨ Server buff: %s %s (ends %s)"
 }

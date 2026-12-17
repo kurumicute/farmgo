@@ -537,7 +537,7 @@ func (m *MonitorService) Backpack(ctx context.Context, playerID int64) (*Monitor
 		if err != nil || farm == nil {
 			return nil, err
 		}
-		bp, err := BuildBackpack(ctx, t, farm, now)
+		bp, err := BuildBackpack(ctx, t, farm, now, nil)
 		if err != nil {
 			return nil, err
 		}

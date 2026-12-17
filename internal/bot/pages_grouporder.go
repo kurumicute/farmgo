@@ -9,6 +9,7 @@ import (
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/grouporder"
+	"farmgm/internal/game/questboard"
 	"farmgm/internal/services"
 )
 
@@ -22,7 +23,8 @@ func (p *Panel) loadGroupOrder(ctx context.Context) (any, error) {
 func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.s("🤝 ✦ 群組合作訂單 ✦"), Color: Teal}
 	intro := p.f("整個伺服器一起完成的大訂單！每交一個馬上拿基準售價的 %d%%；交齊後，有交貨的人再領完成獎勵（自己交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。",
-		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus)
+		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus) +
+		"\n" + p.f("✨ 交齊後全伺服器隨機獲得一個委託增益 %d 小時（和委託板完成的同一種增益不重複疊加）。", grouporder.BuffHours)
 	v, ok := data.(services.GroupOrderView)
 	if !ok || p.groupID == nil {
 		e.Description = intro + "\n\n" + p.s("⚠️ 合作訂單要在伺服器頻道裡打開面板才能使用（私訊沒有群組）。")
@@ -40,6 +42,10 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 			status = p.f("⏰ %s到期（%d 小時內交齊）", tsv(v.Expires), grouporder.DurationHours)
 		case "done":
 			status = p.s("🎉 已經交齊了！謝謝大家。")
+			if v.BuffTier != "" {
+				status += "\n" + p.f("✨ 全伺服器增益：%s %s（%s結束）", questboard.TierEmoji[v.BuffTier],
+					p.s(questboard.Buffs[v.BuffTier].Text), tsv(v.BuffUntil))
+			}
 		default:
 			status = p.s("⌛ 時間到了，這張沒有交齊（交貨時拿到的金幣照算）。")
 		}

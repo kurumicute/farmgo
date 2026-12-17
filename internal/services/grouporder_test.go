@@ -7,8 +7,11 @@ import (
 	"testing"
 	"time"
 
+	"farmgm/internal/db"
+	eventrules "farmgm/internal/game/events"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/grouporder"
+	"farmgm/internal/game/questboard"
 )
 
 func TestGroupOrder(t *testing.T) {
@@ -57,9 +60,52 @@ func TestGroupOrder(t *testing.T) {
 		e.setInv(b, l.Code, "normal", "none", l.Qty)
 		r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l.Code))
 	}
-	if !strings.Contains(r.Message, "交齊了") {
+	if !strings.Contains(r.Message, "交齊了") || !strings.Contains(r.Message, "全伺服器獲得增益") {
 		t.Fatal(r.Message)
 	}
+	// 交齊後群組 12 小時有一個委託增益（2026-12-17）：頁面、總覽與生效中的活動都看得到
+	tier := grouporder.BuffTier(v.ID)
+	if got := view(a); got.BuffTier != tier || !got.BuffUntil.Equal(got.Now.Add(grouporder.BuffHours*time.Hour)) {
+		t.Fatalf("%+v", got)
+	}
+	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); len(todo.OrderBuffs) != 1 || todo.OrderBuffs[0] != tier {
+		t.Fatalf("%+v", todo.OrderBuffs)
+	}
+	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, c)); len(todo.OrderBuffs) != 0 {
+		t.Fatal("別的群組沒有增益", todo.OrderBuffs)
+	}
+	buffs := func(pid int64) []int64 {
+		evs := must[[]*eventrules.Event](t)(inTx(e.ctx, e.s, func(tx *db.Tx) ([]*eventrules.Event, error) {
+			farm, err := e.s.farmOf(e.ctx, tx, pid)
+			if err != nil {
+				return nil, err
+			}
+			return e.s.activeEvents(e.ctx, tx, farm)
+		}))
+		var ids []int64
+		for _, ev := range evs {
+			if ev.ID <= -2 && ev.ID >= -4 {
+				ids = append(ids, ev.ID)
+			}
+		}
+		return ids
+	}
+	if ids := buffs(a); len(ids) != 1 || ids[0] != questboard.Buffs[tier].EventID {
+		t.Fatal(ids)
+	}
+	// 委託板完成同一種時不重複疊加，總覽也只列在委託增益
+	if _, err := e.s.EnsureWeeklyQuestBoards(e.ctx); err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE quests SET status = 'completed', completed_at = $1 WHERE group_id = $2 AND created_by = $3",
+		e.clock.Now(), g, questboard.CreatorPrefix+tier)
+	if ids := buffs(a); len(ids) != 1 {
+		t.Fatal("同一種增益只算一次", ids)
+	}
+	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); len(todo.OrderBuffs) != 0 || len(todo.BoardBuffs) != 1 {
+		t.Fatalf("%+v %+v", todo.BoardBuffs, todo.OrderBuffs)
+	}
+	e.exec("UPDATE quests SET status = 'active', completed_at = NULL")
 	v = view(a)
 	if v.Status != "done" || v.Contributors != 2 || v.MyValue != l0.Price*(l0.Qty-1) || v.Top[0].PlayerID != b ||
 		v.NextAt == nil || !v.NextAt.Equal(v.Now.Add(grouporder.CooldownHours*time.Hour)) || v.Claimable != grouporder.Bonus(v.MyValue) {

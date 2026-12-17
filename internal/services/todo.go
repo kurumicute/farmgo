@@ -8,11 +8,13 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"farmgm/internal/db"
 	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/npcorder"
 	"farmgm/internal/game/pond"
@@ -45,6 +47,8 @@ type TodoSummary struct {
 	TreasureReturnAt *time.Time // 尋寶隊回來的時間（尋寶中）
 	RainbowClaimable bool       // 彩虹日、今天還沒領彩虹碎片
 	BoardBuffs       []string   // 所屬群組生效中的委託增益（難度，依 questboard.Tiers 排序）
+	// 所屬群組交齊合作訂單得到的增益（難度，依 questboard.Tiers 排序；2026-12-17）。已經在 BoardBuffs 的不再列出（不重複疊加）
+	OrderBuffs []string
 	// 農業學院與商隊（2026-12-11）：和上面合在同一條查詢
 	AcademyReady    bool       // 研究完成、可以領取
 	AcademyNextAt   *time.Time // 研究完成的時間（還在進行）
@@ -87,7 +91,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 		var labLevel, labExtra *int
 		var tripArea *string
 		var ordersRaw, treasureRaw map[string]any
-		var boardRaw *string
+		var boardRaw, orderRaw *string
 		if err := t.QueryRow(ctx, `SELECT l.level, l.extra_slots,
 				(SELECT count(*) FROM farm_fish f WHERE f.farm_id = $1 AND `+fishrepo.InBasket("f")+`),
 				e.area_code, e.next_available_at,
@@ -97,12 +101,13 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 					AND created_by LIKE 'questboard:%' AND completed_at > $5),
 				(SELECT ready_at FROM academy_research WHERE farm_id = $1),
 				(SELECT count(*)::int FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at <= $6),
-				(SELECT min(return_at) FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at > $6)
+				(SELECT min(return_at) FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at > $6),
+				(SELECT string_agg(id::text, ',') FROM group_orders WHERE group_id = $4 AND status = 'done' AND ended_at > $7)
 			FROM (SELECT 1) AS one LEFT JOIN seed_labs l ON l.farm_id = $1
 			LEFT JOIN exploration_logs e ON e.farm_id = $1 AND e.claimed_at IS NULL`, farm.ID, npcorder.ToolCode, treasure.ToolCode,
-			farm.HomeGroupID, now.Add(-questboard.BuffHours*time.Hour), now).Scan(
+			farm.HomeGroupID, now.Add(-questboard.BuffHours*time.Hour), now, now.Add(-grouporder.BuffHours*time.Hour)).Scan(
 			&labLevel, &labExtra, &v.BasketCount, &tripArea, &v.TripReturnAt, &ordersRaw, &treasureRaw, &boardRaw,
-			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt); err != nil {
+			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw); err != nil {
 			return v, err
 		}
 		if v.AcademyNextAt != nil && !now.Before(*v.AcademyNextAt) {
@@ -113,6 +118,19 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			for _, tier := range questboard.Tiers {
 				if slices.Contains(done, questboard.CreatorPrefix+tier) {
 					v.BoardBuffs = append(v.BoardBuffs, tier)
+				}
+			}
+		}
+		if orderRaw != nil {
+			var got []string
+			for _, id := range strings.Split(*orderRaw, ",") {
+				if n, err := strconv.ParseInt(id, 10, 64); err == nil {
+					got = append(got, grouporder.BuffTier(n))
+				}
+			}
+			for _, tier := range questboard.Tiers {
+				if slices.Contains(got, tier) && !slices.Contains(v.BoardBuffs, tier) {
+					v.OrderBuffs = append(v.OrderBuffs, tier)
 				}
 			}
 		}

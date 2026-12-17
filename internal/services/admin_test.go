@@ -90,6 +90,11 @@ func TestSellEventAppliesAndIsRecorded(t *testing.T) {
 	ev := must[map[string]any](t)(e.a.CreateEvent(e.ctx, actor, e.onceEvent("豐收祭", "sell_price_pct", 150)))
 	must[map[string]any](t)(e.a.CreateEvent(e.ctx, actor, e.onceEvent("停用活動", "sell_price_pct", 300, "enabled", false)))
 	must[map[string]any](t)(e.a.CreateEvent(e.ctx, actor, e.onceEvent("只限草莓", "sell_price_pct", 300, "crop_code", "strawberry")))
+	// 販售頁（背包）顯示的單價也含活動加成（2026-12-17 玩家反映按鈕上寫的是原價）
+	bp := must[Backpack](t)(e.s.GetBackpack(e.ctx, pid))
+	if len(bp.Produce) != 1 || bp.Produce[0].Price != wheat.SellPrice*150/100 || !strings.Contains(bp.Produce[0].PriceNote, "活動 +50%") {
+		t.Fatalf("%+v", bp.Produce)
+	}
 	if r := e.ok(e.s.SellCrop(e.ctx, pid, "wheat", 1, "normal", "none")); r.GoldDelta != wheat.SellPrice*150/100 {
 		t.Fatal(r.GoldDelta)
 	}

@@ -44,13 +44,35 @@ func (s *GameService) GetBackpack(ctx context.Context, playerID int64) (Backpack
 			if err != nil {
 				return Backpack{}, err
 			}
-			return BuildBackpack(ctx, t, farm, s.now())
+			// 農產品與賭場獎品的單價含生效中的活動售價加成（2026-12-17 玩家反映「市集活絡」時販售按鈕寫的是原價）。
+			// 背包有農產品或獎品時才讀生效中的活動（商店頁等只看持有數量的頁面不多查詢，見 bot/querycount_test.go）
+			var active []*eventrules.Event
+			var activeErr error
+			loaded := false
+			bp, err := BuildBackpack(ctx, t, farm, s.now(), func(cropID int64) int {
+				if !loaded {
+					loaded = true
+					active, activeErr = s.activeEvents(ctx, t, farm)
+				}
+				return eventrules.BonusOf(active, "sell_price_pct", &cropID).Value
+			})
+			if err == nil {
+				err = activeErr
+			}
+			return bp, err
 		})
 	})
 }
 
 // BuildBackpack 組合完整背包；CMD 與網頁監控共用，確保顯示一致。
-func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (Backpack, error) {
+// sellBonus 傳回作物的活動售價加成（%，和實際販售的 sellPrice 相同）；nil 表示不計活動（網頁監控）。
+func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time, sellBonus func(cropID int64) int) (Backpack, error) {
+	bonusOf := func(cropID int64) int {
+		if sellBonus == nil {
+			return 0
+		}
+		return sellBonus(cropID)
+	}
 	stacks, err := inventory.ListItems(ctx, t, farm.ID)
 	if err != nil {
 		return Backpack{}, err
@@ -89,10 +111,11 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 		}
 		c := entry.Crop
 		unit := genetics.UnitPrice(c.Code, c.SellPrice, i.Quality, i.Mutation, settings)
+		bonus := bonusOf(c.ID)
 		l := line(i.ItemCode, genetics.ProduceName(c.Name, c.VariantName, i.Mutation), i.Quantity,
-			seasons.SellPrice(unit, c.Seasons, now), "")
+			eventrules.ApplySellBonus(seasons.SellPrice(unit, c.Seasons, now), bonus), "")
 		l.Quality, l.Mutation = i.Quality, i.Mutation
-		l.PriceNote = producePriceNote(c.SellPrice, unit, seasons.SellPct(c.Seasons, now))
+		l.PriceNote = producePriceNote(c.SellPrice, unit, seasons.SellPct(c.Seasons, now), bonus)
 		bp.Produce = append(bp.Produce, l)
 	}
 	tools, err := items.ListTools(ctx, t, farm.ID)
@@ -170,6 +193,14 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 	})
 	if bp.Prizes, err = prizeViews(ctx, t, farm, &settings); err != nil {
 		return Backpack{}, err
+	}
+	if sellBonus != nil { // 賭場獎品實際販售時也套用季節與活動加成（SellPrize 經 sellPrice）
+		for i := range bp.Prizes {
+			if entry, ok := produceMap[bp.Prizes[i].ItemCode]; ok {
+				c := entry.Crop
+				bp.Prizes[i].UnitPrice = eventrules.ApplySellBonus(seasons.SellPrice(bp.Prizes[i].UnitPrice, c.Seasons, now), bonusOf(c.ID))
+			}
+		}
 	}
 	for _, code := range exploration.MaterialOrder {
 		if n := quantities[code]; n != 0 {
@@ -417,14 +448,17 @@ func (s *GameService) UpdateCropGrowSeconds(ctx context.Context, actor, cropCode
 }
 
 // producePriceNote 農產品單價的說明（2026-11-18 確認畫面顯示損益）：base 基本售價、unit 套用品質突變後的單價、
-// seasonPct 季節倍率（%）。沒有任何加成時回傳空字串。
-func producePriceNote(base, unit, seasonPct int) string {
+// seasonPct 季節倍率（%）、eventPct 活動售價加成（%）。沒有任何加成時回傳空字串。
+func producePriceNote(base, unit, seasonPct, eventPct int) string {
 	var parts []string
 	if unit != base && base > 0 {
 		parts = append(parts, "品質突變 ×"+strconv.FormatFloat(numfmt.RoundN(float64(unit)/float64(base), 2), 'g', -1, 64))
 	}
 	if seasonPct != 100 {
 		parts = append(parts, fmt.Sprintf("非當季 %+d%%", seasonPct-100))
+	}
+	if eventPct != 0 {
+		parts = append(parts, fmt.Sprintf("活動 %+d%%", eventPct))
 	}
 	if len(parts) == 0 {
 		return ""

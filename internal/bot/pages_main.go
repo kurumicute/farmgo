@@ -21,6 +21,7 @@ import (
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/questboard"
 	"farmgm/internal/game/rules"
@@ -432,6 +433,13 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 			buffs = append(buffs, questboard.TierEmoji[tier]+" "+p.s(questboard.Buffs[tier].Text))
 		}
 		footer += "\n" + p.f("📜 委託增益（完成後 %d 小時）：%s", questboard.BuffHours, strings.Join(buffs, p.s("、")))
+	}
+	if len(d.todo.OrderBuffs) > 0 { // 合作訂單交齊的增益（2026-12-17）
+		var buffs []string
+		for _, tier := range d.todo.OrderBuffs {
+			buffs = append(buffs, questboard.TierEmoji[tier]+" "+p.s(questboard.Buffs[tier].Text))
+		}
+		footer += "\n" + p.f("🤝 合作訂單增益（交齊後 %d 小時）：%s", grouporder.BuffHours, strings.Join(buffs, p.s("、")))
 	}
 	e.Footer = strings.TrimSuffix(footer+"\n"+e.Footer, "\n")
 	if g := guideHint(p.lang, p.marks); g != "" { // 新手引導（2026-11-18）：footer 最後一行，緊貼按鈕

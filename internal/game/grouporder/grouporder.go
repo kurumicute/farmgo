@@ -8,11 +8,18 @@
 //   - 交齊：有交貨的人各自領完成獎勵 = 自己交的基準價值 × BonusPct%，交的價值達 FlatMinValue 再加 FlatBonus
 //     （記成 quest_reward，不算「淨賺金幣」）。ClaimDays 天內可以領。逾時沒交齊只有交貨時已拿的金幣。
 //   - 只交自己的東西，不會把金幣或物品轉給別人，小號沒辦法拿來洗錢。
+//   - 交齊後整個群組 BuffHours 小時有一個委託增益（簡單／普通／困難三種之一，由訂單 ID 決定；2026-12-17 玩家建議）。
+//     和委託板完成的同一種增益不重複疊加。不寫資料庫：由 group_orders 的 status = 'done' 與 ended_at 推算。
 package grouporder
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
+	"fmt"
 	"slices"
 	"time"
+
+	"farmgm/internal/game/questboard"
 )
 
 const (
@@ -29,7 +36,17 @@ const (
 	FlatBonus      = 300
 	FlatMinValue   = 300
 	ClaimDays      = 7
+	BuffHours      = 12
 )
+
+// BuffTier 訂單交齊後給群組的委託增益（questboard.Tiers 之一）：由 SHA-256(訂單 ID) 決定，同一張訂單永遠相同。
+func BuffTier(orderID int64) string {
+	sum := sha256.Sum256(fmt.Appendf(nil, "grouporder-buff-%d", orderID))
+	return questboard.Tiers[binary.BigEndian.Uint64(sum[:8])%uint64(len(questboard.Tiers))]
+}
+
+// BuffUntil 交齊（ended）後增益的結束時間。
+func BuffUntil(ended time.Time) time.Time { return ended.Add(BuffHours * time.Hour) }
 
 // Client 下合作訂單的客人。
 type Client struct {

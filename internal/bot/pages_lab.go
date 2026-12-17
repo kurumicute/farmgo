@@ -36,6 +36,8 @@ type labState struct {
 	cloneBatchPage int
 	// 種子超過 25 顆（Discord 選單上限）時分頁：種子庫頁、雜交頁的母本與父本選單各自的頁碼
 	seedPage, motherPage, fatherPage int
+	// 種子庫「分享給…」選單的頁碼（2026-12-17 玩家反映伺服器超過 25 人時看不到某些人）
+	sharePage int
 	// 種子庫頁的作物篩選（"" / cropFilterAll = 全部）與篩選選單的頁碼（2026-11-17）
 	filter     string
 	filterPage int
@@ -732,8 +734,19 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			}
 			left := max(0, cfg.ShareSendPerDay-v.SentToday)
 			if left > 0 {
-				p.selectMenu(p.f("🎁 分享給同伺服器的玩家（今天還能送 %d 顆）…", left), targets,
+				// 超過 25 人時在選單內翻頁（第一項上一頁、最後一項下一頁）
+				shown, page, pages := pagedOptions(targets, p.lab.sharePage)
+				p.lab.sharePage = page
+				placeholder := p.f("🎁 分享給同伺服器的玩家（今天還能送 %d 顆）…", left)
+				if pages > 1 {
+					placeholder = p.f("🎁 分享給同伺服器的玩家（今天還能送 %d 顆，第 %d/%d 頁）…", left, page+1, pages)
+				}
+				p.selectMenu(placeholder, shown,
 					func(ctx context.Context, it ui.Interaction, value string) error {
+						if turnPage(value, &p.lab.sharePage, pages) {
+							p.goTo(ctx, it, "lab_seeds", "")
+							return nil
+						}
 						target, _ := strconv.ParseInt(value, 10, 64)
 						p.lab.seed = 0
 						p.act(ctx, it, p.call("share_lab_seed", func(ctx context.Context) (services.ActionResult, error) {

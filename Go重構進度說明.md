@@ -507,6 +507,11 @@
 - **2026-12-15（使用者要求）施化肥改成獨立頁面、可以全部施肥**：農田頁的化肥選單佔第 2 列，和特殊種子選單、作物篩選搶元件列（有化肥時篩選只能塞回種子選單第一項）。改成農田頁第 1 列的「🧪 施肥」按鈕進入新頁面 `fertilize`（`bot/pages_fertilize.go`）：列出可以施肥的土地、「全部施肥（N 格）」按鈕與原本的複選選單；化肥可用又有蚯蚓時，入口變成「🧪 施肥／蚯蚓」，蚯蚓按鈕也在施肥頁。新服務 `UseFertilizerAll`：對生長中、這次種植還沒施過的土地全部施肥，化肥不夠時剩餘時間最久的先施。測試：`TestFertilizerMultiSelect`、`TestFertilizeAll`、`TestPlotsLabFilterWithFertilizer`（取代 `TestPlotsLabFilterFallback`）。
 - **2026-12-16（使用者回報）蜂箱沒有空地時說明原因**：蜂箱頁的放置選單只列空地，農田（或第二塊農田）全部種滿時選單整個消失，玩家以為第二塊農田不能放蜂箱。現在還能放新蜂箱但沒有可放的空地時，說明欄提示「蜂箱只能放在空地上」，完全沒有空地時留一個停用的選單寫出原因（同種子庫「種下」選單的做法）。測試：`TestBeehiveNoEmptyPlot`。
 - **2026-12-16（使用者要求）種子實驗室可以取消研究**：實驗室頁第 4 列新增「↩️ 取消研究」（有還在計時的研究槽時才能按），進入 `lab_cancel` 頁：列出進行中的研究與取消會退回的東西，選研究槽後按「確定取消研究槽 #N」。新服務 `CancelLabJob`：種子（雜交為母本與父本）放回種子庫，開始時消耗的材料（樹脂、藥草、水晶催化、突變的水晶與古木核心）和育苗費全部退回，不給研究經驗，刪除那筆 `lab_jobs`；已完成的研究不能取消（要領取）。結果在領取時才擲，所以取消不能用來重擲。`LabJobView` 新增 `RefundMats`／`RefundGold`。測試：`TestLabCancelPanel`。
+- **2026-12-17（玩家建議與回報，不需要 Migration）合作訂單增益、分享種子翻頁、販售頁顯示活動售價**：
+  - **群組合作訂單交齊後有增益**（Go 版新增，玩家建議「讓委託的群組增益也作用在合作訂單，比較有互動感」）：交齊後整個群組 12 小時（`grouporder.BuffHours`）有一個委託增益（🟢 澆水後生長 -5%／🟡 作物售價 +5%／🔴 突變率 +0.5%），由 SHA-256(訂單 ID) 決定（`grouporder.BuffTier`），不寫資料庫，由 `group_orders` 的 `status = 'done'` 與 `ended_at` 推算。`boardBuffs` 多讀交齊的訂單，和委託板完成的同一種增益**不重複疊加**（同一個虛擬活動 ID）。合作訂單頁的說明、交齊後的狀態（增益與結束時間）、交齊的交貨訊息都寫出增益；總覽 footer 在委託增益下面多一行「🤝 合作訂單增益」（`TodoSummary.OrderBuffs`，已經在委託增益的不再列）。順便修正合作訂單說明英文的參數順序（交滿 %d 的價值再加 %d；兩個數值目前都是 300，所以畫面看不出差別）。
+  - **種子庫「分享給…」選單翻頁**（玩家回報伺服器人多時少了特定人）：分享對象沒有分頁，超過 25 人時 Discord 選單只顯示前 25 位（依名字排序）。改用 `pagedOptions`／`turnPage`，選單內第一項上一頁、最後一項下一頁（`Panel.lab.sharePage`）。其他列出玩家的選單（互助、參觀）原本就有分頁。
+  - **販售頁單價含活動售價加成**（玩家回報「市集活絡」時，販售按鈕寫的是原價，實際賣出時金幣才正確 ×1.2）：`BuildBackpack` 新增參數 `sellBonus`，`GetBackpack` 傳入生效中活動（含委託增益、小鎮市集、天氣）的售價加成，農產品單價＝季節價格再套活動加成，和實際販售的 `sellPriceTown` 相同；單價說明多「活動 +N%」。賭場獎品的單價也改成含季節與活動加成（和 `SellPrize` 相同）。背包有農產品或獎品時才讀生效中的活動，商店頁等只看持有數量的頁面不多查詢（`TestPanelQueryCounts` 合計 159，上限 162 不用調整）。網頁監控的背包仍顯示不含活動的價格（傳 nil）。
+  - 測試：`TestGroupOrder`（增益種類與結束時間、總覽、別的群組沒有、生效中的活動、和委託同種不疊加）、`TestSellEventAppliesAndIsRecorded`（背包單價與說明）、`TestLabPageFlow`（31 位玩家翻兩頁都看得到）。完整測試（`-p 1 -short`，連資料庫）全部通過。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -912,7 +917,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 592 列（2026-12-16 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 592 列（2026-12-17 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -941,7 +946,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `e9b8ab18915a1b0dd3f38cb809fbd10907e9dfeda5ae98ec8921eb219a763959` |
-| `i18n/en.text.json` | `c4cb319f8a515d7c59fedfc22d3fdce54df8f3c62b1ebd3f3f47e77bb93d4fae` |
+| `i18n/en.text.json` | `ea4296dfb44cbb5156d099683a9c0d34a4e4d48b64d009a15568516ba1f88a65` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
 | `i18n/site/en.json` | `50f29340a392d38c6c2ff5815a5862cf0e78940b08cfbe1a576a2c12d6785fc9` |
@@ -1006,9 +1011,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_fertilize.go` | `106b860502ad2aefa71758fac140d173671eb4e6abb2a3808be3ca3185379432` |
 | `internal/bot/pages_fishing.go` | `50df63eac48ded1ee92f81452af10ea58737303bf371b05eba899a4ea7981bf6` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
-| `internal/bot/pages_grouporder.go` | `ba90d6fcfd7c68451615d309baca4ed7d9f1272b80804a6d085e9e437bf1139d` |
-| `internal/bot/pages_lab.go` | `8a0f0962ca7c3ef6e4d7398e8b5a094a8e46561d8da0386712eb4596fb5cb453` |
-| `internal/bot/pages_main.go` | `a9735b263114607e4eb7e397dafc1cbf44a99016c2001690a90cd0f57781f42a` |
+| `internal/bot/pages_grouporder.go` | `019f751e94dcc9aec8098f39c86f4d922e43f865a591a8723cd268df4b72810b` |
+| `internal/bot/pages_lab.go` | `968321088b08c8679c64ec70403e5b696a578d1289351f8eda9b20adeec38952` |
+| `internal/bot/pages_main.go` | `cc67a53ee207a1b749e9ccfac22986279b210bdb9a52dc07f7ece15b0b4d9bba` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
 | `internal/bot/pages_progress.go` | `fadc91f0ab16b968d2c0bc739ebeefa997c0fcbb07775ff748d73d4b5f1f0ba1` |
@@ -1030,7 +1035,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
-| `internal/bot/panel_lab_test.go` | `c21472d94a84cb8e623a92ed704434f6eeea4c090730c4b332a040806bdce78f` |
+| `internal/bot/panel_lab_test.go` | `2436d6672c4e99780ac61bb04e3c39018107f40e5e451c6a5ff2633797babe9b` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `02bc4bfa4359a4ce25958fced45b01db4da11e09175e21670f0f0c98c96010f8` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -1126,7 +1131,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/gameerr/errors.go` | `8ef4a9f3fbd7885be1b743753fa0747b3b8d63b059b0396a66e5cae77cb6d873` |
 | `internal/game/genetics/genetics.go` | `17cdf57eb6a66957968444627b4eec9a5e334880739232eb9c64472f5a8dd0de` |
 | `internal/game/genetics/genetics_test.go` | `12559c76e6ede7be65111c79f8b4d272f47e459f58aee5934c28d5e146da0671` |
-| `internal/game/grouporder/grouporder.go` | `7442c0051d45cbbd60715377497f12e0daeb8331ff204a867508bda37c10ce38` |
+| `internal/game/grouporder/grouporder.go` | `3ff77afb29e801d6821904a97b7e28e595f993767df30e9e19f44466c1164830` |
 | `internal/game/grouporder/grouporder_test.go` | `866e7ff583acb2eb8aa5785c51d788e2f9d7d4142de612b3b2debe8ad0a12ca1` |
 | `internal/game/hourglass/hourglass.go` | `d7020ab1d5f2ab608fae82b74d600d08f95891f30d3e51f626706c573d85d0ab` |
 | `internal/game/hourglass/hourglass_test.go` | `a21c516ec37e0c4847d7a71d5ced841cb9edea886af4466bc3d75343f9af9872` |
@@ -1273,7 +1278,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/admin.go` | `078ba3bd896a97368bfd97652f0b0fdc8c7c9e53d39ff87ca8828f1d21c46601` |
 | `internal/services/admin_features.go` | `c9713e90a31101387f43a0479ac4e3fab58e2afe5166e5bedaabd15f7be8361f` |
 | `internal/services/admin_features_test.go` | `2af1827054d3eb8a0cd7d393a1b750b8cbe9f1e71ef699f961c7b28820540cc7` |
-| `internal/services/admin_test.go` | `b530110cd6aefd674ee06b886c797b63f1ca67ed981f5b154cfbc706475821a1` |
+| `internal/services/admin_test.go` | `64bde4aba8da7e520bbc3b88430203288066cdad691d9ae18cc5ea03a5913c45` |
 | `internal/services/aid.go` | `909c70153573ebeec4f382a1a0e0a9e243c7f66cc26140b9589b4cbb5368009e` |
 | `internal/services/aid_test.go` | `26a6cee0247a04c7522e8fbb0ea7065e22464d13dca49f15c0d29d4623a1e9d1` |
 | `internal/services/auction.go` | `c1c2a3895dfdd5a7aee83486c7ad2bc3303bda0777ad02cd5a0aca2bce71f766` |
@@ -1284,7 +1289,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/autoseller.go` | `569f639d7f029391a3d966847722ebe4043c85111a9f51697a46822169e56c51` |
 | `internal/services/autoseller_test.go` | `f500ecb3b54ba9082b54f687251b7b3d42e56891647d6a894090463ae112f350` |
 | `internal/services/away_test.go` | `35ab2172ea393d71579dc438506697abcb850324c264316c157cb00ce6e0ee40` |
-| `internal/services/backpack.go` | `bab1f0e678954b09896600777a8eeac77737219df7842947ee417366e5e1065c` |
+| `internal/services/backpack.go` | `734d24f5d72c8961276e6404a82aad293ee6a2fb320f4c60f60e33cc57199cd7` |
 | `internal/services/batch_test.go` | `9e04362497997f348edce7bade3a8d600e5f4a8521e2f34322bf6ff343b1bd49` |
 | `internal/services/beehive.go` | `49882b404c1610573d6a0722e80a3f06694e7b7c239e7cc07ad30ee6cc986bad` |
 | `internal/services/beehive_test.go` | `fdf7327d5ddfacb8adbaab57cb58da86434f0a1ba22bce1b9ddc18655a71b1e9` |
@@ -1331,8 +1336,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/goldsink.go` | `2e6d6b39c73048866df9546f78cba13fcd617b29289385e4fca60c6ef9e1addd` |
 | `internal/services/goldsink_test.go` | `7812da64f0c260c62159cae05abc5a8e0ca01f409bfb704b00cae06cd9e9f473` |
 | `internal/services/group_test.go` | `d3ef99ebc8ac4ec2929755c137f76a8f2d2840e9765861badb2e06107acb3f3a` |
-| `internal/services/grouporder.go` | `349ab88b0b5d6e5860eb1f8d56210a37cafd2fc2cc6af3d4eb3c212a4cad2f2c` |
-| `internal/services/grouporder_test.go` | `a0fe72553d9fe44ab0b69de096f5bb452ddefa03ae53b9dba5f483e49ec74cc8` |
+| `internal/services/grouporder.go` | `f2ab421e38bec43646884119d74d073e829b30c506a6bc6abb08a79f21194c84` |
+| `internal/services/grouporder_test.go` | `53f07c809032c0eea3f4b5f3ee561b11488f62a95f1c88a1b3248db92b9936b7` |
 | `internal/services/helpers_test.go` | `51bdcba9ae26e2bffc8ac309dadcdc8f4ae05880bb4ad7a8565227c87888165c` |
 | `internal/services/hourglass.go` | `59b5e6ab5426dec865a4407065813e6a632168f82a4717f6e3dad66c51bf89ec` |
 | `internal/services/itemname_test.go` | `478e0a33d461fb6ee0abda10ff4d40c843f4a57e5969f853baa507d864b130b5` |
@@ -1341,7 +1346,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/jam_test.go` | `720a5ddb0ae73309585edb285c8249d00dfc3671dd67d17a3df95c8538fa261e` |
 | `internal/services/lang.go` | `10111be3a61cc1936aeb94241f6d6127221bf97870aeaaab57a5764895d174fb` |
 | `internal/services/luxury_test.go` | `91fd0f13d9c784d3f1bab6de2cabcf59da34a4ffd6154580f07920803b932a0f` |
-| `internal/services/monitor.go` | `dbdadaf77d5ad6cdaa9705f334af4edebf0712515651c541a466e6a46ab33be8` |
+| `internal/services/monitor.go` | `0db9b00cba2d0cab0d40762dede41fab76ce1057d467c80e31988daee0642785` |
 | `internal/services/monitor_more.go` | `94eece5417505b07730658d7a0c6d3ad827a90733e58592b6ebabf28b8bf4605` |
 | `internal/services/monitor_more2.go` | `53880528ceae86fd911e97fb19843d5b0857f93dbf5b9341c161ce14cec9b5fa` |
 | `internal/services/monitor_race.go` | `7231dd7e9483fc00f711a231930f08e3d733d02dd6015ae88aa21b383a66155a` |
@@ -1363,7 +1368,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/progress_admin.go` | `5f6df1a84cc856cd0f20882446eb4ea1f27afb70a04865f3db3e6530b40dab48` |
 | `internal/services/progress_admin_test.go` | `471e8056cfbd9a92a809cae94d9e79b05907ff97622dbb040bf418a5abf0fed8` |
 | `internal/services/progress_test.go` | `dfcc76cc616b3618654e0091f3175b4fe13d4f367412617852301ee4ef08ed74` |
-| `internal/services/questboard.go` | `cb0b11d67a0afed045726b129d95e7b4e71e55a960ed345b69f10591fba3bea4` |
+| `internal/services/questboard.go` | `23de852669dfe116ed220cd4b17d646f6a9ffdab8c4d4d87d3a579779da04d2e` |
 | `internal/services/questboard_test.go` | `f1e640205e6d659345aa6d81daf19ec1195f4f202257d8f1a5511184beaa0624` |
 | `internal/services/race.go` | `f1c25b3a4e9c5c259b1f39df18bbdbf68f1015577e1e96e43c740872b5585e35` |
 | `internal/services/race_admin.go` | `7a5f0230619e4d3a1b8d36b5faf93bb1a61b07a0c743ab2846a4dce4067d8a10` |
@@ -1389,7 +1394,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/social_test.go` | `4121c18ce6bdf8ceaa0fbae387f73a3190ee2bbc544cf81091b836a93012a51a` |
 | `internal/services/stress_test.go` | `a4aa847f169673c1d8af3656a9508f25c226415f50f465f141f546e025ec2e8f` |
 | `internal/services/svctest/svctest.go` | `da1938429d89f4dc2f56ad3e15a5a3cc14c374735870d66f66b8b50d5d5afe04` |
-| `internal/services/todo.go` | `a051157e4b9007b6ff2ecc2c2f338e18f986f1518c2573bb6f86870da35f102b` |
+| `internal/services/todo.go` | `87624bc5177a714c7451c31e3dfcd9cde99233857f85c1210ffa7d8f0125f3d7` |
 | `internal/services/town.go` | `304bcf0d1a6cb03e80acf838c9335ee7fec830c7776f3128fd7b8774e3b80ac4` |
 | `internal/services/town_admin.go` | `2be6167bb58abeb8acb15c1b31ce4b84b19265f5da6aaa362ba131c4bbe5b473` |
 | `internal/services/town_admin_test.go` | `bdbb9dda17f6b8e481a369843029351ccff99f127c1f2e928b74b60bb0705a19` |

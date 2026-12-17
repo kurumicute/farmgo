@@ -160,6 +160,23 @@ func TestLabPageFlow(t *testing.T) {
 	}
 	p.choose("分享給同伺服器的玩家", fmt.Sprint(qid))
 	contains(t, p.Text, "分享給", "今天已分享 1／5 顆")
+	// 伺服器超過 25 人時，分享對象在選單內翻頁（2026-12-17 玩家反映少了特定人）
+	for i := range 30 {
+		e.makePlayer(fmt.Sprintf("9100000000000000%02d", i), guildA, fmt.Sprintf("路人%02d", i))
+	}
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	seen := map[string]bool{}
+	for range 2 {
+		for _, id := range p.options("分享給同伺服器的玩家") {
+			seen[id] = true
+		}
+		p.choose("分享給同伺服器的玩家", pageNext)
+	}
+	if !seen[fmt.Sprint(qid)] || len(seen) != 31+2 { // 31 位玩家＋上一頁、下一頁
+		t.Fatal(len(seen), seen)
+	}
+	contains(t, p.Text, "選取的種子") // 翻頁不會取消選取的種子
 	// 阿華沒有實驗室（Lv.1）：實驗室頁顯示朋友分享的種子，可以進種子庫種下
 	q.goPage("lab")
 	contains(t, q.Text, "🔒 種子實驗室在農場 **Lv.5** 開放", "種子庫裡有 **1** 顆朋友分享的特殊種子")

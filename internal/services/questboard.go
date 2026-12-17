@@ -2,11 +2,14 @@ package services
 
 import (
 	"context"
+	"slices"
+	"strconv"
 	"time"
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	eventrules "farmgm/internal/game/events"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/questboard"
 	"farmgm/internal/game/town"
 	"farmgm/internal/game/treasure"
@@ -76,8 +79,10 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 		rows, err := t.Query(ctx, `SELECT DISTINCT 'board' AS kind, created_by AS code, 0 AS level FROM quests
 			WHERE group_id = $1 AND status = 'completed' AND created_by LIKE 'questboard:%' AND completed_at > $2
 			UNION ALL
-			SELECT 'town', code, level::int FROM town_buildings WHERE group_id = $1 AND level > 0 AND active_until > $3`,
-			groupID, now.Add(-questboard.BuffHours*time.Hour), now)
+			SELECT 'town', code, level::int FROM town_buildings WHERE group_id = $1 AND level > 0 AND active_until > $3
+			UNION ALL
+			SELECT 'order', id::text, 0 FROM group_orders WHERE group_id = $1 AND status = 'done' AND ended_at > $4`,
+			groupID, now.Add(-questboard.BuffHours*time.Hour), now, now.Add(-grouporder.BuffHours*time.Hour))
 		if err != nil {
 			return nil, err
 		}
@@ -90,9 +95,14 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 				rows.Close()
 				return nil, err
 			}
-			if kind == "town" {
+			switch kind {
+			case "town":
 				towns[code] = level
-			} else {
+			case "order": // 群組合作訂單交齊的增益（2026-12-17）：和委託同一種時不重複
+				if id, err := strconv.ParseInt(code, 10, 64); err == nil {
+					creators = append(creators, questboard.CreatorPrefix+grouporder.BuffTier(id))
+				}
+			default:
 				creators = append(creators, code)
 			}
 		}
@@ -102,10 +112,8 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 		}
 		var out []*eventrules.Event
 		for _, tier := range questboard.Tiers {
-			for _, c := range creators {
-				if got, ok := questboard.TierOf(c); ok && got == tier {
-					out = append(out, questboard.Buffs[tier].Event(tier))
-				}
+			if slices.ContainsFunc(creators, func(c string) bool { got, ok := questboard.TierOf(c); return ok && got == tier }) {
+				out = append(out, questboard.Buffs[tier].Event(tier))
 			}
 		}
 		for _, d := range town.Defs { // 依建築的顯示順序

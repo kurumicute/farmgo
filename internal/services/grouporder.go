@@ -17,6 +17,7 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/grouporder"
+	"farmgm/internal/game/questboard"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/repositories/catalog"
@@ -135,6 +136,9 @@ type GroupOrderView struct {
 	MyPaid       int
 	Claimable    int // 現在可以領的完成獎勵合計（所有交齊、還沒領的訂單）
 	Gold         int
+	// 交齊後給群組的增益（questboard 的難度）與結束時間；增益已經結束或還沒交齊時 BuffTier 是 ""（2026-12-17）
+	BuffTier  string
+	BuffUntil time.Time
 }
 
 // GroupOrder 群組合作訂單頁：顯示進行中的訂單（沒有時是最近結束的一張）；順便處理逾時與產生下一張。
@@ -167,6 +171,9 @@ func (r *RanchService) GroupOrder(ctx context.Context, groupID, playerID int64) 
 		if o.Status != "open" && o.EndedAt != nil {
 			next := grouporder.NextAt(*o.EndedAt)
 			v.NextAt = &next
+			if until := grouporder.BuffUntil(*o.EndedAt); o.Status == "done" && now.Before(until) {
+				v.BuffTier, v.BuffUntil = grouporder.BuffTier(o.ID), until
+			}
 		}
 		stock, err := orderStock(ctx, t, farm.ID)
 		if err != nil {
@@ -307,6 +314,9 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 		if done {
 			msg += "\n" + txf(ctx, "🎉 合作訂單交齊了！有交貨的人可以領完成獎勵（交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。",
 				grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus)
+			tier := grouporder.BuffTier(o.ID)
+			msg += "\n" + txf(ctx, "✨ 全伺服器獲得增益 %s %s，持續 %d 小時！", questboard.TierEmoji[tier],
+				txt(ctx, questboard.Buffs[tier].Text), grouporder.BuffHours)
 		}
 		return result(msg, farm.Gold, pay, code, take), nil
 	})
