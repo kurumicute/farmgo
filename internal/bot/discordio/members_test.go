@@ -46,3 +46,23 @@ func TestClassifyMemberErr(t *testing.T) {
 		}
 	}
 }
+
+// 新成員自動給身分組（2026-12-17）：只限設定的伺服器、不給 Bot、已經有就不給。
+func TestJoinRoleFor(t *testing.T) {
+	roles := map[string]string{"g1": "r1"}
+	if r, ok := joinRoleFor(roles, "g1", false, nil); !ok || r != "r1" {
+		t.Fatal(r, ok)
+	}
+	if _, ok := joinRoleFor(roles, "g1", false, []string{"x", "r1"}); ok {
+		t.Fatal("已經有身分組")
+	}
+	if _, ok := joinRoleFor(roles, "g1", true, nil); ok {
+		t.Fatal("Bot 不給")
+	}
+	if _, ok := joinRoleFor(roles, "g2", false, nil); ok {
+		t.Fatal("沒有設定的伺服器")
+	}
+	if _, ok := joinRoleFor(nil, "g1", false, nil); ok {
+		t.Fatal("沒有設定")
+	}
+}

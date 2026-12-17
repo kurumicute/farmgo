@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -78,6 +79,10 @@ func New(settings config.Settings, cmds *bot.Commands, svc *services.AdminServic
 	s.AddHandler(b.onVoiceServer)
 	s.AddHandler(b.onGuildDelete)
 	s.AddHandler(b.onGuildMemberRemove)
+	s.AddHandler(b.onGuildMemberAdd)
+	if len(settings.DiscordJoinRoles) > 0 && !settings.DiscordMembersIntent {
+		b.Log.Warn("設定了 DISCORD_JOIN_ROLES 但沒有開啟 DISCORD_MEMBERS_INTENT，收不到新成員加入事件，不會自動給身分組。")
+	}
 	return b, nil
 }
 
@@ -450,6 +455,33 @@ func (b *Bot) onGuildDelete(_ *discordgo.Session, g *discordgo.GuildDelete) {
 	if b.music != nil && g.Guild != nil && !g.Unavailable {
 		b.music.OnGuildRemove(g.ID)
 	}
+}
+
+// onGuildMemberAdd 新成員加入設定了 DISCORD_JOIN_ROLES 的伺服器時給身分組（2026-12-17 使用者要求）；
+// 已經有這個身分組、或是 Bot 帳號就不給。需要 DISCORD_MEMBERS_INTENT=true 才會收到此事件；失敗只記錄。
+func (b *Bot) onGuildMemberAdd(s *discordgo.Session, m *discordgo.GuildMemberAdd) {
+	if m.Member == nil || m.User == nil {
+		return
+	}
+	role, ok := joinRoleFor(b.Settings.DiscordJoinRoles, m.GuildID, m.User.Bot, m.Roles)
+	if !ok {
+		return
+	}
+	if err := s.GuildMemberRoleAdd(m.GuildID, m.User.ID, role); err != nil {
+		b.Log.Warn("新成員自動給身分組失敗（Bot 需要「管理身分組」權限，且自己的身分組要排在該身分組上面）",
+			"guild", m.GuildID, "role", role, "type", fmt.Sprintf("%T", err))
+		return
+	}
+	b.Log.Info("新成員自動給身分組", "guild", m.GuildID, "user", m.User.ID, "role", role)
+}
+
+// joinRoleFor 新成員要給的身分組：伺服器有設定、不是 Bot、身上還沒有這個身分組時回傳 true。
+func joinRoleFor(roles map[string]string, guildID string, isBot bool, has []string) (string, bool) {
+	role := roles[guildID]
+	if role == "" || isBot || slices.Contains(has, role) {
+		return "", false
+	}
+	return role, true
 }
 
 // onGuildMemberRemove 成員退出（或被踢出）伺服器：移除其在對應群組的成員關係，之後就不會被同群組的人偷菜。

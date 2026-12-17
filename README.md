@@ -25,6 +25,7 @@
 - 地下菇房（農場 Lv.4 開放，入口在「🌱 農田」頁）：菇種由上方農田的作物決定，投入探險帶回的木屑提高稀有菇機率；菇可以直接賣或在烘焙坊做料理。不需要 Migration，但和新果醬一樣，有玩家取得後就不能切回 Python 版 Bot。
 - 選用的 Redis（`REDIS_URL`、`deploy/docker-compose.redis.yml`）：管理網站修改目錄或規則設定後，Bot 立即套用。
 - 選用的 top.gg（`TOPGG_TOKEN`）：Bot 重開時與每天台灣時間 00:00 上傳伺服器數。
+- 選用的新成員自動身分組（`DISCORD_JOIN_ROLES=伺服器ID:身分組ID`，多組以逗號分隔）：要同時設 `DISCORD_MEMBERS_INTENT=true`（Developer Portal 開啟 Server Members Intent）；Bot 要有「管理身分組」權限，且自己的身分組排在要給的身分組上面。已經有這個身分組的成員與 Bot 帳號不給。
 - 選用的面板圖片網址（`PANEL_IMAGE_BASE_URL`，介紹網站對外的 https 網址）：山洞、商店、賭場、世界 Boss、寶藏這些固定場景圖改放網址（`/img/scene/…`），不必每次上傳；Bot 每 5 分鐘確認網站正常，不正常時自動改回上傳。
 - 市場價格與商店種子隨季節變動：非當季作物售價 +30%，商店只賣當季種子。
 - 牧場加工可以取消單一訂單（退回原料，後面的訂單往前遞補）。

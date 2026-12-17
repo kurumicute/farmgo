@@ -512,6 +512,7 @@
   - **種子庫「分享給…」選單翻頁**（玩家回報伺服器人多時少了特定人）：分享對象沒有分頁，超過 25 人時 Discord 選單只顯示前 25 位（依名字排序）。改用 `pagedOptions`／`turnPage`，選單內第一項上一頁、最後一項下一頁（`Panel.lab.sharePage`）。其他列出玩家的選單（互助、參觀）原本就有分頁。
   - **販售頁單價含活動售價加成**（玩家回報「市集活絡」時，販售按鈕寫的是原價，實際賣出時金幣才正確 ×1.2）：`BuildBackpack` 新增參數 `sellBonus`，`GetBackpack` 傳入生效中活動（含委託增益、小鎮市集、天氣）的售價加成，農產品單價＝季節價格再套活動加成，和實際販售的 `sellPriceTown` 相同；單價說明多「活動 +N%」。賭場獎品的單價也改成含季節與活動加成（和 `SellPrize` 相同）。背包有農產品或獎品時才讀生效中的活動，商店頁等只看持有數量的頁面不多查詢（`TestPanelQueryCounts` 合計 159，上限 162 不用調整）。網頁監控的背包仍顯示不含活動的價格（傳 nil）。
   - 測試：`TestGroupOrder`（增益種類與結束時間、總覽、別的群組沒有、生效中的活動、和委託同種不疊加）、`TestSellEventAppliesAndIsRecorded`（背包單價與說明）、`TestLabPageFlow`（31 位玩家翻兩頁都看得到）。完整測試（`-p 1 -short`，連資料庫）全部通過。
+- **2026-12-17（使用者要求，Go 版新增）新成員自動給身分組**：新設定 `DISCORD_JOIN_ROLES`（`config.DiscordJoinRoles`，「伺服器ID:身分組ID」以逗號分隔）。`discordio.onGuildMemberAdd` 收到新成員加入設定的伺服器時給身分組；已經有這個身分組的成員、Bot 帳號不給（`joinRoleFor`）。需要 `DISCORD_MEMBERS_INTENT=true`（沒開時啟動記錄警告）；失敗只記錄（權限不足、身分組順序）。正式環境設定官方伺服器 1568266225899798590 → 身分組「農場主」1568275734206615844，並開啟 `DISCORD_MEMBERS_INTENT`（Developer Portal 的 Server Members Intent 已開，應用程式 flags 有 `GATEWAY_GUILD_MEMBERS_LIMITED`；Bot 有管理身分組權限，身分組「系統醬」排在「農場主」上面）。開了之後成員退出伺服器也會即時移出群組（原本只在啟動與每天 00:00 比對）。測試：`TestDiscordJoinRoles`、`TestJoinRoleFor`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -925,7 +926,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
 | `Dockerfile` | `e183be482a0e542f490e216f581bdeda06b5909d1e4c209794b62277fe53bc15` |
-| `README.md` | `2e050980857e25123698e24a66b6aab617e6c087a4338fe36d5f0170ff267139` |
+| `README.md` | `a4402f6d2e1470d9885305192a48e566ec4a479c20eb4b2d3dd058f37a59d86b` |
 | `cmd/farmgm-bot/main.go` | `d95b73f26e086742063bc6a6acb898f37d4f5b9a762f26e73dff5e5c7cfdba04` |
 | `cmd/farmgm-bot/main_test.go` | `857646c725d083c0075aade2272e386f86ac915f61e37c75bb3c9e8849b9ccc6` |
 | `cmd/farmgm-hash-password/echo_linux.go` | `c5bf2bd0fe6941167625dd003fdabf2a4225cbe1b784f00a50dbd6994d0a53a0` |
@@ -955,12 +956,12 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
 | `internal/bot/commands.go` | `84c0895ca689aa0dc1f71c73a48107c3d04ccf2cd858d2e3d9c112ea8e7ccf96` |
 | `internal/bot/discordio/apierror_test.go` | `99fc2f32f09de5870c9af398b39f8ec841ce0b4ac377f73e82042dbb8deb42ee` |
-| `internal/bot/discordio/bot.go` | `09ce2e4a7a53851d39bb7aec69cf98e7200b4928843d1e1203ecca357aaccf5d` |
+| `internal/bot/discordio/bot.go` | `54569f1cbf534ce77bbf7b26cf2dc3752c8784570a63e90d7594933bb0e9f6d3` |
 | `internal/bot/discordio/bot_test.go` | `19fc4e759501aa7e9d9010094f710e0eea340aad16981b7ee7b13eef6731de7c` |
 | `internal/bot/discordio/discordio_test.go` | `95aa0e772bd5bc8ef85c036c40555d8fbdbe62d3a66fd32c0455a63512b12fba` |
 | `internal/bot/discordio/interaction.go` | `2e6fd911c98974097a7478bb3288c7144cd2c5e0946ef0501c25d172857e3f65` |
 | `internal/bot/discordio/members.go` | `54bb6c9f1d635694ef5e6947759f0c10eaf9659a747d99cbde604ca2f64c5cc1` |
-| `internal/bot/discordio/members_test.go` | `a0567a8f1ad18ce1f95a6f210aee92aad92990b4c0c8248c560d6ebf52600f75` |
+| `internal/bot/discordio/members_test.go` | `ae99ee889654deccfe1dd98c41a62ba85e3941ff04b248efd35a84b1b40d7931` |
 | `internal/bot/discordio/music.go` | `1a9e9d3d4ae3a55a450492fd2367caf9f1a0a7b5a7b8d31208e50c76c6da2d2d` |
 | `internal/bot/discordio/race_broadcast.go` | `c5949698a4254141aa74856f475a6d46b1af7cbc9f1f4c547c84c2f054e695a3` |
 | `internal/bot/discordio/reminder.go` | `b551f6669f0ffc7ffe2e354e007f99f574db6ed0f28b85cd567563940a89289a` |
@@ -1062,8 +1063,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/cachebus/cachebus.go` | `6d5d4b825383dc1d20509d859e7ad5cf6b9f7f9aa2cfc82899c655646193053a` |
 | `internal/cachebus/cachebus_test.go` | `b33d1ad0c0783797170a18aba19508056bc9229745c6ee3ab600c8d345d2a1da` |
 | `internal/clock/clock.go` | `0017235591ecf1d508aecc3c361e4d7c4a51258fea9c78d7e1049e61e8a4c7be` |
-| `internal/config/config.go` | `99afb2986fdeae3b6fa55a52b0604a30dd5e5ed6fa24da96566a0fb3492bf9c3` |
-| `internal/config/config_test.go` | `337f21bc923683c37653864ef44f2065294b0e2fa0a159aa6dfa101f1b1ddb38` |
+| `internal/config/config.go` | `518329a76b2bfa99b6e9db2aceee721eb5a32ddcd657ae0a7ff972c1c3331ba1` |
+| `internal/config/config_test.go` | `fa6a3a6eb9c17219b81e99d8dc063cd61399f6cff0bf07d6ec163e8f424ff7bf` |
 | `internal/db/catalog.go` | `911a747fb253112b8f2363225e2dad82997330ed40a407edabe39f26a11c5d57` |
 | `internal/db/check.go` | `7cc303630995bbaa4e9da9bed1be21669223161847b14da98699b864ae8218a0` |
 | `internal/db/db.go` | `7498451f242a1afb51dd89051550b69ac7d87205f2f2cb9b700c6b592235a326` |

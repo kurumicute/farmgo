@@ -86,3 +86,23 @@ func contains(s, sub string) bool {
 	}
 	return false
 }
+
+// DISCORD_JOIN_ROLES：新成員自動給身分組（2026-12-17）。
+func TestDiscordJoinRoles(t *testing.T) {
+	load := func(v string) (Settings, error) {
+		env := map[string]string{"DATABASE_URL": "postgresql://x", "DISCORD_JOIN_ROLES": v}
+		return FromLookup(func(k string) string { return env[k] })
+	}
+	if s, err := load(""); err != nil || s.DiscordJoinRoles != nil {
+		t.Fatal(s.DiscordJoinRoles, err)
+	}
+	s, err := load(" 111:222 , 333:444")
+	if err != nil || len(s.DiscordJoinRoles) != 2 || s.DiscordJoinRoles["111"] != "222" || s.DiscordJoinRoles["333"] != "444" {
+		t.Fatal(s.DiscordJoinRoles, err)
+	}
+	for _, bad := range []string{"111", "111:", ":222", "a:1", "111:222,x"} {
+		if _, err := load(bad); err == nil {
+			t.Fatal(bad)
+		}
+	}
+}

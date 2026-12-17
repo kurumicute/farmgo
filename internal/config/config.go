@@ -56,6 +56,10 @@ type Settings struct {
 	// DiscordMembersIntent 啟用特權 Intent GUILD_MEMBERS（需先在 Developer Portal 開啟 Server Members Intent），
 	// 成員退出伺服器時自動移除群組成員關係，避免離開後仍被偷菜。
 	DiscordMembersIntent bool
+	// DiscordJoinRoles 選用（Go 版新增，2026-12-17）：伺服器 ID → 新成員加入時自動給的身分組 ID（DISCORD_JOIN_ROLES，
+	// 格式「伺服器ID:身分組ID」，多組以逗號分隔）。需要 DiscordMembersIntent 才收得到加入事件，Bot 要有「管理身分組」權限
+	// 且自己的身分組排在要給的身分組上面。
+	DiscordJoinRoles map[string]string
 	// TopGGToken 選用（Go 版新增，2026-11-19）：top.gg 的 API Token，設定時 Bot 重開時與每天台灣時間 00:00 上傳伺服器數。機密，不出現在 String()。
 	TopGGToken       string
 	BotWorkerThreads int
@@ -191,6 +195,7 @@ func FromLookup(get func(string) string) (Settings, error) {
 		DiscordSyncCommands:          p.bool("DISCORD_SYNC_COMMANDS", true),
 		DiscordAdvancedCommands:      p.bool("DISCORD_ADVANCED_COMMANDS", false),
 		DiscordMembersIntent:         p.bool("DISCORD_MEMBERS_INTENT", false),
+		DiscordJoinRoles:             p.idPairs("DISCORD_JOIN_ROLES"),
 		TopGGToken:                   p.str("TOPGG_TOKEN", ""),
 		BotWorkerThreads:             p.int("BOT_WORKER_THREADS", 16, 1, 64),
 		SiteHost:                     p.str("SITE_HOST", "127.0.0.1"),
@@ -281,6 +286,26 @@ func (p *parser) float(key string, def, low, high float64, exclusiveLow bool) fl
 		return def
 	}
 	return f
+}
+
+// idPairs「ID:ID」以逗號分隔的對應表（Discord 的 snowflake，只能是數字）；沒有設定時是 nil。
+func (p *parser) idPairs(key string) map[string]string {
+	v := strings.TrimSpace(p.get(key))
+	if v == "" {
+		return nil
+	}
+	out := map[string]string{}
+	for _, part := range strings.Split(v, ",") {
+		a, b, ok := strings.Cut(strings.TrimSpace(part), ":")
+		_, errA := strconv.ParseUint(a, 10, 64)
+		_, errB := strconv.ParseUint(b, 10, 64)
+		if !ok || errA != nil || errB != nil {
+			p.errs = append(p.errs, key+" 格式必須是「伺服器ID:身分組ID」，多組以逗號分隔")
+			return nil
+		}
+		out[a] = b
+	}
+	return out
 }
 
 func (p *parser) bool(key string, def bool) bool {
