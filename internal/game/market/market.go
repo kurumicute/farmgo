@@ -86,7 +86,8 @@ func defaults() featurecfg.Value {
 		"upgrade_2": 50_000, "upgrade_3": 940_000, "upgrade_4": 1_500_000, "upgrade_5": 2_000_000,
 		"upgrade_6": 2_500_000, "upgrade_7": 3_000_000,
 		"base_slots": 3, "slot_step": 2, "title_gold": 500,
-		"list_hours": 72, "list_fee_pct": 3, "list_fee_min": 20, "list_fee_max": 10_000, "trade_fee_pct": 5,
+		"list_hours": 72, "list_fee_pct": 0, "list_fee_min": 0, // 擺攤費 2026-12-18 使用者要求拿掉（原本 3%、最低 20）
+		"list_fee_max": 10_000, "trade_fee_pct": 5,
 		"seed_price_x": 5, "item_price_x": 5, "suggest_low_pct": 80, "suggest_high_pct": 150,
 		"buyer_day_cap": 600_000, "pair_day_cap": 150_000, "resale_hours": 24, "min_level": 5, "min_farm_days": 3,
 		"pollen_system_fee": 200, "pollen_fee_pct": 10, "pollen_fee_x": 5, "pollen_open_max": 3,
@@ -225,6 +226,9 @@ func (c *Config) UpgradeCost(level int) (int, bool) {
 	}
 	return c.UpgradeGold[level+1], true
 }
+
+// HasListFee 有沒有擺攤費（比例與下限都是 0 時不收，畫面也不提）。
+func (c *Config) HasListFee() bool { return c.ListFeePct > 0 || c.ListFeeMin > 0 }
 
 // ListFee 擺攤費：上架總價 × ListFeePct%（無條件進位），夾在 [ListFeeMin, ListFeeMax]。
 func (c *Config) ListFee(total int) int {

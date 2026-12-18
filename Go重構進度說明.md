@@ -543,6 +543,7 @@
 - **2026-12-18（使用者要求）群組小鎮維護費少 50%**：`town` 預設值的維護比例減半（市集 60 → 30%、風車 40 → 20%、研究所與神社 30 → 15%），最低維護費 `min_upkeep_pct` 30 → 15%（最低建造費的 %）。維護基金上限（2 次維護費）跟著減半，已經存超過的基金保留、照樣每次扣新的維護費。正式環境沒有存過 `town` 設定快照，改預設值就會生效。介紹網站讀取失敗時的預設文字與英文一起改。測試：`TestCosts`、`TestLifecycle`、`TestTownUpkeepAutopayStall` 的數值改成新的維護費。
 - **2026-12-18（使用者要求）市集拿掉「🌸 可借花粉」篩選**：借花粉只在實驗室的「🌸 借花粉」頁（`lab_pollen`，本來就有選花粉的選單）。拿掉 `MarketFilterPollen`、`MarketOverview.Pollen` 與市集總覽的花粉清單、說明與選單；舊面板還停在這個篩選時回到「全部」。測試：`TestMarketPanel` 檢查篩選選單沒有可借花粉；完整測試全部通過。
 - **2026-12-18（使用者要求）群組小鎮開放研究所與豐收祭壇、維護費再降 25%**：`town` 預設 `open_lab`、`open_shrine` 改成 1（🔬 研究所：種下的作物品質機率、⛩️ 豐收祭壇：突變機率，加成與費率沿用原本的預設）。新設定 `upkeep_scale_pct`（維護費倍率，預設 75%，管理網站「群組小鎮」卡片可調）：`town.Upkeep` 算好的維護費（含最低維護費）最後再乘上這個倍率，所以比減半後再少 25%（市集約加成收入的 22.5%、風車 15%、研究所與祭壇 11.25%；沒有銷售額時 Lv.1 每週 563）。正式環境沒有存過 `town` 設定快照，改預設值就會生效。介紹網站的小鎮手冊加上研究所、豐收祭壇（建築說明、每級加成表、費率；`/api/guide` 的 `town.levels` 多 `lab`、`shrine`（%），`town.lab`、`town.shrine` 費率；`upkeep_pct`、`min_upkeep_pct` 改成含倍率的實際比例），英文一起補。測試：`TestDefaultsValid`（四棟都開放）、`TestCosts`、`TestLifecycle`、`TestCurrentFollowsSettings`（倍率 100% 時回到原本的金額）、`TestTownDonateAndMarketBuff`、`TestTownUpkeepAutopayStall`、`TestTownAdminMonitorAndAdjust`、`TestTownPanel`；完整測試全部通過。
+- **2026-12-18（使用者要求）玩家市集不收擺攤費**：`market` 預設 `list_fee_pct` 3 → 0、`list_fee_min` 20 → 0（正式環境沒有存過 `market` 設定快照，改預設值就會生效；管理網站仍可再設定）。擺攤費是 0 時上架不扣金幣、不寫 `market_list_fee` 交易紀錄；面板的市集 footer、我的賣場規則、上架預覽與上架訊息都不再提擺攤費（`market.Config.HasListFee`，有設定擺攤費時照舊顯示）。介紹網站的市集說明改成「上架不收擺攤費」（固定文字，之後若再開擺攤費要一起改），英文一起改。測試：`TestMarketShopListAndBuy`（上架不扣金幣）、`TestMarketPanel`（預覽不提擺攤費）；完整測試全部通過。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -977,10 +978,10 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `3166e5248227c32e944d2ea28568c74a6421769260b51de73ab49c5754cd1d94` |
-| `i18n/en.text.json` | `85aada68d154c5df5cf2e2980dc415c0040265c7fac7e18e068003557582f02c` |
+| `i18n/en.text.json` | `93e56d6ec5c93fa4676c82775b892809ca986054763308f9aca6289f340e4109` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `6a32930e45e9ebf7e6dbd9f8ff5b597eb7f5c23796b72760c16299327add0cf1` |
+| `i18n/site/en.json` | `8f4fa50d46919f58369b0e1836ffa86b726f9f3df355faccc39e7e4d32df2558` |
 | `i18n/zh-TW.json` | `f927d3cd79a6c11ed4b127581ad46a9fac970af1e43b30704b341f788ff6f62b` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1045,7 +1046,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_grouporder.go` | `019f751e94dcc9aec8098f39c86f4d922e43f865a591a8723cd268df4b72810b` |
 | `internal/bot/pages_lab.go` | `30624788830297e2fe2705ae525eb61c1dd3d7c260281552c545d3f6095201d0` |
 | `internal/bot/pages_main.go` | `b48883fe645b6e46631037f2506068fd8f4c5669c9470db32f88a8c03c9d045b` |
-| `internal/bot/pages_market.go` | `a8e00a842306ab81d56a43d23466584768b67ff533fea7d235b3c2393c75ecb6` |
+| `internal/bot/pages_market.go` | `3428a3fc82ee9eb5942bab639ec20bee7fcbeda71199bfd8b0e1a3e09e68b3d0` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
 | `internal/bot/pages_progress.go` | `fadc91f0ab16b968d2c0bc739ebeefa997c0fcbb07775ff748d73d4b5f1f0ba1` |
@@ -1068,7 +1069,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
 | `internal/bot/panel_lab_test.go` | `99463b28152bd4b78ec0d38a435c9c77f30e67f37c5701c9fe3af54451364609` |
-| `internal/bot/panel_market_test.go` | `67c56174a5a316bb92d3b960c8f08e4520c1534392a520aa5bde24f20dfb640a` |
+| `internal/bot/panel_market_test.go` | `fe0b4ad4351d213eea4bace0a2438ad51aa6168b6f73ee3177536f5905c95912` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `5771e865d9031c484c81cd2d3b2b99e21b8963791183627cca95ceb8d0fcb5bb` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -1169,7 +1170,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/grouporder/grouporder_test.go` | `866e7ff583acb2eb8aa5785c51d788e2f9d7d4142de612b3b2debe8ad0a12ca1` |
 | `internal/game/hourglass/hourglass.go` | `d7020ab1d5f2ab608fae82b74d600d08f95891f30d3e51f626706c573d85d0ab` |
 | `internal/game/hourglass/hourglass_test.go` | `a21c516ec37e0c4847d7a71d5ced841cb9edea886af4466bc3d75343f9af9872` |
-| `internal/game/market/market.go` | `6efb40dadf8ef519038e9b5ce50d5b3b42a8ab2e49f6a36e2b60aae22837901c` |
+| `internal/game/market/market.go` | `c1d137997ae9414beca51bbae60a3904ddcf04aeded1b07f49431c55724add45` |
 | `internal/game/mushroom/config.go` | `f0e38fc0d82368f0b0d3da8b1cfa7ca281490ae5c9dd2dea7fdd56e4e1fac0b1` |
 | `internal/game/mushroom/config_test.go` | `7b7c8d91c598802069508db4c51b57c40af59f29d89bc88fbad5ecdec48ddd7c` |
 | `internal/game/mushroom/mushroom.go` | `0bc1a7c0d3822c3b51ff4e9ced744392fb134a32cbca9a8ead91df23b34ed829` |
@@ -1379,9 +1380,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/jam_test.go` | `720a5ddb0ae73309585edb285c8249d00dfc3671dd67d17a3df95c8538fa261e` |
 | `internal/services/lang.go` | `10111be3a61cc1936aeb94241f6d6127221bf97870aeaaab57a5764895d174fb` |
 | `internal/services/luxury_test.go` | `91fd0f13d9c784d3f1bab6de2cabcf59da34a4ffd6154580f07920803b932a0f` |
-| `internal/services/market.go` | `b74ca4b7a794d028810461e544e5c297b0aef715547b31bc3eb4dc1e58f8689a` |
+| `internal/services/market.go` | `650faabe30ef0730c9f4abb089d9c4d7a43b5afba34266f1d14eafa5304d0974` |
 | `internal/services/market_admin.go` | `452cb7feb61e9f9fa8d9ea3898e9b99ff036d5dbc536de47a81e1e9ba17c9899` |
-| `internal/services/market_test.go` | `a8e26c9d2c3488cd7064eca021889e39051d22cdaf30579e5b69d2594d0e26af` |
+| `internal/services/market_test.go` | `f194a2a1a2445ec5f232a9c44a51a8b98119bbf2f782b9936814b2f4f66eca59` |
 | `internal/services/monitor.go` | `0db9b00cba2d0cab0d40762dede41fab76ce1057d467c80e31988daee0642785` |
 | `internal/services/monitor_more.go` | `94eece5417505b07730658d7a0c6d3ad827a90733e58592b6ebabf28b8bf4605` |
 | `internal/services/monitor_more2.go` | `53880528ceae86fd911e97fb19843d5b0857f93dbf5b9341c161ce14cec9b5fa` |
@@ -1450,9 +1451,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
 | `internal/site/site_test.go` | `ffd50ab56f5ac04d34c7777c2f3b2e43072d951dd15c3186cf767c739b785164` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `f3c07a46dbe0b152e4b9faf8a2f74465868fdff143c7a54697e76238c748d653` |
+| `internal/site/static/index.html` | `b9defad7305cbb5ad2a8386b518fb461fa58a611d1b9d4ffbb98710ec6360197` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
-| `internal/site/static/site.js` | `f9c74b4a6de5cb7977885593eb7614f49f4e4d0ea28d25f21f744fa25167c9b6` |
+| `internal/site/static/site.js` | `d968fdbdebaa5ef77dc85949081f17e3c8463b3685927732a4423de5f0bc247f` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
 | `internal/web/admin.go` | `8179879a5db82198ab600bac39e9d5aacc3be855ae61b4bb1cfaa176ea924080` |
 | `internal/web/admin_boss.go` | `84dc912f242d4ba080270d140e20c2f8ec95069e532084259208952d3ecc6444` |

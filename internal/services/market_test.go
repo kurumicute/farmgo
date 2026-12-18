@@ -86,7 +86,7 @@ func TestMarketShopListAndBuy(t *testing.T) {
 	_, err = e.s.SetMarketTitle(e.ctx, seller, "再改一次")
 	wantMsg(t, err, gameerr.Validation, "今天已經改過")
 
-	// 上架水晶：價格上限、擺攤費、物品移出背包
+	// 上架水晶：價格上限、不收擺攤費、物品移出背包
 	e.give(seller, "crystal", 5)
 	sell := e.sellable(seller, "material", "crystal")
 	if sell.Ref != 15_000 || sell.MaxPrice != 75_000 || sell.Qty != 5 {
@@ -96,7 +96,7 @@ func TestMarketShopListAndBuy(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "最高 75,000")
 	before = e.gold(seller)
 	e.ok(e.s.ListOnMarket(e.ctx, seller, sell.Key, 4, 50_000))
-	if fee := cfg.ListFee(200_000); fee != 6_000 || e.gold(seller) != before-fee || e.qty(seller, "crystal") != 1 {
+	if fee := cfg.ListFee(200_000); fee != 0 || e.gold(seller) != before || e.qty(seller, "crystal") != 1 { // 擺攤費 2026-12-18 拿掉
 		t.Fatalf("擺攤費 %d、金幣 %d、剩 %d", fee, before-e.gold(seller), e.qty(seller, "crystal"))
 	}
 

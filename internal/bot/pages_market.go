@@ -146,8 +146,11 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 	if len(notes) > 0 {
 		e.Description += "\n" + Line + "\n" + strings.Join(notes, "\n")
 	}
-	e.Footer = p.f("擺攤費 %d%%（最低 %s、最高 %s）、成交手續費 %d%%；市集的收支不算進「淨賺金幣」排行。",
-		cfg.ListFeePct, money(cfg.ListFeeMin), money(cfg.ListFeeMax), cfg.TradeFeePct)
+	e.Footer = p.f("上架不收費、成交手續費 %d%%；市集的收支不算進「淨賺金幣」排行。", cfg.TradeFeePct)
+	if cfg.HasListFee() {
+		e.Footer = p.f("擺攤費 %d%%（最低 %s、最高 %s）、成交手續費 %d%%；市集的收支不算進「淨賺金幣」排行。",
+			cfg.ListFeePct, money(cfg.ListFeeMin), money(cfg.ListFeeMax), cfg.TradeFeePct)
+	}
 
 	var filters []option
 	for _, f := range services.MarketFilters {
@@ -341,8 +344,7 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 		rules := []string{
 			p.f("🏪 開店 **%s** 金，一開始可以放 **%d** 件商品，每升一級 +%d 格，最多 %d 格。", money(v.OpenGold), cfg.Slots(1),
 				cfg.SlotStep, cfg.Slots(market.MaxLevel)),
-			p.f("🏷️ 上架付擺攤費（總價的 %d%%，最低 %s、最高 %s），賣出時收 %d%% 手續費；%d 小時後到期。",
-				cfg.ListFeePct, money(cfg.ListFeeMin), money(cfg.ListFeeMax), cfg.TradeFeePct, cfg.ListHours),
+			listRule(p, cfg),
 			p.f("🔒 農場 Lv.%d、建立滿 %d 天才能使用；最高價是參考價的 %d 倍（特殊種子是作物基本售價的 %d 倍）。",
 				cfg.MinLevel, cfg.MinFarmDays, cfg.ItemPriceX, cfg.SeedPriceX),
 			p.s("🧬 雜交種子賣出後，買家只能種下或再上架，不能育苗、雜交、分享。"),
@@ -540,8 +542,13 @@ func (p *Panel) buildMarketList(_ context.Context, data any) (*ui.Embed, error) 
 			total := p.mkt.listQty * p.mkt.listPrice
 			fee := cfg.ListFee(total)
 			net := total - cfg.TradeFee(total)
-			bottom = append(bottom, p.f("🧾 %s ×%d，單價 %s：總價 %s，擺攤費 **%s**（不退），全部賣掉實拿 %s 金", sel.Name, p.mkt.listQty,
-				money(p.mkt.listPrice), money(total), money(fee), money(net)))
+			if fee > 0 {
+				bottom = append(bottom, p.f("🧾 %s ×%d，單價 %s：總價 %s，擺攤費 **%s**（不退），全部賣掉實拿 %s 金", sel.Name, p.mkt.listQty,
+					money(p.mkt.listPrice), money(total), money(fee), money(net)))
+			} else {
+				bottom = append(bottom, p.f("🧾 %s ×%d，單價 %s：總價 %s，全部賣掉實拿 %s 金", sel.Name, p.mkt.listQty,
+					money(p.mkt.listPrice), money(total), money(net)))
+			}
 			if p.mkt.listPrice > sel.MaxPrice {
 				bottom = append(bottom, p.f("⚠️ 單價超過最高價 %s 金", money(sel.MaxPrice)))
 			}
@@ -802,4 +809,13 @@ func (p *Panel) buildLabPollen(ctx context.Context, data any) (*ui.Embed, error)
 	p.labNav(3)
 	p.nav(p.s("玩家市集"), "market", btn{emoji: "🏪", row: 3})
 	return e, nil
+}
+
+// listRule 我的賣場的上架規則說明（沒有擺攤費時不提，2026-12-18）。
+func listRule(p *Panel, cfg *market.Config) string {
+	if cfg.HasListFee() {
+		return p.f("🏷️ 上架付擺攤費（總價的 %d%%，最低 %s、最高 %s），賣出時收 %d%% 手續費；%d 小時後到期。",
+			cfg.ListFeePct, money(cfg.ListFeeMin), money(cfg.ListFeeMax), cfg.TradeFeePct, cfg.ListHours)
+	}
+	return p.f("🏷️ 上架不收費，賣出時收 %d%% 手續費；%d 小時後到期。", cfg.TradeFeePct, cfg.ListHours)
 }

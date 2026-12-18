@@ -734,9 +734,11 @@ func (s *GameService) ListOnMarket(ctx context.Context, playerID int64, key stri
 				return ActionResult{}, gameerr.Validationf("%s數量不足。", name)
 			}
 		}
-		farm.Gold -= fee
-		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
-			return ActionResult{}, err
+		if fee > 0 {
+			farm.Gold -= fee
+			if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+				return ActionResult{}, err
+			}
 		}
 		expires := now.Add(time.Duration(cfg.ListHours) * time.Hour)
 		id, err := db.InsertReturningID(ctx, t, models.TableMarketListing, db.C("farm_id", farm.ID), db.C("kind", kind),
@@ -755,11 +757,15 @@ func (s *GameService) ListOnMarket(ctx context.Context, playerID int64, key stri
 				return ActionResult{}, err
 			}
 		}
+		net := total - cfg.TradeFee(total)
+		if fee == 0 { // 沒有擺攤費（2026-12-18 起預設）：不寫交易紀錄
+			return result(txf(ctx, "🏷️ 已上架 %s ×%d，單價 %s 金幣。全部賣掉實拿 %s 金幣，%d 小時後到期。",
+				name, qty, numfmt.Comma(unitPrice), numfmt.Comma(net), cfg.ListHours), farm.Gold, 0, "", qty), nil
+		}
 		desc := fmt.Sprintf("上架 %s ×%d，單價 %s，擺攤費 %s", name, qty, numfmt.Comma(unitPrice), numfmt.Comma(fee))
 		if err := s.record(ctx, t, farm, rules.EvMarketListFee, truncRunes(desc, 200), rec{GoldDelta: -fee}); err != nil {
 			return ActionResult{}, err
 		}
-		net := total - cfg.TradeFee(total)
 		return result(txf(ctx, "🏷️ 已上架 %s ×%d，單價 %s 金幣（擺攤費 %s）。全部賣掉實拿 %s 金幣，%d 小時後到期。",
 			name, qty, numfmt.Comma(unitPrice), numfmt.Comma(fee), numfmt.Comma(net), cfg.ListHours), farm.Gold, -fee, "", qty), nil
 	})

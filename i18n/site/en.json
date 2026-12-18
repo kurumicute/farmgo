@@ -1532,7 +1532,7 @@
  "格。賣場標題可以自訂（每天改 1 次），也可以切換營業中／休息中。": "slots. You can rename your shop (once a day) and switch it between Open and Closed.",
  "可以賣作物、加工品、動物產品、山洞素材和特殊種子，單價由賣家決定，最高是參考價的": "Sell crops, crafted goods, animal products, cave materials and special seeds at your own price, up to",
  "倍（特殊種子是作物基本售價的": "times the reference price (special seeds: up to",
- "倍）。上架付擺攤費（總價的": "times the crop's base price). Listing costs a fee of",
+ "倍）。上架不收擺攤費，賣出時收": "times the crop's base price). Listing is free, and sales take a",
  "%，最低": "% of the total (min",
  "、最高": ", max",
  "，下架不退），賣出時收": "; not refunded if taken down), and sales take a",

@@ -55,7 +55,10 @@ func TestMarketPanel(t *testing.T) {
 		t.Fatal("還沒輸入數量與單價")
 	}
 	seller.modalN("數量與單價", "5", "400")
-	contains(t, seller.Text, "總價 2,000", "擺攤費 **60**")
+	contains(t, seller.Text, "總價 2,000", "全部賣掉實拿")
+	if strings.Contains(seller.Text, "擺攤費") {
+		t.Fatal("沒有擺攤費時不提：" + seller.Text)
+	}
 	seller.click("確定上架")
 	contains(t, seller.Text, "已上架", "上架中 1／3")
 

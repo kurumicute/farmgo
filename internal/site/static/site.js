@@ -601,9 +601,6 @@
       setText("g-mk-max", mk.max_slots);
       setText("g-mk-itemx", mk.item_price_x);
       setText("g-mk-seedx", mk.seed_price_x);
-      setText("g-mk-fee", mk.list_fee_pct);
-      setText("g-mk-feemin", num.format(mk.list_fee_min));
-      setText("g-mk-feemax", num.format(mk.list_fee_max));
       setText("g-mk-trade", mk.trade_fee_pct);
       setText("g-mk-hours", mk.list_hours);
       setText("g-mk-buycap", num.format(mk.buyer_day_cap));

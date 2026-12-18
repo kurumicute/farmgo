@@ -4915,5 +4915,9 @@
  "別人送的雜交種子只能種下或再分享，不能育苗、雜交、突變研究、上架或開放借花粉。": "Hybrid seeds you were given can only be planted or shared again — no cloning, crossing, mutation research, listing or pollen lending.",
  "在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。": "Hybrid seeds bought on the market can only be planted or relisted — no cloning, crossing, mutation research, sharing or pollen lending.",
  "換其他作物的種子": "Seeds of another crop",
- "取消選取，回到作物篩選": "Clear the selection and pick a crop again"
+ "取消選取，回到作物篩選": "Clear the selection and pick a crop again",
+ "上架不收費、成交手續費 %d%%；市集的收支不算進「淨賺金幣」排行。": "No listing fee, %d%% sales fee; market income and spending don't count toward the net Gold ranking.",
+ "🏷️ 上架不收費，賣出時收 %d%% 手續費；%d 小時後到期。": "🏷️ Listing is free; sales take a %d%% fee. Listings expire after %d hours.",
+ "🧾 %s ×%d，單價 %s：總價 %s，全部賣掉實拿 %s 金": "🧾 %s ×%d at %s each: total %s, you get %s Gold if all sell",
+ "🏷️ 已上架 %s ×%d，單價 %s 金幣。全部賣掉實拿 %s 金幣，%d 小時後到期。": "🏷️ Listed %s ×%d at %s Gold each. You get %s Gold if all sell; expires in %d hours."
 }
