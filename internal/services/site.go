@@ -1218,16 +1218,17 @@ func buildTown() map[string]any {
 	levels := make([]map[string]any, 0, town.MaxLevel)
 	for lv := 1; lv <= town.MaxLevel; lv++ {
 		levels = append(levels, map[string]any{"level": lv, "market": town.EffectOf(town.Market, lv),
-			"windmill": town.EffectOf(town.Windmill, lv), "min_build": town.MinBuild(lv)})
+			"windmill": town.EffectOf(town.Windmill, lv), "min_build": town.MinBuild(lv),
+			"lab": float64(town.EffectOf(town.Lab, lv)) / 100, "shrine": float64(town.EffectOf(town.Shrine, lv)) / 100}) // 萬分比換成 %
 	}
 	rate := func(code string) map[string]any {
 		b := c.Buildings[code]
-		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": b.UpkeepPct}
+		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": float64(b.UpkeepPct*c.UpkeepScale) / 100} // 含維護費倍率
 	}
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_donation": c.MinDonation, "daily_cap": c.DailyCap,
-		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": c.MinUpkeepPct, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,
+		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": float64(c.MinUpkeepPct*c.UpkeepScale) / 100, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,
 		"stall_days": c.StallDays, "lock_days": c.LockDays, "gold_per_point": c.GoldPerPoint, "point_value": c.PointValue,
-		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "levels": levels,
+		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "lab": rate(town.Lab), "shrine": rate(town.Shrine), "levels": levels,
 		"redeem_items": redeemNames(c.RedeemItems)}
 }
 

@@ -29,6 +29,7 @@ type Config struct {
 	GrowthPct    int // 建造費每級的倍率（%）
 	MinBuild     int // Lv.1 的最低建造費
 	MinUpkeepPct int // 最低維護費 = 最低建造費 × 這個 %
+	UpkeepScale  int // 維護費倍率（%）：算好的維護費（含最低維護費）再乘上這個（2026-12-18 使用者要求再降 25%，預設 75）
 	RunDays      int // 每次續約運轉幾天
 	FundWeeks    int // 維護基金最多存幾次的維護費
 	StallDays    int // 連續停工幾天降一級
@@ -48,8 +49,8 @@ var (
 	DefaultLabEffects      = []int{100, 200, 300, 350, 400, 450, 500, 550, 600, 650} // 品質萬分比
 	DefaultShrineEffects   = []int{30, 60, 100, 115, 130, 145, 160, 175, 190, 200}   // 突變萬分比
 	defaultBuildBP         = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300}
-	defaultUpkeepPct       = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
-	defaultOpen            = map[string]bool{Market: true, Windmill: true}
+	defaultUpkeepPct       = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15}          // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
+	defaultOpen            = map[string]bool{Market: true, Windmill: true, Lab: true, Shrine: true} // 研究所、神社 2026-12-18 開放
 )
 
 func defaultEffects(code string) []int {
@@ -66,7 +67,7 @@ func defaultEffects(code string) []int {
 
 func defaults() featurecfg.Value {
 	v := featurecfg.Value{"enabled": 1, "min_level": 2, "min_donation": 1_000, "daily_cap": 1_000_000,
-		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "run_days": 7, "fund_weeks": 2,
+		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "upkeep_scale_pct": 75, "run_days": 7, "fund_weeks": 2,
 		"stall_days": 14, "lock_days": 14, "gold_per_point": 10_000, "point_value": 1_000,
 		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0}
 	v["redeem_items"] = toAnyStrings(DefaultRedeemItems)
@@ -114,6 +115,7 @@ var fields = []field{
 	{"growth_pct", "建造費每級倍率（%）", 100, 500, func(c *Config) *int { return &c.GrowthPct }},
 	{"min_build", "Lv.1 最低建造費", 1, 1_000_000_000, func(c *Config) *int { return &c.MinBuild }},
 	{"min_upkeep_pct", "最低維護費（最低建造費的 %）", 0, 1000, func(c *Config) *int { return &c.MinUpkeepPct }},
+	{"upkeep_scale_pct", "維護費倍率（%，套在全部維護費上）", 0, 1000, func(c *Config) *int { return &c.UpkeepScale }},
 	{"run_days", "每次續約運轉幾天", 1, 60, func(c *Config) *int { return &c.RunDays }},
 	{"fund_weeks", "維護基金最多存幾次的維護費", 1, 52, func(c *Config) *int { return &c.FundWeeks }},
 	{"stall_days", "連續停工幾天降一級", 1, 365, func(c *Config) *int { return &c.StallDays }},

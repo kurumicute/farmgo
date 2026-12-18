@@ -32,9 +32,9 @@ func TestTownPanel(t *testing.T) {
 		t.Fatal(p.Footer)
 	}
 	// 維護基金與自動捐款
-	p.modal("捐維護基金", "1500")
-	p.click("確認捐 1,500 金")
-	contains(t, p.Text, "維護基金 1,500")
+	p.modal("捐維護基金", "1000") // 最低維護費 563，基金最多存 2 次（1,126）
+	p.click("確認捐 1,000 金")
+	contains(t, p.Text, "維護基金 1,000")
 	p.modal("自動捐款", "2000")
 	contains(t, p.Text, "你的自動捐款：每週最多 2,000")
 	// 換建築
@@ -42,14 +42,14 @@ func TestTownPanel(t *testing.T) {
 	contains(t, p.Text, "風車 Lv.0")
 	// 繁榮榜
 	p.click("繁榮榜")
-	contains(t, p.Text, "✦ 小鎮繁榮榜 ✦", "👈 你的群組", "捐款 6,500 金")
+	contains(t, p.Text, "✦ 小鎮繁榮榜 ✦", "👈 你的群組", "捐款 6,000 金")
 	p.click("回群組小鎮")
 	p.click("建設點商店")
 	contains(t, p.Text, "✦ 建設點商店 ✦", "化肥")
 	// 捐獻紀錄：新的在前，可以只看自己的
 	p.click("回群組小鎮")
 	p.click("捐獻紀錄")
-	contains(t, p.Text, "✦ 小鎮捐獻紀錄 ✦", "市集", "維護基金", "**1,500** 金", "群組所有人的捐款")
+	contains(t, p.Text, "✦ 小鎮捐獻紀錄 ✦", "市集", "維護基金", "**1,000** 金", "群組所有人的捐款")
 	if !strings.Contains(p.Footer, "共 2 筆") {
 		t.Fatal(p.Footer)
 	}

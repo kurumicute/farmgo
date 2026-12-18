@@ -512,9 +512,9 @@
     setText("g-town-pv", num.format(t.point_value));
     setText("g-town-items", (t.redeem_items || []).join("、"));
     setText("g-town-bonus", t.rank_bonus.map((b) => `${b}%`).join("／"));
-    fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, num.format(l.min_build)]));
-    const m = t.market, w = t.windmill, g = t.growth;
-    setText("g-town-rates", `建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）。`);
+    fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, `+${l.lab}%`, `+${l.shrine}%`, num.format(l.min_build)]));
+    const m = t.market, w = t.windmill, l = t.lab, s = t.shrine, g = t.growth;
+    setText("g-town-rates", `建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%、🔬 研究所 ${l.build_pct}%、⛩️ 豐收祭壇 ${s.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）、${l.upkeep_pct}%（研究所）、${s.upkeep_pct}%（豐收祭壇）。`);
   }
 
   // 上線動機五項（Go 版新增，2026-12-04）：新鮮收成、回歸禮包、參觀按讚、週末釣魚大賽、提醒私訊（管理網站可調整）

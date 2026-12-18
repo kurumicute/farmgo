@@ -1138,7 +1138,7 @@
             <p>同一個群組（農場所屬的伺服器）的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。入口在總覽「🧭 更多功能」的「🏘️ 群組小鎮」。
               農場 <b id="g-town-level">Lv.2</b> 以上才能捐款，捐出的金幣不會退還，也不算進「淨賺金幣」排行。</p>
             <ol>
-              <li><b>建築</b>：🏪 市集（作物售價提高）、🌬️ 風車（澆水後生長時間縮短），各 Lv.1～10，加成見下表。和限時活動、天氣、委託增益一起計算，有總上限。</li>
+              <li><b>建築</b>：🏪 市集（作物售價提高）、🌬️ 風車（澆水後生長時間縮短）、🔬 研究所（種下的作物品質機率提高）、⛩️ 豐收祭壇（種下的作物突變機率提高），各 Lv.1～10，加成見下表。和限時活動、天氣、委託增益一起計算，有總上限。</li>
               <li><b>費用基準 S</b>：群組上週的作物銷售額，和最近 28 天的週平均取比較高的，每週一更新。群組越會賺，建築越貴。</li>
               <li><b>升級</b>：選建築按「🔨 捐款升級」。第一筆捐款會鎖定這一級的目標金額 <span id="g-town-lock">14</span> 天，募集滿了就升級，並且先送 <span id="g-town-run">7</span> 天運轉。
                 超過目標的金額不會扣。</li>
@@ -1150,22 +1150,22 @@
             </ol>
             <div class="table-scroll">
               <table class="guide-table">
-                <thead><tr><th>等級</th><th>🏪 市集（作物售價）</th><th>🌬️ 風車（生長時間）</th><th>最低建造費</th></tr></thead>
+                <thead><tr><th>等級</th><th>🏪 市集（作物售價）</th><th>🌬️ 風車（生長時間）</th><th>🔬 研究所（品質機率）</th><th>⛩️ 豐收祭壇（突變機率）</th><th>最低建造費</th></tr></thead>
                 <tbody id="g-town-levels">
-                  <tr><td>Lv.1</td><td>+3%</td><td>-4%</td><td>5,000</td></tr>
-                  <tr><td>Lv.2</td><td>+5%</td><td>-7%</td><td>7,500</td></tr>
-                  <tr><td>Lv.3</td><td>+7%</td><td>-10%</td><td>11,250</td></tr>
-                  <tr><td>Lv.4</td><td>+8%</td><td>-11%</td><td>16,875</td></tr>
-                  <tr><td>Lv.5</td><td>+9%</td><td>-12%</td><td>25,313</td></tr>
-                  <tr><td>Lv.6</td><td>+10%</td><td>-13%</td><td>37,969</td></tr>
-                  <tr><td>Lv.7</td><td>+11%</td><td>-14%</td><td>56,953</td></tr>
-                  <tr><td>Lv.8</td><td>+12%</td><td>-15%</td><td>85,430</td></tr>
-                  <tr><td>Lv.9</td><td>+13%</td><td>-16%</td><td>128,145</td></tr>
-                  <tr><td>Lv.10</td><td>+14%</td><td>-17%</td><td>192,217</td></tr>
+                  <tr><td>Lv.1</td><td>+3%</td><td>-4%</td><td>+1%</td><td>+0.3%</td><td>5,000</td></tr>
+                  <tr><td>Lv.2</td><td>+5%</td><td>-7%</td><td>+2%</td><td>+0.6%</td><td>7,500</td></tr>
+                  <tr><td>Lv.3</td><td>+7%</td><td>-10%</td><td>+3%</td><td>+1%</td><td>11,250</td></tr>
+                  <tr><td>Lv.4</td><td>+8%</td><td>-11%</td><td>+3.5%</td><td>+1.15%</td><td>16,875</td></tr>
+                  <tr><td>Lv.5</td><td>+9%</td><td>-12%</td><td>+4%</td><td>+1.3%</td><td>25,313</td></tr>
+                  <tr><td>Lv.6</td><td>+10%</td><td>-13%</td><td>+4.5%</td><td>+1.45%</td><td>37,969</td></tr>
+                  <tr><td>Lv.7</td><td>+11%</td><td>-14%</td><td>+5%</td><td>+1.6%</td><td>56,953</td></tr>
+                  <tr><td>Lv.8</td><td>+12%</td><td>-15%</td><td>+5.5%</td><td>+1.75%</td><td>85,430</td></tr>
+                  <tr><td>Lv.9</td><td>+13%</td><td>-16%</td><td>+6%</td><td>+1.9%</td><td>128,145</td></tr>
+                  <tr><td>Lv.10</td><td>+14%</td><td>-17%</td><td>+6.5%</td><td>+2%</td><td>192,217</td></tr>
                 </tbody>
               </table>
             </div>
-            <p class="note" id="g-town-rates">建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%。維護費約是加成多賺的錢的 30%（市集）、20%（風車）。</p>
+            <p class="note" id="g-town-rates">建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%、🔬 研究所 3%、⛩️ 豐收祭壇 3%。維護費約是加成多賺的錢的 22.5%（市集）、15%（風車）、11.25%（研究所）、11.25%（豐收祭壇）。</p>
           </div>
         </details>
         <details class="guide" data-part="engage" id="fresh">

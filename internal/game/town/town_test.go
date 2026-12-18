@@ -32,7 +32,7 @@ func TestDefaultsValid(t *testing.T) {
 		t.Fatal("要有 10 級")
 	}
 	open := Open()
-	if len(open) != 2 || open[0].Code != Market || open[1].Code != Windmill {
+	if len(open) != 4 || open[0].Code != Market || open[1].Code != Windmill || open[2].Code != Lab || open[3].Code != Shrine { // 研究所、豐收祭壇 2026-12-18 開放
 		t.Fatal(open)
 	}
 }
@@ -49,19 +49,19 @@ func TestCosts(t *testing.T) {
 	if got := BuildCost(Market, 10, s); got != 4_613_203 {
 		t.Fatal(got)
 	}
-	for lv, w := range map[int]int{1: 27_000, 2: 45_000, 3: 63_000, 4: 72_000, 10: 126_000} {
+	for lv, w := range map[int]int{1: 20_250, 2: 33_750, 3: 47_250, 4: 54_000, 10: 94_500} {
 		if got := Upkeep(Market, lv, s); got != w {
 			t.Fatalf("維護 Lv.%d %d", lv, got)
 		}
 	}
-	if got := Upkeep(Windmill, 1, s); got != 24_000 { // 3,000,000 × 20% × 4%
+	if got := Upkeep(Windmill, 1, s); got != 18_000 { // 3,000,000 × 20% × 4% × 75%
 		t.Fatal(got)
 	}
 	if got := BuildCost(Windmill, 1, s); got != 90_000 {
 		t.Fatal(got)
 	}
 	// 最低金額：S 很小時
-	if BuildCost(Market, 1, 55_166) != 5_000 || Upkeep(Market, 1, 55_166) != 750 || BuildCost(Market, 3, 0) != 11_250 {
+	if BuildCost(Market, 1, 55_166) != 5_000 || Upkeep(Market, 1, 55_166) != 563 || BuildCost(Market, 3, 0) != 11_250 {
 		t.Fatal(BuildCost(Market, 1, 55_166), Upkeep(Market, 1, 55_166), BuildCost(Market, 3, 0))
 	}
 	if MinBuild(10) != 192_217 || Upkeep(Market, 0, s) != 0 {
@@ -115,15 +115,15 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(took)
 	}
 	took, _ = ApplyDonation(b, KindUpkeep, 200_000, at(2*day))
-	if took != 54_000 || b.Fund != 54_000 {
+	if took != 40_500 || b.Fund != 40_500 {
 		t.Fatal(took, b.Fund)
 	}
 	// 剩超過 24 小時不續約
-	if logs := Settle(b, at(5*day)); len(logs) != 0 || b.Fund != 54_000 {
+	if logs := Settle(b, at(5*day)); len(logs) != 0 || b.Fund != 40_500 {
 		t.Fatal(logs, b.Fund)
 	}
 	// 剩不到 24 小時：扣一週，從原本的到期時間接下去
-	if logs := Settle(b, at(6*day+2*time.Hour)); len(logs) != 0 || b.Fund != 27_000 || !b.ActiveUntil.Equal(at(time.Hour+14*day)) {
+	if logs := Settle(b, at(6*day+2*time.Hour)); len(logs) != 0 || b.Fund != 20_250 || !b.ActiveUntil.Equal(at(time.Hour+14*day)) {
 		t.Fatal(logs, b.Fund, b.ActiveUntil)
 	}
 	Settle(b, at(13*day+2*time.Hour))
@@ -142,14 +142,14 @@ func TestLifecycle(t *testing.T) {
 	// 停工中補滿一週：從現在起運轉 7 天（不補停工的時間）
 	now := end.Add(5 * day)
 	took, logs = ApplyDonation(b, KindUpkeep, 30_000, now)
-	if took != 30_000 || len(logs) != 1 || logs[0].Kind != LogRestart || b.Fund != 3_000 || !b.ActiveUntil.Equal(now.Add(7*day)) || b.StallFrom != nil {
+	if took != 30_000 || len(logs) != 1 || logs[0].Kind != LogRestart || b.Fund != 9_750 || !b.ActiveUntil.Equal(now.Add(7*day)) || b.StallFrom != nil {
 		t.Fatalf("%d %v %+v", took, logs, b)
 	}
 	// 再停工滿 14 天降一級，降到 Lv.0
 	stop := now.Add(7 * day)
 	logs = Settle(b, stop.Add(14*day))
 	if b.Level != 0 || len(logs) != 2 || logs[1].Kind != LogDowngrade || logs[1].Level != 0 || !logs[1].At.Equal(stop.Add(14*day)) ||
-		b.ActiveUntil != nil || b.StallFrom != nil || b.Fund != 3_000 {
+		b.ActiveUntil != nil || b.StallFrom != nil || b.Fund != 9_750 {
 		t.Fatalf("%v %+v", logs, b)
 	}
 }
@@ -251,10 +251,11 @@ func TestWeekStart(t *testing.T) {
 func TestCurrentFollowsSettings(t *testing.T) {
 	t.Cleanup(featurecfg.Reset)
 	v := defaults()
-	v["open_lab"] = 1
+	v["open_lab"] = 0
 	v["min_build"] = 8_000
+	v["upkeep_scale_pct"] = 100
 	featurecfg.SetCurrent(ConfigKey, v)
-	if !IsOpen(Lab) || MinBuild(1) != 8_000 || len(Open()) != 3 {
+	if IsOpen(Lab) || MinBuild(1) != 8_000 || len(Open()) != 3 || Upkeep(Market, 1, 0) != 1_200 {
 		t.Fatal(Open())
 	}
 }

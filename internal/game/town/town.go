@@ -7,7 +7,7 @@
 // 費用依群組的基準銷售額 S（最近 7 天作物銷售額與最近 28 天週平均取大的，每週一結算）計算：
 //
 //	建造費（升到 Lv.n）= max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))
-//	維護費（每 7 天）  = max(最低建造費 × 倍率^(n−1) × 最低維護比例, S × 維護比例 × 該等級的加成)
+//	維護費（每 7 天）  = max(最低建造費 × 倍率^(n−1) × 最低維護比例, S × 維護比例 × 該等級的加成) × 維護費倍率
 //
 // 數值可在管理網站「群組小鎮」調整（featurecfg key = ConfigKey）。
 package town
@@ -174,8 +174,9 @@ func Upkeep(code string, level int, sales int) int {
 	if d, _ := Find(code); d.BP {
 		unit = 10000
 	}
-	floor := round(float64(MinBuild(level)) * float64(c.MinUpkeepPct) / 100)
-	return max(floor, round(float64(sales)*float64(b.UpkeepPct)/100*float64(EffectOf(code, level))/unit))
+	floor := float64(MinBuild(level)) * float64(c.MinUpkeepPct) / 100
+	cost := max(floor, float64(sales)*float64(b.UpkeepPct)/100*float64(EffectOf(code, level))/unit)
+	return round(cost * float64(c.UpkeepScale) / 100)
 }
 
 // BaseSales 基準銷售額：最近 7 天作物銷售額與最近 28 天的週平均取大的。

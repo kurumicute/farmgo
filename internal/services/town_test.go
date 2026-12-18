@@ -49,11 +49,9 @@ func TestTownDonateAndMarketBuff(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "最少")
 	_, err = e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpkeep, 5_000)
 	wantMsg(t, err, gameerr.Validation, "還沒蓋好")
-	_, err = e.s.DonateTown(e.ctx, pid, town.Lab, town.KindUpgrade, 5_000) // 第二版才開放
-	wantMsg(t, err, gameerr.NotFound, "沒有")
 
 	v := e.town(pid)
-	if !v.HasGroup || len(v.Buildings) != 2 || v.Buildings[0].State != "empty" || v.Buildings[0].Target != 5_000 || v.BaseSales != 0 {
+	if !v.HasGroup || len(v.Buildings) != 4 || v.Buildings[0].State != "empty" || v.Buildings[0].Target != 5_000 || v.BaseSales != 0 {
 		t.Fatalf("%+v", v)
 	}
 	r := e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 8_000)) // S = 0：Lv.1 是最低建造費 5,000
@@ -131,9 +129,9 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 	pid := e.townFarmer("阿明", home, 1_000_000)
 	pid2 := e.townFarmer("阿華", home, 1_000_000)
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 5_000))
-	// S = 0：維護費是最低的 750，基金最多 2 次（2026-12-18 維護費減半）
+	// S = 0：維護費是最低的 563（750 × 維護費倍率 75%），基金最多 2 次
 	r := e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpkeep, 5_000))
-	if r.GoldDelta != -1_500 {
+	if r.GoldDelta != -1_126 {
 		t.Fatal(r.Message)
 	}
 	_, err := e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpkeep, 1_000)
@@ -144,18 +142,18 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 		t.Fatal(n)
 	}
 	b := e.townBuilding(pid, town.Market)
-	if b.Fund != 750 || !b.ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
+	if b.Fund != 563 || !b.ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
 		t.Fatalf("%+v", b)
 	}
 	// 兩個人設定自動捐款，基金用完後依比例分攤
 	e.ok(e.s.SetTownAutopay(e.ctx, pid, town.Market, 3_000))
 	e.ok(e.s.SetTownAutopay(e.ctx, pid2, town.Market, 1_000))
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 750
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 563
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 750 = 563 + 187
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 563 = 422 + 141
 	if a, b := e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid),
-		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 563 || b != 187 {
+		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 422 || b != 141 {
 		t.Fatal(a, b)
 	}
 	if b := e.townBuilding(pid, town.Market); b.State != "active" || b.Fund != 0 || b.Autopay != 3_000 {

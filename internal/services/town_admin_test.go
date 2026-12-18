@@ -46,7 +46,7 @@ func TestTownAdminMonitorAndAdjust(t *testing.T) {
 	m := NewMonitorService(e.d, e.clock)
 	list := must[[]TownGroupJSON](t)(m.Towns(e.ctx))
 	if len(list) != 1 || list[0].GroupID != home || len(list[0].Buildings) != len(town.Defs) || list[0].Buildings[0].State != "active" ||
-		list[0].Levels != 1 || list[0].WeekRank != 1 || list[0].WeekDonated != 5_000 || list[0].Buildings[2].Open {
+		list[0].Levels != 1 || list[0].WeekRank != 1 || list[0].WeekDonated != 5_000 || !list[0].Buildings[2].Open {
 		t.Fatalf("%+v", list)
 	}
 	d := must[*TownDetailJSON](t)(m.TownDetail(e.ctx, home))
