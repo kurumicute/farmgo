@@ -1078,7 +1078,11 @@
         const match = words.every((w) => d.textContent.toLowerCase().includes(w));
         d.hidden = !match;
         links.get(id).hidden = !match;
-        if (match) shown += 1;
+        if (match) {
+          shown += 1;
+          // 關鍵字可能在收合的「完整規則與數值」裡，搜尋時一起展開
+          d.querySelectorAll("details.guide-more").forEach((m) => { m.open = true; });
+        }
       }
       toc.querySelectorAll(".toc-group").forEach((g) => { g.hidden = !g.querySelector("li:not([hidden])"); });
       note.hidden = false;

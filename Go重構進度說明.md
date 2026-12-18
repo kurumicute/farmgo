@@ -550,6 +550,7 @@
   - **首頁功能卡片分類**：卡片上方多一排分類標籤（和手冊同一套分類，預設「新手入門」），一次看一類。
   - **管理網站「新功能設定」**：卡片依分類排列（種植與培育、經濟商店與交易、探險與釣魚、群組與互動、獎勵與回流；`FEATURE_GROUPS`），上方固定工具列：搜尋（比對整張卡片的標題、說明與欄位名稱）、「只看已自訂」、全部展開／收合、分類跳轉；儲存後重新整理卡片時保留篩選。
   - 中英文：新文字補在 `i18n/site/en.json`（`TestSiteFullyTranslated` 通過）。完整測試全部通過；本機以 `farmgm_play` 實際開啟兩個網站確認版面。
+- **2026-12-18（使用者要求）手冊各篇文字整理**：除了「常見操作速查」，每篇最上面加「重點整理」（📍 入口／🎮 怎麼玩／💡 小訣竅／⚠️ 注意，不寫可調整的數值，避免和伺服器設定不一致）；內容超過約 400 字的篇章，原本的完整說明收進「📋 完整規則與數值」（搜尋到時自動展開），數值照樣即時讀取。順便修正過時內容：販售拿掉已移除的賭場獎品、總覽刪掉重複的按鈕說明並改寫面板逾時（閒置的面板按下去會自動重開）、排名獎勵刪掉「規則是新啟用的」；種子實驗室原本的「怎麼開始」改由重點整理取代。英文同步補在 `i18n/site/en.json`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -987,7 +988,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `i18n/en.text.json` | `93e56d6ec5c93fa4676c82775b892809ca986054763308f9aca6289f340e4109` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `4c6d658281d77a87ebdabe2ad37e9a51a1c808257658c6aa80becb88af3a8614` |
+| `i18n/site/en.json` | `df8f8af0905b6817fac05c1753c90782913904435d5b3a0548d58b8061a2d6e6` |
 | `i18n/zh-TW.json` | `f927d3cd79a6c11ed4b127581ad46a9fac970af1e43b30704b341f788ff6f62b` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1457,9 +1458,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `34ab3268ef78497a7ae14e694bd5cb3b3c80f677c387cd37af4252bab3628428` |
 | `internal/site/site_test.go` | `ffd50ab56f5ac04d34c7777c2f3b2e43072d951dd15c3186cf767c739b785164` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `43783d1eee370d14c2d7182bd2891edd242e8352ce4505e5734085d7af29c57c` |
-| `internal/site/static/site.css` | `78dc5c5376b797e8589645b4b9d4a602407be6e4546b39bad00fb78ea5b801a1` |
-| `internal/site/static/site.js` | `1f7729883f50b79457f2a858555beed0bd62c791d1a8a905a4b8ed64e478f2c5` |
+| `internal/site/static/index.html` | `3e5ff9231dedd5a4e2c8294394e050095cbe7204b3ff98c151835c295006ea19` |
+| `internal/site/static/site.css` | `56f05f9bc4a6d534c099bcce76589383b88b36bde91b42796cebb9c68ee8b067` |
+| `internal/site/static/site.js` | `dde1179048dabfec0d1f282031eb4e9fca09ad023b9a3e4ea272d0ccdc2d2731` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
 | `internal/web/admin.go` | `8179879a5db82198ab600bac39e9d5aacc3be855ae61b4bb1cfaa176ea924080` |
 | `internal/web/admin_boss.go` | `84dc912f242d4ba080270d140e20c2f8ec95069e532084259208952d3ecc6444` |
