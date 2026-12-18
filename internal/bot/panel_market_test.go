@@ -1,6 +1,7 @@
 package bot
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -61,6 +62,9 @@ func TestMarketPanel(t *testing.T) {
 	e.clock.Advance(60) // 手動時鐘：賣出時間要晚於開店時間才算新的賣出
 	buyer.goPage("market")
 	contains(t, buyer.Text, "阿明的賣場")
+	if slices.Contains(buyer.options("篩選"), "pollen") { // 2026-12-18：借花粉只在實驗室，不放在市集
+		t.Fatal(buyer.options("篩選"))
+	}
 	shops := buyer.options("選一間賣場逛逛")
 	if len(shops) != 1 {
 		t.Fatal(shops)

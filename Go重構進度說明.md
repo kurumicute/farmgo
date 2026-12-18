@@ -541,6 +541,7 @@
   - 雜交頁按「開始培育」後留在雜交頁（原本回實驗室主頁），只清掉母本、父本、樹脂、藥草、催化劑，母本與父本的作物篩選保留（原本整個 `labState` 歸零）。
   - 測試：`TestLabPageFlow`（開始後留在雜交頁）、`TestLabSeedsCropFilter`（換其他作物）；完整測試全部通過。
 - **2026-12-18（使用者要求）群組小鎮維護費少 50%**：`town` 預設值的維護比例減半（市集 60 → 30%、風車 40 → 20%、研究所與神社 30 → 15%），最低維護費 `min_upkeep_pct` 30 → 15%（最低建造費的 %）。維護基金上限（2 次維護費）跟著減半，已經存超過的基金保留、照樣每次扣新的維護費。正式環境沒有存過 `town` 設定快照，改預設值就會生效。介紹網站讀取失敗時的預設文字與英文一起改。測試：`TestCosts`、`TestLifecycle`、`TestTownUpkeepAutopayStall` 的數值改成新的維護費。
+- **2026-12-18（使用者要求）市集拿掉「🌸 可借花粉」篩選**：借花粉只在實驗室的「🌸 借花粉」頁（`lab_pollen`，本來就有選花粉的選單）。拿掉 `MarketFilterPollen`、`MarketOverview.Pollen` 與市集總覽的花粉清單、說明與選單；舊面板還停在這個篩選時回到「全部」。測試：`TestMarketPanel` 檢查篩選選單沒有可借花粉；完整測試全部通過。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -1043,7 +1044,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_grouporder.go` | `019f751e94dcc9aec8098f39c86f4d922e43f865a591a8723cd268df4b72810b` |
 | `internal/bot/pages_lab.go` | `30624788830297e2fe2705ae525eb61c1dd3d7c260281552c545d3f6095201d0` |
 | `internal/bot/pages_main.go` | `b48883fe645b6e46631037f2506068fd8f4c5669c9470db32f88a8c03c9d045b` |
-| `internal/bot/pages_market.go` | `35e2bdd81cd60909b1796659290d95a3a4d7e1884e3defe5bc95079bdad8f1c1` |
+| `internal/bot/pages_market.go` | `a8e00a842306ab81d56a43d23466584768b67ff533fea7d235b3c2393c75ecb6` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
 | `internal/bot/pages_progress.go` | `fadc91f0ab16b968d2c0bc739ebeefa997c0fcbb07775ff748d73d4b5f1f0ba1` |
@@ -1066,7 +1067,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
 | `internal/bot/panel_lab_test.go` | `99463b28152bd4b78ec0d38a435c9c77f30e67f37c5701c9fe3af54451364609` |
-| `internal/bot/panel_market_test.go` | `4baac61e630b65523b4be9c410e469dd2b994e972afaffacb8c9d3f0543ee16a` |
+| `internal/bot/panel_market_test.go` | `67c56174a5a316bb92d3b960c8f08e4520c1534392a520aa5bde24f20dfb640a` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `5771e865d9031c484c81cd2d3b2b99e21b8963791183627cca95ceb8d0fcb5bb` |
 | `internal/bot/panel_shop_test.go` | `7ac65cbe3837c238433e007532c4ca1e7168b309f07837c3eb0a57eb79a4768f` |
@@ -1377,7 +1378,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/jam_test.go` | `720a5ddb0ae73309585edb285c8249d00dfc3671dd67d17a3df95c8538fa261e` |
 | `internal/services/lang.go` | `10111be3a61cc1936aeb94241f6d6127221bf97870aeaaab57a5764895d174fb` |
 | `internal/services/luxury_test.go` | `91fd0f13d9c784d3f1bab6de2cabcf59da34a4ffd6154580f07920803b932a0f` |
-| `internal/services/market.go` | `877b7af91e43707605bf9904d004fce2797de2db9226c756aaa37992844e0f8e` |
+| `internal/services/market.go` | `b74ca4b7a794d028810461e544e5c297b0aef715547b31bc3eb4dc1e58f8689a` |
 | `internal/services/market_admin.go` | `452cb7feb61e9f9fa8d9ea3898e9b99ff036d5dbc536de47a81e1e9ba17c9899` |
 | `internal/services/market_test.go` | `a8e26c9d2c3488cd7064eca021889e39051d22cdaf30579e5b69d2594d0e26af` |
 | `internal/services/monitor.go` | `0db9b00cba2d0cab0d40762dede41fab76ce1057d467c80e31988daee0642785` |

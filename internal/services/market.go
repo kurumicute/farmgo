@@ -44,12 +44,11 @@ const (
 	MarketFilterCrop     = "crop"
 	MarketFilterGood     = "good"
 	MarketFilterMaterial = "material"
-	MarketFilterPollen   = "pollen" // 🌸 可借花粉（只列有共同群組的玩家）
 )
 
-// MarketFilters 篩選的順序。
+// MarketFilters 篩選的順序（2026-12-18 使用者要求拿掉「可借花粉」：借花粉只在實驗室的「🌸 借花粉」頁）。
 var MarketFilters = []string{MarketFilterAll, MarketFilterGroup, MarketFilterHybrid, MarketFilterSeed, MarketFilterCrop,
-	MarketFilterGood, MarketFilterMaterial, MarketFilterPollen}
+	MarketFilterGood, MarketFilterMaterial}
 
 // MarketItemView 賣場上的一件商品。
 type MarketItemView struct {
@@ -91,7 +90,6 @@ type MarketOverview struct {
 	OpenShops     int              // 全部營業中的賣場
 	GroupShops    int              // 其中本群組的
 	Page, Pages   int              // 從 0 開始
-	Pollen        []PollenOfferView
 	HasShop       bool
 	UnseenSales   int // 自己賣場還沒看過的成交筆數
 	PendingReturn int // 自己賣場待取回的格數
@@ -1111,10 +1109,6 @@ func (s *GameService) MarketOverview(ctx context.Context, playerID int64, filter
 			if v.UnseenSales, v.PendingReturn, err = marketNotices(ctx, t, farm.ID, shop, now); err != nil {
 				return v, err
 			}
-		}
-		if filter == MarketFilterPollen {
-			v.Pollen, err = s.pollenOffers(ctx, t, farm, groupID, "", now)
-			return v, err
 		}
 		rows, err := db.QueryStructs[marketRow](ctx, t, `SELECT l.*, sh.title, f.name AS farm_name
 			FROM market_listings l JOIN market_shops sh ON sh.farm_id = l.farm_id JOIN farms f ON f.id = l.farm_id

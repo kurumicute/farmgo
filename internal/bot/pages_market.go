@@ -56,7 +56,6 @@ var marketFilterLabels = map[string][2]string{
 	services.MarketFilterCrop:     {"作物", "🌾"},
 	services.MarketFilterGood:     {"加工品", "🍞"},
 	services.MarketFilterMaterial: {"素材", "⛏️"},
-	services.MarketFilterPollen:   {"可借花粉", "🌸"},
 }
 
 var marketKindLabels = map[string][2]string{
@@ -122,32 +121,19 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 		head = append(head, p.s("⚠️ 玩家市集目前暫停開放。"))
 	}
 	var lines []string
-	if v.Filter == services.MarketFilterPollen {
-		for _, o := range v.Pollen {
-			fee := p.s("免費")
-			if o.Fee > 0 {
-				fee = p.f("謝禮 %s", money(o.Fee))
-			}
-			lines = append(lines, p.f("%s %s ─ **%s**（%s）・ %s ・ 今天 %d／%d", cropEmoji(o.Seed.CropCode), seedLine(o.Seed),
-				escapeMD(o.Lender), escapeMD(o.GroupName), fee, o.UsedToday, o.PerDay))
+	for i, c := range v.Shops {
+		home := ""
+		if c.SameGroup {
+			home = "🏠 "
 		}
-		if len(lines) == 0 {
-			lines = []string{p.s("和你在同一個群組的玩家目前沒有開放花粉。")}
-		}
-	} else {
-		for i, c := range v.Shops {
-			home := ""
-			if c.SameGroup {
-				home = "🏠 "
-			}
-			lines = append(lines, p.f("`%2d` %s**%s** ─ %s ・ %d 件 ・ 最低 %s 金", v.Page*market.PageSize+i+1, home,
-				escapeMD(c.Title), escapeMD(c.Owner), c.Items, money(c.MinPrice)))
-		}
-		if len(lines) == 0 {
-			lines = []string{p.s("目前沒有符合條件的賣場。")}
-		}
-		lines = append(lines, p.f("第 %d／%d 頁（共 %d 間）", v.Page+1, v.Pages, v.Total))
+		lines = append(lines, p.f("`%2d` %s**%s** ─ %s ・ %d 件 ・ 最低 %s 金", v.Page*market.PageSize+i+1, home,
+			escapeMD(c.Title), escapeMD(c.Owner), c.Items, money(c.MinPrice)))
 	}
+	if len(lines) == 0 {
+		lines = []string{p.s("目前沒有符合條件的賣場。")}
+	}
+	lines = append(lines, p.f("第 %d／%d 頁（共 %d 間）", v.Page+1, v.Pages, v.Total))
+
 	label := marketFilterLabels[v.Filter]
 	e.Description = sections(Section{Lines: head}, Section{Title: label[1] + " " + p.s(label[0]), Lines: lines})
 	var notes []string
@@ -156,10 +142,6 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	if v.PendingReturn > 0 {
 		notes = append(notes, p.f("📦 賣場有 %d 格到期或下架，可以取回", v.PendingReturn))
-	}
-	if v.Filter == services.MarketFilterPollen {
-		notes = append(notes, p.f("🌸 只列出和你在同一個群組的玩家；借花粉要付謝禮＋%s 金手續費（另加謝禮的 %d%%），成功時對方也會拿到一顆",
-			money(cfg.PollenSystemFee), cfg.PollenFeePct))
 	}
 	if len(notes) > 0 {
 		e.Description += "\n" + Line + "\n" + strings.Join(notes, "\n")
@@ -177,49 +159,30 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 		p.goTo(ctx, it, "market", "")
 		return nil
 	}, 0, v.Filter)
-	if v.Filter == services.MarketFilterPollen {
-		var opts []option
-		for _, o := range v.Pollen {
-			opts = append(opts, option{p.f("%s 第 %d 代 ─ %s", o.Seed.CropName, o.Seed.Generation, o.Lender), fmt.Sprint(o.SeedID),
-				p.f("%s｜謝禮 %s", seedOptionDesc(o.Seed), money(o.Fee)), cropEmoji(o.Seed.CropCode)})
+	var opts []option
+	for _, c := range v.Shops {
+		emoji := "🏪"
+		if c.SameGroup {
+			emoji = "🏠"
 		}
-		shown, page, pages := pagedOptions(opts, p.mkt.pollenPage)
-		p.mkt.pollenPage = page
-		p.selectMenu(p.s("🌸 選一份花粉去雜交…"), shown, func(ctx context.Context, it ui.Interaction, value string) error {
-			if turnPage(value, &p.mkt.pollenPage, pages) {
-				p.goTo(ctx, it, "market", "")
-				return nil
-			}
-			p.mkt.pollenSeed, _ = strconv.ParseInt(value, 10, 64)
-			p.goTo(ctx, it, "lab_pollen", "")
-			return nil
-		}, 1, "")
-	} else {
-		var opts []option
-		for _, c := range v.Shops {
-			emoji := "🏪"
-			if c.SameGroup {
-				emoji = "🏠"
-			}
-			opts = append(opts, option{cut(c.Title, 80), fmt.Sprint(c.FarmID), p.f("%s｜%d 件｜最低 %s 金", c.Owner, c.Items, money(c.MinPrice)), emoji})
-		}
-		p.selectMenu(p.s("👀 選一間賣場逛逛…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
-			p.mkt.shop, _ = strconv.ParseInt(value, 10, 64)
-			p.mkt.item, p.mkt.itemPage, p.mkt.qty = 0, 0, 0
-			p.goTo(ctx, it, "market_shop", "")
-			return nil
-		}, 1, "")
-		p.button(p.s("上一頁"), func(ctx context.Context, it ui.Interaction) error {
-			p.mkt.page--
-			p.goTo(ctx, it, "market", "")
-			return nil
-		}, btn{emoji: "⬅️", row: 2, disabled: v.Page == 0})
-		p.button(p.s("下一頁"), func(ctx context.Context, it ui.Interaction) error {
-			p.mkt.page++
-			p.goTo(ctx, it, "market", "")
-			return nil
-		}, btn{emoji: "➡️", row: 2, disabled: v.Page >= v.Pages-1})
+		opts = append(opts, option{cut(c.Title, 80), fmt.Sprint(c.FarmID), p.f("%s｜%d 件｜最低 %s 金", c.Owner, c.Items, money(c.MinPrice)), emoji})
 	}
+	p.selectMenu(p.s("👀 選一間賣場逛逛…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
+		p.mkt.shop, _ = strconv.ParseInt(value, 10, 64)
+		p.mkt.item, p.mkt.itemPage, p.mkt.qty = 0, 0, 0
+		p.goTo(ctx, it, "market_shop", "")
+		return nil
+	}, 1, "")
+	p.button(p.s("上一頁"), func(ctx context.Context, it ui.Interaction) error {
+		p.mkt.page--
+		p.goTo(ctx, it, "market", "")
+		return nil
+	}, btn{emoji: "⬅️", row: 2, disabled: v.Page == 0})
+	p.button(p.s("下一頁"), func(ctx context.Context, it ui.Interaction) error {
+		p.mkt.page++
+		p.goTo(ctx, it, "market", "")
+		return nil
+	}, btn{emoji: "➡️", row: 2, disabled: v.Page >= v.Pages-1})
 	p.nav(p.s("我的賣場"), "market_mine", btn{emoji: "🏠", row: 2, style: ui.Primary})
 	p.navBack(2)
 	return e, nil
