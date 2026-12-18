@@ -173,8 +173,8 @@ func (s *GameService) SetPollen(ctx context.Context, playerID, seedID int64, ope
 			}
 			return result(txf(ctx, "🌸 %s種子不再開放借花粉（已經借出去的花粉照樣能用）。", name), farm.Gold, 0, "", 0), nil
 		}
-		if MarketLocked(seed) {
-			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		if r := lockReason(seed); r != "" {
+			return ActionResult{}, gameerr.Validationf("%s", r)
 		}
 		cfg := market.Current()
 		crop, err := crops.ByCode(ctx, t, seed.CropCode, false)
@@ -268,7 +268,7 @@ func (s *GameService) StartPollenCross(ctx context.Context, playerID, motherID, 
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if pollen == nil || !pollen.PollenOpen || pollen.FarmID != lender.ID || MarketLocked(pollen) ||
+		if pollen == nil || !pollen.PollenOpen || pollen.FarmID != lender.ID || lockReason(pollen) != "" ||
 			(pollen.Status != models.LabSeedStored && pollen.Status != models.LabSeedBusy) {
 			return ActionResult{}, gameerr.Validationf("這份花粉已經不開放借用了。")
 		}
@@ -284,8 +284,8 @@ func (s *GameService) StartPollenCross(ctx context.Context, playerID, motherID, 
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if MarketLocked(mother) {
-			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		if r := lockReason(mother); r != "" {
+			return ActionResult{}, gameerr.Validationf("%s", r)
 		}
 		now := s.now()
 		cfg := market.Current()

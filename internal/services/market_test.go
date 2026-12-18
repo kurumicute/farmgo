@@ -5,6 +5,7 @@ package services
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -271,6 +272,39 @@ func TestMarketHybridSeedsAreGifted(t *testing.T) {
 		e.scalar("SELECT no_clone::int FROM lab_seeds WHERE id = $1", wheat) != 0 {
 		t.Fatal("分享的受贈標記")
 	}
+	// 別人送的雜交種子只能種下或再分享：不能育苗、雜交（當母本或父本）、突變研究、上架、開放借花粉（2026-12-18 使用者要求）
+	gift := must[SeedLabView](t)(e.s.SeedLab(e.ctx, third))
+	var giftView LabSeedView
+	for _, x := range gift.Seeds {
+		if x.ID == hy {
+			giftView = x
+		}
+	}
+	if !giftView.NoClone || giftView.MarketLocked {
+		t.Fatalf("%+v", giftView)
+	}
+	e.setInv(third, "crystal", "normal", "none", 10)
+	e.ok(e.s.OpenMarketShop(e.ctx, third))
+	for _, f := range []func() (ActionResult, error){
+		func() (ActionResult, error) { return e.s.StartClone(e.ctx, third, hy, 1, false) },
+		func() (ActionResult, error) { return e.s.StartCross(e.ctx, third, hy, wheat, false, false, "") },
+		func() (ActionResult, error) { return e.s.StartCross(e.ctx, third, wheat, hy, false, false, "") },
+		func() (ActionResult, error) { return e.s.StartMutation(e.ctx, third, hy, false) },
+		func() (ActionResult, error) { return e.s.SetPollen(e.ctx, third, hy, true, 0) },
+		func() (ActionResult, error) {
+			return e.s.ListOnMarket(e.ctx, third, "seed|"+strconv.FormatInt(hy, 10), 1, 100)
+		},
+	} {
+		_, err := f()
+		wantMsg(t, err, gameerr.Validation, "只能種下或再分享")
+	}
+	for _, x := range must[[]MarketSellable](t)(e.s.MarketSellables(e.ctx, third, "seed")) {
+		if strings.Contains(x.Key, strconv.FormatInt(hy, 10)) {
+			t.Fatalf("受贈的雜交種子不能出現在上架清單：%+v", x)
+		}
+	}
+	e.ok(e.s.ShareLabSeed(e.ctx, g, third, hy, buyer)) // 可以再分享
+	e.ok(e.s.PlantLabSeed(e.ctx, buyer, hy, 2))        // 可以種下（第 1 格已經種了市集買的）
 }
 
 func TestChildNoClone(t *testing.T) {

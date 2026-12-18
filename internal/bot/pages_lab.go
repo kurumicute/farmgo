@@ -202,7 +202,7 @@ func seedLine(s services.LabSeedView) string {
 	switch {
 	case s.MarketLocked: // 2026-12-18：市集買的雜交種子只能種下或上架
 		line += "　🏪"
-	case s.NoClone: // 2026-12-18：受贈的雜交種子不能育苗
+	case s.NoClone: // 2026-12-18：受贈的雜交種子只能種下或再分享
 		line += "　🎁"
 	}
 	if s.PollenOpen {
@@ -807,9 +807,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 				return nil
 			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled})
 		}
-		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals || sel.MarketLocked)
+		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals || sel.NoClone)
 		mutateButton(p.s("突變研究＋古木核心"), p.s("確認突變＋古木核心"), "🌳", true, ui.Secondary,
-			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0 || sel.MarketLocked)
+			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0 || sel.NoClone)
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
 			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
 			p.goTo(ctx, it, "lab_clone", "")
@@ -842,7 +842,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 						return nil
 					},
 				})
-			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.MarketLocked})
+			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.NoClone})
 		}
 	}
 	// 丟棄不要的種子（2026-11-20）：沒選種子時放在空著的第 3 列；選了種子時放在最後一列，並預先勾選這顆
@@ -1108,7 +1108,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 
 	var mothers []services.LabSeedView
 	for _, s := range v.Seeds {
-		if !s.Busy && !s.MarketLocked { // 市集買的雜交種子不能雜交（2026-12-18）
+		if !s.Busy && !s.NoClone { // 市集買的、別人送的雜交種子不能雜交（2026-12-18）
 			mothers = append(mothers, s)
 		}
 	}

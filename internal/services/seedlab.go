@@ -849,8 +849,8 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if MarketLocked(a) || MarketLocked(b) {
-			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		if r := firstReason(a, b); r != "" { // 市集買的、別人送的雜交種子不能雜交（2026-12-18）
+			return ActionResult{}, gameerr.Validationf("%s", r)
 		}
 		mother, father := a, b
 		if mother.ID != motherID {
@@ -931,8 +931,8 @@ func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64,
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if MarketLocked(seed) {
-			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		if r := lockReason(seed); r != "" {
+			return ActionResult{}, gameerr.Validationf("%s", r)
 		}
 		crystals := seedlab.Current().MutateCrystal
 		need := map[string]int{seedlab.MatCrystal: crystals}
@@ -997,11 +997,8 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if MarketLocked(seed) {
-			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
-		}
-		if seed.NoClone && seedlab.IsHybrid(seed.CropCode) {
-			return ActionResult{}, gameerr.Validationf("%s", NoCloneReason)
+		if r := lockReason(seed); r != "" {
+			return ActionResult{}, gameerr.Validationf("%s", r)
 		}
 		if herb && seedlab.CloneFixed(seed.CropCode) {
 			// 2026-12-09：七彩星花育苗固定每次 1 顆，藥草沒有效果，不讓玩家白白用掉
@@ -1070,8 +1067,8 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 	})
 }
 
-// NoCloneReason 別人送的雜交種子不能育苗的說明（2026-12-18 玩家市集）。
-const NoCloneReason = "別人送的雜交種子不能育苗，可以種下、雜交、再分享或上架。"
+// NoCloneReason 別人送的雜交種子只能種下或再分享的說明（2026-12-18 使用者要求：原本還可以雜交、上架）。
+const NoCloneReason = "別人送的雜交種子只能種下或再分享，不能育苗、雜交、突變研究、上架或開放借花粉。"
 
 // MarketLockedReason 市集買到的雜交種子只能種下或上架的說明（2026-12-18 使用者要求）。
 const MarketLockedReason = "在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。"
@@ -1080,6 +1077,33 @@ const MarketLockedReason = "在市集買到的雜交種子只能種下或再上�
 // 買回自己培育的種子不算受贈，所以不會被鎖住；收成取回的種子沿用購買時間，一樣鎖住。
 func MarketLocked(seed *models.LabSeed) bool {
 	return seed.NoClone && seed.MarketBoughtAt != nil && seedlab.IsHybrid(seed.CropCode)
+}
+
+// GiftLocked 別人送的雜交種子（受贈、不是在市集買的）：只能種下、再分享或丟棄（2026-12-18 使用者要求）。
+// 培育者本人與共同培育者收到的不算受贈，所以不會被鎖住。
+func GiftLocked(seed *models.LabSeed) bool {
+	return seed.NoClone && seed.MarketBoughtAt == nil && seedlab.IsHybrid(seed.CropCode)
+}
+
+// lockReason 不能拿來育苗、雜交、突變研究或借花粉時的說明（市集買的、別人送的雜交種子）；可以用時是空字串。
+func lockReason(seed *models.LabSeed) string {
+	switch {
+	case MarketLocked(seed):
+		return MarketLockedReason
+	case GiftLocked(seed):
+		return NoCloneReason
+	}
+	return ""
+}
+
+// firstReason 幾顆種子裡第一個不能用的說明。
+func firstReason(seeds ...*models.LabSeed) string {
+	for _, s := range seeds {
+		if r := lockReason(s); r != "" {
+			return r
+		}
+	}
+	return ""
 }
 
 // ChildNoClone 雜交子代是不是受贈：子代和某個親本是同一個雜交作物（同品種改良、雜交失敗得到母本品種），

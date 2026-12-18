@@ -769,7 +769,7 @@ func (p *Panel) buildLabPollen(ctx context.Context, data any) (*ui.Embed, error)
 
 	var mothers []option
 	for _, s := range sortSeedsByCrop(v.Seeds) {
-		if !s.Busy && !s.MarketLocked {
+		if !s.Busy && !s.NoClone { // 受贈的雜交種子不能當母本（2026-12-18）
 			mothers = append(mothers, option{seedOptionLabel(s), fmt.Sprint(s.ID), seedOptionDesc(s), cropEmoji(s.CropCode)})
 		}
 	}

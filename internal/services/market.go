@@ -557,7 +557,7 @@ func (s *GameService) MarketSellables(ctx context.Context, playerID int64, kind 
 			var order []string
 			for i := range seeds {
 				x := &seeds[i]
-				if x.Status != models.LabSeedStored {
+				if x.Status != models.LabSeedStored || GiftLocked(x) { // 別人送的雜交種子不能上架（2026-12-18）
 					continue
 				}
 				sig := seedSig(x)
@@ -676,9 +676,12 @@ func (s *GameService) ListOnMarket(ctx context.Context, playerID int64, key stri
 			if err != nil {
 				return ActionResult{}, err
 			}
+			if GiftLocked(first) {
+				return ActionResult{}, gameerr.Validationf("%s", NoCloneReason)
+			}
 			sig := seedSig(first)
 			for _, x := range all {
-				if seedSig(&x) == sig && (x.MarketBoughtAt == nil || !x.MarketBoughtAt.After(since)) && len(seeds) < qty {
+				if seedSig(&x) == sig && !GiftLocked(&x) && (x.MarketBoughtAt == nil || !x.MarketBoughtAt.After(since)) && len(seeds) < qty {
 					seeds = append(seeds, x)
 				}
 			}
