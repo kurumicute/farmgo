@@ -48,7 +48,7 @@ var (
 	DefaultLabEffects      = []int{100, 200, 300, 350, 400, 450, 500, 550, 600, 650} // 品質萬分比
 	DefaultShrineEffects   = []int{30, 60, 100, 115, 130, 145, 160, 175, 190, 200}   // 突變萬分比
 	defaultBuildBP         = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300}
-	defaultUpkeepPct       = map[string]int{Market: 60, Windmill: 40, Lab: 30, Shrine: 30}
+	defaultUpkeepPct       = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
 	defaultOpen            = map[string]bool{Market: true, Windmill: true}
 )
 
@@ -66,7 +66,7 @@ func defaultEffects(code string) []int {
 
 func defaults() featurecfg.Value {
 	v := featurecfg.Value{"enabled": 1, "min_level": 2, "min_donation": 1_000, "daily_cap": 1_000_000,
-		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 30, "run_days": 7, "fund_weeks": 2,
+		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "run_days": 7, "fund_weeks": 2,
 		"stall_days": 14, "lock_days": 14, "gold_per_point": 10_000, "point_value": 1_000,
 		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0}
 	v["redeem_items"] = toAnyStrings(DefaultRedeemItems)

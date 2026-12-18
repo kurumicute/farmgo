@@ -1347,7 +1347,7 @@
  "🏪 市集（作物售價）": "🏪 Market (crop price)",
  "🌬️ 風車（生長時間）": "🌬️ Windmill (grow time)",
  "最低建造費": "Minimum build cost",
- "建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%。維護費約是加成多賺的錢的 60%（市集）、40%（風車）。": "Build cost = max(minimum build cost, S × rate × 1.5^(level−1)). Rates: 🏪 Market 4%, 🌬️ Windmill 3%. Upkeep is about 60% (Market) / 40% (Windmill) of the extra income the bonus brings.",
+ "建造費 = max(最低建造費, S × 費率 × 1.5^(等級−1))，費率：🏪 市集 4%、🌬️ 風車 3%。維護費約是加成多賺的錢的 30%（市集）、20%（風車）。": "Build cost = max(minimum build cost, S × rate × 1.5^(level−1)). Rates: 🏪 Market 4%, 🌬️ Windmill 3%. Upkeep is about 30% (Market) / 20% (Windmill) of the extra income the bonus brings.",
  "建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）。": "Build cost = max(minimum build cost, S × rate × ${g}^(level−1)). Rates: 🏪 Market ${m.build_pct}%, 🌬️ Windmill ${w.build_pct}%. Upkeep is about ${m.upkeep_pct}% (Market) / ${w.upkeep_pct}% (Windmill) of the extra income the bonus brings.",
  "金的道具（": " Gold (",
  "化肥、蚯蚓、加速沙漏、雨衣稻草人、灑水器、魚飼料": "Fertilizer, Earthworms, Speed-Up Hourglasses, Raincoat Scarecrows, Sprinklers, Fish Feed",

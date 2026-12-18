@@ -131,9 +131,9 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 	pid := e.townFarmer("阿明", home, 1_000_000)
 	pid2 := e.townFarmer("阿華", home, 1_000_000)
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 5_000))
-	// S = 0：維護費是最低的 1,500，基金最多 2 次
+	// S = 0：維護費是最低的 750，基金最多 2 次（2026-12-18 維護費減半）
 	r := e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpkeep, 5_000))
-	if r.GoldDelta != -3_000 {
+	if r.GoldDelta != -1_500 {
 		t.Fatal(r.Message)
 	}
 	_, err := e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpkeep, 1_000)
@@ -144,18 +144,18 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 		t.Fatal(n)
 	}
 	b := e.townBuilding(pid, town.Market)
-	if b.Fund != 1_500 || !b.ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
+	if b.Fund != 750 || !b.ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
 		t.Fatalf("%+v", b)
 	}
 	// 兩個人設定自動捐款，基金用完後依比例分攤
 	e.ok(e.s.SetTownAutopay(e.ctx, pid, town.Market, 3_000))
 	e.ok(e.s.SetTownAutopay(e.ctx, pid2, town.Market, 1_000))
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 1,500
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 750
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 1,500 = 1,125 + 375
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 750 = 563 + 187
 	if a, b := e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid),
-		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 1_125 || b != 375 {
+		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 563 || b != 187 {
 		t.Fatal(a, b)
 	}
 	if b := e.townBuilding(pid, town.Market); b.State != "active" || b.Fund != 0 || b.Autopay != 3_000 {

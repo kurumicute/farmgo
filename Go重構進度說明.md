@@ -540,6 +540,7 @@
   - 種子庫選了種子之後，作物篩選選單讓位給「種下」選單，玩家不知道怎麼改選別的作物（「取消選取／篩選」按鈕在最後一列不明顯）。現在有兩種以上作物時，選了種子後種子選單第一項是「🔎 換其他作物的種子」（`labRefilter`），選了就取消選取、篩選選單回來（保留原本的篩選）。這一項的位置一直保留（每頁少放一顆），頁數不會因為有沒有選種子而改變。
   - 雜交頁按「開始培育」後留在雜交頁（原本回實驗室主頁），只清掉母本、父本、樹脂、藥草、催化劑，母本與父本的作物篩選保留（原本整個 `labState` 歸零）。
   - 測試：`TestLabPageFlow`（開始後留在雜交頁）、`TestLabSeedsCropFilter`（換其他作物）；完整測試全部通過。
+- **2026-12-18（使用者要求）群組小鎮維護費少 50%**：`town` 預設值的維護比例減半（市集 60 → 30%、風車 40 → 20%、研究所與神社 30 → 15%），最低維護費 `min_upkeep_pct` 30 → 15%（最低建造費的 %）。維護基金上限（2 次維護費）跟著減半，已經存超過的基金保留、照樣每次扣新的維護費。正式環境沒有存過 `town` 設定快照，改預設值就會生效。介紹網站讀取失敗時的預設文字與英文一起改。測試：`TestCosts`、`TestLifecycle`、`TestTownUpkeepAutopayStall` 的數值改成新的維護費。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -977,7 +978,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `i18n/en.text.json` | `85aada68d154c5df5cf2e2980dc415c0040265c7fac7e18e068003557582f02c` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `de8dcb5ff67b1ce5ccdebd24dd7e1f3587e3479dbbf68e7363771772dc1166b5` |
+| `i18n/site/en.json` | `77c0f7d4aeb9d56ed550d675ed8ce0ca1c18d4b65f016164f58c1ac3a3cf13a8` |
 | `i18n/zh-TW.json` | `f927d3cd79a6c11ed4b127581ad46a9fac970af1e43b30704b341f788ff6f62b` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1208,9 +1209,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/seedlab/seedlab_test.go` | `bff99beef82e2b8109445af017f72a2be5e547eb81d92de0f52af9a7b623b9a5` |
 | `internal/game/specialshop/specialshop.go` | `6b7038704070b38e78c482cd588f820d2aeb609ccd2d73a1ca658277e17d8ec9` |
 | `internal/game/specialshop/specialshop_test.go` | `b7dbccb2994dfdb8f2a49731b417eaa79c6249edad3a45fd0d480d2e81276590` |
-| `internal/game/town/config.go` | `7b276cb9063b52ca63eb1586d12e4e20d51c6d19503d2338505cdf27046eac16` |
+| `internal/game/town/config.go` | `7599bc69bb9ab6a656b16ce17c52ab6e22240ff7903ba5b2454169c7f0f88632` |
 | `internal/game/town/town.go` | `43697f5633f3b3bce40d79a4ab3adfae7bb469c97f8ae3520a126cd88fc297c3` |
-| `internal/game/town/town_test.go` | `f41f656c6978df70dca9d401b59c2194cfe120c297d7b83cb5935355850edc9f` |
+| `internal/game/town/town_test.go` | `8e4536e3302bed680659613b999971769d67f0917f6131662c9e9cf598e259ed` |
 | `internal/game/treasure/treasure.go` | `2e8c643b2574188fd3a61c8f02f7c0191620c86a8c69f53b8a22fb846ed01c88` |
 | `internal/game/treasure/treasure_test.go` | `9be49cfcd9b411bf328b2e08d08999bb5bcb0f180f0126d206238093abbb91a4` |
 | `internal/game/upgrades/upgrades.go` | `4928af23ac67f14379b8272bc00c1904c1d9fcb0849ecb6d57d0247d46b784fa` |
@@ -1434,7 +1435,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/town.go` | `304bcf0d1a6cb03e80acf838c9335ee7fec830c7776f3128fd7b8774e3b80ac4` |
 | `internal/services/town_admin.go` | `2be6167bb58abeb8acb15c1b31ce4b84b19265f5da6aaa362ba131c4bbe5b473` |
 | `internal/services/town_admin_test.go` | `bdbb9dda17f6b8e481a369843029351ccff99f127c1f2e928b74b60bb0705a19` |
-| `internal/services/town_test.go` | `87431be0694215c9b65fe4aaf9ba50612efd5c4933b1e962755b503e5d8da68f` |
+| `internal/services/town_test.go` | `daa1d7a6e13115d20881c95628c6fb5c9b122a148c1e2a90ed3099122cad5697` |
 | `internal/services/treasure.go` | `b646fb6f06a1d8dbd3eb604e9328eb7472764f270023eb3bc9dca39c64f6262a` |
 | `internal/services/treasure_test.go` | `cdcca57827a0a620e5d0d84be4f545856fa564f68bcc7a141edd33a7f1079325` |
 | `internal/services/visit.go` | `0717507fd966a2731aa9218b67c198313b2f585fce046bc5ec7acf3018ae77f8` |
@@ -1447,7 +1448,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
 | `internal/site/site_test.go` | `ffd50ab56f5ac04d34c7777c2f3b2e43072d951dd15c3186cf767c739b785164` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `2603ddb243b672617ae4bf08018ba849c84e30435714d767c5d08772868ac16d` |
+| `internal/site/static/index.html` | `d378f046a56e9a3bbda0e84b8716d6fc028ae1ccf781ff25880fafec847e3bdc` |
 | `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
 | `internal/site/static/site.js` | `e52053a8d8fdc5dbecd8439661ec9fa15e415c078657eca681969e3255a15f71` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
