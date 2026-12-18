@@ -20,6 +20,7 @@ import (
 	"syscall"
 	"time"
 
+	"farmgm/internal/cachebus"
 	"farmgm/internal/config"
 	"farmgm/internal/db"
 	"farmgm/internal/services"
@@ -55,6 +56,11 @@ func run(ctx context.Context, envFile string, ready func(addr string)) error {
 	}
 	cancel()
 	app := site.New(siteOptions(settings, services.NewSiteService(d, nil)))
+	// 管理網站修改目錄或規則設定後立即更新手冊（2026-12-18）：沒有 Redis 時照舊最晚 GuideCacheSeconds 秒後更新
+	if bus := cachebus.StartFromSettings(ctx, settings.RedisURL, slog.Default()); bus != nil {
+		defer bus.Close()
+		cachebus.OnChange(func(string) { app.InvalidateGuide() })
+	}
 
 	addr := net.JoinHostPort(settings.SiteHost, strconv.Itoa(settings.SitePort))
 	srv := &http.Server{

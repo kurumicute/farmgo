@@ -544,6 +544,12 @@
 - **2026-12-18（使用者要求）市集拿掉「🌸 可借花粉」篩選**：借花粉只在實驗室的「🌸 借花粉」頁（`lab_pollen`，本來就有選花粉的選單）。拿掉 `MarketFilterPollen`、`MarketOverview.Pollen` 與市集總覽的花粉清單、說明與選單；舊面板還停在這個篩選時回到「全部」。測試：`TestMarketPanel` 檢查篩選選單沒有可借花粉；完整測試全部通過。
 - **2026-12-18（使用者要求）群組小鎮開放研究所與豐收祭壇、維護費再降 25%**：`town` 預設 `open_lab`、`open_shrine` 改成 1（🔬 研究所：種下的作物品質機率、⛩️ 豐收祭壇：突變機率，加成與費率沿用原本的預設）。新設定 `upkeep_scale_pct`（維護費倍率，預設 75%，管理網站「群組小鎮」卡片可調）：`town.Upkeep` 算好的維護費（含最低維護費）最後再乘上這個倍率，所以比減半後再少 25%（市集約加成收入的 22.5%、風車 15%、研究所與祭壇 11.25%；沒有銷售額時 Lv.1 每週 563）。正式環境沒有存過 `town` 設定快照，改預設值就會生效。介紹網站的小鎮手冊加上研究所、豐收祭壇（建築說明、每級加成表、費率；`/api/guide` 的 `town.levels` 多 `lab`、`shrine`（%），`town.lab`、`town.shrine` 費率；`upkeep_pct`、`min_upkeep_pct` 改成含倍率的實際比例），英文一起補。測試：`TestDefaultsValid`（四棟都開放）、`TestCosts`、`TestLifecycle`、`TestCurrentFollowsSettings`（倍率 100% 時回到原本的金額）、`TestTownDonateAndMarketBuff`、`TestTownUpkeepAutopayStall`、`TestTownAdminMonitorAndAdjust`、`TestTownPanel`；完整測試全部通過。
 - **2026-12-18（使用者要求）玩家市集不收擺攤費**：`market` 預設 `list_fee_pct` 3 → 0、`list_fee_min` 20 → 0（正式環境沒有存過 `market` 設定快照，改預設值就會生效；管理網站仍可再設定）。擺攤費是 0 時上架不扣金幣、不寫 `market_list_fee` 交易紀錄；面板的市集 footer、我的賣場規則、上架預覽與上架訊息都不再提擺攤費（`market.Config.HasListFee`，有設定擺攤費時照舊顯示）。介紹網站的市集說明改成「上架不收擺攤費」（固定文字，之後若再開擺攤費要一起改），英文一起改。測試：`TestMarketShopListAndBuy`（上架不扣金幣）、`TestMarketPanel`（預覽不提擺攤費）；完整測試全部通過。
+- **2026-12-18（使用者要求）介紹網站與管理網站改版（第一階段）**：
+  - **介紹網站的數值立即更新**：介紹網站原本沒有接 Redis，管理網站改設定後要等手冊快取（60 秒）與設定快取過期。`cmd/farmgm-site` 改成也訂閱 cachebus，收到通知時 `site.App.InvalidateGuide` 清掉所有語言的手冊快取；`cachebus.OnChange` 是新的監聽點。`deploy/docker-compose.redis.yml` 給 site 服務 `REDIS_URL`（沒有 Redis 時照舊最晚 60 秒）。
+  - **操作手冊改成教學中心**：左邊依分類列出各篇（🚀 新手入門、🌱 作物與培育、🏭 養殖加工與交易、🎣 釣魚與冒險、👥 群組與互動、🏆 活動與排行；`site.js` 的 `GUIDE_GROUPS`）＋搜尋，右邊一次顯示一篇，有麵包屑與上一篇／下一篇；「一次看全部」切回全部展開。網址 `#篇章 id` 直接打開那一篇（首頁卡片的「看手冊說明」照舊）。各篇內容與 id 不變。
+  - **首頁功能卡片分類**：卡片上方多一排分類標籤（和手冊同一套分類，預設「新手入門」），一次看一類。
+  - **管理網站「新功能設定」**：卡片依分類排列（種植與培育、經濟商店與交易、探險與釣魚、群組與互動、獎勵與回流；`FEATURE_GROUPS`），上方固定工具列：搜尋（比對整張卡片的標題、說明與欄位名稱）、「只看已自訂」、全部展開／收合、分類跳轉；儲存後重新整理卡片時保留篩選。
+  - 中英文：新文字補在 `i18n/site/en.json`（`TestSiteFullyTranslated` 通過）。完整測試全部通過；本機以 `farmgm_play` 實際開啟兩個網站確認版面。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -965,14 +971,14 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `cmd/farmgm-hash-password/echo_windows.go` | `2b3f6e8fdd1b0f67de6876f24e61bdf3ec407e1c7f46c26d5fb5e6e5eb1cf1fe` |
 | `cmd/farmgm-hash-password/main.go` | `c8a575338665560d21e7c1f35958806e0cdfa54202cff316a189c61a3b0d3569` |
 | `cmd/farmgm-hash-password/main_test.go` | `73c4c45e4e63da6179d55a8ce2be03639f5829b0ca09685b68ad96a609bed64f` |
-| `cmd/farmgm-site/main.go` | `3a809c5af8a0d84397e23389e0fcec789632835fbb5ea36196b55ed709791b18` |
+| `cmd/farmgm-site/main.go` | `51026fbeb0474de788b1ff182f453a9ff026bbb8cc541b084294d527acec6275` |
 | `cmd/farmgm-site/main_test.go` | `33876694f04134175628c59d76dc2f75b73bf4f950d1ccd9d2bd45849bd3f1d6` |
 | `cmd/farmgm-web/main.go` | `b8d65e59b311521dee9d8d9907442415931de99b1fee1f441614e23737efe138` |
 | `cmd/farmgm-web/main_test.go` | `e0307c4968dd7ccb9147632e7bc8a11ca91d81b36b073dc3fa47871a4661f1e0` |
 | `deploy/docker-compose.go-bot.yml` | `7b2a3564635d9f3d850d4ab66187bb85987c2970951ece4eace2bca7ba617cc7` |
 | `deploy/docker-compose.go-web.yml` | `2e9377d8449c5d0e04f9cfe5d307b8feb4cedef042c0ad877ba8e2a948e3966b` |
 | `deploy/docker-compose.migrate.yml` | `bcf5ddd071ee2aca4d96a12788547aa7b1f982e4296b6044a3077fe6b87c8a34` |
-| `deploy/docker-compose.redis.yml` | `882004a889b94771454968991767d7edc26b9f882eb6948c6f885f49e69360c7` |
+| `deploy/docker-compose.redis.yml` | `147fa6dd9be86d7eb7fe644e10c27de3f7df7ca674a760e21f99e04ece6c47b9` |
 | `example.png` | `4e5518d164aa819abcbec3f33e62731e93c1591781957cf65fcae54f69d58938` |
 | `go.mod` | `0f677fcf628adbd2910231efd84f04bba5a165c6876708eb4d121315ff8a6f17` |
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
@@ -981,7 +987,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `i18n/en.text.json` | `93e56d6ec5c93fa4676c82775b892809ca986054763308f9aca6289f340e4109` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `8f4fa50d46919f58369b0e1836ffa86b726f9f3df355faccc39e7e4d32df2558` |
+| `i18n/site/en.json` | `4c6d658281d77a87ebdabe2ad37e9a51a1c808257658c6aa80becb88af3a8614` |
 | `i18n/zh-TW.json` | `f927d3cd79a6c11ed4b127581ad46a9fac970af1e43b30704b341f788ff6f62b` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1093,7 +1099,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/ui/ui_test.go` | `15949b62a68d3ff0c16ca8bf88ef51518f095632471836514c1d606475f680f1` |
 | `internal/bot/ui/uitest/uitest.go` | `f2b0c4671edcd138ccfb6e2cc0bf44cdd9a974e91b392463c6c0c12fde3031b2` |
 | `internal/bot/ui/view.go` | `400e5b0983869e44042a61486834afb5163409664b50d4b1a8475f17b9e8de84` |
-| `internal/cachebus/cachebus.go` | `6d5d4b825383dc1d20509d859e7ad5cf6b9f7f9aa2cfc82899c655646193053a` |
+| `internal/cachebus/cachebus.go` | `d8eb7e555f6e64732a472d3600dcbc5d2f802c5602831aa10784d0f40560bb55` |
 | `internal/cachebus/cachebus_test.go` | `b33d1ad0c0783797170a18aba19508056bc9229745c6ee3ab600c8d345d2a1da` |
 | `internal/clock/clock.go` | `0017235591ecf1d508aecc3c361e4d7c4a51258fea9c78d7e1049e61e8a4c7be` |
 | `internal/config/config.go` | `8841c05de1c7b20b1d3a310c0240586b39b8570055054b62c6dddf5299014ed1` |
@@ -1448,12 +1454,12 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/worldboss_test.go` | `c6414f5daa932273c004d779218f57110ffe134adf744918982d8c552afb6c14` |
 | `internal/site/lang.go` | `638b8a19b15f23ad1f54edc209f4e06e43f0fed86417fbfc57b0daab16b7ea6d` |
 | `internal/site/lang_test.go` | `cadfcf39f169b75a30c98835d5ef303bdad7851fb0c5f09b776175d1bcf65743` |
-| `internal/site/site.go` | `abc368af3d966988407c39200d61498dfa5a17f6fc270ba9f0a9aa5834638deb` |
+| `internal/site/site.go` | `34ab3268ef78497a7ae14e694bd5cb3b3c80f677c387cd37af4252bab3628428` |
 | `internal/site/site_test.go` | `ffd50ab56f5ac04d34c7777c2f3b2e43072d951dd15c3186cf767c739b785164` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `b9defad7305cbb5ad2a8386b518fb461fa58a611d1b9d4ffbb98710ec6360197` |
-| `internal/site/static/site.css` | `129120fa179426847b9a31930fe991eef0a7bf538f110c9e8a0363548e3b1729` |
-| `internal/site/static/site.js` | `d968fdbdebaa5ef77dc85949081f17e3c8463b3685927732a4423de5f0bc247f` |
+| `internal/site/static/index.html` | `43783d1eee370d14c2d7182bd2891edd242e8352ce4505e5734085d7af29c57c` |
+| `internal/site/static/site.css` | `78dc5c5376b797e8589645b4b9d4a602407be6e4546b39bad00fb78ea5b801a1` |
+| `internal/site/static/site.js` | `1f7729883f50b79457f2a858555beed0bd62c791d1a8a905a4b8ed64e478f2c5` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
 | `internal/web/admin.go` | `8179879a5db82198ab600bac39e9d5aacc3be855ae61b4bb1cfaa176ea924080` |
 | `internal/web/admin_boss.go` | `84dc912f242d4ba080270d140e20c2f8ec95069e532084259208952d3ecc6444` |
@@ -1478,9 +1484,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/web/params.go` | `34b8405d750761c6280cc542b0919b265122369fc254f2bc91e89a9e26f1b745` |
 | `internal/web/respond.go` | `869011e0448845d1d9106ff5d2ecaaf8c815d043a9b5e84b51c24f33d364d67b` |
 | `internal/web/schema.go` | `f0b0107ada37ebd88f1b71f73c1d9f3c2c48afcc69eae25203c24bffaf41b6a3` |
-| `internal/web/static/monitor/app.css` | `bd9614f8064676400f55ec63ef57ca93f5666c92d4444474cc49abd9f8bc1c37` |
-| `internal/web/static/monitor/app.js` | `3c6a73a1268d2bddf8c836c3379824102f7d108455dd82f4937869b720247f4a` |
-| `internal/web/static/monitor/index.html` | `b960d0bfa9c57e4776a83d68929c2ccaebafb4b25d679e84e4bfa1592931dc88` |
+| `internal/web/static/monitor/app.css` | `c7d14b87fc2128003d04fdf11fedb072393b0bdb9466736bbc3402507ddc5f2e` |
+| `internal/web/static/monitor/app.js` | `df34fd358f7cd3fa740719e1100c8aa2b5091341b0f18f9baee803c00bdb5ce0` |
+| `internal/web/static/monitor/index.html` | `78c80295fbf8e6249d6581bf48b50a42eba496e60b6d707bfb42440a9c316eaa` |
 | `internal/web/web.go` | `10da4046c277655a1a42ea5b34041936aaf2952b2ee9a83b55adf1fe08941676` |
 | `internal/web/ws.go` | `dda2e1fd64b2f7f6adb5d31c531feebfb0e0956b3ea5a2ed7e93863c39bd8b9c` |
 | `migrations/Dockerfile` | `97ddfbcd0aa4c0a8474d88ccb863585fd701ef9729e84ff7c3d8d42513e906db` |

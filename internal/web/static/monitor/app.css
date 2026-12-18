@@ -784,3 +784,15 @@ input.reason-input { min-width: 260px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.001ms !important; animation-iteration-count: 1 !important; transition-duration: 0.001ms !important; }
 }
+
+/* 新功能設定：分類、搜尋與快速跳轉（2026-12-18） */
+.fs-toolbar { position: sticky; top: 0; z-index: 5; margin: 0 0 8px; padding: 10px 12px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--border); }
+.fs-toolbar .controls { flex-wrap: wrap; align-items: center; }
+.fs-search { min-width: 260px; flex: 1 1 260px; }
+.fs-jumps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.fs-jump { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); font-size: 0.86rem; text-decoration: none; color: inherit; }
+.fs-jump:hover, .fs-jump:focus-visible { border-color: var(--accent); }
+.fs-count:empty { display: none; }
+.fs-group { scroll-margin-top: 120px; }
+.fs-group[hidden], .feature-card[hidden] { display: none; }
+.fs-group-title { margin: 22px 0 4px; font-size: 1.02rem; }

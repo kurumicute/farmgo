@@ -94,7 +94,8 @@
       <p class="kicker">FEATURES</p>
       <h2 id="farm-title">🌾 農場</h2>
       <p class="lead">每個 Discord 帳號都有一座屬於自己的全域農場，農場屬於建立時所在的伺服器，和伺服器的朋友一起衝排行。</p>
-      <div class="cards">
+      <div class="card-tabs" id="card-tabs" role="tablist" aria-label="功能分類"></div>
+      <div class="cards" id="feature-cards">
         <article class="card">
           <span class="card-icon" aria-hidden="true">🌱</span>
           <h3>種田</h3>
@@ -259,19 +260,22 @@
       <div class="section-head">
         <h2 id="guide-title">📖 農場操作手冊</h2>
         <div class="guide-tools">
-          <button type="button" class="chip-btn" id="guide-expand">全部展開</button>
-          <button type="button" class="chip-btn" id="guide-collapse">全部收合</button>
+          <button type="button" class="chip-btn" id="guide-expand">一次看全部</button>
+          <button type="button" class="chip-btn" id="guide-collapse">一次看一篇</button>
         </div>
       </div>
-      <p class="lead">所有操作都在 <code>/farm</code> 面板裡，用按鈕和選單完成。以下是每個功能的詳細說明。</p>
+      <p class="lead">所有操作都在 <code>/farm</code> 面板裡，用按鈕和選單完成。從左邊的分類挑一篇，或直接搜尋關鍵字。</p>
       <p class="data-source" id="guide-source" role="status" aria-live="polite">讀取最新遊戲設定中…（目前顯示預設值）</p>
 
+      <div class="help-layout">
       <nav class="guide-toc" aria-label="操作手冊目錄">
-        <label class="guide-filter">🔍 <span class="sr-only">搜尋手冊</span><input id="guide-filter" type="search" maxlength="40" placeholder="輸入關鍵字篩選，例如：雜交、魚餌、簽到" autocomplete="off"></label>
-        <ul class="toc-chips" id="guide-toc"></ul>
+        <label class="guide-filter">🔍 <span class="sr-only">搜尋手冊</span><input id="guide-filter" type="search" maxlength="40" placeholder="搜尋，例如：雜交、魚餌、簽到" autocomplete="off"></label>
         <p class="data-source" id="guide-filter-note" role="status" aria-live="polite" hidden></p>
+        <div class="toc-groups" id="guide-toc"></div>
       </nav>
 
+      <div class="help-main">
+      <p class="help-crumb" id="guide-crumb" aria-live="polite"></p>
       <div class="guide-list" id="guide-list">
         <details class="guide" open id="guide-quick">
           <summary>⚡ 常見操作速查</summary>
@@ -1298,6 +1302,9 @@
             </ul>
           </div>
         </details>
+      </div>
+      <div class="help-pager" id="guide-pager"></div>
+      </div>
       </div>
     </section>
 

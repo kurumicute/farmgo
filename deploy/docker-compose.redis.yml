@@ -38,3 +38,11 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+
+  # 介紹網站也訂閱快取通知：管理網站修改設定後手冊立即更新（2026-12-18）
+  site:
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy

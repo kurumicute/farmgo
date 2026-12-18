@@ -825,29 +825,10 @@
       });
   }
 
-  // 網址的 #錨點指向手冊欄位時直接打開（例如 #fishing）
-  function openFromHash() {
-    const id = decodeURIComponent(location.hash.slice(1));
-    const node = id && document.getElementById(id);
-    if (node && node.matches("details.guide")) {
-      node.open = true;
-      node.scrollIntoView({ block: "start" });
-    }
-  }
-
   function initLazyGuide() {
     document.querySelectorAll("#guide details.guide[data-part]").forEach((d) => {
       d.addEventListener("toggle", () => openPart(d));
       openPart(d);
-    });
-    window.addEventListener("hashchange", openFromHash);
-    openFromHash();
-    // 首頁功能卡的「看手冊說明」：同一個錨點再點一次不會觸發 hashchange，直接打開欄位
-    document.querySelectorAll("a.card-more").forEach((a) => {
-      a.addEventListener("click", () => {
-        const d = document.getElementById(a.hash.slice(1));
-        if (d) d.open = true;
-      });
     });
   }
 
@@ -961,50 +942,210 @@
     }
   }
 
-  // 操作手冊：全部展開／收合
-  function initGuide() {
-    const all = () => document.querySelectorAll("#guide details.guide");
-    $("guide-expand").addEventListener("click", () => all().forEach((d) => { d.open = true; }));
-    $("guide-collapse").addEventListener("click", () => all().forEach((d) => { d.open = false; }));
-    initGuideToc();
+  // ---------- 操作手冊：教學中心（2026-12-18 改版） ----------
+  // 左邊依分類列出各篇＋搜尋，右邊一次顯示一篇（上一篇／下一篇）；「一次看全部」切回全部展開。
+  // 網址 #篇章 id（例如 #seedlab）直接打開那一篇；首頁功能卡片也依同樣的分類切換。
+  const GUIDE_GROUPS = [
+    ["🚀 新手入門", ["guide-quick", "guide-overview", "guide-plots", "guide-shop", "guide-sell", "progress", "reminder"]],
+    ["🌱 作物與培育", ["guide-genetics", "fresh", "seedlab", "cellar", "machines", "academy"]],
+    ["🏭 養殖、加工與交易", ["guide-ranch", "guide-craft", "pets", "special-shop", "market", "caravan"]],
+    ["🎣 釣魚與冒險", ["fishing", "pond", "fish-cup", "cave", "ruins", "news"]],
+    ["👥 群組與互動", ["guide-groups", "town", "guide-steal", "visit", "world-boss"]],
+    ["🏆 活動與排行", ["guide-activities", "ranking", "race", "comeback"]],
+  ];
+  const OTHER_GROUP = "📚 其他";
+
+  function guideTitle(d) {
+    return d.querySelector("summary").textContent.trim();
   }
 
-  // 操作手冊目錄：依各欄位標題產生錨點連結（點擊時打開該欄位）＋關鍵字篩選（只比對 textContent）
-  function initGuideToc() {
+  function initGuide() {
+    const list = $("guide-list");
     const toc = $("guide-toc");
     const filter = $("guide-filter");
     const note = $("guide-filter-note");
-    if (!toc || !filter) return;
-    const sections = Array.from(document.querySelectorAll("#guide-list > details.guide[id]"));
-    const chips = sections.map((d) => {
+    const pager = $("guide-pager");
+    const crumb = $("guide-crumb");
+    if (!list || !toc) return;
+    const sections = new Map([...list.querySelectorAll(":scope > details.guide[id]")].map((d) => [d.id, d]));
+    const groups = GUIDE_GROUPS.map(([name, ids]) => [name, ids.filter((id) => sections.has(id))]);
+    const grouped = new Set(groups.flatMap(([, ids]) => ids));
+    const rest = [...sections.keys()].filter((id) => !grouped.has(id));
+    if (rest.length) groups.push([OTHER_GROUP, rest]);
+    const order = groups.flatMap(([, ids]) => ids);
+    const groupOf = new Map(groups.flatMap(([name, ids]) => ids.map((id) => [id, name])));
+    // 依分類的順序排列各篇（DOM 順序＝閱讀順序）
+    for (const id of order) list.appendChild(sections.get(id));
+
+    const links = new Map();
+    for (const [name, ids] of groups) {
+      const box = document.createElement("div");
+      box.className = "toc-group";
+      const title = document.createElement("p");
+      title.className = "toc-group-title";
+      title.textContent = name;
+      const ul = document.createElement("ul");
+      for (const id of ids) {
+        const a = document.createElement("a");
+        a.className = "toc-link";
+        a.href = `#${id}`;
+        a.textContent = guideTitle(sections.get(id));
+        a.addEventListener("click", (e) => {
+          e.preventDefault();
+          history.replaceState(null, "", `#${id}`);
+          show(id, true);
+        });
+        const li = document.createElement("li");
+        li.appendChild(a);
+        ul.appendChild(li);
+        links.set(id, li);
+      }
+      box.append(title, ul);
+      toc.appendChild(box);
+    }
+
+    let mode = "single"; // single：一次一篇；all：全部；search：搜尋結果
+    let current = order[0];
+
+    function pagerButton(id, label) {
       const a = document.createElement("a");
-      a.className = "toc-chip";
-      a.href = `#${d.id}`;
-      a.textContent = d.querySelector("summary").textContent.trim();
-      a.addEventListener("click", () => { d.open = true; }); // 同一個錨點再點一次不會觸發 hashchange
-      const li = document.createElement("li");
-      li.appendChild(a);
-      toc.appendChild(li);
-      return li;
-    });
-    let timer = null;
-    const apply = () => {
-      const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
-      let shown = 0;
-      sections.forEach((d, i) => {
-        const text = d.textContent.toLowerCase();
-        const match = words.every((w) => text.includes(w));
-        d.hidden = !match;
-        chips[i].hidden = !match;
-        if (match) shown += 1;
+      a.className = "pager-btn";
+      a.href = `#${id}`;
+      const small = document.createElement("small");
+      small.textContent = label;
+      const b = document.createElement("span");
+      b.textContent = guideTitle(sections.get(id));
+      a.append(small, b);
+      a.addEventListener("click", (e) => {
+        e.preventDefault();
+        history.replaceState(null, "", `#${id}`);
+        show(id, true);
       });
-      note.hidden = !words.length;
-      note.textContent = shown ? `找到 ${shown} 個符合的欄位。` : "沒有符合的欄位，換個關鍵字試試。";
-    };
+      return a;
+    }
+
+    function render() {
+      for (const [id, d] of sections) {
+        if (mode === "single") d.hidden = id !== current;
+        else if (mode === "all") d.hidden = false;
+      }
+      for (const [id, li] of links) {
+        const a = li.firstChild;
+        const on = mode === "single" && id === current;
+        a.classList.toggle("active", on);
+        if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      }
+      pager.replaceChildren();
+      crumb.textContent = "";
+      if (mode !== "single") return;
+      crumb.textContent = `${groupOf.get(current)} › ${guideTitle(sections.get(current))}`;
+      const i = order.indexOf(current);
+      if (i > 0) pager.appendChild(pagerButton(order[i - 1], "← 上一篇"));
+      if (i < order.length - 1) {
+        const next = pagerButton(order[i + 1], "下一篇 →");
+        next.classList.add("next");
+        pager.appendChild(next);
+      }
+    }
+
+    function show(id, scroll) {
+      if (!sections.has(id)) return;
+      if (filter.value) {
+        filter.value = "";
+        applyFilter();
+      }
+      mode = "single";
+      current = id;
+      const d = sections.get(id);
+      d.open = true;
+      render();
+      if (scroll) $("guide").scrollIntoView({ block: "start" });
+    }
+
+    function applyFilter() {
+      const words = filter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      if (!words.length) {
+        note.hidden = true;
+        for (const li of links.values()) li.hidden = false;
+        toc.querySelectorAll(".toc-group").forEach((g) => { g.hidden = false; });
+        if (mode === "search") mode = "single";
+        render();
+        return;
+      }
+      mode = "search";
+      let shown = 0;
+      for (const [id, d] of sections) {
+        const match = words.every((w) => d.textContent.toLowerCase().includes(w));
+        d.hidden = !match;
+        links.get(id).hidden = !match;
+        if (match) shown += 1;
+      }
+      toc.querySelectorAll(".toc-group").forEach((g) => { g.hidden = !g.querySelector("li:not([hidden])"); });
+      note.hidden = false;
+      note.textContent = shown ? `找到 ${shown} 篇，點左邊的標題只看那一篇。` : "沒有符合的內容，換個關鍵字試試。";
+      render();
+    }
+
+    let timer = null;
     filter.addEventListener("input", () => {
       clearTimeout(timer);
-      timer = setTimeout(apply, 200);
+      timer = setTimeout(applyFilter, 200);
     });
+    $("guide-expand").addEventListener("click", () => {
+      mode = "all";
+      sections.forEach((d) => { d.open = true; });
+      render();
+    });
+    $("guide-collapse").addEventListener("click", () => {
+      filter.value = "";
+      applyFilter();
+      show(current, true);
+    });
+
+    const fromHash = () => {
+      const id = decodeURIComponent(location.hash.slice(1));
+      if (sections.has(id)) show(id, true);
+    };
+    window.addEventListener("hashchange", fromHash);
+    // 同一個錨點再點一次不會觸發 hashchange（首頁功能卡片的「看手冊說明」）
+    document.querySelectorAll("a.card-more").forEach((a) => {
+      a.addEventListener("click", () => {
+        if (a.hash === location.hash) show(a.hash.slice(1), true);
+      });
+    });
+    const start = decodeURIComponent(location.hash.slice(1));
+    if (sections.has(start)) show(start, true); else show(current, false);
+    initCardTabs(groups);
+  }
+
+  // 首頁功能卡片：依手冊的分類切換（一次看一類，避免一長串卡片）
+  function initCardTabs(groups) {
+    const tabs = $("card-tabs");
+    const box = $("feature-cards");
+    if (!tabs || !box) return;
+    const cards = [...box.querySelectorAll(":scope > .card")];
+    const groupOf = new Map(groups.flatMap(([name, ids]) => ids.map((id) => [id, name])));
+    const cardGroup = (c) => {
+      const a = c.querySelector("a.card-more");
+      return (a && groupOf.get(a.hash.slice(1))) || OTHER_GROUP;
+    };
+    const names = ["✨ 全部", ...groups.map(([name]) => name).filter((n) => cards.some((c) => cardGroup(c) === n))];
+    const buttons = names.map((name, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "card-tab";
+      b.setAttribute("role", "tab");
+      const count = i === 0 ? cards.length : cards.filter((c) => cardGroup(c) === name).length;
+      b.textContent = `${name} · ${count}`;
+      b.addEventListener("click", () => select(i));
+      tabs.appendChild(b);
+      return b;
+    });
+    function select(i) {
+      buttons.forEach((b, j) => b.setAttribute("aria-selected", String(i === j)));
+      cards.forEach((c) => { c.hidden = i !== 0 && cardGroup(c) !== names[i]; });
+    }
+    select(1);
   }
 
   // ---------- 銀河星空背景 ----------

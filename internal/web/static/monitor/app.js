@@ -6279,9 +6279,67 @@ if (typeof document !== "undefined") {
     ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
     ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
 
+  // 新功能設定依分類排列，上方有搜尋、「只看已自訂」與全部展開／收合（2026-12-18：二十幾張卡片排成一長串不好找）
+  const FEATURE_GROUPS = [
+    ["🌱 種植與培育", ["seedlab", "mushroom", "hourglass", "freshness", "academy"]],
+    ["💰 經濟、商店與交易", ["daily_price", "special_shop", "upgrades", "expansion", "cosmetics", "auction", "market", "caravan"]],
+    ["🎣 探險與釣魚", ["exploration", "autofish", "fish_pond", "fishcup"]],
+    ["👥 群組與互動", ["town", "aid", "reputation", "visit"]],
+    ["🎁 獎勵與回流", ["checkin", "achievements", "pets", "comeback", "reminder"]],
+  ];
+
   function renderFeatureSettings() {
-    $("fs-body").replaceChildren(...FEATURE_CARDS.filter(([k]) => !FEATURE_ELSEWHERE.has(k)).map(([, build]) => build()),
+    const builders = new Map(FEATURE_CARDS.filter(([k]) => !FEATURE_ELSEWHERE.has(k)));
+    const groups = FEATURE_GROUPS.map(([name, keys]) => [name, keys.filter((k) => builders.has(k))]);
+    const placed = new Set(groups.flatMap(([, keys]) => keys));
+    const rest = [...builders.keys()].filter((k) => !placed.has(k));
+    if (rest.length) groups.push(["📦 其他", rest]);
+    const search = el("input", { className: "fs-search" });
+    search.type = "search";
+    search.placeholder = "搜尋設定，例如：維護費、擺攤、育苗";
+    search.maxLength = 40;
+    search.setAttribute("aria-label", "搜尋設定");
+    const onlyCustom = el("input");
+    onlyCustom.type = "checkbox";
+    const jump = groups.map(([name], i) => {
+      const a = el("a", { className: "fs-jump", text: name });
+      a.href = `#fs-group-${i}`;
+      a.addEventListener("click", (e) => { e.preventDefault(); $(`fs-group-${i}`).scrollIntoView({ block: "start", behavior: "smooth" }); });
+      return a;
+    });
+    const setAll = (open) => $("fs-body").querySelectorAll(".feature-card:not([hidden])").forEach((c) => { c.open = open; });
+    const toolbar = el("div", { className: "fs-toolbar" }, [
+      el("div", { className: "controls" }, [search, labeled("只看已自訂", onlyCustom),
+        smallButton("全部展開", () => setAll(true)), smallButton("全部收合", () => setAll(false))]),
+      el("nav", { className: "fs-jumps" }, jump),
+      el("p", { className: "muted small fs-count", text: "" }),
+    ]);
+    const sections = groups.map(([name, keys], i) => {
+      const sec = el("section", { className: "fs-group" }, [
+        el("h3", { className: "fs-group-title", text: `${name}（${keys.length}）` }),
+        ...keys.map((k) => builders.get(k)()),
+      ]);
+      sec.id = `fs-group-${i}`;
+      return sec;
+    });
+    $("fs-body").replaceChildren(toolbar, ...sections,
       el("p", { className: "muted small", text: "動物競賽的設定在「動物競賽」分頁。" }));
+    features.filter = () => {
+      const words = search.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      let shown = 0;
+      $("fs-body").querySelectorAll(".feature-card").forEach((card) => {
+        const k = featureKey(card.dataset.featureKey);
+        const text = `${card.textContent} ${card.dataset.featureKey}`; // 標題、說明與欄位名稱都比對
+        const ok = words.every((w) => text.toLowerCase().includes(w)) && (!onlyCustom.checked || (k && !k.is_default));
+        card.hidden = !ok;
+        if (ok) shown += 1;
+        if (ok && words.length) card.open = true;
+      });
+      $("fs-body").querySelectorAll(".fs-group").forEach((g) => { g.hidden = !g.querySelector(".feature-card:not([hidden])"); });
+      toolbar.querySelector(".fs-count").textContent = words.length || onlyCustom.checked ? `符合 ${shown} 張設定卡。` : "";
+    };
+    search.addEventListener("input", () => features.filter());
+    onlyCustom.addEventListener("change", () => features.filter());
   }
 
   // 儲存／還原後重新讀取設定：該區塊與其他沒有未儲存修改的區塊都更新（保留展開狀態），有未儲存修改的區塊不受影響
@@ -6310,6 +6368,7 @@ if (typeof document !== "undefined") {
       if (features.activeCard === card) features.activeCard = fresh;
       if (k === key) featureNote(fresh, message, "good");
     }
+    if (features.filter) features.filter();
   }
 
   async function loadFeatureSettings(force = false) {

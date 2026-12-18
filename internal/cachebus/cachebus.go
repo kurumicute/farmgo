@@ -135,6 +135,7 @@ func (b *Bus) handle(payload string) {
 	if onHandled != nil {
 		defer onHandled(kind)
 	}
+	defer notifyListeners(kind)
 	switch kind {
 	case KindCatalog:
 		db.CatalogClear()
@@ -142,6 +143,28 @@ func (b *Bus) handle(payload string) {
 		featuresettings.Invalidate()
 	default:
 		clearAll()
+	}
+}
+
+var (
+	listenersMu sync.Mutex
+	listeners   []func(kind string)
+)
+
+// OnChange 收到其他程序的通知（清空快取之後）時呼叫 fn，例如介紹網站清掉手冊的回應快取（2026-12-18）。
+// kind 是 KindCatalog、KindFeatures 或其他（全部清空）。fn 要很快結束，不能阻塞訂閱。
+func OnChange(fn func(kind string)) {
+	listenersMu.Lock()
+	defer listenersMu.Unlock()
+	listeners = append(listeners, fn)
+}
+
+func notifyListeners(kind string) {
+	listenersMu.Lock()
+	fns := append([]func(string){}, listeners...)
+	listenersMu.Unlock()
+	for _, fn := range fns {
+		fn(kind)
 	}
 }
 

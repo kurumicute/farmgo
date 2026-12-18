@@ -260,6 +260,25 @@ type cache struct {
 	at    time.Time
 }
 
+// reset 清掉快取的結果，下一個請求重新讀取。
+func (c *cache) reset() {
+	c.mu.Lock()
+	c.value = nil
+	c.mu.Unlock()
+}
+
+// InvalidateGuide 清掉所有語言的手冊快取（管理網站修改目錄或規則設定後，經 cachebus 通知；2026-12-18）。
+func (a *App) InvalidateGuide() {
+	for _, c := range a.guide {
+		c.reset()
+	}
+	for _, m := range a.parts {
+		for _, c := range m {
+			c.reset()
+		}
+	}
+}
+
 func (c *cache) get(ctx context.Context) ([]byte, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
