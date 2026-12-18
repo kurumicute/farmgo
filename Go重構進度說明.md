@@ -536,6 +536,10 @@
   - 測試：`TestMarketShopListAndBuy`、`TestMarketBuyerLimitsAndUpgrade`、`TestMarketHybridSeedsAreGifted`、`TestChildNoClone`、`TestMarketOverviewPagingAndGroups`、`TestPollenLending`、`TestMarketAdminAPI`，以及 Migration 0058 升級、降級、再升級，都在本機測試資料庫跑過。
   - 套用移植包時補上：5 張新表加進 `dbtest.GameTables`（測試之間清空）；完整測試（`-p 1 -short`，連資料庫）全部通過。
 - **2026-12-18（使用者要求）別人送的雜交種子只能種下或再分享**：原本受贈（`no_clone`、不是在市集買的）的雜交種子還可以雜交、突變研究、上架、開放借花粉，現在都不行（`services.GiftLocked`；`lockReason`／`firstReason` 統一市集購入與受贈的檢查：雜交的母本與父本、突變研究、育苗、開放借花粉、用借來的花粉雜交時的母本、出借中的花粉）。市集的上架清單不列受贈的雜交種子，上架時也擋。面板的突變研究、開放借花粉按鈕停用，雜交與借花粉的母本選單不列（看 `LabSeedView.NoClone`，市集購入與受贈都算）。說明文字 `NoCloneReason`、介紹網站手冊與英文一起改。正式環境當時沒有受贈的雜交種子（唯讀查詢），不影響現有資料。測試：`TestMarketHybridSeedsAreGifted` 多檢查受贈種子的六種操作被擋、上架清單沒有、可以再分享和種下；完整測試全部通過。
+- **2026-12-18（玩家回報與建議）種子庫改選其他作物、雜交後留在雜交頁**：
+  - 種子庫選了種子之後，作物篩選選單讓位給「種下」選單，玩家不知道怎麼改選別的作物（「取消選取／篩選」按鈕在最後一列不明顯）。現在有兩種以上作物時，選了種子後種子選單第一項是「🔎 換其他作物的種子」（`labRefilter`），選了就取消選取、篩選選單回來（保留原本的篩選）。這一項的位置一直保留（每頁少放一顆），頁數不會因為有沒有選種子而改變。
+  - 雜交頁按「開始培育」後留在雜交頁（原本回實驗室主頁），只清掉母本、父本、樹脂、藥草、催化劑，母本與父本的作物篩選保留（原本整個 `labState` 歸零）。
+  - 測試：`TestLabPageFlow`（開始後留在雜交頁）、`TestLabSeedsCropFilter`（換其他作物）；完整測試全部通過。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
@@ -970,7 +974,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `3166e5248227c32e944d2ea28568c74a6421769260b51de73ab49c5754cd1d94` |
-| `i18n/en.text.json` | `66ca2355314e50bb4ac2a1439d457d3ae886fb6341e0f72b14e0026550b0240f` |
+| `i18n/en.text.json` | `85aada68d154c5df5cf2e2980dc415c0040265c7fac7e18e068003557582f02c` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
 | `i18n/site/en.json` | `de8dcb5ff67b1ce5ccdebd24dd7e1f3587e3479dbbf68e7363771772dc1166b5` |
@@ -1036,7 +1040,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_fishing.go` | `50df63eac48ded1ee92f81452af10ea58737303bf371b05eba899a4ea7981bf6` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
 | `internal/bot/pages_grouporder.go` | `019f751e94dcc9aec8098f39c86f4d922e43f865a591a8723cd268df4b72810b` |
-| `internal/bot/pages_lab.go` | `feb277cf282897c67bb522b25ba38583f43f27540aba950c4e48b063a441fa64` |
+| `internal/bot/pages_lab.go` | `30624788830297e2fe2705ae525eb61c1dd3d7c260281552c545d3f6095201d0` |
 | `internal/bot/pages_main.go` | `b48883fe645b6e46631037f2506068fd8f4c5669c9470db32f88a8c03c9d045b` |
 | `internal/bot/pages_market.go` | `35e2bdd81cd60909b1796659290d95a3a4d7e1884e3defe5bc95079bdad8f1c1` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
@@ -1060,7 +1064,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
-| `internal/bot/panel_lab_test.go` | `74b2e86ad13a3824d6c658181fd4da38edbfbb51db9d2c36cb5c46b4da68bae8` |
+| `internal/bot/panel_lab_test.go` | `99463b28152bd4b78ec0d38a435c9c77f30e67f37c5701c9fe3af54451364609` |
 | `internal/bot/panel_market_test.go` | `4baac61e630b65523b4be9c410e469dd2b994e972afaffacb8c9d3f0543ee16a` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `5771e865d9031c484c81cd2d3b2b99e21b8963791183627cca95ceb8d0fcb5bb` |

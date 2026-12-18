@@ -4913,5 +4913,7 @@
  "🧬 一格放同款的種子（作物、基因、世代、突變、培育者都相同）；雜交種子賣出後，買家只能種下或再上架。": "🧬 One slot holds identical seeds (same crop, genes, generation, mutation and breeder). Buyers of hybrid seeds can only plant or relist them.",
  "🎁 市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。": "🎁 Hybrid seeds bought on the market can only be planted or relisted — no cloning, crossing, mutation research, sharing or pollen lending.",
  "別人送的雜交種子只能種下或再分享，不能育苗、雜交、突變研究、上架或開放借花粉。": "Hybrid seeds you were given can only be planted or shared again — no cloning, crossing, mutation research, listing or pollen lending.",
- "在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。": "Hybrid seeds bought on the market can only be planted or relisted — no cloning, crossing, mutation research, sharing or pollen lending."
+ "在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。": "Hybrid seeds bought on the market can only be planted or relisted — no cloning, crossing, mutation research, sharing or pollen lending.",
+ "換其他作物的種子": "Seeds of another crop",
+ "取消選取，回到作物篩選": "Clear the selection and pick a crop again"
 }

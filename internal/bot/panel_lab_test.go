@@ -113,6 +113,11 @@ func TestLabPageFlow(t *testing.T) {
 	if strings.Contains(p.Text, "黃金穀物") {
 		t.Fatal("培育中也不應該洩漏結果：" + p.Text)
 	}
+	// 開始後留在雜交頁（2026-12-18 玩家建議），母本、父本清空
+	if p.button("開始培育") == nil || !p.button("開始培育").Disabled {
+		t.Fatal("開始培育後應該留在雜交頁、還沒選母本父本")
+	}
+	p.goPage("lab")
 	if !p.button("領取（0）").Disabled {
 		t.Fatal("還沒完成時領取按鈕應停用")
 	}
@@ -552,6 +557,20 @@ func TestLabSeedsCropFilter(t *testing.T) {
 	if p.selectMenu("篩選作物") == nil {
 		t.Fatal("取消選取後回到篩選")
 	}
+	// 選了種子後，種子選單第一項「換其他作物的種子」：取消選取、篩選選單回來，篩選仍是玉米（2026-12-18 玩家反映）
+	if slices.Contains(p.options("選擇種子"), labRefilter) {
+		t.Fatal("還沒選種子時篩選選單就在，不用多一項")
+	}
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	if o := p.options("選擇種子"); o[0] != labRefilter || len(o) != 3 {
+		t.Fatalf("%v", o)
+	}
+	p.choose("選擇種子", labRefilter)
+	if f := p.selectMenu("篩選作物"); f == nil || !strings.Contains(f.Placeholder, "只看 玉米") {
+		t.Fatalf("%+v", f)
+	}
+	p.choose("篩選作物", cropFilterPrefix+"wheat")
+	contains(t, p.Text, "只看 小麥 3 顆")
 }
 
 // 丟棄不要的特殊種子（2026-11-20）：從種子庫進入、勾選、按兩次確認；選了種子再進入會預先勾選；不能丟別人的種子。

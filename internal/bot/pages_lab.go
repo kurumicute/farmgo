@@ -614,9 +614,16 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 	}
 	// 種子超過 25 顆時分頁：清單與選單都只顯示這一頁。翻頁放在種子選單裡（2026-12-03 使用者要求；每頁 23 顆，
 	// 第一項「上一頁」、最後一項「下一頁」，不用另外佔一列按鈕）
+	// 有兩種以上作物時，種子選單第一項留給「🔎 換其他作物」（選了種子後篩選選單讓給「種下」，2026-12-18 玩家反映
+	// 選過種子就不知道怎麼改選別的作物），所以每頁少放一顆，頁數不會因為有沒有選種子而改變
+	codes, _, _ := seedCrops(v.Seeds)
+	refilter := len(codes) > 1
 	size := ui.MaxOptions
-	if len(seeds) > ui.MaxOptions {
-		size = ui.MaxOptions - 2
+	if refilter {
+		size--
+	}
+	if len(seeds) > size {
+		size -= 2
 	}
 	pageSeeds, page, pages := pageSlice(seeds, p.lab.seedPage, size)
 	p.lab.seedPage = page
@@ -696,6 +703,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		options = append(options, option{seedOptionLabel(s), fmt.Sprint(s.ID), seedOptionDesc(s), cropEmoji(s.CropCode)})
 	}
 	options = pageNavOptions(options, page, pages)
+	if sel != nil && refilter {
+		options = append([]option{{p.s("換其他作物的種子"), labRefilter, p.s("取消選取，回到作物篩選"), "🔎"}}, options...)
+	}
 	selected := ""
 	if sel != nil {
 		selected = fmt.Sprint(sel.ID)
@@ -705,7 +715,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		placeholder = p.f("🌰 選擇種子（第 %d/%d 頁）…", page+1, pages)
 	}
 	p.selectMenu(placeholder, options, func(ctx context.Context, it ui.Interaction, value string) error {
-		if !turnPage(value, &p.lab.seedPage, pages) {
+		switch {
+		case value == labRefilter:
+			p.lab.seed = 0
+		case !turnPage(value, &p.lab.seedPage, pages):
 			id, _ := strconv.ParseInt(value, 10, 64)
 			p.lab.seed = id
 		}
@@ -1192,10 +1205,11 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 	}
 	p.button(p.s("開始培育"), func(ctx context.Context, it ui.Interaction) error {
 		m, f, resin, herb, cat := st.mother, st.father, st.resin, st.herb, st.catalyst
-		p.lab = labState{}
+		// 開始後留在雜交頁、保留母本與父本的作物篩選（2026-12-18 玩家建議：原本回到實驗室主頁、篩選也清掉）
+		st.mother, st.father, st.resin, st.herb, st.catalyst = 0, 0, false, false, ""
 		p.act(ctx, it, p.call("start_cross", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().StartCross(ctx, p.playerID, m, f, resin, herb, cat)
-		}), actOpts{page: "lab", noProgress: true})
+		}), actOpts{page: "lab_cross", noProgress: true})
 		return nil
 	}, btn{emoji: "🧬", style: ui.Success, row: 4, disabled: mother == nil || father == nil || v.FreeSlots == 0})
 	p.labNav(4)
@@ -1266,6 +1280,9 @@ func labMutationNames() string {
 }
 
 // ---------- 特殊種子依作物篩選（2026-11-17） ----------
+
+// labRefilter 種子庫選單的「換其他作物的種子」：取消選取，篩選選單回來（2026-12-18）。
+const labRefilter = "__refilter"
 
 // cropFilterPrefix 篩選選項的值：cropFilterPrefix + 作物代碼；cropFilterAll 顯示全部作物。
 const (
