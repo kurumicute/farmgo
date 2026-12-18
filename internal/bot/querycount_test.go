@@ -71,7 +71,6 @@ func TestPanelQueryCounts(t *testing.T) {
 	step("選擇商品", func() { p.choose("選擇要買的商品", "seed:carrot") })
 	step("買 5", func() { p.click("買 5") })
 	step("排行榜", func() { p.goPage("board") })
-	step("賭場", func() { p.goPage("casino") })
 	total := 0
 	for _, n := range counts {
 		total += n

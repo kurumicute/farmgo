@@ -92,9 +92,8 @@ type Panel struct {
 
 	// 頁面狀態
 	picker   *Picker
-	sellKeys []string // 販售頁勾選的項目
-	sellPage int      // 販售頁選單的頁碼（超過 25 項時分頁）
-	bet      *casinoBet
+	sellKeys []string   // 販售頁勾選的項目
+	sellPage int        // 販售頁選單的頁碼（超過 25 項時分頁）
 	board    boardState // 排行榜條件
 	// 偷菜：作物與玩家選單的頁數、正在查看農田的玩家
 	stealPage       int
@@ -145,6 +144,7 @@ type Panel struct {
 	recentPages       []string     // 總覽「更多功能」最近用過的頁面（最新的在前，最多 3 個）
 	lastEmbed         *ui.Embed    // 最近一次送出的畫面（逾時時改 footer 用）
 	lab               labState     // 種子實驗室：選取的種子與雜交設定
+	mkt               marketState  // 玩家市集與借花粉（2026-12-18）
 	backButtons       []*ui.Button // 這次建頁面時標記為返回類的按鈕（placeBackButtons 使用）
 	// 文字清單的頁碼：作物價格、操作紀錄、培育紀錄（2026-11-14 改成分頁，避免資料一多就被截掉或洗掉）
 	pricePage, logPage, labRecordPage int
@@ -572,7 +572,7 @@ type actOpts struct {
 	prefix     string                           // 預設 "✅ "
 	noProgress bool                             // Python track_progress=False：這個操作不可能讓圖鑑或成就有進展
 	after      func(ctx context.Context) string // Picker.After
-	plain      bool                             // Python prefix=""：結果前面不加「✅ 」（賭場）
+	plain      bool                             // Python prefix=""：結果前面不加「✅ 」（商隊結果等）
 }
 
 // act 執行一個操作。成功時結果以 ✅ 顯示在畫面最下方（貼近按鈕）並重新整理；失敗時改顯示獨立的錯誤畫面，只有錯誤原因與「返回」按鈕，

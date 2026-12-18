@@ -572,10 +572,16 @@ func CloneFixed(crop string) bool { return cloneFixedCrops[crop] }
 // RollCloneCopies 一次育苗得到的顆數（1–3）：u < 3 顆的機率 → 3；u < 2 顆以上的機率 → 2；否則 1。
 // CloneFixed 的作物一律 1 顆。
 func RollCloneCopies(crop string, herb bool, u float64) int {
+	return RollCloneCopiesPlus(crop, herb, 0, u)
+}
+
+// RollCloneCopiesPlus 同 RollCloneCopies，2 顆以上、3 顆的機率再各加 plusBP（農業學院・植物育種家，2026-12-18）。
+func RollCloneCopiesPlus(crop string, herb bool, plusBP int, u float64) int {
 	if CloneFixed(crop) {
 		return 1
 	}
 	two, three := CloneChanceBP(herb)
+	two, three = max(0, min(10_000, two+plusBP)), max(0, min(10_000, three+plusBP))
 	switch n := int(u * 10_000); {
 	case n < three:
 		return 3

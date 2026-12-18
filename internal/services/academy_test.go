@@ -17,6 +17,7 @@ import (
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/weather"
 )
 
@@ -446,4 +447,53 @@ func TestAcademyCaravanReminders(t *testing.T) {
 	if text := strings.Join(jobs[0].Lines, "\n"); !strings.Contains(text, "🎓") || !strings.Contains(text, "🐫") {
 		t.Fatal(text)
 	}
+}
+
+// TestAcademyBreeder 植物育種家（2026-12-18，Migration 0057）：要先建造種子實驗室；Lv.30 研究槽 +1，育苗費、時間打折。
+func TestAcademyBreeder(t *testing.T) {
+	e := setup(t)
+	pid := e.scholar()
+	_, err := e.s.StartResearch(e.ctx, pid, academy.Breed, 1)
+	wantMsg(t, err, gameerr.Validation, "要先建造種子實驗室")
+	if v := must[AcademyView](t)(e.s.Academy(e.ctx, pid)); v.LabBuilt {
+		t.Fatal("還沒有實驗室")
+	}
+	e.ok(e.s.BuildSeedLab(e.ctx, pid))
+	e.ok(e.s.StartResearch(e.ctx, pid, academy.Breed, 1))
+	e.clock.Advance(3600)
+	e.ok(e.s.ClaimResearch(e.ctx, pid))
+	if lv := e.scalar("SELECT academy_breed::int FROM farms WHERE player_id = $1", pid); lv != 1 {
+		t.Fatal("植物育種家 Lv.1", lv)
+	}
+
+	base := e.lab(pid)
+	e.exec("UPDATE farms SET academy_breed = 30 WHERE player_id = $1", pid)
+	e.s.LabRng = func() float64 { return 0.1 }
+	wheat := e.identify(pid, "wheat")
+	v := e.lab(pid)
+	if v.Slots != base.Slots+1 || v.Breed.Slots != 1 || v.Breed.TimePct != 30 {
+		t.Fatalf("研究槽 %d → %d，%+v", base.Slots, v.Slots, v.Breed)
+	}
+	price, qty := e.scalar("SELECT sell_price FROM crop_types WHERE code = 'wheat'"), e.scalar("SELECT harvest_quantity FROM crop_types WHERE code = 'wheat'")
+	full := seedlab.CloneFee(wheat.Genes, price, qty)
+	if want := (full*70 + 99) / 100; wheat.CloneFee != want || want >= full {
+		t.Fatal("育苗費 -30%", wheat.CloneFee, want, full)
+	}
+	gold := e.gold(pid)
+	e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 1, false))
+	if e.gold(pid) != gold-wheat.CloneFee {
+		t.Fatal("扣打折後的育苗費")
+	}
+	// 研究 Lv.1 只有 1 個槽，Lv.30 的育種大師再 +1：可以同時育苗第二顆
+	corn := e.identify(pid, "corn")
+	e.ok(e.s.StartClone(e.ctx, pid, corn.ID, 1, false))
+	if td := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, pid)); td.LabFreeSlots != 0 {
+		t.Fatal("兩個槽都在用", td.LabFreeSlots)
+	}
+	// 測試的小麥育苗 3 分鐘 × 70% = 2 分 6 秒
+	e.clock.Advance(125)
+	_, err = e.s.CollectLab(e.ctx, pid)
+	wantMsg(t, err, gameerr.Validation, "還沒完成")
+	e.clock.Advance(1)
+	e.ok(e.s.CollectLab(e.ctx, pid))
 }

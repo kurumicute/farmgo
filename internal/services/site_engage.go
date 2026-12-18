@@ -13,6 +13,7 @@ import (
 	"farmgm/internal/game/comeback"
 	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/freshness"
+	"farmgm/internal/game/market"
 	racing "farmgm/internal/game/race"
 	"farmgm/internal/game/reminder"
 	"farmgm/internal/game/visit"
@@ -54,7 +55,19 @@ func buildEngage() map[string]any {
 		"race":    raceSiteInfo(racing.Current()), // 動物競賽（2026-12-10）
 		"academy": academySiteInfo(),              // 農業學院、商隊貿易（2026-12-11）
 		"caravan": caravanSiteInfo(),
+		"market":  marketSiteInfo(), // 玩家市集與借花粉（2026-12-18）
 	}
+}
+
+func marketSiteInfo() map[string]any {
+	c := market.Current()
+	return map[string]any{"enabled": c.Enabled, "open_gold": c.OpenGold, "base_slots": c.Slots(1), "slot_step": c.SlotStep,
+		"max_slots": c.Slots(market.MaxLevel), "list_hours": c.ListHours, "list_fee_pct": c.ListFeePct, "list_fee_min": c.ListFeeMin,
+		"list_fee_max": c.ListFeeMax, "trade_fee_pct": c.TradeFeePct, "seed_price_x": c.SeedPriceX, "item_price_x": c.ItemPriceX,
+		"buyer_day_cap": c.BuyerDayCap, "pair_day_cap": c.PairDayCap, "resale_hours": c.ResaleHours, "min_level": c.MinLevel,
+		"min_farm_days": c.MinFarmDays, "pollen_system_fee": c.PollenSystemFee, "pollen_fee_pct": c.PollenFeePct,
+		"pollen_fee_x": c.PollenFeeX, "pollen_open_max": c.PollenOpenMax, "pollen_per_seed_day": c.PollenPerSeedDay,
+		"pollen_per_borrow_day": c.PollenPerBorrowDay}
 }
 
 func academySiteInfo() map[string]any {

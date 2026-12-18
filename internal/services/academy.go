@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/crops"
 	"farmgm/internal/repositories/inventory"
+	labrepo "farmgm/internal/repositories/seedlab"
 	"farmgm/internal/repositories/titles"
 )
 
@@ -35,10 +36,10 @@ const academyTitleSource = "academy"
 
 // academyColumns 路線 → farms 的欄位（固定清單，不接受外部輸入當欄位名稱）。
 var academyColumns = map[string]string{academy.Plant: "academy_plant", academy.Ranch: "academy_ranch",
-	academy.Craft: "academy_craft", academy.Fish: "academy_fish"}
+	academy.Craft: "academy_craft", academy.Fish: "academy_fish", academy.Breed: "academy_breed"}
 
 func academyLevels(f *models.Farm) academy.Levels {
-	return academy.Levels{Plant: f.AcademyPlant, Ranch: f.AcademyRanch, Craft: f.AcademyCraft, Fish: f.AcademyFish}
+	return academy.Levels{Plant: f.AcademyPlant, Ranch: f.AcademyRanch, Craft: f.AcademyCraft, Fish: f.AcademyFish, Breed: f.AcademyBreed}
 }
 
 // perksOf 這座農場目前生效的學院效果。
@@ -154,6 +155,7 @@ type AcademyView struct {
 	Job      *AcademyJobView
 	Have     map[string]int // 素材代碼 → 持有數量
 	Glasses  int            // 加速沙漏
+	LabBuilt bool           // 建造了種子實驗室（植物育種家要先建造才能研究）
 	// 大師技能（還沒學會時 Perks.Feast／Tide 是 false）
 	Perks       academy.Perks
 	FeastReady  time.Time // 可以再發動的時間（零值 = 沒發動過）
@@ -192,6 +194,9 @@ func (s *GameService) Academy(ctx context.Context, playerID int64) (AcademyView,
 			}
 		}
 		v.Glasses = v.Have[balance.ItemHourglass]
+		if v.LabBuilt, err = hasSeedLab(ctx, t, farm.ID); err != nil {
+			return v, err
+		}
 		if !v.Perks.Feast && !v.Perks.Tide {
 			return v, nil
 		}
@@ -232,6 +237,12 @@ func academyNeedText(ctx context.Context, list []academy.Material) string {
 	return strings.Join(parts, txt(ctx, "、"))
 }
 
+// hasSeedLab 這座農場有沒有建造種子實驗室。
+func hasSeedLab(ctx context.Context, t *db.Tx, farmID int64) (bool, error) {
+	lab, err := labrepo.Get(ctx, t, farmID, false)
+	return lab != nil, err
+}
+
 // StartResearch 開始研究 branch 到第 target 級（必須剛好是下一級，避免舊畫面重複按）：金幣與素材在同一筆交易扣除，缺一樣就都不扣。
 func (s *GameService) StartResearch(ctx context.Context, playerID int64, branch string, target int) (ActionResult, error) {
 	if !academy.ValidBranch(branch) {
@@ -257,6 +268,13 @@ func (s *GameService) StartResearch(ctx context.Context, playerID int64, branch 
 			return ActionResult{}, gameerr.Validationf("研究位正在使用中，先領取目前的研究。")
 		}
 		b, cur := academy.Branches[branch], academyLevels(farm).Of(branch)
+		if branch == academy.Breed {
+			if built, err := hasSeedLab(ctx, t, farm.ID); err != nil {
+				return ActionResult{}, err
+			} else if !built {
+				return ActionResult{}, gameerr.Validationf("要先建造種子實驗室，才能研究%s。", b.Name)
+			}
+		}
 		if cur >= academy.MaxLevel {
 			return ActionResult{}, gameerr.Validationf("%s已經是最高等級 Lv.%d。", b.Name, cur)
 		}
@@ -354,6 +372,8 @@ func (s *GameService) ClaimResearch(ctx context.Context, playerID int64) (Action
 			farm.AcademyCraft = job.TargetLevel
 		case academy.Fish:
 			farm.AcademyFish = job.TargetLevel
+		case academy.Breed:
+			farm.AcademyBreed = job.TargetLevel
 		}
 		if _, err := t.Exec(ctx, "DELETE FROM academy_research WHERE farm_id = $1", farm.ID); err != nil {
 			return ActionResult{}, err

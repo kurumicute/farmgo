@@ -469,7 +469,7 @@ func TestGuideHasCheckinAchievementsAndCodex(t *testing.T) {
 			t.Fatal(d)
 		}
 	}
-	if len(list(p["achievements"])) != len(achievements.Active()) || find(p["achievements"], "title", "傳說農夫") == nil {
+	if len(list(p["achievements"])) != len(achievements.Available()) || find(p["achievements"], "title", "傳說農夫") == nil {
 		t.Fatal(len(list(p["achievements"])))
 	}
 	if !slices.Contains(list(p["codex"]), any("🐟 魚類")) || !slices.Contains(list(p["codex"]), any("🧪 特殊種子")) {
@@ -802,7 +802,7 @@ func TestPageWiringForLazyGuide(t *testing.T) {
 			t.Fatal(k)
 		}
 	}
-	if num(cards["achievements"]) != float64(len(achievements.Active())) || num(cards["checkin_days"]) != float64(checkin.CycleDays()) {
+	if num(cards["achievements"]) != float64(len(achievements.Available())) || num(cards["checkin_days"]) != float64(checkin.CycleDays()) {
 		t.Fatal(cards)
 	}
 	tagged := 0
@@ -865,7 +865,7 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 	e := setup(t)
 	a := e.app(Options{})
 	page := get(t, a, "/").Body.String()
-	for _, id := range []string{`id="fresh"`, `id="comeback"`, `id="visit"`, `id="fish-cup"`, `id="reminder"`, `id="race"`, `id="academy"`, `id="caravan"`} {
+	for _, id := range []string{`id="fresh"`, `id="comeback"`, `id="visit"`, `id="fish-cup"`, `id="reminder"`, `id="race"`, `id="academy"`, `id="caravan"`, `id="market"`} {
 		if !strings.Contains(page, id) {
 			t.Error(id)
 		}
@@ -873,8 +873,9 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 	g := m(getJSON(t, a, "/api/guide/engage")["engage"])
 	if num(m(g["fresh"])["window_minutes"]) != 60 || len(list(m(g["comeback"])["tiers"])) != 3 ||
 		num(m(g["visit"])["likes_per_day"]) != 5 || len(list(m(g["fishcup"])["prizes"])) != 3 ||
-		len(list(m(g["reminder"])["kinds"])) != 12 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊
+		len(list(m(g["reminder"])["kinds"])) != 13 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊、12-18 多了市集賣出
 		num(m(g["academy"])["base_price"]) != 1_250 || len(list(m(g["caravan"])["routes"])) != 3 ||
+		num(m(g["market"])["open_gold"]) != 10_000 || num(m(g["market"])["max_slots"]) != 15 ||
 		num(m(g["race"])["racer_price"]) != 20_000 || len(list(m(g["race"])["min_mult"])) != 3 ||
 		m(g["race"])["broadcast_channel_id"] != nil || m(g["race"])["official_invite_url"] != nil { // 不輸出直播頻道與邀請連結
 		t.Fatal(g)

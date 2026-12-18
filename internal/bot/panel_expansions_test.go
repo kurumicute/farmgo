@@ -55,14 +55,14 @@ func TestHourglassAndLabExpansionPanel(t *testing.T) {
 	p.goPage("lab_seeds")
 	p.choose("選擇種子", p.options("選擇種子")[0])
 	p.click("育苗")
-	p.click("開始育苗（15 金）")
+	p.click("開始育苗（12 金）")
 	p.goPage("lab")
 	if got := p.options("使用加速沙漏"); len(got) != 1 || got[0] != "lab:1" {
 		t.Fatal(got)
 	}
 	p.choose("使用加速沙漏", "lab:1")
-	contains(t, p.Text, "使用加速沙漏，研究槽 #1", "→ 5 分 0 秒") // 小麥育苗 10 分鐘（育苗最短時間）
-	e.clock.Advance((5 * time.Minute).Seconds())
+	contains(t, p.Text, "使用加速沙漏，研究槽 #1", "→ 1 分 30 秒") // 小麥育苗 3 分鐘（育苗最短時間，2026-12-18 從 10 分鐘調降）
+	e.clock.Advance((90 * time.Second).Seconds())
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成")

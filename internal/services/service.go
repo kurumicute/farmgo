@@ -49,7 +49,6 @@ type Options struct {
 	Clock       clock.Clock
 	Rng         func() float64 // 防守判定
 	GeneticsRng func() float64 // 播種時品質與突變判定（與防守分開，互不影響）
-	Dice        func() int     // 賭場擲數字（1–10）
 	ExploreRng  func() float64 // 山洞探索掉落判定
 	FishingRng  func() float64 // 釣魚的魚種、重量、脫鉤與魚的動作判定（FishingService）
 }
@@ -63,7 +62,6 @@ type GameService struct {
 	geneticsRng func() float64
 	// 自動播種機挑選種子：回傳 [0, n) 的索引
 	Pick       func(n int) int
-	dice       func() int
 	exploreRng func() float64
 	// 貓的收成加成：小數部分是否多 1 個；測試可直接指定
 	PetRng func() float64
@@ -95,7 +93,6 @@ func NewGameService(d *db.DB, opt Options) *GameService {
 		clock:       opt.Clock,
 		rng:         opt.Rng,
 		geneticsRng: opt.GeneticsRng,
-		dice:        opt.Dice,
 		exploreRng:  opt.ExploreRng,
 		Pick:        rand.IntN,
 		PetRng:      rand.Float64,
@@ -117,9 +114,6 @@ func NewGameService(d *db.DB, opt Options) *GameService {
 	}
 	if s.geneticsRng == nil {
 		s.geneticsRng = rand.Float64
-	}
-	if s.dice == nil {
-		s.dice = func() int { return balance.GambleMin + rand.IntN(balance.GambleMax-balance.GambleMin+1) }
 	}
 	if s.exploreRng == nil {
 		s.exploreRng = rand.Float64

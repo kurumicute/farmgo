@@ -92,8 +92,9 @@ func (a *App) routes() {
 	a.monitorRoutes()
 	a.authRoutes()
 	a.adminRoutes()
-	a.townRoutes() // 群組小鎮（2026-11-29）
-	a.raceRoutes() // 動物競賽專屬分頁（2026-12-10）
+	a.townRoutes()   // 群組小鎮（2026-11-29）
+	a.marketRoutes() // 玩家市集（2026-12-18）
+	a.raceRoutes()   // 動物競賽專屬分頁（2026-12-10）
 	a.mux.HandleFunc("GET /ws/monitor", a.monitorWS)
 	static, _ := fs.Sub(staticFS, "static/monitor")
 	a.mux.Handle("GET /static/", http.StripPrefix("/static/", staticHandler(static)))

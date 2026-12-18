@@ -1109,7 +1109,6 @@
   },
   "scenes": {
     "shop": "scenes/shop.png",
-    "casino": "scenes/casino.png",
     "explore_grassland": "scenes/explore_grassland.png",
     "explore_forest": "scenes/explore_forest.png",
     "explore_mine": "scenes/explore_mine.png",

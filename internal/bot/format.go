@@ -27,7 +27,7 @@ const (
 	Gold   = 0xF1C40F
 	Red    = 0xED4245
 	Grey   = 0x99AAB5
-	Purple = 0x9B59B6 // 賭場
+	Purple = 0x9B59B6 // 名牌、外觀、成就、稱號（賭場 2026-12-18 已移除）
 )
 
 var (

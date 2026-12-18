@@ -39,23 +39,24 @@ const (
 	KindRace    = "race"     // 動物競賽開跑前 5 分鐘（2026-12-10 使用者要求；只提醒有報名或下注的組別）
 	KindAcademy = "academy"  // 學院研究完成（2026-12-11）
 	KindCaravan = "caravan"  // 商隊回來（2026-12-11）
+	KindMarket  = "market"   // 玩家市集賣場有商品賣出（2026-12-18）
 )
 
 // RaceNotice 動物競賽在開跑前多久提醒。
 const RaceNotice = 5 * time.Minute
 
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindMarket, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集賣出", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -188,6 +189,7 @@ type Snapshot struct {
 	RaceAt    []time.Time // 有報名或下注、還沒公布的賽跑組別的提醒時間（開跑前 RaceNotice）
 	AcademyAt []time.Time // 還沒領取的學院研究完成時間
 	CaravanAt []time.Time // 還沒領取的商隊回來時間
+	MarketAt  []time.Time // 賣場還沒看過的成交時間（玩家市集，2026-12-18）
 	LastSeen  *time.Time  // 上次打開面板的時間
 }
 
@@ -308,7 +310,7 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 		kind  string
 		times []time.Time
 	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}, {KindRace, s.RaceAt},
-		{KindAcademy, s.AcademyAt}, {KindCaravan, s.CaravanAt}} {
+		{KindAcademy, s.AcademyAt}, {KindCaravan, s.CaravanAt}, {KindMarket, s.MarketAt}} {
 		if !slices.Contains(kinds, x.kind) {
 			continue
 		}
@@ -446,6 +448,8 @@ func Text(lang string, e Event) string {
 		return i18n.Text(lang, "🎓 農業學院的研究完成了，領取後才會生效，也才能開始下一項研究")
 	case KindCaravan:
 		return i18n.Sprintf(lang, "🐫 有 %d 支商隊回來了，可以領取獎勵", e.N)
+	case KindMarket:
+		return i18n.Sprintf(lang, "🏪 你的賣場賣出了 %d 筆商品，到「🏪 玩家市集 → 我的賣場」看看", e.N)
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

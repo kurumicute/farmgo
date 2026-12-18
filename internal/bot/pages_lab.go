@@ -14,6 +14,7 @@ import (
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/hourglass"
+	"farmgm/internal/game/market"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/services"
 )
@@ -198,6 +199,15 @@ func seedLine(s services.LabSeedView) string {
 	if s.Busy {
 		line += "　⏳培育中"
 	}
+	switch {
+	case s.MarketLocked: // 2026-12-18：市集買的雜交種子只能種下或上架
+		line += "　🏪"
+	case s.NoClone: // 2026-12-18：受贈的雜交種子不能育苗
+		line += "　🎁"
+	}
+	if s.PollenOpen {
+		line += "　🌸"
+	}
 	return line
 }
 
@@ -293,6 +303,9 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 			what = p.f("🌱 育苗 ×%d 次：%s 第 %d 代（%s）", max(1, j.Batches), p.s(j.Mother.CropName), j.Mother.Generation, j.Mother.Genes.Stars())
 		default:
 			what = p.f("☢️ 突變研究：%s（成功率 %s%%）", p.s(j.Mother.CropName), fmtPct(j.SuccessPct))
+		}
+		if j.PollenFrom != "" {
+			what += p.f("（🌸 借用 %s 的花粉）", escapeMD(j.PollenFrom))
 		}
 		slots = append(slots, p.f("#%d　%s　%s\n　%s", j.Slot, bar(int(j.Progress*100), 100, 6), state, what))
 	}
@@ -406,6 +419,7 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		p.goTo(ctx, it, "lab_cancel", "")
 		return nil
 	}, btn{emoji: "↩️", row: 3, disabled: !running})
+	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 3, disabled: v.FreeSlots == 0 || stored == 0}) // 2026-12-18
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 3})
 	p.navBack(3)
 	return e, nil
@@ -414,6 +428,8 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 // labJobWhat 研究槽工作的簡短說明（取消研究頁用）。
 func (p *Panel) labJobWhat(j services.LabJobView) string {
 	switch {
+	case j.Kind == "cross" && j.Father != nil && j.PollenFrom != "":
+		return p.f("🧬 雜交 %s × %s（借用 %s 的花粉，謝禮與手續費不退）", p.s(j.Mother.CropName), p.s(j.Father.CropName), j.PollenFrom)
 	case j.Kind == "cross" && j.Father != nil:
 		return p.f("🧬 雜交 %s × %s", p.s(j.Mother.CropName), p.s(j.Father.CropName))
 	case j.Kind == "clone":
@@ -630,6 +646,19 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		} else if sel.Mutation == "variant" { // 2026-11-26：珍稀變種不再一定出現
 			detail = append(detail, p.f("✨ 珍稀變種：每次種下有 %s%% 機率長出變種", bpPct(seedlab.ExpressBP("variant"))))
 		}
+		if c := p.seedCredit(*sel, v.FarmID); c != "" { // 2026-12-18：培育者、育苗者、受贈
+			detail = append(detail, c)
+		}
+		switch {
+		case sel.MarketLocked:
+			detail = append(detail, "🏪 "+p.s(services.MarketLockedReason))
+		case sel.NoClone:
+			detail = append(detail, "🎁 "+p.s(services.NoCloneReason))
+		}
+		if sel.PollenOpen {
+			detail = append(detail, p.f("🌸 開放借花粉中：謝禮 %s 金（今天被借 %d／%d）", money(sel.PollenFee), sel.PollenToday,
+				market.Current().PollenPerSeedDay))
+		}
 		if sel.Hybrid {
 			detail = append(detail, p.s("🌟 雜交作物：商店買不到，只能自己培育或由朋友分享。"))
 			if trait := seedlab.Traits[sel.CropCode]; trait != "" { // 特殊作物的效果（2026-12-09）
@@ -647,16 +676,17 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			if seedlab.CloneFixed(sel.CropCode) {
 				cloneLine = "🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子"
 			}
-			detail = append(detail, p.f(cloneLine, money(sel.CloneFee), p.dur(true, cloneSeconds(*sel, 1))))
+			detail = append(detail, p.f(cloneLine, money(sel.CloneFee), p.dur(true, cloneSeconds(v, *sel, 1))))
 			detail = append(detail, p.f("☢️ 突變研究：成功率 %s%%（加古木核心 %s%%），💎水晶 ×%d、約 %s",
-				bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, false)), bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, true)),
-				cfg.MutateCrystal, p.dur(true, int(seedlab.MutateDuration().Seconds()))))
+				bpPct(v.Breed.Mutate(seedlab.MutateChanceBP(sel.Genes.Mutation, false))),
+				bpPct(v.Breed.Mutate(seedlab.MutateChanceBP(sel.Genes.Mutation, true))),
+				cfg.MutateCrystal, p.dur(true, int(v.Breed.Time(seedlab.MutateDuration()).Seconds()))))
 		}
 		parts = append(parts, Section{Title: p.s("選取的種子"), Lines: detail})
 	}
 	e.Description = runes(sections(parts...), 4000)
 	e.Footer = p.f("收成特殊種子有 %s%% 機率取回 1 顆。每天最多分享 %d 顆給朋友。",
-		bpPct(cfg.InheritBP), cfg.ShareSendPerDay)
+		bpPct(v.Breed.Inherit(cfg.InheritBP)), cfg.ShareSendPerDay)
 
 	var options []option
 	for _, s := range pageSeeds {
@@ -722,7 +752,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			}), actOpts{})
 			return nil
 		}, 1, "")
-		if p.groupID != nil {
+		if p.groupID != nil && !sel.MarketLocked { // 市集買的雜交種子不能分享
 			groupID := *p.groupID
 			var targets []option
 			for _, tg := range d.targets {
@@ -767,7 +797,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			p.button(label, func(ctx context.Context, it ui.Interaction) error {
 				if p.confirm != key {
 					p.confirm = key
-					p.refresh(ctx, it, p.labMutateNotice(sel, core, confirmLabel), nil, p.s("重繪"), time.Time{})
+					p.refresh(ctx, it, p.labMutateNotice(v, sel, core, confirmLabel), nil, p.s("重繪"), time.Time{})
 					return nil
 				}
 				p.lab.seed = 0
@@ -777,14 +807,43 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 				return nil
 			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled})
 		}
-		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals)
+		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals || sel.MarketLocked)
 		mutateButton(p.s("突變研究＋古木核心"), p.s("確認突變＋古木核心"), "🌳", true, ui.Secondary,
-			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0)
+			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0 || sel.MarketLocked)
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
 			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
 			p.goTo(ctx, it, "lab_clone", "")
 			return nil
-		}, btn{emoji: "🌱", style: ui.Success, row: 3, disabled: !free})
+		}, btn{emoji: "🌱", style: ui.Success, row: 3, disabled: !free || sel.NoClone})
+		// 借花粉（2026-12-18）：開放時輸入謝禮，關閉時直接關
+		if sel.PollenOpen {
+			p.button(p.s("關閉借花粉"), func(ctx context.Context, it ui.Interaction) error {
+				p.act(ctx, it, p.call("set_pollen", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().SetPollen(ctx, p.playerID, seedID, false, 0)
+				}), actOpts{noProgress: true})
+				return nil
+			}, btn{emoji: "🌸", row: 3})
+		} else {
+			mcfg := market.Current()
+			maxFee := mcfg.PollenMaxFee(sel.SellPrice)
+			p.button(p.s("開放借花粉"), func(ctx context.Context, it ui.Interaction) error {
+				return it.SendModal(ctx, &ui.Modal{
+					Title: cut(p.s("開放借花粉"), 45),
+					Inputs: []ui.TextInput{{Label: cut(p.f("謝禮（0–%s 金，借的人付給你）", money(maxFee)), 45), Default: "0",
+						MaxLength: 9, Required: true}},
+					OnSubmit: func(ctx context.Context, mit ui.Interaction, values []string) error {
+						fee, ok := parseDigits(strings.ReplaceAll(strings.TrimSpace(first(values)), ",", ""))
+						if !ok || fee > maxFee {
+							return mit.SendMessage(ctx, ui.Message{Content: ptr(p.f("請輸入 0–%s 的謝禮。", money(maxFee))), Ephemeral: true})
+						}
+						p.act(ctx, mit, p.call("set_pollen", func(ctx context.Context) (services.ActionResult, error) {
+							return p.svc().SetPollen(ctx, p.playerID, seedID, true, fee)
+						}), actOpts{noProgress: true})
+						return nil
+					},
+				})
+			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.MarketLocked})
+		}
 	}
 	// 丟棄不要的種子（2026-11-20）：沒選種子時放在空著的第 3 列；選了種子時放在最後一列，並預先勾選這顆
 	if stored := len(v.Seeds) - countBusy(v.Seeds); stored > 0 {
@@ -826,14 +885,15 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 }
 
 // labMutateNotice 突變研究按第一次時的確認說明（2026-12-10）。
-func (p *Panel) labMutateNotice(sel *services.LabSeedView, core bool, confirmLabel string) string {
+func (p *Panel) labMutateNotice(v services.SeedLabView, sel *services.LabSeedView, core bool, confirmLabel string) string {
 	cfg := seedlab.Current()
 	cost := p.f("💎水晶 ×%d", cfg.MutateCrystal)
 	if core {
 		cost += p.s("、古木核心 ×1")
 	}
 	msg := p.f("⚠️ 要讓%s種子做突變研究嗎？成功率 %s%%，消耗 %s，約 %s。", p.s(sel.CropName),
-		bpPct(seedlab.MutateChanceBP(sel.Genes.Mutation, core)), cost, p.dur(true, int(seedlab.MutateDuration().Seconds())))
+		bpPct(v.Breed.Mutate(seedlab.MutateChanceBP(sel.Genes.Mutation, core))), cost,
+		p.dur(true, int(v.Breed.Time(seedlab.MutateDuration()).Seconds())))
 	if sel.Mutation != "" && sel.Mutation != "none" {
 		msg += "\n" + p.f("成功時目前的「%s」會換成另一種突變（不會相同）；失敗時保持原樣。", sel.MutationName)
 	} else {
@@ -870,25 +930,25 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	}
 	fee := sel.CloneFee
 	total := fee * batches
-	two, three := seedlab.CloneChanceBP(false)
-	htwo, hthree := seedlab.CloneChanceBP(true)
+	two, three := v.Breed.Clone(seedlab.CloneChanceBP(false))
+	htwo, hthree := v.Breed.Clone(seedlab.CloneChanceBP(true))
 	room := v.Capacity - len(v.Seeds) // 每次至少 1 顆要放得下（還沒領取的育苗在服務端另外算）
 	e := &ui.Embed{Title: p.s("🌱 ✦ 育苗 ✦"), Color: Teal}
 	chance := func(two, three int) string {
 		return p.f("1 顆 %s%%、2 顆 %s%%、3 顆 %s%%", bpPct(10_000-two), bpPct(two-three), bpPct(three))
 	}
-	results := []string{p.f("💰 每次 %s 金幣、約 %s", money(fee), p.dur(true, cloneSeconds(*sel, 1))),
+	results := []string{p.f("💰 每次 %s 金幣、約 %s", money(fee), p.dur(true, cloneSeconds(v, *sel, 1))),
 		p.f("🌿 不加藥草：%s", chance(two, three)), p.f("🌿 加藥草（每次 ×%d）：%s", cfg.CloneHerb, chance(htwo, hthree))}
 	if fixed {
 		results = []string{results[0], p.f("🌈 %s育苗每次固定 **1** 顆（不會多得種子，不需要藥草）", p.s(sel.CropName))}
 	}
 	if sel.MutationName != "" { // 2026-12-12 起育苗有機會複製突變
-		results = append(results, p.f("✨ 每顆有 %s%% 機率複製到「%s」", bpPct(cfg.CloneMutationBP), p.s(sel.MutationName)))
+		results = append(results, p.f("✨ 每顆有 %s%% 機率複製到「%s」", bpPct(v.Breed.Mutate(cfg.CloneMutationBP)), p.s(sel.MutationName)))
 	}
 	plan := []string{
 		p.f("排程 **%d** 次：%s 金幣%s，約 %s 後一起領取", batches, money(total),
 			map[bool]string{true: p.f("＋🌿藥草 ×%d", herbNeed), false: ""}[st.cloneHerb],
-			p.dur(true, cloneSeconds(*sel, batches))),
+			p.dur(true, cloneSeconds(v, *sel, batches))),
 	}
 	if fixed {
 		plan = append(plan, p.f("預計得到 **%d** 顆", batches))
@@ -907,12 +967,12 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 		Section{Title: p.s("這次排程"), Lines: plan},
 		"🧰 "+labMaterialLine(v, seedlab.MatHerb)+p.f("　💰 金幣 %s", money(v.Gold)),
 	)
-	e.Footer = p.f("育苗的種子基因、世代和原本的一樣；原本有突變時每顆有 %s%% 機率複製到。完成前原本的種子不能種或雜交，完成後放回種子庫。", bpPct(cfg.CloneMutationBP))
+	e.Footer = p.f("育苗的種子基因、世代和原本的一樣；原本有突變時每顆有 %s%% 機率複製到。完成前原本的種子不能種或雜交，完成後放回種子庫。", bpPct(v.Breed.Mutate(cfg.CloneMutationBP)))
 
 	var counts []option
 	for n := 1; n <= cfg.CloneMaxBatches; n++ {
 		counts = append(counts, option{p.f("排程 %d 次", n), fmt.Sprint(n),
-			p.f("%s 金幣、約 %s、得到 %s 顆", money(fee*n), p.dur(true, cloneSeconds(*sel, n)), yield(n)), "🗓️"})
+			p.f("%s 金幣、約 %s、得到 %s 顆", money(fee*n), p.dur(true, cloneSeconds(v, *sel, n)), yield(n)), "🗓️"})
 	}
 	// 上限超過 25 次（2026-12-09 預設 30 次）時選單內翻頁：第一項「上一頁」、最後一項「下一頁」
 	counts, cpg, cpages := pagedOptions(counts, st.cloneBatchPage)
@@ -950,9 +1010,10 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	return e, nil
 }
 
-// cloneSeconds 這顆種子排程 batches 次育苗的總秒數（每次的時間依作物生長時間，2026-12-09）。
-func cloneSeconds(s services.LabSeedView, batches int) int {
-	return s.CloneMinutes * max(1, batches) * 60
+// cloneSeconds 這顆種子排程 batches 次育苗的總秒數（每次的時間依作物生長時間，2026-12-09；
+// 植物育種家的快速育種和服務端一樣算在總時間上，2026-12-18）。
+func cloneSeconds(v services.SeedLabView, s services.LabSeedView, batches int) int {
+	return int(v.Breed.Time(time.Duration(s.CloneMinutes*max(1, batches)) * time.Minute).Seconds())
 }
 
 // ---------- 雜交培育 ----------
@@ -994,13 +1055,14 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 	if mother != nil && father != nil {
 		plan := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: st.resin, Herb: st.herb, Catalyst: st.catalyst}
 		code, bp, _ := plan.Result()
+		duration := v.Breed.Time(plan.Duration())
 		switch {
 		case mother.CropCode == father.CropCode:
 			preview = append(preview, p.f("➡️ 改良基因（同品種）：**%s**　成功率 100%%　約 %s", name(code),
-				p.dur(true, int(plan.Duration().Seconds()))))
+				p.dur(true, int(duration.Seconds()))))
 		case services.CrossKnown(mother.CropCode, father.CropCode, v.KnownHybrids):
-			preview = append(preview, p.f("➡️ 雜交：**%s**　成功率 %s%%　約 %s", name(code), fmtPct(float64(bp)/100),
-				p.dur(true, int(plan.Duration().Seconds()))),
+			preview = append(preview, p.f("➡️ 雜交：**%s**　成功率 %s%%　約 %s", name(code), fmtPct(float64(v.Breed.Cross(bp))/100),
+				p.dur(true, int(duration.Seconds()))),
 				p.f("失敗時得到%s種子，材料退回。", p.s(mother.CropName)))
 		default:
 			preview = append(preview, p.s("➡️ 試驗雜交：**❔ 結果未知**（成功率、時間培育後才知道）"),
@@ -1046,7 +1108,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 
 	var mothers []services.LabSeedView
 	for _, s := range v.Seeds {
-		if !s.Busy {
+		if !s.Busy && !s.MarketLocked { // 市集買的雜交種子不能雜交（2026-12-18）
 			mothers = append(mothers, s)
 		}
 	}

@@ -48,6 +48,11 @@ func (p *Panel) registerPages() {
 		"lab_clone":       {p.loadLab, p.buildLabClone},
 		"lab_discard":     {p.loadLab, p.buildLabDiscard},
 		"lab_cancel":      {p.loadLab, p.buildLabCancel},
+		"lab_pollen":      {p.loadLabPollen, p.buildLabPollen}, // 2026-12-18 借花粉
+		"market":          {p.loadMarket, p.buildMarket},       // 2026-12-18 玩家市集
+		"market_shop":     {p.loadMarketShop, p.buildMarketShop},
+		"market_mine":     {p.loadMarketMine, p.buildMarketMine},
+		"market_list":     {p.loadMarketList, p.buildMarketList},
 		"decor":           {p.loadDecor, p.buildDecor},
 		"lab_records":     {p.loadLabRecords, p.buildLabRecords},
 		"lab_help":        {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},
@@ -64,7 +69,6 @@ func (p *Panel) registerPages() {
 		"build":           {p.loadBuild, p.buildBuild},
 		"craft_prices":    {p.loadCraftPrices, p.buildCraftPrices},
 		"defense":         {p.loadDefense, p.buildDefense},
-		"casino":          {p.loadCasino, p.buildCasino},
 		"steal":           {p.loadSteal, p.buildSteal},
 		"aid":             {p.loadAid, p.buildAid},
 		"steal_farm":      {p.loadStealFarm, p.buildStealFarm},
@@ -659,6 +663,15 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 			add(todoGo{label: t("go_caravan"), page: "caravan", emoji: "🐫"})
 		}
 	}
+	if td.MarketSold > 0 || td.MarketPending > 0 { // 玩家市集（2026-12-18）
+		if td.MarketSold > 0 {
+			hints = append(hints, t("market_sold", "n", td.MarketSold))
+		}
+		if td.MarketPending > 0 {
+			hints = append(hints, t("market_pending", "n", td.MarketPending))
+		}
+		add(todoGo{label: t("go_market"), page: "market_mine", emoji: "🏪"})
+	}
 	// 蜂箱、NPC 訂單與藏寶圖（2026-11-20）
 	// 2026-11-22 使用者要求：「收蜂蜜」按鈕移到農田頁，總覽只留提示
 	if h := d.status.Beehive; h != nil && h.Honey > 0 {
@@ -720,20 +733,20 @@ func (p *Panel) openMore(ctx context.Context, it ui.Interaction, page string) {
 var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"craft", "加工", "【生產】磨坊、烘焙坊、果醬工坊、乳品工坊", "🏭"},
 	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"},      // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
-	{"academy", "農業學院", "【生產】花金幣研究，四條路線永久加成", "🎓"}, // 2026-12-11
+	{"academy", "農業學院", "【生產】花金幣研究，五條路線永久加成", "🎓"}, // 2026-12-11
 	{"defense", "防守", "【生產】稻草人、警戒犬、巡查券", "🛡️"},
 	{"prices", "作物價格", "【生產】今天的市場價格", "📈"},
 	{"orders", "NPC 訂單", "【生產】客人的限時訂單，報酬比市價高", "🧑‍🌾"}, // 2026-11-20
 	{"cave", "山洞", "【冒險】探險收集素材、機器", "⛰️"},
 	{"treasure", "藏寶圖", "【冒險】集碎片，每週到不同地點挖寶", "🗺️"}, // 2026-11-20
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
-	{"casino", "賭場", "【冒險】用作物比大小", "🎰"},
 	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
 	{"race", "動物競賽", "【冒險】養選手、報名比賽、押前三名", "🏇"}, // 2026-12-10
 	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
 	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
-	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},  // 2026-12-04
-	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"}, // 2026-11-29
+	{"market", "玩家市集", "【社交】開賣場賣東西、逛所有群組的賣場、借花粉", "🏪"}, // 2026-12-18
+	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},      // 2026-12-04
+	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"},     // 2026-11-29
 	{"quests", "任務競賽", "【社交】群組任務與競賽", "📜"},
 	{"group", "群組", "【社交】所屬群組、轉移農場", "👥"},
 	{"board", "排行榜", "【紀錄】個人、伺服器、群組排行", "🏆"},

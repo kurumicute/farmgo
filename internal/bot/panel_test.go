@@ -504,7 +504,7 @@ func TestPagesAttachImages(t *testing.T) {
 	for _, c := range []struct {
 		page     string
 		expected int
-	}{{"main", 1}, {"plots", 1}, {"shop", 1}, {"animals", 1}, {"craft", 1}, {"build", 1}, {"casino", 1}, {"backpack", 0}, {"help", 0}} {
+	}{{"main", 1}, {"plots", 1}, {"shop", 1}, {"animals", 1}, {"craft", 1}, {"build", 1}, {"backpack", 0}, {"help", 0}} {
 		en := lastEdit(t, p.goPage(c.page))
 		names := attachmentNames(en)
 		if len(names) != c.expected || (c.expected == 1 && names[0] != FarmImage) {

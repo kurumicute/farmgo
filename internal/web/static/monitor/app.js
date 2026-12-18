@@ -1212,6 +1212,7 @@ if (typeof document !== "undefined") {
   // ---------- 群組任務與競賽 ----------
   const community = { questId: null, compId: null };
   const ACTION_LABELS = {
+    market_shop_close: "關閉賣場", market_shop_reopen: "重新開放賣場", market_shop_reset_title: "重設賣場標題",
     create_quest: "建立任務", cancel_quest: "取消任務", create_competition: "建立競賽",
     cancel_competition: "取消競賽", settle_competition: "結算競賽",
     update_genetics: "調整品質設定", update_crop_grow_time: "調整生長時間",
@@ -1739,6 +1740,63 @@ if (typeof document !== "undefined") {
       el("h3", { text: `📜 捐款紀錄（最近 ${d.records.length} 筆，共 ${fmtNum(d.records_total)} 筆）` }), records,
       el("h3", { text: "📰 建築動態（最近 50 筆）" }), logs,
     );
+  }
+
+  // ---------- 玩家市集（Go 版新增，2026-12-18）----------
+  async function loadMarket() {
+    let d;
+    try {
+      d = await fetchJson("/api/monitor/market");
+    } catch (err) {
+      showError(`玩家市集載入失敗：${err.message}`);
+      return;
+    }
+    const shopState = (s) => s.admin_closed ? badge("管理員關閉", "bad") : s.is_open ? badge("營業中", "good") : badge("休息中", "muted");
+    const shops = plainTable(["農場", "標題", "等級", "狀態", "上架中", "7 天賣出", "7 天成交金額", "開店時間", "管理"],
+      d.shops.map((s) => el("tr", {}, [
+        td(`#${s.farm_id} ${s.farm_name}`), td(s.title), td(`Lv.${s.level}`), el("td", {}, [shopState(s)]), td(s.active, "num"),
+        td(s.sales_7d, "num"), td(fmtNum(s.revenue_7d), "num"), td(fmtTime(s.created_at)), el("td", {}, marketShopButtons(s)),
+      ])), "還沒有人開賣場");
+    const pairs = plainTable(["玩家 A", "玩家 B", "成交筆數", "成交金額"], d.pairs.map((p) => {
+      const tr = el("tr", {}, [td(`#${p.a_farm_id} ${p.a}`), td(`#${p.b_farm_id} ${p.b}`), td(p.trades, "num"), td(fmtNum(p.total), "num")]);
+      if (p.total >= d.pair_cap * 5) tr.classList.add("selected"); // 7 天內超過單日上限 5 倍，特別標示
+      return tr;
+    }), "7 天內沒有成交");
+    const trades = plainTable(["時間", "賣家", "買家", "群組", "商品", "數量", "單價", "總價", "手續費"], d.trades.map((t) => el("tr", {}, [
+      td(fmtTime(t.created_at)), td(`#${t.seller_farm_id} ${t.seller}`), td(`#${t.buyer_farm_id} ${t.buyer}`), td(t.group_name || "—"),
+      td(t.item_name), td(t.qty, "num"), td(fmtNum(t.unit_price), "num"), td(fmtNum(t.total), "num"), td(fmtNum(t.fee), "num"),
+    ])), "還沒有成交");
+    $("market-body").replaceChildren(
+      el("h3", { text: `🏪 賣場（${d.shops.length} 間）` }), shops,
+      el("h3", { text: `🔍 7 天內成交最多的玩家組合（同一對每天上限 ${fmtNum(d.pair_cap)}，標示的是 7 天超過 5 倍上限）` }), pairs,
+      el("h3", { text: `📜 最近成交（${d.trades.length} 筆）` }), trades,
+    );
+  }
+
+  // 管理員關閉／重新開放賣場、重設標題：送出前要求填寫原因
+  function marketShopButtons(s) {
+    if (!extra.admin.loggedIn) return [document.createTextNode("—")];
+    const action = (label, act, danger) => {
+      const b = el("button", { type: "button", text: label, className: danger ? "danger" : "" });
+      b.addEventListener("click", async () => {
+        const answer = await confirmDialog({
+          title: `${label}：#${s.farm_id}「${s.title}」`, confirmText: label, danger,
+          message: act === "close" ? "關閉後別人看不到也買不到，店主不能自己改成營業中；已上架的商品照常計時，店主可以下架與取回。"
+            : act === "reset_title" ? "標題會改成「農場名稱的賣場」。" : "店主可以再次營業。",
+          reason: { label: "原因（會寫進管理紀錄）", min: 1, max: 200 },
+        });
+        if (!answer.ok) return;
+        try {
+          await sendAdminRequest("POST", `/api/admin/market/shops/${encodeURIComponent(s.farm_id)}`, { action: act, reason: answer.reason });
+          toast(`已${label}。`, "good");
+          loadMarket();
+        } catch (err) {
+          toast(`${label}失敗：${err.message}`, "bad");
+        }
+      });
+      return b;
+    };
+    return [s.admin_closed ? action("重新開放", "reopen", false) : action("關閉賣場", "close", true), action("重設標題", "reset_title", false)];
   }
 
   // 管理員調整建築：留空的欄位不改；送出前顯示調整前後並要求填寫原因
@@ -5662,7 +5720,7 @@ if (typeof document !== "undefined") {
 
   // 農業學院、商隊貿易（Go 版新增，2026-12-11）
   function academyCard() {
-    return intFieldsCard("academy", "開放研究", "花金幣與山洞素材研究種植、畜牧、加工、釣魚四條路線",
+    return intFieldsCard("academy", "開放研究", "花金幣與山洞素材研究種植、畜牧、加工、釣魚、植物育種家五條路線",
       "關閉後不能開始新的研究，已經學會的效果和進行中的研究照常。第 n 級研究費 = 基本價 × 每級倍率的 (n-1) 次方，時間 n 小時（到上限為止）。" +
       "改效果的數值會立刻影響所有已經研究的玩家。萬分比：100 = 1%。",
       ["💰 研究費與時間",
@@ -5686,9 +5744,47 @@ if (typeof document !== "undefined") {
         "👑 大師技能（Lv.30）與農學博士",
         ["feast_days", "豐收祭冷卻（天）", 1, 60], ["feast_mult", "豐收祭倍數", 1, 5], ["barn_slots", "黃金畜舍：每座幾隻", 4, 8], ["craft_lines", "雙生產線：幾條線", 1, 2],
         ["tide_minutes", "大漁汛持續（分鐘）", 1, 240], ["tide_days", "大漁汛每幾天 1 次", 1, 30], ["doctor_mult", "農學博士：機率特效 ×", 1, 3],
+        "🧬 植物育種家（種子實驗室；不受農學博士加倍，研究槽 +1 在 Lv.30）",
+        ["breed_inherit_bp", "育種家每級收成取回 +（萬分比）", 0, 200], ["breed_time_pct", "快速育種：育苗、雜交、突變研究時間 -%", 0, 80],
+        ["breed_fee_pct", "育苗補助：育苗費 -%", 0, 80], ["breed_cross_bp", "雜交專精：雜交成功率 +（萬分比）", 0, 5000],
+        ["breed_clone_bp", "多產育苗：2、3 顆機率各 +（萬分比）", 0, 5000], ["breed_mutate_bp", "突變專家：突變研究、育苗複製突變 +（萬分比）", 0, 5000],
+        ["breed_slots", "育種大師：研究槽 +", 0, 3],
         "🪨 研究素材（格式：等級:素材數量、素材數量；例如 5:木材5、藥草3；10:木材10）"],
       [["materials_plant", "🌾 種植", "5:木材5、藥草3；10:…", 1000], ["materials_ranch", "🐄 畜牧", "5:木材5、藥草3；10:…", 1000],
-        ["materials_craft", "🏭 加工", "5:木材5、藥草3；10:…", 1000], ["materials_fish", "🎣 釣魚", "5:木材5、藥草3；10:…", 1000]]);
+        ["materials_craft", "🏭 加工", "5:木材5、藥草3；10:…", 1000], ["materials_fish", "🎣 釣魚", "5:木材5、藥草3；10:…", 1000],
+        ["materials_breed", "🧬 植物育種家", "5:藥草5、樹脂3；10:…", 1000]]);
+  }
+
+  // 玩家市集與借花粉（Go 版新增，2026-12-18）
+  function marketCard() {
+    return intFieldsCard("market", "開放玩家市集與借花粉", "玩家開賣場賣作物、加工品、素材與特殊種子；開放種子讓同群組的玩家借花粉雜交",
+      "關閉後不能開店、上架、購買、開放或借用花粉；已經上架的商品照常計時，賣家可以下架與取回。" +
+      "最高價 = 參考價 × 倍率（特殊種子的參考價是作物基本售價）。每日上限以台灣時間計算。改數值立刻生效，不影響已經成交的紀錄。",
+      ["🏪 賣場",
+        ["open_gold", "開店費", 0, 100000000], ["base_slots", "Lv.1 的格數", 1, 25], ["slot_step", "每升一級增加幾格", 0, 5],
+        ["upgrade_2", "升到 Lv.2", 0, 1000000000], ["upgrade_3", "升到 Lv.3", 0, 1000000000], ["upgrade_4", "升到 Lv.4", 0, 1000000000],
+        ["upgrade_5", "升到 Lv.5", 0, 1000000000], ["upgrade_6", "升到 Lv.6", 0, 1000000000], ["upgrade_7", "升到 Lv.7", 0, 1000000000],
+        ["title_gold", "改標題費用（每天 1 次）", 0, 1000000],
+        "🏷️ 上架與手續費",
+        ["list_hours", "上架期限（小時）", 1, 720], ["list_fee_pct", "擺攤費（上架總價的 %）", 0, 50], ["list_fee_min", "擺攤費下限", 0, 1000000],
+        ["list_fee_max", "擺攤費上限", 0, 100000000], ["trade_fee_pct", "成交手續費 %", 0, 50],
+        "💰 價格",
+        ["seed_price_x", "特殊種子最高價（作物基本售價 ×）", 1, 100], ["item_price_x", "其他商品最高價（參考價 ×）", 1, 100],
+        ["suggest_low_pct", "建議售價下限（參考價 %）", 1, 1000], ["suggest_high_pct", "建議售價上限（參考價 %）", 1, 1000],
+        "🛡️ 防止小號轉金幣",
+        ["min_level", "雙方等級門檻", 1, 100], ["min_farm_days", "雙方農場至少建立幾天", 0, 365],
+        ["buyer_day_cap", "每人每天買入總額", 0, 1000000000], ["pair_day_cap", "同一對玩家每天成交總額", 0, 1000000000],
+        ["resale_hours", "買到的東西幾小時內不能再上架", 0, 720],
+        "⛏️ 山洞素材參考價（沒有系統售價，用商隊換算）",
+        ["ref_sawdust", "木屑", 1, 10000000], ["ref_wood", "木材", 1, 10000000], ["ref_stone", "石塊", 1, 10000000],
+        ["ref_resin", "樹脂", 1, 10000000], ["ref_herb", "藥草", 1, 10000000], ["ref_copper_ore", "銅礦", 1, 10000000],
+        ["ref_iron_ore", "鐵礦", 1, 10000000], ["ref_gear", "齒輪", 1, 10000000], ["ref_crystal", "水晶", 1, 10000000],
+        ["ref_ancient_core", "古木核心", 1, 10000000], ["ref_machine_core", "機械核心", 1, 10000000],
+        "🌸 借花粉（只在雙方共同加入的群組之間）",
+        ["pollen_system_fee", "每次借用的固定手續費", 0, 1000000], ["pollen_fee_pct", "另外收謝禮的 %", 0, 100],
+        ["pollen_fee_x", "謝禮上限（作物基本售價 ×）", 0, 100], ["pollen_open_max", "每人最多開放幾顆", 0, 25],
+        ["pollen_per_seed_day", "每顆種子每天最多借出", 0, 100], ["pollen_per_borrow_day", "每人每天最多借用", 0, 100],
+        ["pollen_pair_day", "同一對玩家每天最多", 0, 100]]);
   }
 
   function caravanCard() {
@@ -6181,7 +6277,7 @@ if (typeof document !== "undefined") {
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
     ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
-    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["race", raceCard]];
+    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
 
   function renderFeatureSettings() {
     $("fs-body").replaceChildren(...FEATURE_CARDS.filter(([k]) => !FEATURE_ELSEWHERE.has(k)).map(([, build]) => build()),
@@ -6395,6 +6491,7 @@ if (typeof document !== "undefined") {
     overview: [loadOverview],
     groups: [loadGroupDetail],
     town: [loadTowns],
+    market: [loadMarket], // 玩家市集（2026-12-18）
     leaderboard: [loadLeaderboard],
     steals: [loadSteals, loadDefenses],
     ranch: [loadRanch],

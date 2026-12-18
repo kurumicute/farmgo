@@ -60,6 +60,7 @@
         <button type="button" data-tab="farms" title="農場監控"><svg class="icon"><use href="#i-barn"/></svg><span>農場監控</span></button>
         <button type="button" data-tab="groups" title="群組"><svg class="icon"><use href="#i-users"/></svg><span>群組</span></button>
         <button type="button" data-tab="town" title="群組小鎮"><svg class="icon"><use href="#i-barn"/></svg><span>群組小鎮</span></button>
+        <button type="button" data-tab="market" title="玩家市集"><svg class="icon"><use href="#i-barn"/></svg><span>玩家市集</span></button>
 
         <p class="nav-group">遊戲管理</p>
         <button type="button" data-tab="players" title="玩家調整"><svg class="icon"><use href="#i-user-cog"/></svg><span>玩家調整</span></button>
@@ -322,6 +323,17 @@
               <h2 id="town-detail-title">小鎮詳情</h2>
             </div>
             <div id="town-detail-body"></div>
+          </section>
+        </div>
+
+        <!-- ===== 玩家市集（2026-12-18）===== -->
+        <div class="tab-panel" data-tab-panel="market" hidden>
+          <section class="panel" aria-labelledby="market-title">
+            <div class="panel-head">
+              <h2 id="market-title">玩家市集</h2>
+            </div>
+            <p class="muted small">賣場、最近 200 筆成交，以及 7 天內成交金額最多的玩家組合（雙向合計，用來人工檢查小號轉金幣）。數值設定在「新功能設定 → 玩家市集與借花粉」。</p>
+            <div id="market-body"><p class="muted">載入中…</p></div>
           </section>
         </div>
 

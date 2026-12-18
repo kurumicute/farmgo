@@ -51,6 +51,8 @@ var (
 		"race_buy", "race_train", "race_gear", "race_feed", "race_entry", "race_entry_refund", "race_bet", "race_payout",
 		// 農業學院、商隊貿易（2026-12-11）：研究費、路費、馬車升級都是純消費
 		"academy_research", "caravan_depart", "caravan_upgrade", "caravan_reward",
+		// 玩家市集、借花粉（2026-12-18）：玩家之間的買賣與謝禮，避免靠互相買賣衝排行
+		"market_shop", "market_list_fee", "market_sale", "market_purchase", "pollen_fee", "pollen_reward",
 	}
 )
 

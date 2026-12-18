@@ -255,24 +255,7 @@ var Items = map[string]Item{
 		[]string{"魚飼料", "飼料"}},
 }
 
-// ---------- 賭場 ----------
-// 系統從 1–10 擲一個數字：比大（6–10）／比小（1–5）贏了價值 ×2；猜中指定數字價值 ×5；輸了沒收下注的作物
-
-const (
-	GambleMin             = 1
-	GambleMax             = 10
-	GambleBigFrom         = 6
-	GambleHiloMultiplier  = 2
-	GambleExactMultiplier = 5
-)
-
-// 只有這些品質或突變的作物可以下注
-var (
-	GambleQualities = []string{"rare", "legendary"}
-	GambleMutations = []string{"giant", "golden", "variant"}
-	GambleModeOrder = []string{"big", "small", "exact"}
-	GambleModes     = map[string]string{"big": "比大（6–10）", "small": "比小（1–5）", "exact": "猜數字"}
-)
+// 賭場已在 2026-12-18 移除（使用者要求）；舊的賭場獎品仍可在販售頁賣出（services/prizes.go）。
 
 // ---------- 防守設施 ----------
 

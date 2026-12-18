@@ -44,6 +44,11 @@ type NewSeed struct {
 	Generation    int
 	Mutation      string
 	Status        string
+	// 玩家市集與借花粉（Migration 0058）
+	NoClone         bool       // 受贈：不能育苗
+	ClonerFarmID    *int64     // 育苗的人
+	CoBreederFarmID *int64     // 共同培育者（出借花粉的人）
+	MarketBoughtAt  *time.Time // 在市集買到的時間（收成取回時沿用，市集買的雜交種子取回後一樣只能種下或上架）
 }
 
 // AddSeed 新增一顆特殊種子，回傳 ID。
@@ -60,7 +65,9 @@ func AddSeed(ctx context.Context, t *db.Tx, s NewSeed, now time.Time) (int64, er
 		db.C("farm_id", s.FarmID), db.C("breeder_farm_id", s.BreederFarmID), db.C("crop_code", s.CropCode),
 		db.C("gene_growth", s.Genes.Growth), db.C("gene_yield", s.Genes.Yield), db.C("gene_quality", s.Genes.Quality),
 		db.C("gene_mutation", s.Genes.Mutation), db.C("generation", max(1, s.Generation)), db.C("mutation", mutation),
-		db.C("status", status), db.C("created_at", now), db.C("updated_at", now))
+		db.C("status", status), db.C("no_clone", s.NoClone), db.C("cloner_farm_id", s.ClonerFarmID),
+		db.C("co_breeder_farm_id", s.CoBreederFarmID), db.C("market_bought_at", s.MarketBoughtAt), db.C("created_at", now),
+		db.C("updated_at", now))
 }
 
 // GetSeed 依 ID 取得種子（不限擁有者；呼叫端要檢查 FarmID）。forUpdate 時鎖定該列。
@@ -97,10 +104,27 @@ func SetMutation(ctx context.Context, t *db.Tx, id int64, mutation string, now t
 	return err
 }
 
-// Transfer 把種子轉給另一座農場（分享）。
-func Transfer(ctx context.Context, t *db.Tx, id, toFarmID int64, now time.Time) error {
-	_, err := t.Exec(ctx, "UPDATE lab_seeds SET farm_id = $2, updated_at = $3 WHERE id = $1", id, toFarmID, now)
+// Transfer 把種子轉給另一座農場（分享、市集賣出）：noClone 是收到後的受贈標記；boughtAt 是在市集買到的時間（分享時 nil）。
+// 轉手後不再開放借花粉。
+func Transfer(ctx context.Context, t *db.Tx, id, toFarmID int64, noClone bool, boughtAt *time.Time, now time.Time) error {
+	_, err := t.Exec(ctx, `UPDATE lab_seeds SET farm_id = $2, no_clone = $3, market_bought_at = $4, pollen_open = false,
+		pollen_fee = 0, updated_at = $5 WHERE id = $1`, id, toFarmID, noClone, boughtAt, now)
 	return err
+}
+
+// ReceivedNoClone 種子送給（或賣給）receiver 之後是不是受贈（不能育苗）：只限雜交作物；
+// 收到的人是原培育者或共同培育者時不算受贈（自己培育的種子送出去再送回來，不該被鎖住）。
+func ReceivedNoClone(s *models.LabSeed, receiver int64, hybrid bool) bool {
+	if !hybrid {
+		return false
+	}
+	if s.BreederFarmID != nil && *s.BreederFarmID == receiver {
+		return false
+	}
+	if s.CoBreederFarmID != nil && *s.CoBreederFarmID == receiver {
+		return false
+	}
+	return true
 }
 
 // GenesOf 種子的基因。

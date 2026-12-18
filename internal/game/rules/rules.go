@@ -113,6 +113,13 @@ const (
 	EvCaravanDepart   EventType = "caravan_depart"   // 商隊出發：扣貨物、路費與護衛費
 	EvCaravanUpgrade  EventType = "caravan_upgrade"  // 馬車升級、購買商隊位
 	EvCaravanReward   EventType = "caravan_reward"   // 商隊回來換到的素材與道具
+	// 玩家市集與借花粉（Go 版新增，Migration 0058）
+	EvMarketShop     EventType = "market_shop"     // 開店、升級賣場、改標題
+	EvMarketListFee  EventType = "market_list_fee" // 上架的擺攤費
+	EvMarketSale     EventType = "market_sale"     // 賣出（賣家實拿，已扣成交手續費）
+	EvMarketPurchase EventType = "market_purchase" // 買入
+	EvPollenFee      EventType = "pollen_fee"      // 借花粉：付謝禮與手續費
+	EvPollenReward   EventType = "pollen_reward"   // 出借花粉：收到謝禮
 )
 
 // EventTypeOrder 事件類型的定義順序（Python EventType 列舉順序）。
@@ -127,6 +134,7 @@ var EventTypeOrder = []EventType{
 	EvVisitLike,
 	EvRaceBuy, EvRaceTrain, EvRaceGear, EvRaceFeed, EvRaceEntry, EvRaceEntryRefund, EvRaceBet, EvRacePayout,
 	EvAcademyResearch, EvCaravanDepart, EvCaravanUpgrade, EvCaravanReward,
+	EvMarketShop, EvMarketListFee, EvMarketSale, EvMarketPurchase, EvPollenFee, EvPollenReward,
 }
 
 var EventTypeLabels = map[EventType]string{
@@ -196,6 +204,12 @@ var EventTypeLabels = map[EventType]string{
 	EvCaravanDepart:     "商隊出發",
 	EvCaravanUpgrade:    "商隊升級",
 	EvCaravanReward:     "商隊帶回",
+	EvMarketShop:        "市集賣場",
+	EvMarketListFee:     "市集擺攤費",
+	EvMarketSale:        "市集賣出",
+	EvMarketPurchase:    "市集買入",
+	EvPollenFee:         "借花粉",
+	EvPollenReward:      "出借花粉",
 	EvAidWater:          "幫忙拔草",
 }
 

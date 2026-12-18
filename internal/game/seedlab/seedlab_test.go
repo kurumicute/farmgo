@@ -337,29 +337,29 @@ func TestInheritDominant(t *testing.T) {
 }
 
 func TestCloneFee(t *testing.T) {
-	// 售價 × 一次收成數量（含產量基因）× 50%，無條件進位：售價 300、收成 3 個 → 450
+	// 售價 × 一次收成數量（含產量基因）× 38%（2026-12-18 從 50% 調降 25%），無條件進位：售價 300、收成 3 個 → 342
 	for _, c := range []struct {
 		g           Genes
 		price, base int
 		want        int
 	}{
-		{Genes{1, 1, 1, 1}, 300, 3, 450},
-		{Genes{5, 1, 5, 5}, 300, 3, 450}, // 只有產量基因影響費用
-		{Genes{1, 3, 1, 1}, 300, 3, 600}, // 產量 3 級：3 × 30% = 0.9 → 進位 +1 → 4 個
-		{Genes{1, 1, 1, 1}, 25, 1, 13},   // 12.5 → 13
+		{Genes{1, 1, 1, 1}, 300, 3, 342},
+		{Genes{5, 1, 5, 5}, 300, 3, 342}, // 只有產量基因影響費用
+		{Genes{1, 3, 1, 1}, 300, 3, 456}, // 產量 3 級：3 × 30% = 0.9 → 進位 +1 → 4 個
+		{Genes{1, 1, 1, 1}, 25, 1, 10},   // 9.5 → 10
 		{Genes{1, 1, 1, 1}, 0, 3, 0},
 	} {
 		if got := CloneFee(c.g, c.price, c.base); got != c.want {
 			t.Errorf("%+v 售價 %d 收成 %d：%d，應該是 %d", c.g, c.price, c.base, got, c.want)
 		}
 	}
-	// 育苗時間依作物生長時間（2026-12-09）：生長時間 × 20%（無條件進位），最短 10 分鐘、最長 3 小時
-	for _, c := range []struct{ grow, want int }{{1200, 10}, {3600, 12}, {3601, 13}, {28800, 96}, {50400, 168}, {54000, 180}, {54001, 180}, {86400, 180}, {172800, 180}} {
+	// 育苗時間依作物生長時間（2026-12-09）：生長時間 × 5%（無條件進位），最短 3 分鐘、最長 45 分鐘（2026-12-18 從 20%、10、180 減少 75%）
+	for _, c := range []struct{ grow, want int }{{1200, 3}, {3600, 3}, {3601, 4}, {28800, 24}, {50400, 42}, {54000, 45}, {54001, 45}, {86400, 45}, {172800, 45}} {
 		if got := CloneMinutes(c.grow); got != c.want {
 			t.Errorf("生長 %d 秒：育苗 %d 分鐘，應該是 %d", c.grow, got, c.want)
 		}
 	}
-	if CloneDuration(28800, 3) != 3*96*time.Minute || CloneDuration(86400, 3) != 9*time.Hour {
+	if CloneDuration(28800, 3) != 3*24*time.Minute || CloneDuration(86400, 3) != 135*time.Minute {
 		t.Fatal(CloneDuration(28800, 3), CloneDuration(86400, 3))
 	}
 	// 不加藥草：3 顆 10%、2 顆以上 30%；加藥草各 +20%

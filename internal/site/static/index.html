@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>油祥農場 ✦ Discord 農場與音樂機器人</title>
-  <meta name="description" content="在 Discord 種田、養動物、偷菜、加工、山洞冒險、賭場與排行榜，還能一起聽音樂的機器人。">
+  <meta name="description" content="在 Discord 種田、養動物、偷菜、加工、山洞冒險與排行榜，還能一起聽音樂的機器人。">
   <meta name="theme-color" content="#0b1026">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -120,12 +120,6 @@
           <a class="card-more" href="#guide-steal">看手冊說明 →</a>
         </article>
         <article class="card">
-          <span class="card-icon" aria-hidden="true">🎰</span>
-          <h3>幸運賭場</h3>
-          <p>拿稀有作物比大小（價值 ×<span id="c-hilo">2</span>）或猜數字（價值 ×<span id="c-exact">5</span>），贏來的獎品可以賣掉，也可以留著炫耀。</p>
-          <a class="card-more" href="#guide-gamble">看手冊說明 →</a>
-        </article>
-        <article class="card">
           <span class="card-icon" aria-hidden="true">🏆</span>
           <h3>排行榜與活動</h3>
           <p>個人、伺服器內與伺服器總排行，每日／每週／每月自動發獎；每天都有不同的活動，例如免澆水、大風颳走。</p>
@@ -224,7 +218,7 @@
         <article class="card">
           <span class="card-icon" aria-hidden="true">🎓</span>
           <h3>農業學院</h3>
-          <p>花金幣研究種植、畜牧、加工、釣魚四條路線，加成永久有效。每 5 級解鎖一個特效，最後還有豐收祭、黃金畜舍、雙生產線、大漁汛四個大師技能。</p>
+          <p>花金幣研究種植、畜牧、加工、釣魚、植物育種家五條路線，加成永久有效。每 5 級解鎖一個特效，最後還有豐收祭、黃金畜舍、雙生產線、大漁汛、育種大師五個大師技能。</p>
           <a class="card-more" href="#academy">看手冊說明 →</a>
         </article>
         <article class="card">
@@ -284,7 +278,7 @@
           <div class="guide-body">
             <p>不知道要按哪裡？先輸入 <code>/farm</code> 打開面板，再依下表操作。面板只有你看得到。</p>
             <p class="note">🧭 總覽上直接有「🌱 農田」「🎒 背包」「🏪 商店」「💰 販售」「🐔 動物」五個按鈕；
-              其他功能（加工、偷菜、防守、山洞、釣魚、賭場、世界 Boss、排行榜、任務競賽、群組、成就圖鑑、作物價格、紀錄）
+              其他功能（加工、偷菜、防守、山洞、釣魚、世界 Boss、排行榜、任務競賽、群組、成就圖鑑、作物價格、紀錄）
               在總覽的<b>「更多功能」選單</b>裡。最近用過的 3 個功能會變成按鈕，出現在總覽最下面一列。</p>
             <div class="table-scroll">
               <table class="guide-table quick-table">
@@ -312,7 +306,6 @@
                   <tr><td>把假幣換成金幣</td><td>「🎒 背包」→「💱 兌換假幣」→ 選數量</td></tr>
                   <tr><td>釣魚</td><td>「🎣 釣魚」→「🛒 釣具商店」買魚竿、魚線、魚餌 →「🎣 開始釣魚」→ 魚上鉤按「拉竿」→ 依 💬 提示收線／放線／等待</td></tr>
                   <tr><td>賣魚、分享釣到的魚</td><td>「🎣 釣魚」→「🎒 我的魚簍」→ 選魚 →「💰 出售」或「📢 分享到頻道」</td></tr>
-                  <tr><td>賭一把</td><td>「🎰 賭場」→ 選作物與玩法；贏得的獎品可到「🏆 賣獎品」</td></tr>
                   <tr><td>領養、升級寵物</td><td>「🐔 動物」→「🐾 寵物」→ 領養／升級 → 再按一次確認</td></tr>
                   <tr><td>升級溫室、買稱號、搶每週特賣</td><td>「🏪 商店」→「🎁 特賣與升級」→ 選商品（溫室與稱號再按一次「確認購買」）</td></tr>
                   <tr><td>每日簽到</td><td>每天（台灣時間）第一次打開 <code>/farm</code> 就自動簽到；連續天數在「🏅 成就圖鑑」</td></tr>
@@ -816,7 +809,7 @@
           <summary>📰 農場日報與傳聞寶藏</summary>
           <div class="guide-body">
             <ul id="g-news">
-              <li>打開 <code>/farm</code>，總覽最下方的「📰 昨日農場日報」會刊出所屬伺服器成員<b>昨天</b>的大事：銷售冠軍、稀有突變、偷菜、防守、稀有魚、遺跡進度與守護者、賭場（最多 4 條）。昨天完全沒有動靜就不顯示。</li>
+              <li>打開 <code>/farm</code>，總覽最下方的「📰 昨日農場日報」會刊出所屬伺服器成員<b>昨天</b>的大事：銷售冠軍、稀有突變、偷菜、防守、稀有魚、遺跡進度與守護者（最多 4 條）。昨天完全沒有動靜就不顯示。</li>
               <li>日報只在你自己的面板裡顯示，Bot 不會發訊息到頻道，也沒有額外的按鈕。</li>
               <li>約 50% 的日子最後會多一條「🗺️ 傳聞：某座農場的田底下埋了寶藏」，約 70% 是真的。</li>
               <li>當天偷那座農場的菜成功時會順手挖一次（每人每天一次）；傳聞是真的就有 35% 機率挖到 300–800 金幣，寶藏只有第一個挖到的人拿得到，隔天的日報會報導是誰挖到的。</li>
@@ -875,18 +868,6 @@
             </div>
             <p class="note" id="g-defense-note">判定順序：稻草人 → 警戒犬 → 防盜圍欄，整體阻止機率最高 60%。「📍 調整守護範圍」輸入起始農田編號；
               「🔦 巡查」消耗 1 張巡查券，可以看到近 7 天是誰來偷。</p>
-          </div>
-        </details>
-
-        <details class="guide" data-part="gamble" id="guide-gamble">
-          <summary>🎰 幸運賭場</summary>
-          <div class="guide-body">
-            <ul id="g-gamble">
-              <li>只能押<b>稀有、傳說</b>品質，或<b>巨型作物、黃金作物、珍稀變種</b>。</li>
-              <li>系統從 1–10 擲一個數字：<b>比大</b>（6–10）／<b>比小</b>（1–5）贏了價值 ×2（機率 50%）；
-                <b>猜數字</b>猜中價值 ×5（機率 10%）。</li>
-              <li>輸了下注的作物會被沒收；贏了存成「🏆 賭場獎品」，可以在販售頁賣掉，也可以留著展示。</li>
-            </ul>
           </div>
         </details>
 
@@ -1260,11 +1241,11 @@
           <summary>🎓 農業學院</summary>
           <div class="guide-body">
             <ul>
-              <li>農場 <span id="g-aca-level">Lv.3</span> 以上開放，入口在「🧭 更多功能」的「🎓 農業學院」。四條路線：🌾 種植（收成變多）、🐄 畜牧（動物產品多 1 份）、🏭 加工（成品多 1 份）、🎣 釣魚（稀有魚變多），每條最高 <span id="g-aca-max">Lv.30</span>，效果永久有效。</li>
+              <li>農場 <span id="g-aca-level">Lv.3</span> 以上開放，入口在「🧭 更多功能」的「🎓 農業學院」。五條路線：🌾 種植（收成變多）、🐄 畜牧（動物產品多 1 份）、🏭 加工（成品多 1 份）、🎣 釣魚（稀有魚變多）、🧬 植物育種家（種子實驗室的育苗、雜交、突變研究更快、更便宜、成功率更高，收成取回種子的機率也提高；要先建造種子實驗室），每條最高 <span id="g-aca-max">Lv.30</span>，效果永久有效。</li>
               <li>一次只能研究一項。第 1 級 <span id="g-aca-base">1,250</span> 金幣，之後每級 ×<span id="g-aca-growth">1.35</span>；第幾級就研究幾小時，最多 <span id="g-aca-hours">24</span> 小時。「⏳ 加速沙漏」可以縮短研究時間。完成後要領取才會生效。</li>
               <li>每 5 級解鎖一個特效，而且那一級要交山洞素材，例如保鮮手藝、留種、大豐收、健康牧群、滿載加工、惜餌、雙魚上鉤。有些特效只有自己動手收成、釣魚時才有，面板上都有寫。</li>
-              <li>Lv.30 的大師技能：🎆 豐收祭（立刻收成所有成熟作物，數量加倍，<span id="g-aca-feast">7</span> 天一次）、🏰 黃金畜舍（每座畜舍養更多動物）、⚙️ 雙生產線（每種設施同時加工兩張訂單）、🌊 大漁汛（<span id="g-aca-tide">30</span> 分鐘內手動釣魚不會出現普通魚，這段期間的魚不算釣魚大賽成績）。</li>
-              <li>四條路線全部滿級，獲得稱號「🎓 農學博士」，技能樹上的機率特效再加倍。</li>
+              <li>Lv.30 的大師技能：🎆 豐收祭（立刻收成所有成熟作物，數量加倍，<span id="g-aca-feast">7</span> 天一次）、🏰 黃金畜舍（每座畜舍養更多動物）、⚙️ 雙生產線（每種設施同時加工兩張訂單）、🌊 大漁汛（<span id="g-aca-tide">30</span> 分鐘內手動釣魚不會出現普通魚，這段期間的魚不算釣魚大賽成績）、🔬 育種大師（種子實驗室的研究槽 +1）。</li>
+              <li>種植、畜牧、加工、釣魚四條路線全部滿級，獲得稱號「🎓 農學博士」，技能樹上的機率特效再加倍（植物育種家不算在內，也不加倍）。</li>
             </ul>
           </div>
         </details>
@@ -1280,12 +1261,26 @@
             </ul>
           </div>
         </details>
+        <details class="guide" data-part="engage" id="market">
+          <summary>🏪 玩家市集與借花粉</summary>
+          <div class="guide-body">
+            <ul>
+              <li>入口在總覽「🧭 更多功能」的「🏪 玩家市集」。市集不分群組：所有群組的賣場都看得到、買得到，本群組的賣場排在前面，每頁 10 間。農場要 <span id="g-mk-level">Lv.5</span> 以上、建立滿 <span id="g-mk-days">3</span> 天才能使用。</li>
+              <li>開店 <span id="g-mk-open">10,000</span> 金幣，一開始可以放 <span id="g-mk-slots">3</span> 件商品，每升一級多 <span id="g-mk-step">2</span> 格，最多 <span id="g-mk-max">15</span> 格。賣場標題可以自訂（每天改 1 次），也可以切換營業中／休息中。</li>
+              <li>可以賣作物、加工品、動物產品、山洞素材和特殊種子，單價由賣家決定，最高是參考價的 <span id="g-mk-itemx">5</span> 倍（特殊種子是作物基本售價的 <span id="g-mk-seedx">5</span> 倍）。上架付擺攤費（總價的 <span id="g-mk-fee">3</span>%，最低 <span id="g-mk-feemin">20</span>、最高 <span id="g-mk-feemax">10,000</span>，下架不退），賣出時收 <span id="g-mk-trade">5</span>% 手續費；上架 <span id="g-mk-hours">72</span> 小時後到期，沒賣完的回到「待取回」。</li>
+              <li>買家選數量購買。每人每天最多買 <span id="g-mk-buycap">600,000</span> 金幣，同一對玩家每天最多成交 <span id="g-mk-paircap">150,000</span> 金幣；買到的東西 <span id="g-mk-resale">24</span> 小時內不能再上架。市集的收支不算進「淨賺金幣」排行。</li>
+              <li>🧬 雜交種子會顯示培育者和育苗者。別人送的雜交種子不能育苗，但可以種下、雜交、再分享或上架；在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。</li>
+              <li>🌸 借花粉：在種子庫選一顆種子「開放借花粉」並設定謝禮（最多作物基本售價的 <span id="g-mk-pollenx">5</span> 倍），每人最多開放 <span id="g-mk-pollenopen">3</span> 顆，每顆每天最多被借 <span id="g-mk-pollenseed">3</span> 次。只有和你在同一個群組的玩家才借得到。</li>
+              <li>借的人在實驗室按「🌸 借花粉」，用自己的母本加上借來的花粉雜交，付謝禮加手續費 <span id="g-mk-pollenfee">200</span> 金幣（另加謝禮的 <span id="g-mk-pollenpct">10</span>%），每天最多借 <span id="g-mk-pollenday">2</span> 次。花粉不會用掉對方的種子；成功培育出新作物時，出借的人也會拿到一顆，兩人都可以育苗。取消研究時謝禮與手續費不退。</li>
+            </ul>
+          </div>
+        </details>
         <details class="guide" data-part="engage" id="reminder">
           <summary>🔔 提醒私訊</summary>
           <div class="guide-body">
             <ul>
               <li>入口在總覽「🧭 更多功能」的「🔔 提醒設定」，按「🔔 開啟提醒」後 Bot 會在事情發生時私訊你。預設不開啟，要自己打開。</li>
-              <li>可以提醒的項目：<span id="g-rm-kinds">🌾 作物成熟、🥀 作物快乾枯、⛰️ 探險隊回來、🧪 研究完成、🍄 菇床長好、🍯 蜂蜜滿了、🧑‍🌾 NPC 新訂單、🐉 世界 Boss 開始、🏇 動物競賽開跑、🎓 學院研究完成、🐫 商隊回來、🎣 釣魚大賽開始</span>（第一次開啟時預設勾選前三項）。</li>
+              <li>可以提醒的項目：<span id="g-rm-kinds">🌾 作物成熟、🥀 作物快乾枯、⛰️ 探險隊回來、🧪 研究完成、🍄 菇床長好、🍯 蜂蜜滿了、🧑‍🌾 NPC 新訂單、🐉 世界 Boss 開始、🏇 動物競賽開跑、🎓 學院研究完成、🐫 商隊回來、🏪 市集賣出、🎣 釣魚大賽開始</span>（第一次開啟時預設勾選前三項）。</li>
               <li>作物最早熟的那格熟了 <span id="g-rm-ready">30</span> 分鐘還沒收才提醒；快乾枯在乾枯前 <span id="g-rm-wither">2</span> 小時提醒。同一件事只提醒一次。</li>
               <li>不會吵你：最近 <span id="g-rm-online">10</span> 分鐘有打開面板就不提醒；兩則私訊至少間隔 <span id="g-rm-gap">60</span> 分鐘（快乾枯、競賽開跑除外），每天最多 <span id="g-rm-daily">8</span> 則。預設安靜時段是台灣時間 00:00～08:00，可以改時段或不設。</li>
               <li>私訊裡有「暫停 <span id="g-rm-pause">24</span> 小時」按鈕；如果你關閉了伺服器成員的私訊，Bot 會自動停止提醒，打開私訊後再到提醒設定重新開啟即可。</li>
@@ -1299,7 +1294,7 @@
               <li>每個 Discord 伺服器就是一個群組。「👥 群組」可以看成員與你的所屬群組。</li>
               <li>想把農場搬到目前的伺服器：「把農場轉移到這個伺服器」→ 再按一次確認。金幣、物品、農田都不變；
                 之後每次轉移需間隔 <b id="g-transfer">7 天</b>。</li>
-              <li>「🧾 紀錄」可以往回翻閱最近 100 筆操作（買賣、收成、偷菜、賭場、山洞探索結果等），每頁 10 筆。</li>
+              <li>「🧾 紀錄」可以往回翻閱最近 100 筆操作（買賣、收成、偷菜、山洞探索結果等），每頁 10 筆。</li>
             </ul>
           </div>
         </details>

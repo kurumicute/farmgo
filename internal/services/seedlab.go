@@ -18,6 +18,7 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
@@ -49,6 +50,15 @@ type LabSeedView struct {
 	CloneFee     int    // 每次育苗的費用（seedlab.CloneFee：作物售價 × 一次收成數量 × %，2026-11-16）
 	CloneMinutes int    // 每次育苗的分鐘數（seedlab.CloneMinutes：依作物生長時間，2026-12-09）
 	GrowSeconds  int    // 種下澆水後實際的生長秒數（含所有加速與生長基因；只有 PlantableLabSeeds 會填，其他為 0，2026-11-19）
+	SellPrice    int    // 作物基本售價（借花粉謝禮上限，2026-12-18）
+	// 玩家市集與借花粉（2026-12-18）
+	NoClone                          bool   // 受贈的雜交種子：不能育苗
+	MarketLocked                     bool   // 市集買到的雜交種子：只能種下、上架或丟棄
+	BreederID, ClonerID, CoBreederID int64  // 培育者、育苗者、共同培育者的農場（0 = 沒有紀錄）
+	Breeder, Cloner, CoBreeder       string // 農場名稱（fillSeedNames 填入）
+	PollenOpen                       bool   // 開放借花粉
+	PollenFee                        int    // 借花粉的謝禮
+	PollenToday                      int    // 今天被借了幾次（只有種子庫會填）
 }
 
 // Label 例如「紫莓 第 3 代 ✨夜光作物」。
@@ -117,7 +127,7 @@ func (s *GameService) BuyLabSlot(ctx context.Context, playerID int64) (ActionRes
 		if lab.Level < seedlab.MaxLevel {
 			return ActionResult{}, gameerr.Validationf("研究等級到 Lv.%d 才能擴充研究槽（目前 Lv.%d）。", seedlab.MaxLevel, lab.Level)
 		}
-		before := seedlab.SlotsFor(lab.Level, lab.ExtraSlots)
+		before := labSlots(farm, lab)
 		price, ok := seedlab.NextExtraSlot(lab.ExtraSlots)
 		if !ok {
 			return ActionResult{}, gameerr.Validationf("研究槽已經擴充到最多的 %d 個了。", before)
@@ -133,7 +143,7 @@ func (s *GameService) BuyLabSlot(ctx context.Context, playerID int64) (ActionRes
 		if _, err := t.Exec(ctx, "UPDATE seed_labs SET extra_slots = $2 WHERE farm_id = $1", farm.ID, lab.ExtraSlots); err != nil {
 			return ActionResult{}, err
 		}
-		after := seedlab.SlotsFor(lab.Level, lab.ExtraSlots)
+		after := labSlots(farm, lab)
 		if err := s.record(ctx, t, farm, rules.EvBuyItem, fmt.Sprintf("研究槽擴充：%d → %d 個，金幣 -%d", before, after, price),
 			rec{ItemCode: "lab_slot", Quantity: 1, GoldDelta: -price}); err != nil {
 			return ActionResult{}, err
@@ -159,6 +169,7 @@ type LabJobView struct {
 	ReadyAt    time.Time
 	Ready      bool
 	Progress   float64 // 0..1
+	PollenFrom string  // 父本是借來的花粉：出借的人的農場名稱（2026-12-18）
 }
 
 // LabIdentifyOption 可以鑑定的一般種子。
@@ -179,6 +190,7 @@ type LabShareTargetView struct {
 // SeedLabView 種子實驗室畫面。種子庫、空地與分享紀錄不論是否建造都會讀取（沒有實驗室也能收分享的種子並種下）；
 // 研究等級、研究槽與可鑑定的種子只有建造後才有。
 type SeedLabView struct {
+	FarmID      int64 // 自己的農場（顯示培育者時判斷是不是自己，2026-12-18）
 	Unlocked    bool
 	Built       bool
 	Level       int // 農場等級
@@ -206,6 +218,9 @@ type SeedLabView struct {
 	LibraryLevel, ExtraSlots        int
 	NextLibraryPrice, NextSlotPrice int
 	Now                             time.Time // 讀取的時間（面板計算剩餘時間用）
+	// Breed 農業學院・植物育種家的效果（2026-12-18）：Slots、FreeSlots、種子的 CloneFee 已經算進去；
+	// 面板自己算的機率與時間（育苗、雜交、突變研究）要再經過這裡換算。
+	Breed academy.Breeder
 }
 
 // LabRecordView 一筆培育紀錄。
@@ -260,9 +275,19 @@ func seedView(seed *models.LabSeed, cropsByCode map[string]*models.CropType) Lab
 	}
 	v := LabSeedView{ID: seed.ID, CropCode: seed.CropCode, CropName: name, Genes: labrepo.GenesOf(seed),
 		Generation: seed.Generation, Mutation: seed.Mutation, Busy: seed.Status == models.LabSeedBusy,
-		Hybrid: seedlab.IsHybrid(seed.CropCode)}
+		Hybrid: seedlab.IsHybrid(seed.CropCode), NoClone: seed.NoClone && seedlab.IsHybrid(seed.CropCode),
+		MarketLocked: MarketLocked(seed), PollenOpen: seed.PollenOpen, PollenFee: seed.PollenFee}
+	for _, x := range []struct {
+		dst *int64
+		src *int64
+	}{{&v.BreederID, seed.BreederFarmID}, {&v.ClonerID, seed.ClonerFarmID}, {&v.CoBreederID, seed.CoBreederFarmID}} {
+		if x.src != nil {
+			*x.dst = *x.src
+		}
+	}
 	if c := cropsByCode[seed.CropCode]; c != nil {
 		v.CloneFee = seedlab.CloneFee(v.Genes, c.SellPrice, c.HarvestQuantity)
+		v.SellPrice = c.SellPrice
 		v.CloneMinutes = seedlab.CloneMinutes(c.GrowSeconds)
 	}
 	if seed.Mutation != "none" {
@@ -318,8 +343,9 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			return SeedLabView{}, err
 		}
 		cfg := seedlab.Current()
+		breed := perksOf(farm).Breed
 		v := SeedLabView{Level: farm.Level, UnlockLevel: cfg.UnlockLevel, Gold: farm.Gold, BuildGold: cfg.BuildGold,
-			Capacity: cfg.LibraryCapacity, Materials: map[string]int{}}
+			Capacity: cfg.LibraryCapacity, Materials: map[string]int{}, Breed: breed}
 		names, err := catalog.ItemNames(ctx, t)
 		if err != nil {
 			return v, err
@@ -347,12 +373,24 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 		for i := range seeds {
 			byID[seeds[i].ID] = &seeds[i]
 			sv := seedView(&seeds[i], cropsByCode)
+			sv.CloneFee = breed.Fee(sv.CloneFee)
 			if c := cropsByCode[seeds[i].CropCode]; c != nil && !seasons.Available(c.Seasons, c.HourStart, c.HourEnd, now) {
 				sv.OffSeason = txf(ctx, "%s是%s的作物，現在不能種植（%s）", c.Name,
 					seasons.Describe(c.Seasons, c.HourStart, c.HourEnd), seasons.NowText(now))
 			}
 			v.Seeds = append(v.Seeds, sv)
 		}
+		views := make([]*LabSeedView, len(v.Seeds))
+		for i := range v.Seeds {
+			views[i] = &v.Seeds[i]
+		}
+		if err := s.fillSeedNames(ctx, t, views); err != nil {
+			return v, err
+		}
+		if err := pollenToday(ctx, t, farm.ID, views, now); err != nil {
+			return v, err
+		}
+		v.FarmID = farm.ID
 		plots, err := farms.ListPlots(ctx, t, farm.ID, false)
 		if err != nil {
 			return v, err
@@ -385,7 +423,7 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			return v, err
 		}
 		v.Built, v.Now = true, s.now()
-		v.LabLevel, v.Exp, v.NextExp, v.Slots = lab.Level, lab.Exp, seedlab.NextLevelExp(lab.Level), seedlab.SlotsFor(lab.Level, lab.ExtraSlots)
+		v.LabLevel, v.Exp, v.NextExp, v.Slots = lab.Level, lab.Exp, seedlab.NextLevelExp(lab.Level), labSlots(farm, lab)
 		v.Capacity = seedlab.LibraryCap(lab.LibraryLevel)
 		v.LibraryLevel, v.ExtraSlots = lab.LibraryLevel, lab.ExtraSlots
 		v.NextLibraryPrice, _ = seedlab.NextLibrary(lab.LibraryLevel)
@@ -400,7 +438,7 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			return v, err
 		}
 		for _, j := range jobs {
-			jv, err := s.jobView(ctx, t, j, byID, cropsByCode, names, v.KnownHybrids, now)
+			jv, err := s.jobView(ctx, t, j, byID, cropsByCode, names, v.KnownHybrids, breed, now)
 			if err != nil {
 				return v, err
 			}
@@ -472,7 +510,7 @@ func CrossKnown(mother, father string, known map[string]bool) bool {
 }
 
 func (s *GameService) jobView(ctx context.Context, t *db.Tx, j models.LabJob, byID map[int64]*models.LabSeed,
-	cropsByCode map[string]*models.CropType, names map[string]string, known map[string]bool, now time.Time) (LabJobView, error) {
+	cropsByCode map[string]*models.CropType, names map[string]string, known map[string]bool, breed academy.Breeder, now time.Time) (LabJobView, error) {
 	seedOf := func(id int64) (*models.LabSeed, error) {
 		if s, ok := byID[id]; ok {
 			return s, nil
@@ -493,16 +531,28 @@ func (s *GameService) jobView(ctx context.Context, t *db.Tx, j models.LabJob, by
 	if jv.Ready {
 		jv.Progress = 1
 	}
-	if j.Kind == "cross" && j.FatherSeedID != nil {
-		father, err := seedOf(*j.FatherSeedID)
-		if err != nil || father == nil {
-			return LabJobView{}, fmt.Errorf("研究槽 #%d 的種子 %d 不存在：%w", j.Slot, *j.FatherSeedID, err)
+	if j.Kind == "cross" && (j.FatherSeedID != nil || j.PollenLoanID != nil) {
+		var father *models.LabSeed
+		if j.PollenLoanID != nil {
+			loan, err := pollenLoan(ctx, t, *j.PollenLoanID, false)
+			if err != nil || loan == nil {
+				return LabJobView{}, fmt.Errorf("研究槽 #%d 的花粉 %d 不存在：%w", j.Slot, *j.PollenLoanID, err)
+			}
+			father = pollenSeed(loan)
+			if f, err := farms.GetByID(ctx, t, loan.LenderFarmID, false); err == nil && f != nil {
+				jv.PollenFrom = f.Name
+			}
+		} else {
+			var err error
+			if father, err = seedOf(*j.FatherSeedID); err != nil || father == nil {
+				return LabJobView{}, fmt.Errorf("研究槽 #%d 的種子 %d 不存在：%w", j.Slot, *j.FatherSeedID, err)
+			}
 		}
 		fv := seedView(father, cropsByCode)
 		jv.Father = &fv
 		resin, _ := toInt(j.Materials[seedlab.MatResin])
 		code, bp, _ := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: resin > 0}.Result()
-		jv.ResultName, jv.SuccessPct = code, float64(bp)/100
+		jv.ResultName, jv.SuccessPct = code, float64(breed.Cross(bp))/100
 		if c := cropsByCode[code]; c != nil {
 			jv.ResultName = c.Name
 		}
@@ -513,7 +563,7 @@ func (s *GameService) jobView(ctx context.Context, t *db.Tx, j models.LabJob, by
 		jv.SuccessPct, jv.Batches = 100, cloneBatches(j.Materials)
 	} else {
 		core, _ := toInt(j.Materials[seedlab.MatAncientCore])
-		jv.SuccessPct = float64(seedlab.MutateChanceBP(mother.GeneMutation, core > 0)) / 100
+		jv.SuccessPct = float64(breed.Mutate(seedlab.MutateChanceBP(mother.GeneMutation, core > 0))) / 100
 	}
 	return jv, nil
 }
@@ -616,14 +666,14 @@ func (s *GameService) libraryCap(ctx context.Context, t *db.Tx, farmID int64) (i
 	return seedlab.LibraryCap(lab.LibraryLevel), nil
 }
 
-func (s *GameService) addLabExp(ctx context.Context, t *db.Tx, lab *models.SeedLab, exp int) (string, error) {
+func (s *GameService) addLabExp(ctx context.Context, t *db.Tx, farm *models.Farm, lab *models.SeedLab, exp int) (string, error) {
 	before := lab.Level
 	level, err := labrepo.AddExp(ctx, t, lab, exp)
 	if err != nil {
 		return "", err
 	}
 	if level > before {
-		return txf(ctx, " 🎉 研究等級提升到 Lv.%d，研究槽增加為 %d 個！", level, seedlab.SlotsFor(level, lab.ExtraSlots)), nil
+		return txf(ctx, " 🎉 研究等級提升到 Lv.%d，研究槽增加為 %d 個！", level, seedlab.SlotsFor(level, lab.ExtraSlots)+perksOf(farm).Breed.Slots), nil
 	}
 	return "", nil
 }
@@ -695,7 +745,7 @@ func (s *GameService) IdentifySeeds(ctx context.Context, playerID int64, cropKey
 		if err := s.registerLabCodex(ctx, t, farm.ID, crop.Code, now); err != nil {
 			return ActionResult{}, err
 		}
-		lvNote, err := s.addLabExp(ctx, t, lab, seedlab.Current().ExpIdentify*quantity)
+		lvNote, err := s.addLabExp(ctx, t, farm, lab, seedlab.Current().ExpIdentify*quantity)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -720,13 +770,18 @@ func (s *GameService) IdentifySeeds(ctx context.Context, playerID int64, cropKey
 	})
 }
 
+// labSlots 研究槽數量：研究等級＋購買的擴充＋植物育種家 Lv.30（2026-12-18）。
+func labSlots(farm *models.Farm, lab *models.SeedLab) int {
+	return seedlab.SlotsFor(lab.Level, lab.ExtraSlots) + perksOf(farm).Breed.Slots
+}
+
 // freeSlot 最小的空研究槽編號；沒有時回傳 0。
-func freeSlot(lab *models.SeedLab, jobs []models.LabJob) int {
+func freeSlot(slots int, jobs []models.LabJob) int {
 	used := map[int]bool{}
 	for _, j := range jobs {
 		used[j.Slot] = true
 	}
-	for slot := 1; slot <= seedlab.SlotsFor(lab.Level, lab.ExtraSlots); slot++ {
+	for slot := 1; slot <= slots; slot++ {
 		if !used[slot] {
 			return slot
 		}
@@ -780,9 +835,9 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		if err != nil {
 			return ActionResult{}, err
 		}
-		slot := freeSlot(lab, jobs)
+		slot := freeSlot(labSlots(farm, lab), jobs)
 		if slot == 0 {
-			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", seedlab.SlotsFor(lab.Level, lab.ExtraSlots))
+			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", labSlots(farm, lab))
 		}
 		// 依 ID 順序鎖定兩顆種子
 		first, second := min(motherID, fatherID), max(motherID, fatherID)
@@ -794,6 +849,9 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if MarketLocked(a) || MarketLocked(b) {
+			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		}
 		mother, father := a, b
 		if mother.ID != motherID {
 			mother, father = b, a
@@ -801,6 +859,9 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		plan := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: resin, Herb: herb, Catalyst: catalyst}
 		// 配方隱藏：任兩個品種都可以試驗配對；不在雜交表中的組合一定得到母本品種（和雜交失敗一樣，材料退回）
 		code, bp, _ := plan.Result()
+		breed := perksOf(farm).Breed
+		bp = breed.Cross(bp)
+		duration := breed.Time(plan.Duration())
 		known, err := knownHybrids(ctx, t, farm.ID)
 		if err != nil {
 			return ActionResult{}, err
@@ -823,7 +884,7 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 			stored["catalyst"] = catalyst
 			delete(stored, seedlab.MatCrystal)
 		}
-		readyAt := now.Add(plan.Duration())
+		readyAt := now.Add(duration)
 		if _, err := labrepo.AddJob(ctx, t, farm.ID, slot, "cross", mother.ID, &father.ID, stored, now, readyAt); err != nil {
 			return ActionResult{}, err
 		}
@@ -835,7 +896,7 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		if err := s.record(ctx, t, farm, rules.EvSeedLab, truncRunes(desc, 200), rec{}); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "🧬 %s，%s後完成。", desc, rules.FormatDuration(int(plan.Duration().Seconds()))),
+		return result(txf(ctx, "🧬 %s，%s後完成。", desc, rules.FormatDuration(int(duration.Seconds()))),
 			farm.Gold, 0, "", 0), nil
 	})
 }
@@ -862,13 +923,16 @@ func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64,
 		if err != nil {
 			return ActionResult{}, err
 		}
-		slot := freeSlot(lab, jobs)
+		slot := freeSlot(labSlots(farm, lab), jobs)
 		if slot == 0 {
-			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", seedlab.SlotsFor(lab.Level, lab.ExtraSlots))
+			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", labSlots(farm, lab))
 		}
 		seed, err := storedSeed(ctx, t, farm.ID, seedID)
 		if err != nil {
 			return ActionResult{}, err
+		}
+		if MarketLocked(seed) {
+			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
 		}
 		crystals := seedlab.Current().MutateCrystal
 		need := map[string]int{seedlab.MatCrystal: crystals}
@@ -886,16 +950,18 @@ func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64,
 		if ancientCore {
 			stored[seedlab.MatAncientCore] = 1
 		}
-		readyAt := now.Add(seedlab.MutateDuration())
+		breed := perksOf(farm).Breed
+		duration := breed.Time(seedlab.MutateDuration())
+		readyAt := now.Add(duration)
 		if _, err := labrepo.AddJob(ctx, t, farm.ID, slot, "mutate", seed.ID, nil, stored, now, readyAt); err != nil {
 			return ActionResult{}, err
 		}
-		chance := seedlab.MutateChanceBP(seed.GeneMutation, ancientCore)
+		chance := breed.Mutate(seedlab.MutateChanceBP(seed.GeneMutation, ancientCore))
 		desc := txf(ctx, "研究槽 #%d 開始突變研究：%s種子（成功率 %s%%）", slot, s.cropName(ctx, t, seed.CropCode), pctText(chance))
 		if err := s.record(ctx, t, farm, rules.EvSeedLab, truncRunes(desc, 200), rec{}); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "☢️ %s，%s後完成。", desc, rules.FormatDuration(int(seedlab.MutateDuration().Seconds()))),
+		return result(txf(ctx, "☢️ %s，%s後完成。", desc, rules.FormatDuration(int(duration.Seconds()))),
 			farm.Gold, 0, "", 0), nil
 	})
 }
@@ -923,13 +989,19 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if err != nil {
 			return ActionResult{}, err
 		}
-		slot := freeSlot(lab, jobs)
+		slot := freeSlot(labSlots(farm, lab), jobs)
 		if slot == 0 {
-			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", seedlab.SlotsFor(lab.Level, lab.ExtraSlots))
+			return ActionResult{}, gameerr.Validationf("研究槽已滿（%d 個），請先領取或等待完成。", labSlots(farm, lab))
 		}
 		seed, err := storedSeed(ctx, t, farm.ID, seedID)
 		if err != nil {
 			return ActionResult{}, err
+		}
+		if MarketLocked(seed) {
+			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		}
+		if seed.NoClone && seedlab.IsHybrid(seed.CropCode) {
+			return ActionResult{}, gameerr.Validationf("%s", NoCloneReason)
 		}
 		if herb && seedlab.CloneFixed(seed.CropCode) {
 			// 2026-12-09：七彩星花育苗固定每次 1 顆，藥草沒有效果，不讓玩家白白用掉
@@ -952,7 +1024,9 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if crop == nil {
 			return ActionResult{}, gameerr.NotFoundf("找不到這個作物。")
 		}
-		fee := seedlab.CloneFee(genes, crop.SellPrice, crop.HarvestQuantity) * batches
+		breed := perksOf(farm).Breed
+		fee := breed.Fee(seedlab.CloneFee(genes, crop.SellPrice, crop.HarvestQuantity)) * batches
+		duration := breed.Time(seedlab.CloneDuration(crop.GrowSeconds, batches))
 		if farm.Gold < fee {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：育苗 %d 次需要 %d，目前只有 %d。", batches, fee, farm.Gold)
 		}
@@ -975,7 +1049,7 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if herbs > 0 {
 			stored[seedlab.MatHerb] = herbs
 		}
-		readyAt := now.Add(seedlab.CloneDuration(crop.GrowSeconds, batches))
+		readyAt := now.Add(duration)
 		if _, err := labrepo.AddJob(ctx, t, farm.ID, slot, "clone", seed.ID, nil, stored, now, readyAt); err != nil {
 			return ActionResult{}, err
 		}
@@ -992,8 +1066,40 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 			return ActionResult{}, err
 		}
 		return result(txf(ctx, "🌱 %s，花費 %s 金幣，%s後完成。", desc, numfmt.Comma(fee),
-			rules.FormatDuration(int(seedlab.CloneDuration(crop.GrowSeconds, batches).Seconds()))), farm.Gold, -fee, "", 0), nil
+			rules.FormatDuration(int(duration.Seconds()))), farm.Gold, -fee, "", 0), nil
 	})
+}
+
+// NoCloneReason 別人送的雜交種子不能育苗的說明（2026-12-18 玩家市集）。
+const NoCloneReason = "別人送的雜交種子不能育苗，可以種下、雜交、再分享或上架。"
+
+// MarketLockedReason 市集買到的雜交種子只能種下或上架的說明（2026-12-18 使用者要求）。
+const MarketLockedReason = "在市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。"
+
+// MarketLocked 在市集買到的雜交種子（受贈＋有市集購買時間）：只能種下、上架或丟棄（2026-12-18 使用者要求）。
+// 買回自己培育的種子不算受贈，所以不會被鎖住；收成取回的種子沿用購買時間，一樣鎖住。
+func MarketLocked(seed *models.LabSeed) bool {
+	return seed.NoClone && seed.MarketBoughtAt != nil && seedlab.IsHybrid(seed.CropCode)
+}
+
+// ChildNoClone 雜交子代是不是受贈：子代和某個親本是同一個雜交作物（同品種改良、雜交失敗得到母本品種），
+// 而那個親本是受贈時，子代也是受贈（避免用受贈種子雜交出可以育苗的同款種子）；培育出新的作物時算自己培育的。
+func ChildNoClone(child string, parents ...ParentFlag) bool {
+	if !seedlab.IsHybrid(child) {
+		return false
+	}
+	for _, p := range parents {
+		if p.CropCode == child && p.NoClone {
+			return true
+		}
+	}
+	return false
+}
+
+// ParentFlag 雜交親本的作物與受贈標記。
+type ParentFlag struct {
+	CropCode string
+	NoClone  bool
 }
 
 // cloneBatches 育苗工作排程的次數（2026-11-15 排程上線前的工作沒有記錄，算 1 次）。
@@ -1022,10 +1128,12 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	genes := labrepo.GenesOf(seed)
 	herbs, _ := toInt(j.Materials[seedlab.MatHerb])
 	batches := cloneBatches(j.Materials)
+	breed := perksOf(farm).Breed
+	mutationBP := breed.Mutate(seedlab.Current().CloneMutationBP)
 	total, firstID := 0, int64(0)
 	rolls := make([]string, batches)
 	for i := range batches {
-		n := seedlab.RollCloneCopies(seed.CropCode, herbs > 0, s.LabRng())
+		n := seedlab.RollCloneCopiesPlus(seed.CropCode, herbs > 0, breed.CloneBP, s.LabRng())
 		rolls[i] = fmt.Sprint(n)
 		total += n
 	}
@@ -1034,12 +1142,14 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	withMutation := 0
 	for range total {
 		mutation := "none"
-		if seed.Mutation != "none" && seedlab.Success(seedlab.Current().CloneMutationBP, s.LabRng()) {
+		if seed.Mutation != "none" && seedlab.Success(mutationBP, s.LabRng()) {
 			mutation = seed.Mutation
 			withMutation++
 		}
+		cloner := farm.ID
 		id, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: breeder, CropCode: seed.CropCode,
-			Genes: genes, Generation: seed.Generation, Mutation: mutation}, now)
+			Genes: genes, Generation: seed.Generation, Mutation: mutation, ClonerFarmID: &cloner,
+			CoBreederFarmID: seed.CoBreederFarmID}, now)
 		if err != nil {
 			return "", 0, err
 		}
@@ -1064,8 +1174,7 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 		if withMutation > 0 {
 			line += txf(ctx, "\n✨ 其中 **%d** 顆複製到%s！", withMutation, mut)
 		} else {
-			line += txf(ctx, "\n🎲 這次沒有複製到%s（每顆 %v%% 機率）；原本的種子還帶著。", mut,
-				bpPct(seedlab.Current().CloneMutationBP))
+			line += txf(ctx, "\n🎲 這次沒有複製到%s（每顆 %v%% 機率）；原本的種子還帶著。", mut, bpPct(mutationBP))
 		}
 	}
 	capacity, err := s.libraryCap(ctx, t, farm.ID)
@@ -1139,7 +1248,7 @@ func (s *GameService) CollectLab(ctx context.Context, playerID int64) (ActionRes
 			}
 			return ActionResult{}, gameerr.Validationf("研究還沒完成，還需要 %s。", rules.FormatDuration(rules.RemainingSeconds(next, now)))
 		}
-		lvNote, err := s.addLabExp(ctx, t, lab, exp)
+		lvNote, err := s.addLabExp(ctx, t, farm, lab, exp)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -1225,6 +1334,11 @@ func (s *GameService) CancelLabJob(ctx context.Context, playerID int64, slot int
 		if err := labrepo.DeleteJob(ctx, t, j.ID); err != nil {
 			return ActionResult{}, err
 		}
+		if j.PollenLoanID != nil { // 借來的花粉：謝禮與手續費不退（已經付給出借的人）
+			if err := cancelPollen(ctx, t, *j.PollenLoanID, now); err != nil {
+				return ActionResult{}, err
+			}
+		}
 		mats, gold := labJobRefund(j)
 		var back []string
 		for _, code := range []string{seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore} {
@@ -1268,9 +1382,20 @@ func (s *GameService) collectCross(ctx context.Context, t *db.Tx, farm *models.F
 	if err != nil {
 		return "", 0, err
 	}
-	father, err := labrepo.GetSeed(ctx, t, *j.FatherSeedID, true)
-	if err != nil {
-		return "", 0, err
+	// 父本是自己的種子，或借來的花粉（2026-12-18：花粉是借用當下的快照）
+	var father *models.LabSeed
+	var loan *models.PollenLoan
+	if j.PollenLoanID != nil {
+		if loan, err = pollenLoan(ctx, t, *j.PollenLoanID, true); err != nil {
+			return "", 0, err
+		}
+		if loan != nil {
+			father = pollenSeed(loan)
+		}
+	} else if j.FatherSeedID != nil {
+		if father, err = labrepo.GetSeed(ctx, t, *j.FatherSeedID, true); err != nil {
+			return "", 0, err
+		}
 	}
 	if mother == nil || father == nil {
 		return "", 0, fmt.Errorf("研究槽 #%d 的種子不存在", j.Slot)
@@ -1279,7 +1404,7 @@ func (s *GameService) collectCross(ctx context.Context, t *db.Tx, farm *models.F
 	catalyst, _ := j.Materials["catalyst"].(string)
 	plan := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: resin > 0}
 	code, bp, ok := plan.Result()
-	success := ok && seedlab.Success(bp, s.LabRng())
+	success := ok && seedlab.Success(perksOf(farm).Breed.Cross(bp), s.LabRng())
 	if !success {
 		code = mother.CropCode
 	}
@@ -1291,11 +1416,18 @@ func (s *GameService) collectCross(ctx context.Context, t *db.Tx, farm *models.F
 	if err := labrepo.SetStatus(ctx, t, mother.ID, models.LabSeedStored, now); err != nil {
 		return "", 0, err
 	}
-	if err := labrepo.SetStatus(ctx, t, father.ID, models.LabSeedUsed, now); err != nil {
-		return "", 0, err
+	if loan == nil {
+		if err := labrepo.SetStatus(ctx, t, father.ID, models.LabSeedUsed, now); err != nil {
+			return "", 0, err
+		}
 	}
-	id, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: farm.ID, CropCode: code,
-		Genes: child.Genes, Generation: child.Generation, Mutation: child.Mutation}, now)
+	childSeed := labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: farm.ID, CropCode: code,
+		Genes: child.Genes, Generation: child.Generation, Mutation: child.Mutation,
+		NoClone: ChildNoClone(code, ParentFlag{mother.CropCode, mother.NoClone}, ParentFlag{father.CropCode, father.NoClone})}
+	if loan != nil {
+		childSeed.CoBreederFarmID = &loan.LenderFarmID
+	}
+	id, err := labrepo.AddSeed(ctx, t, childSeed, now)
 	if err != nil {
 		return "", 0, err
 	}
@@ -1354,6 +1486,13 @@ func (s *GameService) collectCross(ctx context.Context, t *db.Tx, farm *models.F
 		}
 	}
 	line += fmt.Sprintf("（♀ 母本 #%d 已放回種子庫）", mother.ID)
+	if loan != nil {
+		note, err := s.finishPollen(ctx, t, farm, loan, mother, childSeed, success && code != mother.CropCode, now)
+		if err != nil {
+			return "", 0, err
+		}
+		line += note
+	}
 	if err := s.record(ctx, t, farm, rules.EvSeedLab, truncRunes(stripMarks(line), 200), rec{}); err != nil {
 		return "", 0, err
 	}
@@ -1369,7 +1508,7 @@ func (s *GameService) collectMutation(ctx context.Context, t *db.Tx, farm *model
 		return "", 0, fmt.Errorf("研究槽 #%d 的種子不存在", j.Slot)
 	}
 	core, _ := toInt(j.Materials[seedlab.MatAncientCore])
-	success := seedlab.Success(seedlab.MutateChanceBP(seed.GeneMutation, core > 0), s.LabRng())
+	success := seedlab.Success(perksOf(farm).Breed.Mutate(seedlab.MutateChanceBP(seed.GeneMutation, core > 0)), s.LabRng())
 	before := labrepo.SnapshotOf(seed)
 	mutation := seed.Mutation
 	if success {
@@ -1625,7 +1764,7 @@ func (s *GameService) labHarvest(ctx context.Context, t *db.Tx, farm *models.Far
 	if err != nil || seed == nil {
 		return note, err
 	}
-	if !seedlab.Success(seedlab.Current().InheritBP, s.LabRng()) {
+	if !seedlab.Success(perksOf(farm).Breed.Inherit(seedlab.Current().InheritBP), s.LabRng()) {
 		return note, nil
 	}
 	capacity, err := s.libraryCap(ctx, t, farm.ID)
@@ -1641,8 +1780,10 @@ func (s *GameService) labHarvest(ctx context.Context, t *db.Tx, farm *models.Far
 	if seed.BreederFarmID != nil {
 		breeder = *seed.BreederFarmID
 	}
+	// 2026-12-18：取回的種子沿用受贈、育苗者、共同培育者與市集購買時間（新建的種子沒有標記就能育苗了）
 	if _, err := labrepo.AddSeed(ctx, t, labrepo.NewSeed{FarmID: farm.ID, BreederFarmID: breeder, CropCode: seed.CropCode,
-		Genes: labrepo.GenesOf(seed), Generation: seed.Generation, Mutation: seed.Mutation}, s.now()); err != nil {
+		Genes: labrepo.GenesOf(seed), Generation: seed.Generation, Mutation: seed.Mutation, NoClone: seed.NoClone,
+		ClonerFarmID: seed.ClonerFarmID, CoBreederFarmID: seed.CoBreederFarmID, MarketBoughtAt: seed.MarketBoughtAt}, s.now()); err != nil {
 		return "", err
 	}
 	if err := s.registerLabCodex(ctx, t, farm.ID, seed.CropCode, s.now()); err != nil {
@@ -1774,6 +1915,9 @@ func (s *GameService) ShareLabSeed(ctx context.Context, groupID, playerID, seedI
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if MarketLocked(seed) {
+			return ActionResult{}, gameerr.Validationf("%s", MarketLockedReason)
+		}
 		now := s.now()
 		day := taipeiDay(now)
 		sent, err := labrepo.SentCount(ctx, t, sender.ID, day)
@@ -1796,7 +1940,9 @@ func (s *GameService) ShareLabSeed(ctx context.Context, groupID, playerID, seedI
 		if err := s.checkLibrary(ctx, t, receiver.ID, 1, receiver.Name+"的"); err != nil {
 			return ActionResult{}, err
 		}
-		if err := labrepo.Transfer(ctx, t, seed.ID, receiver.ID, now); err != nil {
+		// 2026-12-18：分享出去的雜交種子是受贈，不能育苗（送回原培育者時清掉）
+		noClone := labrepo.ReceivedNoClone(seed, receiver.ID, seedlab.IsHybrid(seed.CropCode))
+		if err := labrepo.Transfer(ctx, t, seed.ID, receiver.ID, noClone, nil, now); err != nil {
 			return ActionResult{}, err
 		}
 		if err := labrepo.AddShare(ctx, t, sender.ID, receiver.ID, seed.ID, day, now); err != nil {

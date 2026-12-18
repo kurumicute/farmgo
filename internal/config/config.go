@@ -68,7 +68,7 @@ type Settings struct {
 	SitePort       int
 	SiteSupportURL string
 	// PanelImageBaseURL 選用（2026-12-04）：介紹網站對外的 https 網址（例如 https://farm.example.com，結尾不加 /）。
-	// 設定時面板的固定場景圖（山洞、商店、賭場、世界 Boss、寶藏）改用「網址/img/scene/…」，不必每次上傳；沒設定時照舊上傳。
+	// 設定時面板的固定場景圖（山洞、商店、世界 Boss、寶藏）改用「網址/img/scene/…」，不必每次上傳；沒設定時照舊上傳。
 	PanelImageBaseURL string
 
 	// 音樂（Python 版執行；介紹網站只顯示這些設定值）。MUSIC_BOT_TOKEN 只記錄有沒有設定，不保存 Token。

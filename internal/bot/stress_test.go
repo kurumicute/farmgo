@@ -403,7 +403,6 @@ func TestStressBotPanel(t *testing.T) {
 		choose("選擇要買的商品", "seed:carrot", "選擇商品")
 		click("買 5", "購買")
 		goPage("board", "排行榜")
-		goPage("casino", "切換頁面")
 		if today {
 			playToday(ctx, st, svc, pids[idx], idx, goPage)
 		}

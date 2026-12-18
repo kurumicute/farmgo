@@ -1,7 +1,7 @@
 package bot
 
 // 農業學院（Go 版新增，2026-12-11；規則見 game/academy，服務見 services/academy.go）。
-// 一頁顯示四條路線的摘要與選取路線的技能樹；進行中的研究、大師技能放在最下面，貼近按鈕。
+// 一頁顯示各路線的摘要與選取路線的技能樹；進行中的研究、大師技能放在最下面，貼近按鈕。
 
 import (
 	"context"
@@ -40,7 +40,7 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.AcademyView)
 	c := academy.Current()
 	e := &ui.Embed{Title: p.s("🎓 ✦ 農業學院 ✦"), Color: Teal}
-	intro := p.f("花金幣研究四條路線，每條最高 Lv.%d，效果永久有效。一次只能研究一項；每 %d 級解鎖一個特效，而且要交山洞素材。", academy.MaxLevel, academy.NodeStep)
+	intro := p.f("花金幣研究五條路線，每條最高 Lv.%d，效果永久有效。一次只能研究一項；每 %d 級解鎖一個特效，而且要交山洞素材。", academy.MaxLevel, academy.NodeStep)
 	if v.Level < v.MinLevel {
 		e.Description = intro + "\n\n" + p.f("🔒 農場 Lv.%d 以上才開放（目前 Lv.%d）。", v.MinLevel, v.Level)
 		p.navBack(0)
@@ -76,7 +76,10 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		tree = append(tree, p.f("%s Lv.%d %s", mark, n.Level, services.NodeText(p.lang, n)))
 	}
-	doctor := p.f("👑 四條路線全部 Lv.%d：稱號「%s」，技能樹的機率特效 ×%d", academy.MaxLevel, academy.DoctorTitle, c.DoctorMult)
+	doctor := p.f("👑 種植、畜牧、加工、釣魚全部 Lv.%d：稱號「%s」，技能樹的機率特效 ×%d", academy.MaxLevel, academy.DoctorTitle, c.DoctorMult)
+	if sel == academy.Breed { // 植物育種家不算在農學博士內，也不加倍（2026-12-18）
+		doctor = p.s("🧬 植物育種家的效果都用在種子實驗室，不受農學博士加倍；要先建造種子實驗室才能研究。")
+	}
 
 	var next []string
 	canStart := v.Enabled && v.Job == nil && level < academy.MaxLevel
@@ -92,6 +95,10 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 			mark, canStart = "❌", false
 		}
 		next = append(next, p.f("%s 💰 %s 金　🕒 %s", mark, money(price), p.dur(true, int(c.Duration(level+1).Seconds()))))
+		if sel == academy.Breed && !v.LabBuilt {
+			next = append(next, p.s("🔒 要先建造🧪 種子實驗室，才能研究植物育種家。"))
+			canStart = false
+		}
 		if needs := c.Needs(sel, level+1); len(needs) > 0 {
 			next = append(next, p.s("🪨 素材：")+p.academyNeeds(needs, v.Have))
 			for _, m := range needs {
@@ -136,7 +143,7 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 
 	e.Description = runes(sections(
 		intro,
-		Section{Title: p.s("四條路線"), Lines: summary},
+		Section{Title: p.s("研究路線"), Lines: summary},
 		Section{Title: p.f("%s的技能樹", p.academyBranchName(sel)), Lines: append(tree, doctor)},
 		Section{Title: p.f("下一級（%s）", p.academyBranchName(sel)), Lines: next},
 		Section{Title: p.s("📌 目前"), Lines: now},

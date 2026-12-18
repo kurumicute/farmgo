@@ -1,0 +1,1349 @@
+package services
+
+// 玩家市集（Go 版新增，2026-12-18，Migration 0058；規則見 game/market，設計見「玩家市集_流程圖.md」）。
+//   - 每座農場一間賣場：開店、升級（增加格數）、改標題、營業中／休息中。
+//   - 上架：物品先從倉庫、素材背包或種子庫移出，付擺攤費；72 小時到期或下架後剩下的放在「待取回」。
+//   - 購買：選數量照標價成交；依 farm_id 由小到大鎖定雙方農場，再鎖定商品。賣家實拿成交金額扣掉手續費。
+//   - 市集不分群組；成交紀錄記下買家當時所在的群組。
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"farmgm/internal/clock"
+	"farmgm/internal/db"
+	"farmgm/internal/db/models"
+	"farmgm/internal/game/balance"
+	"farmgm/internal/game/craftprice"
+	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/genetics"
+	"farmgm/internal/game/market"
+	"farmgm/internal/game/rules"
+	"farmgm/internal/game/seedlab"
+	"farmgm/internal/numfmt"
+	"farmgm/internal/repositories/animals"
+	"farmgm/internal/repositories/crops"
+	"farmgm/internal/repositories/farms"
+	"farmgm/internal/repositories/inventory"
+	labrepo "farmgm/internal/repositories/seedlab"
+
+	generepo "farmgm/internal/repositories/genetics"
+)
+
+// 市集總覽的篩選。
+const (
+	MarketFilterAll      = "all"
+	MarketFilterGroup    = "group"  // 🏠 只看本群組
+	MarketFilterHybrid   = "hybrid" // 雜交種子
+	MarketFilterSeed     = "seed"   // 一般特殊種子
+	MarketFilterCrop     = "crop"
+	MarketFilterGood     = "good"
+	MarketFilterMaterial = "material"
+	MarketFilterPollen   = "pollen" // 🌸 可借花粉（只列有共同群組的玩家）
+)
+
+// MarketFilters 篩選的順序。
+var MarketFilters = []string{MarketFilterAll, MarketFilterGroup, MarketFilterHybrid, MarketFilterSeed, MarketFilterCrop,
+	MarketFilterGood, MarketFilterMaterial, MarketFilterPollen}
+
+// MarketItemView 賣場上的一件商品。
+type MarketItemView struct {
+	ListingID int64
+	Kind      string
+	ItemCode  string
+	Quality   string
+	Mutation  string
+	Name      string // 含品質（作物）或「種子」字樣
+	QtyLeft   int
+	QtyTotal  int
+	UnitPrice int
+	ListFee   int
+	CreatedAt time.Time
+	ExpiresAt time.Time
+	Expired   bool         // 到期（剩下的放在待取回）
+	Cancelled bool         // 已下架（剩下的放在待取回）
+	Seed      *LabSeedView // 特殊種子：剩下的第一顆（含培育者、育苗者）
+	Hybrid    bool         // 雜交種子
+}
+
+// MarketShopCard 市集總覽的一間賣場。
+type MarketShopCard struct {
+	FarmID    int64
+	Title     string
+	Owner     string // 店主的農場名稱
+	Items     int    // 上架中的商品數
+	MinPrice  int    // 最便宜的一件（單價）
+	SameGroup bool   // 店主在目前的群組
+	LatestAt  time.Time
+}
+
+// MarketOverview 市集總覽。
+type MarketOverview struct {
+	Enabled       bool
+	Filter        string
+	Shops         []MarketShopCard // 這一頁
+	Total         int              // 符合篩選的賣場數
+	OpenShops     int              // 全部營業中的賣場
+	GroupShops    int              // 其中本群組的
+	Page, Pages   int              // 從 0 開始
+	Pollen        []PollenOfferView
+	HasShop       bool
+	UnseenSales   int // 自己賣場還沒看過的成交筆數
+	PendingReturn int // 自己賣場待取回的格數
+}
+
+// MarketShopView 一間賣場（買家看到的）。
+type MarketShopView struct {
+	FarmID   int64
+	Title    string
+	Owner    string
+	Level    int
+	IsOpen   bool
+	Items    []MarketItemView
+	Mine     bool
+	Gold     int    // 看的人的金幣
+	Blocked  string // 不能購買的原因（等級、天數；空字串 = 可以）
+	BuyToday int    // 自己今天買入總額
+	BuyCap   int
+	PairLeft int // 今天和這位賣家還能成交多少
+}
+
+// MarketTradeView 成交紀錄。
+type MarketTradeView struct {
+	Buyer     string
+	Seller    string
+	Name      string
+	Qty       int
+	UnitPrice int
+	Total     int
+	Fee       int
+	CreatedAt time.Time
+}
+
+// MyMarketShopView 我的賣場。
+type MyMarketShopView struct {
+	Enabled      bool
+	Exists       bool
+	Gold         int
+	OpenGold     int
+	Title        string
+	Level        int
+	Slots        int
+	IsOpen       bool
+	AdminClosed  bool
+	Active       []MarketItemView // 上架中（佔格子）
+	Pending      []MarketItemView // 待取回（到期、下架、賣完以外剩下的）
+	UpgradeCost  int              // 0 = 已經最高級
+	NextSlots    int
+	TitleGold    int
+	TitleToday   bool // 今天已經改過標題
+	TodayCount   int
+	TodayNet     int
+	TodayFee     int
+	NewSales     []MarketTradeView // 上次看過之後的成交
+	Blocked      string            // 不能上架的原因（等級、天數）
+	LevelGateMin int
+}
+
+// MarketSellable 可以上架的物品。
+type MarketSellable struct {
+	Kind        string
+	Key         string // 上架時用：kind|代碼|品質|突變，種子是 seed|種子 ID
+	Name        string
+	Qty         int // 可以上架的數量（扣掉 24 小時內買到的）
+	Locked      int // 24 小時內買到、還不能上架的數量
+	Ref         int // 參考價
+	MaxPrice    int
+	SuggestLow  int
+	SuggestHigh int
+	Seed        *LabSeedView
+}
+
+// ---------- 共用 ----------
+
+func marketDayStart(now time.Time) time.Time {
+	l := now.In(clock.TaipeiTZ)
+	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, clock.TaipeiTZ)
+}
+
+// marketBlocked 等級與建立天數門檻（和送禮互助相同的做法）；空字串 = 可以。who 空字串 = 自己，否則是對方的農場名稱。
+// 回傳已依玩家語言翻好的句子（2026-12-18）。
+func marketBlocked(ctx context.Context, who string, level int, createdAt, now time.Time) string {
+	c := market.Current()
+	if level < c.MinLevel {
+		if who == "" {
+			return txf(ctx, "你的農場要 Lv.%d 才能使用玩家市集（目前 Lv.%d）。", c.MinLevel, level)
+		}
+		return txf(ctx, "%s的農場要 Lv.%d 才能使用玩家市集（目前 Lv.%d）。", who, c.MinLevel, level)
+	}
+	if need := createdAt.Add(time.Duration(c.MinFarmDays) * 24 * time.Hour); now.Before(need) {
+		if who == "" {
+			return txf(ctx, "你的農場要建立滿 %d 天才能使用玩家市集。", c.MinFarmDays)
+		}
+		return txf(ctx, "%s的農場要建立滿 %d 天才能使用玩家市集。", who, c.MinFarmDays)
+	}
+	return ""
+}
+
+func marketEnabled() error {
+	if !market.Current().Enabled {
+		return gameerr.Validationf("玩家市集目前暫停開放。")
+	}
+	return nil
+}
+
+// marketCatalog 一筆交易中的物品名稱與參考價。
+type marketCatalog struct {
+	crops    map[string]*models.CropType
+	produce  map[string]crops.Produce
+	settings balance.GeneticsSettings
+	quotes   map[string]craftprice.Quote
+	animal   map[string][2]any // 動物產品代碼 → [名稱, 售價]
+}
+
+func (s *GameService) marketCatalog(ctx context.Context, t *db.Tx, now time.Time) (*marketCatalog, error) {
+	c := &marketCatalog{animal: map[string][2]any{}}
+	var err error
+	if c.crops, err = s.cropMap(ctx, t); err != nil {
+		return nil, err
+	}
+	if c.produce, err = crops.ProduceMap(ctx, t); err != nil {
+		return nil, err
+	}
+	if _, c.settings, err = generepo.Current(ctx, t); err != nil {
+		return nil, err
+	}
+	if c.quotes, err = craftQuotes(ctx, t, now); err != nil {
+		return nil, err
+	}
+	list, err := animals.ListAll(ctx, t, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range list {
+		c.animal[a.ProductCode] = [2]any{a.ProductName, a.ProductPrice}
+	}
+	return c, nil
+}
+
+// item 物品的名稱與參考價；不能在市集賣的物品 ok = false。
+func (c *marketCatalog) item(kind, code, quality, mutation string) (name string, ref int, ok bool) {
+	switch kind {
+	case models.MarketKindCrop:
+		p, found := c.produce[code]
+		if !found {
+			return "", 0, false
+		}
+		name = genetics.ProduceName(p.Crop.Name, p.Crop.VariantName, mutation)
+		if quality != "" && quality != "normal" {
+			name += "（" + balance.Qualities[quality] + "）"
+		}
+		return name, genetics.UnitPrice(p.Crop.Code, p.Crop.SellPrice, quality, mutation, c.settings), true
+	case models.MarketKindGood:
+		if g, found := balance.Goods[code]; found {
+			price := g.SellPrice
+			if q, has := c.quotes[code]; has {
+				price = q.Price
+			}
+			return g.Name, price, true
+		}
+		if a, found := c.animal[code]; found {
+			return a[0].(string), a[1].(int), true
+		}
+	case models.MarketKindMaterial:
+		if ref, found := market.Current().MaterialRefs[code]; found {
+			return exploration.Materials[code].Name, ref, true
+		}
+	case models.MarketKindSeed:
+		if cr := c.crops[code]; cr != nil {
+			return cr.Name + "種子", cr.SellPrice, true
+		}
+	}
+	return "", 0, false
+}
+
+// kindOfItem 庫存物品屬於哪一種上架種類（不能賣的回傳 ""）。
+func (c *marketCatalog) kindOfItem(code string) string {
+	if _, ok := c.produce[code]; ok {
+		return models.MarketKindCrop
+	}
+	if _, ok := balance.Goods[code]; ok {
+		return models.MarketKindGood
+	}
+	if _, ok := c.animal[code]; ok {
+		return models.MarketKindGood
+	}
+	if _, ok := market.Current().MaterialRefs[code]; ok {
+		return models.MarketKindMaterial
+	}
+	return ""
+}
+
+func getShop(ctx context.Context, t *db.Tx, farmID int64, forUpdate bool) (*models.MarketShop, error) {
+	sql := "SELECT * FROM market_shops WHERE farm_id = $1"
+	if forUpdate {
+		sql += " FOR UPDATE"
+	}
+	return db.QueryStruct[models.MarketShop](ctx, t, sql, farmID)
+}
+
+func getListing(ctx context.Context, t *db.Tx, id int64, forUpdate bool) (*models.MarketListing, error) {
+	sql := "SELECT * FROM market_listings WHERE id = $1"
+	if forUpdate {
+		sql += " FOR UPDATE"
+	}
+	return db.QueryStruct[models.MarketListing](ctx, t, sql, id)
+}
+
+// listingSeeds 上架中的種子（依 ID）。
+func listingSeeds(ctx context.Context, t *db.Tx, listingID int64, forUpdate bool) ([]models.LabSeed, error) {
+	sql := `SELECT s.* FROM lab_seeds s JOIN market_listing_seeds m ON m.seed_id = s.id WHERE m.listing_id = $1 ORDER BY s.id`
+	if forUpdate {
+		sql += " FOR UPDATE OF s"
+	}
+	return db.QueryStructs[models.LabSeed](ctx, t, sql, listingID)
+}
+
+// activeListing 上架中、還沒到期、還有剩的商品。
+func activeListing(l *models.MarketListing, now time.Time) bool {
+	return l.Status == models.ListingOpen && now.Before(l.ExpiresAt) && l.QtyLeft > 0
+}
+
+// pendingListing 待取回：到期或下架，還有剩的。
+func pendingListing(l *models.MarketListing, now time.Time) bool {
+	return l.QtyLeft > 0 && (l.Status == models.ListingCancelled || (l.Status == models.ListingOpen && !now.Before(l.ExpiresAt)))
+}
+
+func (s *GameService) itemView(ctx context.Context, t *db.Tx, l *models.MarketListing, cat *marketCatalog, now time.Time) (MarketItemView, error) {
+	name, _, _ := cat.item(l.Kind, l.ItemCode, l.Quality, l.Mutation)
+	if name == "" {
+		name = l.ItemCode
+	}
+	v := MarketItemView{ListingID: l.ID, Kind: l.Kind, ItemCode: l.ItemCode, Quality: l.Quality, Mutation: l.Mutation,
+		Name: name, QtyLeft: l.QtyLeft, QtyTotal: l.QtyTotal, UnitPrice: l.UnitPrice, ListFee: l.ListFee,
+		CreatedAt: l.CreatedAt, ExpiresAt: l.ExpiresAt, Expired: l.Status == models.ListingOpen && !now.Before(l.ExpiresAt),
+		Cancelled: l.Status == models.ListingCancelled}
+	if l.Kind == models.MarketKindSeed {
+		v.Hybrid = seedlab.IsHybrid(l.ItemCode)
+		seeds, err := listingSeeds(ctx, t, l.ID, false)
+		if err != nil {
+			return v, err
+		}
+		if len(seeds) > 0 {
+			sv := seedView(&seeds[0], cat.crops)
+			if err := s.fillSeedNames(ctx, t, []*LabSeedView{&sv}); err != nil {
+				return v, err
+			}
+			v.Seed = &sv
+			v.Name = sv.Label()
+		}
+	}
+	return v, nil
+}
+
+// ---------- 賣場 ----------
+
+// OpenMarketShop 開店（付開店費）。
+func (s *GameService) OpenMarketShop(ctx context.Context, playerID int64) (ActionResult, error) {
+	if err := marketEnabled(); err != nil {
+		return ActionResult{}, err
+	}
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		now := s.now()
+		if why := marketBlocked(ctx, "", farm.Level, farm.CreatedAt, now); why != "" {
+			return ActionResult{}, gameerr.Validationf("%s", why)
+		}
+		shop, err := getShop(ctx, t, farm.ID, true)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if shop != nil {
+			return ActionResult{}, gameerr.Validationf("你已經有賣場了。")
+		}
+		cfg := market.Current()
+		if farm.Gold < cfg.OpenGold {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：開店需要 %s，目前只有 %s。",
+				numfmt.Comma(cfg.OpenGold), numfmt.Comma(farm.Gold))
+		}
+		farm.Gold -= cfg.OpenGold
+		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+			return ActionResult{}, err
+		}
+		title := market.DefaultTitle(farm.Name)
+		if _, err := t.Exec(ctx, `INSERT INTO market_shops (farm_id, title, level, is_open, created_at, updated_at)
+			VALUES ($1, $2, 1, true, $3, $3)`, farm.ID, title, now); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.record(ctx, t, farm, rules.EvMarketShop, truncRunes("開店："+title, 200), rec{GoldDelta: -cfg.OpenGold}); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "🏪 開店了！「%s」可以放 %d 件商品，花費 %s 金幣。", title, cfg.Slots(1), numfmt.Comma(cfg.OpenGold)),
+			farm.Gold, -cfg.OpenGold, "", 0), nil
+	})
+}
+
+// lockedShop 鎖定自己的農場與賣場（沒有賣場時回傳錯誤）。
+func (s *GameService) lockedShop(ctx context.Context, t *db.Tx, playerID int64) (*models.Farm, *models.MarketShop, error) {
+	farm, err := s.lockedFarm(ctx, t, playerID)
+	if err != nil {
+		return nil, nil, err
+	}
+	shop, err := getShop(ctx, t, farm.ID, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if shop == nil {
+		return nil, nil, gameerr.Validationf("你還沒有賣場，先到「🏪 玩家市集 → 我的賣場」開店。")
+	}
+	return farm, shop, nil
+}
+
+// UpgradeMarketShop 升級賣場（每級增加格數）。
+func (s *GameService) UpgradeMarketShop(ctx context.Context, playerID int64) (ActionResult, error) {
+	if err := marketEnabled(); err != nil {
+		return ActionResult{}, err
+	}
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, shop, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		cfg := market.Current()
+		cost, ok := cfg.UpgradeCost(shop.Level)
+		if !ok {
+			return ActionResult{}, gameerr.Validationf("賣場已經是最高等級了。")
+		}
+		if farm.Gold < cost {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：升級需要 %s，目前只有 %s。",
+				numfmt.Comma(cost), numfmt.Comma(farm.Gold))
+		}
+		farm.Gold -= cost
+		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+			return ActionResult{}, err
+		}
+		level := shop.Level + 1
+		if _, err := t.Exec(ctx, "UPDATE market_shops SET level = $2, updated_at = $3 WHERE farm_id = $1", farm.ID, level, s.now()); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.record(ctx, t, farm, rules.EvMarketShop, fmt.Sprintf("賣場升級到 Lv.%d（%d 格）", level, cfg.Slots(level)),
+			rec{GoldDelta: -cost}); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "⬆️ 賣場升級到 Lv.%d，可以放 %d 件商品，花費 %s 金幣。", level, cfg.Slots(level), numfmt.Comma(cost)),
+			farm.Gold, -cost, "", 0), nil
+	})
+}
+
+// SetMarketTitle 改賣場標題（付費，每天最多 1 次）。
+func (s *GameService) SetMarketTitle(ctx context.Context, playerID int64, raw string) (ActionResult, error) {
+	if err := marketEnabled(); err != nil {
+		return ActionResult{}, err
+	}
+	title, err := market.CleanTitle(raw)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, shop, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		now := s.now()
+		if shop.TitleChangedAt != nil && !shop.TitleChangedAt.Before(marketDayStart(now)) {
+			return ActionResult{}, gameerr.Validationf("今天已經改過標題了，明天再來。")
+		}
+		if title == shop.Title {
+			return ActionResult{}, gameerr.Validationf("標題沒有改變。")
+		}
+		cost := market.Current().TitleGold
+		if farm.Gold < cost {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：改標題需要 %s，目前只有 %s。",
+				numfmt.Comma(cost), numfmt.Comma(farm.Gold))
+		}
+		if cost > 0 {
+			farm.Gold -= cost
+			if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		if _, err := t.Exec(ctx, "UPDATE market_shops SET title = $2, title_changed_at = $3, updated_at = $3 WHERE farm_id = $1",
+			farm.ID, title, now); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.record(ctx, t, farm, rules.EvMarketShop, truncRunes("賣場改標題："+title, 200), rec{GoldDelta: -cost}); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "✏️ 賣場標題改成「%s」，花費 %s 金幣。", title, numfmt.Comma(cost)), farm.Gold, -cost, "", 0), nil
+	})
+}
+
+// ToggleMarketShop 切換營業中／休息中（休息中別人看不到、買不到，上架期限照樣計時）。
+func (s *GameService) ToggleMarketShop(ctx context.Context, playerID int64) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, shop, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if shop.AdminClosed {
+			return ActionResult{}, gameerr.Validationf("你的賣場被管理員關閉了，暫時不能營業。")
+		}
+		open := !shop.IsOpen
+		if _, err := t.Exec(ctx, "UPDATE market_shops SET is_open = $2, updated_at = $3 WHERE farm_id = $1", farm.ID, open, s.now()); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "🔔 賣場營業中，別人可以在市集看到你的商品。")
+		if !open {
+			msg = txt(ctx, "💤 賣場休息中：市集不會列出，別人也買不到；上架期限照樣計時。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
+// ---------- 上架 ----------
+
+// recentlyBought 24 小時內在市集買到的數量（同一種物品、品質、突變）。
+func recentlyBought(ctx context.Context, t *db.Tx, farmID int64, kind, code, quality, mutation string, since time.Time) (int, error) {
+	n, _, err := db.QueryValue[int](ctx, t, `SELECT COALESCE(sum(qty), 0)::int FROM market_trades
+		WHERE buyer_farm_id = $1 AND kind = $2 AND item_code = $3 AND quality = $4 AND mutation = $5 AND created_at > $6`,
+		farmID, kind, code, quality, mutation, since)
+	return n, err
+}
+
+// seedSig 同款種子：作物、4 個基因、世代、突變、培育者都相同。
+func seedSig(x *models.LabSeed) string {
+	b := int64(0)
+	if x.BreederFarmID != nil {
+		b = *x.BreederFarmID
+	}
+	return fmt.Sprintf("%s|%d|%d|%d|%d|%d|%s|%d", x.CropCode, x.GeneGrowth, x.GeneYield, x.GeneQuality, x.GeneMutation,
+		x.Generation, x.Mutation, b)
+}
+
+// MarketSellables 可以上架的物品（kind：crop／good／material／seed）。
+func (s *GameService) MarketSellables(ctx context.Context, playerID int64, kind string) ([]MarketSellable, error) {
+	return inTx(ctx, s, func(t *db.Tx) ([]MarketSellable, error) {
+		farm, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return nil, err
+		}
+		now := s.now()
+		cat, err := s.marketCatalog(ctx, t, now)
+		if err != nil {
+			return nil, err
+		}
+		cfg := market.Current()
+		since := now.Add(-time.Duration(cfg.ResaleHours) * time.Hour)
+		var out []MarketSellable
+		add := func(kind, key, name string, qty, locked, ref int, sv *LabSeedView) {
+			lo, hi := cfg.Suggest(ref)
+			out = append(out, MarketSellable{Kind: kind, Key: key, Name: name, Qty: qty, Locked: locked, Ref: ref,
+				MaxPrice: cfg.MaxPrice(ref, kind == models.MarketKindSeed), SuggestLow: lo, SuggestHigh: hi, Seed: sv})
+		}
+		if kind == models.MarketKindSeed {
+			seeds, err := labrepo.ListSeeds(ctx, t, farm.ID)
+			if err != nil {
+				return nil, err
+			}
+			groups := map[string][]*models.LabSeed{}
+			var order []string
+			for i := range seeds {
+				x := &seeds[i]
+				if x.Status != models.LabSeedStored {
+					continue
+				}
+				sig := seedSig(x)
+				if _, ok := groups[sig]; !ok {
+					order = append(order, sig)
+				}
+				groups[sig] = append(groups[sig], x)
+			}
+			for _, sig := range order {
+				g := groups[sig]
+				ok, locked := 0, 0
+				var first *models.LabSeed
+				for _, x := range g {
+					if x.MarketBoughtAt != nil && x.MarketBoughtAt.After(since) {
+						locked++
+						continue
+					}
+					if first == nil {
+						first = x
+					}
+					ok++
+				}
+				if first == nil {
+					first = g[0]
+				}
+				_, ref, _ := cat.item(kind, first.CropCode, "", "")
+				sv := seedView(first, cat.crops)
+				if err := s.fillSeedNames(ctx, t, []*LabSeedView{&sv}); err != nil {
+					return nil, err
+				}
+				add(kind, "seed|"+strconv.FormatInt(first.ID, 10), sv.Label(), ok, locked, ref, &sv)
+			}
+			return out, nil
+		}
+		stacks, err := inventory.ListItems(ctx, t, farm.ID)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range stacks {
+			if it.Quantity <= 0 || cat.kindOfItem(it.ItemCode) != kind {
+				continue
+			}
+			name, ref, ok := cat.item(kind, it.ItemCode, it.Quality, it.Mutation)
+			if !ok {
+				continue
+			}
+			bought, err := recentlyBought(ctx, t, farm.ID, kind, it.ItemCode, it.Quality, it.Mutation, since)
+			if err != nil {
+				return nil, err
+			}
+			locked := min(it.Quantity, bought)
+			add(kind, strings.Join([]string{kind, it.ItemCode, it.Quality, it.Mutation}, "|"), name, it.Quantity-locked, locked, ref, nil)
+		}
+		if kind == models.MarketKindMaterial {
+			slices.SortStableFunc(out, func(a, b MarketSellable) int {
+				return slices.Index(market.MaterialOrder, strings.Split(a.Key, "|")[1]) -
+					slices.Index(market.MaterialOrder, strings.Split(b.Key, "|")[1])
+			})
+		}
+		return out, nil
+	})
+}
+
+// ListOnMarket 上架：key 是 MarketSellable.Key；付擺攤費，物品移到賣場。
+func (s *GameService) ListOnMarket(ctx context.Context, playerID int64, key string, qty, unitPrice int) (ActionResult, error) {
+	if err := marketEnabled(); err != nil {
+		return ActionResult{}, err
+	}
+	if qty < 1 || qty > market.MaxListQty {
+		return ActionResult{}, gameerr.Validationf("數量要在 1–%d 之間。", market.MaxListQty)
+	}
+	if unitPrice < 1 {
+		return ActionResult{}, gameerr.Validationf("單價至少 1 金幣。")
+	}
+	parts := strings.Split(key, "|")
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, shop, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		now := s.now()
+		if why := marketBlocked(ctx, "", farm.Level, farm.CreatedAt, now); why != "" {
+			return ActionResult{}, gameerr.Validationf("%s", why)
+		}
+		cfg := market.Current()
+		used, _, err := db.QueryValue[int](ctx, t, `SELECT count(*)::int FROM market_listings
+			WHERE farm_id = $1 AND status = 'open' AND expires_at > $2 AND qty_left > 0`, farm.ID, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if used >= cfg.Slots(shop.Level) {
+			return ActionResult{}, gameerr.Validationf("賣場已滿（%d 格），升級賣場或先下架。", cfg.Slots(shop.Level))
+		}
+		cat, err := s.marketCatalog(ctx, t, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		since := now.Add(-time.Duration(cfg.ResaleHours) * time.Hour)
+		var kind, code, quality, mutation string
+		var seeds []models.LabSeed
+		switch {
+		case len(parts) == 2 && parts[0] == models.MarketKindSeed:
+			id, err := strconv.ParseInt(parts[1], 10, 64)
+			if err != nil {
+				return ActionResult{}, gameerr.NotFoundf("找不到這顆種子。")
+			}
+			if _, err := s.lockedLab(ctx, t, farm); err != nil {
+				return ActionResult{}, err
+			}
+			first, err := storedSeed(ctx, t, farm.ID, id)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			all, err := db.QueryStructs[models.LabSeed](ctx, t, `SELECT * FROM lab_seeds WHERE farm_id = $1 AND status = 'stored'
+				AND crop_code = $2 ORDER BY (id = $3) DESC, id FOR UPDATE`, farm.ID, first.CropCode, first.ID)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			sig := seedSig(first)
+			for _, x := range all {
+				if seedSig(&x) == sig && (x.MarketBoughtAt == nil || !x.MarketBoughtAt.After(since)) && len(seeds) < qty {
+					seeds = append(seeds, x)
+				}
+			}
+			if len(seeds) < qty {
+				return ActionResult{}, gameerr.Validationf("同款的種子只有 %d 顆可以上架（24 小時內在市集買到的不能再上架）。", len(seeds))
+			}
+			kind, code, quality, mutation = models.MarketKindSeed, first.CropCode, "normal", first.Mutation
+		case len(parts) == 4:
+			kind, code, quality, mutation = parts[0], parts[1], parts[2], parts[3]
+			if kind == models.MarketKindSeed || cat.kindOfItem(code) != kind {
+				return ActionResult{}, gameerr.Validationf("這件物品不能在市集賣。")
+			}
+		default:
+			return ActionResult{}, gameerr.Validationf("這件物品不能在市集賣。")
+		}
+		name, ref, ok := cat.item(kind, code, quality, mutation)
+		if !ok {
+			return ActionResult{}, gameerr.Validationf("這件物品不能在市集賣。")
+		}
+		if kind == models.MarketKindSeed && len(seeds) > 0 {
+			sv := seedView(&seeds[0], cat.crops)
+			name = sv.Label()
+		}
+		maxPrice := cfg.MaxPrice(ref, kind == models.MarketKindSeed)
+		if unitPrice > maxPrice {
+			return ActionResult{}, gameerr.Validationf("%s的單價最高 %s 金幣（參考價 %s × %d）。", name, numfmt.Comma(maxPrice),
+				numfmt.Comma(ref), maxPrice/max(1, ref))
+		}
+		total := unitPrice * qty
+		fee := cfg.ListFee(total)
+		if farm.Gold < fee {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：擺攤費 %s，目前只有 %s。",
+				numfmt.Comma(fee), numfmt.Comma(farm.Gold))
+		}
+		if kind != models.MarketKindSeed {
+			have, err := inventory.GetQuantity(ctx, t, farm.ID, code, quality, mutation)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			bought, err := recentlyBought(ctx, t, farm.ID, kind, code, quality, mutation, since)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if free := have - min(have, bought); free < qty {
+				return ActionResult{}, gameerr.Validationf("%s只有 %d 個可以上架（24 小時內在市集買到的不能再上架）。", name, free)
+			}
+			removed, err := inventory.Remove(ctx, t, farm.ID, code, qty, quality, mutation)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if !removed {
+				return ActionResult{}, gameerr.Validationf("%s數量不足。", name)
+			}
+		}
+		farm.Gold -= fee
+		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+			return ActionResult{}, err
+		}
+		expires := now.Add(time.Duration(cfg.ListHours) * time.Hour)
+		id, err := db.InsertReturningID(ctx, t, models.TableMarketListing, db.C("farm_id", farm.ID), db.C("kind", kind),
+			db.C("item_code", code), db.C("quality", quality), db.C("mutation", mutation), db.C("qty_total", qty),
+			db.C("qty_left", qty), db.C("unit_price", unitPrice), db.C("list_fee", fee), db.C("status", models.ListingOpen),
+			db.C("created_at", now), db.C("expires_at", expires))
+		if err != nil {
+			return ActionResult{}, err
+		}
+		for _, x := range seeds {
+			if _, err := t.Exec(ctx, `UPDATE lab_seeds SET status = 'listed', pollen_open = false, updated_at = $2 WHERE id = $1`,
+				x.ID, now); err != nil {
+				return ActionResult{}, err
+			}
+			if err := db.Insert(ctx, t, models.TableMarketListingSeed, db.C("seed_id", x.ID), db.C("listing_id", id)); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		desc := fmt.Sprintf("上架 %s ×%d，單價 %s，擺攤費 %s", name, qty, numfmt.Comma(unitPrice), numfmt.Comma(fee))
+		if err := s.record(ctx, t, farm, rules.EvMarketListFee, truncRunes(desc, 200), rec{GoldDelta: -fee}); err != nil {
+			return ActionResult{}, err
+		}
+		net := total - cfg.TradeFee(total)
+		return result(txf(ctx, "🏷️ 已上架 %s ×%d，單價 %s 金幣（擺攤費 %s）。全部賣掉實拿 %s 金幣，%d 小時後到期。",
+			name, qty, numfmt.Comma(unitPrice), numfmt.Comma(fee), numfmt.Comma(net), cfg.ListHours), farm.Gold, -fee, "", qty), nil
+	})
+}
+
+// CancelListing 下架：剩下的放在待取回（擺攤費不退）。
+func (s *GameService) CancelListing(ctx context.Context, playerID, listingID int64) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, _, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		l, err := getListing(ctx, t, listingID, true)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		now := s.now()
+		if l == nil || l.FarmID != farm.ID || !activeListing(l, now) {
+			return ActionResult{}, gameerr.Validationf("這件商品已經不在架上了。")
+		}
+		if _, err := t.Exec(ctx, "UPDATE market_listings SET status = 'cancelled', closed_at = $2 WHERE id = $1", l.ID, now); err != nil {
+			return ActionResult{}, err
+		}
+		got, n, err := s.collectListings(ctx, t, farm, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		msg := txf(ctx, "➖ 已下架，剩下 %d 個放在待取回（擺攤費不退）。", l.QtyLeft)
+		if n > 0 {
+			msg = txt(ctx, "➖ 已下架（擺攤費不退）。") + got
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
+// CollectListings 取回待取回的物品（空間不夠的留在待取回）。
+func (s *GameService) CollectListings(ctx context.Context, playerID int64) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, _, err := s.lockedShop(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		got, n, err := s.collectListings(ctx, t, farm, s.now())
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if got == "" {
+			return ActionResult{}, gameerr.Validationf("沒有可以取回的物品。")
+		}
+		if n == 0 {
+			return ActionResult{}, gameerr.Validationf("%s", strings.TrimSpace(got))
+		}
+		return result(strings.TrimSpace(got), farm.Gold, 0, "", 0), nil
+	})
+}
+
+// collectListings 把待取回的物品放回倉庫、素材背包或種子庫；放不下的留著。回傳說明（沒有東西時為 ""）與取回的格數。
+func (s *GameService) collectListings(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (string, int, error) {
+	list, err := db.QueryStructs[models.MarketListing](ctx, t, `SELECT * FROM market_listings WHERE farm_id = $1 AND qty_left > 0
+		AND (status = 'cancelled' OR (status = 'open' AND expires_at <= $2)) ORDER BY id FOR UPDATE`, farm.ID, now)
+	if err != nil || len(list) == 0 {
+		return "", 0, err
+	}
+	cat, err := s.marketCatalog(ctx, t, now)
+	if err != nil {
+		return "", 0, err
+	}
+	var back, stuck []string
+	for _, l := range list {
+		name, _, _ := cat.item(l.Kind, l.ItemCode, l.Quality, l.Mutation)
+		if l.Kind == models.MarketKindSeed {
+			seeds, err := listingSeeds(ctx, t, l.ID, true)
+			if err != nil {
+				return "", 0, err
+			}
+			capacity, err := s.libraryCap(ctx, t, farm.ID)
+			if err != nil {
+				return "", 0, err
+			}
+			n, err := labrepo.CountLibrary(ctx, t, farm.ID)
+			if err != nil {
+				return "", 0, err
+			}
+			if n+len(seeds) > capacity {
+				stuck = append(stuck, txf(ctx, "%s ×%d（種子庫放不下）", name, len(seeds)))
+				continue
+			}
+			for _, x := range seeds {
+				if err := labrepo.SetStatus(ctx, t, x.ID, models.LabSeedStored, now); err != nil {
+					return "", 0, err
+				}
+			}
+			if _, err := t.Exec(ctx, "DELETE FROM market_listing_seeds WHERE listing_id = $1", l.ID); err != nil {
+				return "", 0, err
+			}
+		} else {
+			if err := s.ensureItemSpaceFresh(ctx, t, farm, l.ItemCode, l.QtyLeft); err != nil {
+				stuck = append(stuck, txf(ctx, "%s ×%d（空間不夠）", name, l.QtyLeft))
+				continue
+			}
+			if err := inventory.Add(ctx, t, farm.ID, l.ItemCode, l.QtyLeft, l.Quality, l.Mutation); err != nil {
+				return "", 0, err
+			}
+		}
+		if _, err := t.Exec(ctx, "UPDATE market_listings SET status = 'returned', closed_at = COALESCE(closed_at, $2) WHERE id = $1",
+			l.ID, now); err != nil {
+			return "", 0, err
+		}
+		back = append(back, fmt.Sprintf("%s ×%d", name, l.QtyLeft))
+	}
+	msg := ""
+	if len(back) > 0 {
+		msg += txf(ctx, "\n📦 取回：%s。", strings.Join(back, txt(ctx, "、")))
+	}
+	if len(stuck) > 0 {
+		msg += txf(ctx, "\n⚠️ 還放在待取回：%s。", strings.Join(stuck, txt(ctx, "、")))
+	}
+	return msg, len(back), nil
+}
+
+// ensureItemSpaceFresh 和 ensureItemSpace 相同，但每次重新查詢倉庫用量（同一筆交易放進好幾種物品時用）。
+func (s *GameService) ensureItemSpaceFresh(ctx context.Context, t *db.Tx, farm *models.Farm, itemCode string, incoming int) error {
+	if inventory.IsMaterial(itemCode) {
+		return s.ensureMaterialSpace(ctx, t, farm, incoming)
+	}
+	used, err := inventory.TotalQuantity(ctx, t, farm.ID)
+	if err != nil {
+		return err
+	}
+	if used+incoming > farm.WarehouseCapacity {
+		return gameerr.New(gameerr.WarehouseFull, "倉庫空間不足：目前 %d/%d，需要再放入 %d 個。", used, farm.WarehouseCapacity, incoming)
+	}
+	return nil
+}
+
+// ---------- 購買 ----------
+
+// marketSpent 今天買入總額、今天和對方成交總額（雙向合計）。
+func marketSpent(ctx context.Context, t *db.Tx, buyer, seller int64, now time.Time) (int, int, error) {
+	day := marketDayStart(now)
+	mine, _, err := db.QueryValue[int](ctx, t,
+		"SELECT COALESCE(sum(total), 0)::bigint FROM market_trades WHERE buyer_farm_id = $1 AND created_at >= $2", buyer, day)
+	if err != nil {
+		return 0, 0, err
+	}
+	pair, _, err := db.QueryValue[int](ctx, t, `SELECT COALESCE(sum(total), 0)::bigint FROM market_trades
+		WHERE ((buyer_farm_id = $1 AND seller_farm_id = $2) OR (buyer_farm_id = $2 AND seller_farm_id = $1)) AND created_at >= $3`,
+		buyer, seller, day)
+	return mine, pair, err
+}
+
+// BuyFromMarket 照標價購買 qty 個。
+func (s *GameService) BuyFromMarket(ctx context.Context, playerID, listingID int64, qty int) (ActionResult, error) {
+	if err := marketEnabled(); err != nil {
+		return ActionResult{}, err
+	}
+	if qty < 1 {
+		return ActionResult{}, gameerr.Validationf("數量至少 1 個。")
+	}
+	groupID := s.contextGroupID
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		me, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		peek, err := getListing(ctx, t, listingID, false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if peek == nil {
+			return ActionResult{}, gameerr.NotFoundf("找不到這件商品。")
+		}
+		if peek.FarmID == me.ID {
+			return ActionResult{}, gameerr.Validationf("不能買自己賣場的商品。")
+		}
+		// 依 farm_id 由小到大鎖定雙方農場，再鎖定商品（和下架、上架的順序相同，避免死結）
+		var buyer, seller *models.Farm
+		for _, id := range []int64{min(me.ID, peek.FarmID), max(me.ID, peek.FarmID)} {
+			f, err := farms.GetByID(ctx, t, id, true)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if id == me.ID {
+				buyer = f
+			} else {
+				seller = f
+			}
+		}
+		if seller == nil {
+			return ActionResult{}, gameerr.NotFoundf("找不到這間賣場。")
+		}
+		l, err := getListing(ctx, t, listingID, true)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		now := s.now()
+		shop, err := getShop(ctx, t, seller.ID, false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if l == nil || !activeListing(l, now) || shop == nil || !shop.IsOpen || shop.AdminClosed {
+			return ActionResult{}, gameerr.Validationf("這件商品已經賣完、下架或賣場休息中。")
+		}
+		if l.QtyLeft < qty {
+			return ActionResult{}, gameerr.Validationf("數量不夠：只剩 %d 個。", l.QtyLeft)
+		}
+		if why := marketBlocked(ctx, "", buyer.Level, buyer.CreatedAt, now); why != "" {
+			return ActionResult{}, gameerr.Validationf("%s", why)
+		}
+		if why := marketBlocked(ctx, seller.Name, seller.Level, seller.CreatedAt, now); why != "" {
+			return ActionResult{}, gameerr.Validationf("%s", why)
+		}
+		cfg := market.Current()
+		total := l.UnitPrice * qty
+		mine, pair, err := marketSpent(ctx, t, buyer.ID, seller.ID, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if mine+total > cfg.BuyerDayCap {
+			return ActionResult{}, gameerr.Validationf("今天在市集買入的總額最多 %s 金幣（已經買了 %s）。",
+				numfmt.Comma(cfg.BuyerDayCap), numfmt.Comma(mine))
+		}
+		if pair+total > cfg.PairDayCap {
+			return ActionResult{}, gameerr.Validationf("你和 %s 今天的成交總額最多 %s 金幣（已經成交 %s）。", seller.Name,
+				numfmt.Comma(cfg.PairDayCap), numfmt.Comma(pair))
+		}
+		if buyer.Gold < total {
+			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：總價 %s，目前只有 %s。",
+				numfmt.Comma(total), numfmt.Comma(buyer.Gold))
+		}
+		cat, err := s.marketCatalog(ctx, t, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		name, _, _ := cat.item(l.Kind, l.ItemCode, l.Quality, l.Mutation)
+		if l.Kind == models.MarketKindSeed {
+			if lab, err := labrepo.Get(ctx, t, buyer.ID, false); err != nil {
+				return ActionResult{}, err
+			} else if lab == nil {
+				return ActionResult{}, gameerr.Validationf("要先建造種子實驗室，才能買特殊種子。")
+			}
+			seeds, err := listingSeeds(ctx, t, l.ID, true)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if len(seeds) < qty {
+				return ActionResult{}, fmt.Errorf("market listing %d has %d seeds, qty_left %d", l.ID, len(seeds), l.QtyLeft)
+			}
+			if err := s.checkLibrary(ctx, t, buyer.ID, qty, ""); err != nil {
+				return ActionResult{}, err
+			}
+			sv := seedView(&seeds[0], cat.crops)
+			name = sv.Label()
+			hybrid := seedlab.IsHybrid(l.ItemCode)
+			for _, x := range seeds[:qty] {
+				noClone := labrepo.ReceivedNoClone(&x, buyer.ID, hybrid)
+				if err := labrepo.Transfer(ctx, t, x.ID, buyer.ID, noClone, &now, now); err != nil {
+					return ActionResult{}, err
+				}
+				if err := labrepo.SetStatus(ctx, t, x.ID, models.LabSeedStored, now); err != nil {
+					return ActionResult{}, err
+				}
+				if _, err := t.Exec(ctx, "DELETE FROM market_listing_seeds WHERE seed_id = $1", x.ID); err != nil {
+					return ActionResult{}, err
+				}
+			}
+			if err := s.registerLabCodex(ctx, t, buyer.ID, l.ItemCode, now); err != nil {
+				return ActionResult{}, err
+			}
+		} else {
+			if err := s.ensureItemSpace(ctx, t, buyer, l.ItemCode, qty); err != nil {
+				return ActionResult{}, err
+			}
+			if err := inventory.Add(ctx, t, buyer.ID, l.ItemCode, qty, l.Quality, l.Mutation); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		fee := cfg.TradeFee(total)
+		net := total - fee
+		buyer.Gold -= total
+		seller.Gold += net
+		if err := s.saveFarm(ctx, t, buyer, db.C("gold", buyer.Gold)); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.saveFarm(ctx, t, seller, db.C("gold", seller.Gold)); err != nil {
+			return ActionResult{}, err
+		}
+		left := l.QtyLeft - qty
+		status := l.Status
+		if left == 0 {
+			status = models.ListingSold
+		}
+		if _, err := t.Exec(ctx, `UPDATE market_listings SET qty_left = $2, status = $3,
+			closed_at = CASE WHEN $2 = 0 THEN $4 ELSE closed_at END WHERE id = $1`, l.ID, left, status, now); err != nil {
+			return ActionResult{}, err
+		}
+		if err := db.Insert(ctx, t, models.TableMarketTrade, db.C("listing_id", l.ID), db.C("seller_farm_id", seller.ID),
+			db.C("buyer_farm_id", buyer.ID), db.C("group_id", groupID), db.C("kind", l.Kind), db.C("item_code", l.ItemCode),
+			db.C("quality", l.Quality), db.C("mutation", l.Mutation), db.C("item_name", truncRunes(name, 80)),
+			db.C("qty", qty), db.C("unit_price", l.UnitPrice), db.C("total", total), db.C("fee", fee), db.C("created_at", now)); err != nil {
+			return ActionResult{}, err
+		}
+		unit := l.UnitPrice
+		if err := s.record(ctx, t, buyer, rules.EvMarketPurchase, truncRunes(fmt.Sprintf("在 %s 的賣場買了 %s ×%d", seller.Name, name, qty), 200),
+			rec{ItemCode: l.ItemCode, Quantity: qty, GoldDelta: -total, UnitPrice: &unit}); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.record(ctx, t, seller, rules.EvMarketSale, truncRunes(fmt.Sprintf("%s 買了 %s ×%d，手續費 %s", buyer.Name, name, qty,
+			numfmt.Comma(fee)), 200), rec{ItemCode: l.ItemCode, Quantity: qty, GoldDelta: net, UnitPrice: &unit}); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txf(ctx, "🛒 在 %s 的賣場買了 %s ×%d，花費 %s 金幣。", seller.Name, name, qty, numfmt.Comma(total))
+		if l.Kind == models.MarketKindSeed && seedlab.IsHybrid(l.ItemCode) {
+			msg += "\n" + txt(ctx, "🎁 市集買到的雜交種子只能種下或再上架，不能育苗、雜交、突變研究、分享或開放借花粉。")
+		}
+		return result(msg, buyer.Gold, -total, l.ItemCode, qty), nil
+	})
+}
+
+// ---------- 畫面 ----------
+
+type marketRow struct {
+	models.MarketListing
+	Title    string `db:"title"`
+	FarmName string `db:"farm_name"`
+}
+
+// MarketOverview 市集總覽（page 從 0 開始；超過最後一頁時退到最後一頁）。
+func (s *GameService) MarketOverview(ctx context.Context, playerID int64, filter string, page int) (MarketOverview, error) {
+	if !slices.Contains(MarketFilters, filter) {
+		filter = MarketFilterAll
+	}
+	groupID := s.contextGroupID
+	return inTx(ctx, s, func(t *db.Tx) (MarketOverview, error) {
+		farm, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return MarketOverview{}, err
+		}
+		now := s.now()
+		v := MarketOverview{Enabled: market.Current().Enabled, Filter: filter}
+		shop, err := getShop(ctx, t, farm.ID, false)
+		if err != nil {
+			return v, err
+		}
+		if shop != nil {
+			v.HasShop = true
+			if v.UnseenSales, v.PendingReturn, err = marketNotices(ctx, t, farm.ID, shop, now); err != nil {
+				return v, err
+			}
+		}
+		if filter == MarketFilterPollen {
+			v.Pollen, err = s.pollenOffers(ctx, t, farm, groupID, "", now)
+			return v, err
+		}
+		rows, err := db.QueryStructs[marketRow](ctx, t, `SELECT l.*, sh.title, f.name AS farm_name
+			FROM market_listings l JOIN market_shops sh ON sh.farm_id = l.farm_id JOIN farms f ON f.id = l.farm_id
+			WHERE l.status = 'open' AND l.expires_at > $1 AND l.qty_left > 0 AND sh.is_open AND NOT sh.admin_closed
+			ORDER BY l.created_at DESC, l.id DESC`, now)
+		if err != nil {
+			return v, err
+		}
+		same := map[int64]bool{}
+		if groupID != nil {
+			ids, err := db.QueryValues[int64](ctx, t, `SELECT f.id FROM farms f JOIN group_members m ON m.player_id = f.player_id
+				WHERE m.group_id = $1`, *groupID)
+			if err != nil {
+				return v, err
+			}
+			for _, id := range ids {
+				same[id] = true
+			}
+		}
+		cards := map[int64]*MarketShopCard{}
+		var order []int64
+		match := func(l *models.MarketListing) bool {
+			switch filter {
+			case MarketFilterHybrid:
+				return l.Kind == models.MarketKindSeed && seedlab.IsHybrid(l.ItemCode)
+			case MarketFilterSeed:
+				return l.Kind == models.MarketKindSeed && !seedlab.IsHybrid(l.ItemCode)
+			case MarketFilterCrop, MarketFilterGood, MarketFilterMaterial:
+				return l.Kind == filter
+			}
+			return true
+		}
+		all := map[int64]bool{}
+		for i := range rows {
+			r := &rows[i]
+			all[r.FarmID] = true
+			if !match(&r.MarketListing) || (filter == MarketFilterGroup && !same[r.FarmID]) {
+				continue
+			}
+			c := cards[r.FarmID]
+			if c == nil {
+				c = &MarketShopCard{FarmID: r.FarmID, Title: r.Title, Owner: r.FarmName, MinPrice: r.UnitPrice,
+					SameGroup: same[r.FarmID], LatestAt: r.CreatedAt}
+				cards[r.FarmID] = c
+				order = append(order, r.FarmID)
+			}
+			c.Items++
+			c.MinPrice = min(c.MinPrice, r.UnitPrice)
+		}
+		v.OpenShops = len(all)
+		for id := range all {
+			if same[id] {
+				v.GroupShops++
+			}
+		}
+		list := make([]MarketShopCard, 0, len(order))
+		for _, id := range order {
+			list = append(list, *cards[id])
+		}
+		// 目前群組的賣場排前面，同一區依最近上架（rows 已依上架時間排序，穩定排序保留順序）
+		slices.SortStableFunc(list, func(a, b MarketShopCard) int {
+			if a.SameGroup != b.SameGroup {
+				if a.SameGroup {
+					return -1
+				}
+				return 1
+			}
+			return 0
+		})
+		v.Total = len(list)
+		v.Pages = max(1, (len(list)+market.PageSize-1)/market.PageSize)
+		v.Page = min(max(0, page), v.Pages-1)
+		v.Shops = list[min(len(list), v.Page*market.PageSize):min(len(list), (v.Page+1)*market.PageSize)]
+		return v, nil
+	})
+}
+
+// marketNotices 還沒看過的成交筆數、待取回的格數。
+func marketNotices(ctx context.Context, t *db.Tx, farmID int64, shop *models.MarketShop, now time.Time) (int, int, error) {
+	seen := shop.CreatedAt
+	if shop.SalesSeenAt != nil {
+		seen = *shop.SalesSeenAt
+	}
+	sold, _, err := db.QueryValue[int](ctx, t,
+		"SELECT count(*)::int FROM market_trades WHERE seller_farm_id = $1 AND created_at > $2", farmID, seen)
+	if err != nil {
+		return 0, 0, err
+	}
+	pending, _, err := db.QueryValue[int](ctx, t, `SELECT count(*)::int FROM market_listings WHERE farm_id = $1 AND qty_left > 0
+		AND (status = 'cancelled' OR (status = 'open' AND expires_at <= $2))`, farmID, now)
+	return sold, pending, err
+}
+
+// MarketShopDetail 一間賣場的商品（買家看到的）。
+func (s *GameService) MarketShopDetail(ctx context.Context, playerID, shopFarmID int64) (MarketShopView, error) {
+	return inTx(ctx, s, func(t *db.Tx) (MarketShopView, error) {
+		me, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return MarketShopView{}, err
+		}
+		shop, err := getShop(ctx, t, shopFarmID, false)
+		if err != nil {
+			return MarketShopView{}, err
+		}
+		owner, err := farms.GetByID(ctx, t, shopFarmID, false)
+		if err != nil {
+			return MarketShopView{}, err
+		}
+		if shop == nil || owner == nil || shop.AdminClosed {
+			return MarketShopView{}, gameerr.NotFoundf("找不到這間賣場。")
+		}
+		now := s.now()
+		cfg := market.Current()
+		v := MarketShopView{FarmID: shop.FarmID, Title: shop.Title, Owner: owner.Name, Level: shop.Level, IsOpen: shop.IsOpen,
+			Mine: me.ID == shop.FarmID, Gold: me.Gold, BuyCap: cfg.BuyerDayCap}
+		v.Blocked = marketBlocked(ctx, "", me.Level, me.CreatedAt, now)
+		if v.Blocked == "" {
+			v.Blocked = marketBlocked(ctx, owner.Name, owner.Level, owner.CreatedAt, now)
+		}
+		mine, pair, err := marketSpent(ctx, t, me.ID, owner.ID, now)
+		if err != nil {
+			return v, err
+		}
+		v.BuyToday, v.PairLeft = mine, max(0, cfg.PairDayCap-pair)
+		if !shop.IsOpen && !v.Mine {
+			return v, nil
+		}
+		list, err := db.QueryStructs[models.MarketListing](ctx, t, `SELECT * FROM market_listings WHERE farm_id = $1
+			AND status = 'open' AND expires_at > $2 AND qty_left > 0 ORDER BY id`, shop.FarmID, now)
+		if err != nil {
+			return v, err
+		}
+		cat, err := s.marketCatalog(ctx, t, now)
+		if err != nil {
+			return v, err
+		}
+		for i := range list {
+			iv, err := s.itemView(ctx, t, &list[i], cat, now)
+			if err != nil {
+				return v, err
+			}
+			v.Items = append(v.Items, iv)
+		}
+		return v, nil
+	})
+}
+
+// MyMarketShop 我的賣場；打開時把成交紀錄標成已看過。
+func (s *GameService) MyMarketShop(ctx context.Context, playerID int64) (MyMarketShopView, error) {
+	return inTx(ctx, s, func(t *db.Tx) (MyMarketShopView, error) {
+		farm, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return MyMarketShopView{}, err
+		}
+		cfg := market.Current()
+		now := s.now()
+		v := MyMarketShopView{Enabled: cfg.Enabled, Gold: farm.Gold, OpenGold: cfg.OpenGold, TitleGold: cfg.TitleGold,
+			LevelGateMin: cfg.MinLevel}
+		v.Blocked = marketBlocked(ctx, "", farm.Level, farm.CreatedAt, now)
+		shop, err := getShop(ctx, t, farm.ID, false)
+		if err != nil || shop == nil {
+			v.Slots = cfg.Slots(1)
+			return v, err
+		}
+		v.Exists, v.Title, v.Level, v.Slots, v.IsOpen, v.AdminClosed = true, shop.Title, shop.Level, cfg.Slots(shop.Level),
+			shop.IsOpen, shop.AdminClosed
+		if cost, ok := cfg.UpgradeCost(shop.Level); ok {
+			v.UpgradeCost, v.NextSlots = cost, cfg.Slots(shop.Level+1)
+		}
+		v.TitleToday = shop.TitleChangedAt != nil && !shop.TitleChangedAt.Before(marketDayStart(now))
+		list, err := db.QueryStructs[models.MarketListing](ctx, t, `SELECT * FROM market_listings WHERE farm_id = $1
+			AND (status = 'open' OR (status = 'cancelled' AND qty_left > 0)) ORDER BY id`, farm.ID)
+		if err != nil {
+			return v, err
+		}
+		cat, err := s.marketCatalog(ctx, t, now)
+		if err != nil {
+			return v, err
+		}
+		for i := range list {
+			l := &list[i]
+			iv, err := s.itemView(ctx, t, l, cat, now)
+			if err != nil {
+				return v, err
+			}
+			switch {
+			case activeListing(l, now):
+				v.Active = append(v.Active, iv)
+			case pendingListing(l, now):
+				v.Pending = append(v.Pending, iv)
+			}
+		}
+		type sum struct {
+			N   int `db:"n"`
+			Net int `db:"net"`
+			Fee int `db:"fee"`
+		}
+		today, err := db.QueryStruct[sum](ctx, t, `SELECT count(*)::int AS n, COALESCE(sum(total - fee), 0)::bigint AS net,
+			COALESCE(sum(fee), 0)::bigint AS fee FROM market_trades WHERE seller_farm_id = $1 AND created_at >= $2`,
+			farm.ID, marketDayStart(now))
+		if err != nil {
+			return v, err
+		}
+		v.TodayCount, v.TodayNet, v.TodayFee = today.N, today.Net, today.Fee
+		seen := shop.CreatedAt
+		if shop.SalesSeenAt != nil {
+			seen = *shop.SalesSeenAt
+		}
+		type tradeRow struct {
+			Buyer   string    `db:"buyer"`
+			Name    string    `db:"item_name"`
+			Qty     int       `db:"qty"`
+			Unit    int       `db:"unit_price"`
+			Total   int       `db:"total"`
+			Fee     int       `db:"fee"`
+			Created time.Time `db:"created_at"`
+		}
+		rows, err := db.QueryStructs[tradeRow](ctx, t, `SELECT f.name AS buyer, tr.item_name, tr.qty, tr.unit_price, tr.total, tr.fee,
+			tr.created_at FROM market_trades tr JOIN farms f ON f.id = tr.buyer_farm_id
+			WHERE tr.seller_farm_id = $1 AND tr.created_at > $2 ORDER BY tr.id DESC LIMIT 10`, farm.ID, seen)
+		if err != nil {
+			return v, err
+		}
+		for _, r := range rows {
+			v.NewSales = append(v.NewSales, MarketTradeView{Buyer: r.Buyer, Name: r.Name, Qty: r.Qty, UnitPrice: r.Unit,
+				Total: r.Total, Fee: r.Fee, CreatedAt: r.Created})
+		}
+		if len(rows) > 0 {
+			if _, err := t.Exec(ctx, "UPDATE market_shops SET sales_seen_at = $2 WHERE farm_id = $1", farm.ID, now); err != nil {
+				return v, err
+			}
+		}
+		return v, nil
+	})
+}

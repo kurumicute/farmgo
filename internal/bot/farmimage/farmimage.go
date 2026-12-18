@@ -1,5 +1,5 @@
 // Package farmimage 農場圖片（對應 Python app/discord_bot/farm_image.py）：依狀態拼出農田（4～16 格，第 17 格以上畫成下方的第二塊）、建築畫面與
-// 固定場景（商店、賭場、山洞、世界 Boss）的 PNG。素材與規則見 farm/manifest.json（Python app/discord_bot/farm 的原樣複製，
+// 固定場景（商店、山洞、世界 Boss）的 PNG。素材與規則見 farm/manifest.json（Python app/discord_bot/farm 的原樣複製，
 // 不含說明檔），以 go:embed 打包。
 //
 // 素材只讀一次並快取；預先產生的圖或底圖命中時沿用（第一次轉成 PanelColors 色後快取，之後回傳同一份位元組）。
@@ -982,7 +982,6 @@ func SceneFile(name, version string) ([]byte, bool) {
 }
 
 func ShopPNG() ([]byte, error)      { return ScenePNG("shop") }
-func CasinoPNG() ([]byte, error)    { return ScenePNG("casino") }
 func WorldBossPNG() ([]byte, error) { return ScenePNG("world_boss") }
 
 // ExplorePNG 山洞冒險區域圖；沒有對應圖片的區域回傳 nil（面板只顯示文字）。

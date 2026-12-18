@@ -21,6 +21,7 @@ const (
 	LabSeedBusy    = "busy"    // 培育中（雜交雙親或突變研究）
 	LabSeedPlanted = "planted" // 已種到農田
 	LabSeedUsed    = "used"    // 已消耗（雜交完成、收成或清除後）
+	LabSeedListed  = "listed"  // 上架到玩家市集（Migration 0058）：不能種、不能分享、不能研究
 )
 
 // SeedLab 種子實驗室：每座農場一列（主鍵 farm_id）。
@@ -70,6 +71,13 @@ type LabSeed struct {
 	Status        string    `db:"status"`
 	CreatedAt     time.Time `db:"created_at"`
 	UpdatedAt     time.Time `db:"updated_at"`
+	// 玩家市集與借花粉（Migration 0058）
+	NoClone         bool       `db:"no_clone"`           // 受贈的雜交種子：不能育苗
+	ClonerFarmID    *int64     `db:"cloner_farm_id"`     // 育苗的人
+	CoBreederFarmID *int64     `db:"co_breeder_farm_id"` // 共同培育者（出借花粉的人）
+	MarketBoughtAt  *time.Time `db:"market_bought_at"`   // 在市集買到的時間（24 小時內不能再上架）
+	PollenOpen      bool       `db:"pollen_open"`        // 開放借花粉
+	PollenFee       int        `db:"pollen_fee"`         // 借花粉的謝禮
 }
 
 func (LabSeed) TableName() string { return TableLabSeed }
@@ -85,7 +93,8 @@ type LabJob struct {
 	Kind         string         `db:"kind"`
 	MotherSeedID int64          `db:"mother_seed_id"`
 	FatherSeedID *int64         `db:"father_seed_id"`
-	Materials    map[string]any `db:"materials"` // JSON：{"resin": 1, "herb": 1, "catalyst": "yield", "ancient_core": 1}
+	PollenLoanID *int64         `db:"pollen_loan_id"` // 父本是借來的花粉（Migration 0058；和 father_seed_id 二選一）
+	Materials    map[string]any `db:"materials"`      // JSON：{"resin": 1, "herb": 1, "catalyst": "yield", "ancient_core": 1}
 	StartedAt    time.Time      `db:"started_at"`
 	ReadyAt      time.Time      `db:"ready_at"`
 	CollectedAt  *time.Time     `db:"collected_at"`

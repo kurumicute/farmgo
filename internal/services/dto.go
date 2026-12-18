@@ -302,27 +302,6 @@ type TransferView struct {
 	Now              time.Time
 }
 
-// GambleOption 背包中可以下注的作物。
-type GambleOption struct {
-	ItemCode  string
-	CropCode  string
-	Quality   string
-	Mutation  string
-	Quantity  int
-	Name      string
-	UnitPrice int
-}
-
-// GambleResult 一次下注的結果。
-type GambleResult struct {
-	Roll       int
-	Won        bool
-	Multiplier int
-	Quantity   int
-	Name       string
-	Message    string
-}
-
 // CropCatalogEntry 作物的基本資料、珍稀變種與各品質／突變的單價（Python crop_catalog 的 dict）。
 type CropCatalogEntry struct {
 	CropInfo

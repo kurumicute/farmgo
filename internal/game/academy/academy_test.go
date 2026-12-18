@@ -73,7 +73,10 @@ func TestPerksUnlockByLevel(t *testing.T) {
 	if p.HarvestPct != 24 || p.DoublePct != 0 || p.SeedPct != 10 || p.BarnSlots != 4 || p.QueueMax != 10 || p.TwinPct != 5 || p.FishBP["rare"] != 580 {
 		t.Fatalf("%+v", p)
 	}
-	p = c.Perks(Levels{30, 30, 30, 30})
+	p = c.Perks(Levels{Plant: 30, Ranch: 30, Craft: 30, Fish: 30})
+	if p.Breed != (Breeder{}) {
+		t.Fatalf("沒研究植物育種家：%+v", p.Breed)
+	}
 	if !p.Feast || !p.Tide || p.BarnSlots != 8 || p.Lines != 2 || p.QueueMax != 13 {
 		t.Fatalf("大師技能：%+v", p)
 	}
@@ -87,6 +90,50 @@ func TestPerksUnlockByLevel(t *testing.T) {
 	}
 	if (Perks{}).FeedCost(15) != 15 || (Perks{}).CycleSeconds(100) != 100 {
 		t.Fatal("沒有加成時不能改變")
+	}
+}
+
+// TestBreederPerks 植物育種家（2026-12-18）：每級收成取回 +0.5%，每 5 級一個種子實驗室特效；農學博士不加倍，也不需要它。
+func TestBreederPerks(t *testing.T) {
+	c := Current()
+	b := c.Perks(Levels{Breed: 4}).Breed
+	if b != (Breeder{InheritBP: 200}) {
+		t.Fatalf("Lv.4 只有每級效果：%+v", b)
+	}
+	b = c.Perks(Levels{Breed: 24}).Breed
+	if b != (Breeder{InheritBP: 1200, TimePct: 30, FeePct: 30, CrossBP: 1000, CloneBP: 1500}) {
+		t.Fatalf("Lv.24：%+v", b)
+	}
+	if got := c.Perks(Levels{Breed: 30}).Breed; got.MutateBP != 1500 || got.Slots != 1 || got.InheritBP != 1500 {
+		t.Fatalf("Lv.30：%+v", got)
+	}
+	if c.Perks(Levels{Plant: 30, Ranch: 30, Craft: 30, Fish: 30, Breed: 30}).Breed != c.Perks(Levels{Breed: 30}).Breed {
+		t.Fatal("農學博士不加倍植物育種家")
+	}
+	if (Levels{Breed: 30}).Doctor() {
+		t.Fatal("農學博士只看原本四條路線")
+	}
+	b = c.Perks(Levels{Breed: 30}).Breed
+	if b.Inherit(1000) != 2500 || b.Cross(9500) != 10_000 || b.Mutate(9000) != 10_000 || b.Mutate(0) != 1500 {
+		t.Fatalf("機率：取回 %d、雜交 %d、突變 %d", b.Inherit(1000), b.Cross(9500), b.Mutate(9000))
+	}
+	if two, three := b.Clone(3000, 1000); two != 4500 || three != 2500 {
+		t.Fatalf("育苗 2 顆 %d、3 顆 %d", two, three)
+	}
+	if b.Fee(342) != 240 || b.Fee(10) != 7 || b.Fee(0) != 0 {
+		t.Fatalf("育苗費 %d、%d", b.Fee(342), b.Fee(10))
+	}
+	if b.Time(3*time.Minute) != 126*time.Second || b.Time(45*time.Minute) != 1890*time.Second || b.Time(time.Hour) != 42*time.Minute {
+		t.Fatalf("時間 %v、%v", b.Time(3*time.Minute), b.Time(45*time.Minute))
+	}
+	if (Breeder{TimePct: 80}).Time(time.Minute) != time.Minute || (Breeder{TimePct: 80}).Time(30*time.Second) != 30*time.Second {
+		t.Fatal("時間最少 1 分鐘（原本不到 1 分鐘的不變）")
+	}
+	if (Breeder{}).Fee(342) != 342 || (Breeder{}).Time(time.Hour) != time.Hour || (Breeder{}).Inherit(1000) != 1000 {
+		t.Fatal("沒有加成時不能改變")
+	}
+	if len(c.Needs(Breed, 30)) == 0 || len(c.Needs(Breed, 5)) == 0 {
+		t.Fatal("植物育種家每 5 級要素材")
 	}
 }
 

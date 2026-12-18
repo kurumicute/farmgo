@@ -127,6 +127,7 @@ type Farm struct {
 	AcademyRanch int       `db:"academy_ranch"`
 	AcademyCraft int       `db:"academy_craft"`
 	AcademyFish  int       `db:"academy_fish"`
+	AcademyBreed int       `db:"academy_breed"` // Migration 0057：植物育種家（2026-12-18）
 	WagonLevel   int       `db:"wagon_level"`
 	CaravanSlots int       `db:"caravan_slots"`
 	CreatedAt    time.Time `db:"created_at"` // server_default now()

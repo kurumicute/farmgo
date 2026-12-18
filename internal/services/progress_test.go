@@ -245,20 +245,18 @@ func TestCheckinFeedsStreakAchievement(t *testing.T) {
 func TestActionCountsComeFromFarmStats(t *testing.T) {
 	e := setup(t)
 	home := e.group("主群組")
-	e.s.dice = func() int { return 7 }
 	owner, thief := e.farmer("農夫", home), e.farmer("小偷", home)
 	e.grow(owner, 1, "carrot")
 	e.clock.Advance(600)
 	e.steal(home, thief, owner, 1, 1)
-	e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
-		SELECT id, 'wheat', 'rare', 'none', 5 FROM farms WHERE player_id = $1`, thief)
-	for _, mode := range []string{"big", "small"} {
-		if _, err := e.s.Gamble(e.ctx, thief, "wheat", "rare", "none", 1, mode, nil); err != nil {
-			t.Fatal(err)
-		}
+	if e.achievement(thief, "steal_20").Value != 1 {
+		t.Fatal("偷菜 1 次")
 	}
-	if e.achievement(thief, "steal_20").Value != 1 || e.achievement(thief, "gamble_50").Value != 2 {
-		t.Fatal("偷菜 1 次、賭場 2 次")
+	// 賭場 2026-12-18 移除：「幸運兒」停用，還沒達成的玩家看不到；舊資料玩滿 50 次的照樣可以領
+	for _, r := range must[AchievementView](t)(e.p.Achievements(e.ctx, thief)).Rows {
+		if r.Code == "gamble_50" {
+			t.Fatal("沒達成的停用成就要藏起來")
+		}
 	}
 	repotest.Tx(t, e.d, func(ctx2 context.Context, tx *db.Tx) error {
 		r, err := farmstats.Check(ctx2, tx, 5)
@@ -267,6 +265,11 @@ func TestActionCountsComeFromFarmStats(t *testing.T) {
 		}
 		return err
 	})
+	// 舊資料玩滿 50 次的（統計直接改，不再比對交易紀錄）：照樣可以領
+	e.exec("UPDATE farm_stats SET gamble_count = 50 WHERE farm_id = (SELECT id FROM farms WHERE player_id = $1)", thief)
+	if r := e.achievement(thief, "gamble_50"); r.State != "ready" {
+		t.Fatal("已經達成的照樣可以領", r.State)
+	}
 }
 
 // ---------- 圖鑑 ----------

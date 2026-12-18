@@ -7,8 +7,8 @@ import (
 	"farmgm/internal/game/balance"
 )
 
-// Levels 一座農場四條路線的等級。
-type Levels struct{ Plant, Ranch, Craft, Fish int }
+// Levels 一座農場各路線的等級。
+type Levels struct{ Plant, Ranch, Craft, Fish, Breed int }
 
 func (l Levels) Of(branch string) int {
 	switch branch {
@@ -20,11 +20,13 @@ func (l Levels) Of(branch string) int {
 		return l.Craft
 	case Fish:
 		return l.Fish
+	case Breed:
+		return l.Breed
 	}
 	return 0
 }
 
-// Doctor 四條路線都到 MaxLevel。
+// Doctor 種植、畜牧、加工、釣魚四條路線都到 MaxLevel（植物育種家不算在內，2026-12-18 新增路線時維持原本的條件）。
 func (l Levels) Doctor() bool { return min(l.Plant, l.Ranch, l.Craft, l.Fish) >= MaxLevel }
 
 // Perks 依等級算好的效果；還沒解鎖的是 0／false（BarnSlots、QueueMax、Lines 是沒有學院時的原始值）。
@@ -61,6 +63,47 @@ type Perks struct {
 	BasketPlus int
 	TwinPct    int
 	Tide       bool // 大漁汛
+	// 植物育種家（種子實驗室）
+	Breed Breeder
+}
+
+// Breeder 植物育種家的效果（2026-12-18）；農學博士的加倍不適用。數值是加成或減少的量，0 = 沒有。
+type Breeder struct {
+	InheritBP int // 收成特殊種子時取回種子的機率 +（每級累加）
+	TimePct   int // 育苗、雜交、突變研究的時間 -%
+	FeePct    int // 育苗費 -%
+	CrossBP   int // 不同品種雜交的成功率 +
+	CloneBP   int // 育苗得到 2 顆以上、3 顆的機率各 +
+	MutateBP  int // 突變研究成功率、育苗時複製原本突變的機率 +
+	Slots     int // 研究槽 +
+}
+
+func addBP(bp, plus int) int { return max(0, min(10_000, bp+plus)) }
+
+// Inherit 收成取回種子的機率。
+func (b Breeder) Inherit(bp int) int { return addBP(bp, b.InheritBP) }
+
+// Cross 不同品種雜交的成功率（同品種本來就 100%，呼叫端不必另外判斷）。
+func (b Breeder) Cross(bp int) int { return addBP(bp, b.CrossBP) }
+
+// Clone 育苗得到 2 顆以上、3 顆的機率。
+func (b Breeder) Clone(two, three int) (int, int) {
+	return addBP(two, b.CloneBP), addBP(three, b.CloneBP)
+}
+
+// Mutate 突變研究成功率，或育苗時複製突變的機率（可以超過突變研究的成功率上限，最多 100%）。
+func (b Breeder) Mutate(bp int) int { return addBP(bp, b.MutateBP) }
+
+// Fee 育苗費（無條件進位）。
+func (b Breeder) Fee(fee int) int { return (fee*(100-max(0, min(100, b.FeePct))) + 99) / 100 }
+
+// Time 研究時間（秒以下捨去；原本超過 1 分鐘的最少 1 分鐘）。
+func (b Breeder) Time(d time.Duration) time.Duration {
+	if b.TimePct <= 0 {
+		return d
+	}
+	out := (d * time.Duration(100-min(100, b.TimePct)) / 100).Truncate(time.Second)
+	return max(out, min(d, time.Minute))
 }
 
 // Perks 目前等級生效的效果。
@@ -145,6 +188,26 @@ func (c *Config) Perks(l Levels) Perks {
 		p.TwinPct = chance(c.TwinPct)
 	}
 	p.Tide = l.Fish >= MaxLevel
+
+	p.Breed.InheritBP = l.Breed * c.BreedInheritBP
+	if l.Breed >= 5 {
+		p.Breed.TimePct = c.BreedTimePct
+	}
+	if l.Breed >= 10 {
+		p.Breed.FeePct = c.BreedFeePct
+	}
+	if l.Breed >= 15 {
+		p.Breed.CrossBP = c.BreedCrossBP
+	}
+	if l.Breed >= 20 {
+		p.Breed.CloneBP = c.BreedCloneBP
+	}
+	if l.Breed >= 25 {
+		p.Breed.MutateBP = c.BreedMutateBP
+	}
+	if l.Breed >= MaxLevel {
+		p.Breed.Slots = c.BreedSlots
+	}
 	return p
 }
 
@@ -204,6 +267,15 @@ func (c *Config) Nodes(branch string) []Node {
 			{25, "🐟", "雙魚上鉤", "釣到魚時 %d%% 機率多得 1 條一樣的魚", []any{c.TwinPct}},
 			{30, "🌊", "大漁汛", "每 %d 天 1 次，%d 分鐘內手動釣魚不會出現普通魚", []any{c.TideDays, c.TideMinutes}},
 		}
+	case Breed:
+		return []Node{
+			{5, "⏩", "快速育種", "育苗、雜交、突變研究的時間 -%d%%", []any{c.BreedTimePct}},
+			{10, "💰", "育苗補助", "育苗費 -%d%%", []any{c.BreedFeePct}},
+			{15, "🧪", "雜交專精", "不同品種雜交的成功率 +%g%%", []any{bp(c.BreedCrossBP)}},
+			{20, "🌱", "多產育苗", "育苗得到 2 顆、3 顆的機率各 +%g%%", []any{bp(c.BreedCloneBP)}},
+			{25, "☢️", "突變專家", "突變研究成功率、育苗複製突變的機率各 +%g%%", []any{bp(c.BreedMutateBP)}},
+			{30, "🔬", "育種大師", "種子實驗室的研究槽 +%d 個", []any{c.BreedSlots}},
+		}
 	}
 	return nil
 }
@@ -229,6 +301,8 @@ func (c *Config) LevelText(branch string, level int) (string, []any) {
 		return "收動物產品 %d%% 機率多 1 份", []any{min(100, level*c.RanchPct)}
 	case Craft:
 		return "領加工品每張訂單 %d%% 機率多 1 份", []any{min(100, level*c.CraftPct)}
+	case Breed:
+		return "收成特殊種子取回種子的機率 +%g%%", []any{bp(level * c.BreedInheritBP)}
 	}
 	return "手動釣魚稀有 +%g%%、史詩 +%g%%、傳說 +%g%%", []any{bp(level * c.FishRare), bp(level * c.FishEpic), bp(level * c.FishLegBP)}
 }

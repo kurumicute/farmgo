@@ -1,7 +1,7 @@
 package bot
 
-// 面板頁面：動物、寵物、加工、建造設施、防守、賭場（對應 Python panels.py 的同名區段：_build_animals、_build_pets、
-// _build_craft、_build_build、_build_defense、_report、_build_casino）。
+// 面板頁面：動物、寵物、加工、建造設施、防守（對應 Python panels.py 的同名區段：_build_animals、_build_pets、
+// _build_craft、_build_build、_build_defense、_report）。賭場已在 2026-12-18 移除（使用者要求）。
 
 import (
 	"context"
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"farmgm/i18n"
-	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
@@ -21,12 +20,6 @@ import (
 	"farmgm/internal/repositories/steals"
 	"farmgm/internal/services"
 )
-
-// casinoBet 賭場：已選的作物與下注數量（Python self.bet；換頁時保留）。
-type casinoBet struct {
-	key string
-	qty int
-}
 
 // petLine 寵物一行說明（動物頁與寵物頁共用）。
 func petLine(x services.PetView) string {
@@ -914,164 +907,6 @@ func (p *Panel) patrolText(ctx context.Context) (string, error) {
 			ts(&r.CreatedAt), escapeMD(r.ThiefName), escapeMD(r.GroupName), r.PlotNumber, p.s(r.CropName), result))
 	}
 	return strings.Join(lines, "\n"), nil
-}
-
-// ======================================================================
-// 賭場
-// ======================================================================
-
-type casinoData struct {
-	options []services.GambleOption
-	prizes  []services.PrizeView
-	image   []byte
-}
-
-func (p *Panel) loadCasino(ctx context.Context) (any, error) {
-	svc := p.svc()
-	options, err := svc.GambleOptions(ctx, p.playerID)
-	if err != nil {
-		return nil, err
-	}
-	prizes, err := svc.ListPrizes(ctx, p.playerID)
-	if err != nil {
-		return nil, err
-	}
-	return casinoData{options, prizes, p.image(p.s("賭場"), farmimage.CasinoPNG)}, nil
-}
-
-func gambleKey(o services.GambleOption) string {
-	return o.ItemCode + "|" + o.Quality + "|" + o.Mutation
-}
-
-func (p *Panel) buildCasino(_ context.Context, data any) (*ui.Embed, error) {
-	d := data.(casinoData)
-	// Python dict：同一個鍵保留第一次出現的位置、最後一次的內容
-	var keys []string
-	rows := map[string]services.GambleOption{}
-	for _, o := range d.options {
-		k := gambleKey(o)
-		if _, ok := rows[k]; !ok {
-			keys = append(keys, k)
-		}
-		rows[k] = o
-	}
-	if p.bet != nil {
-		if _, ok := rows[p.bet.key]; !ok {
-			p.bet = nil // 已經全部押完或賣掉
-		}
-	}
-	bet := p.bet
-	if bet != nil {
-		bet.qty = max(1, min(bet.qty, rows[bet.key].Quantity))
-	}
-	var lines []string
-	for _, k := range keys {
-		o := rows[k]
-		mark := ""
-		if bet != nil && bet.key == k {
-			mark = "▶ "
-		}
-		lines = append(lines, p.f("%s%s **%s**　×**%d**\n　🏷️ 價目表 %s 金／個　🎲 比大小贏了 %d　🎯 猜中 %d",
-			mark, cropEmoji(o.CropCode), p.s(o.Name), o.Quantity, money(o.UnitPrice), o.UnitPrice*balance.GambleHiloMultiplier,
-			o.UnitPrice*balance.GambleExactMultiplier))
-	}
-	prizes := make([]string, len(d.prizes))
-	for i, x := range d.prizes {
-		prizes[i] = p.f("🏆 %s %s　×**%d**　（×%d，%s 金／個）", cropEmoji(x.CropCode), p.s(x.Name), x.Quantity, x.Multiplier, money(x.UnitPrice))
-	}
-	rulesText := p.f("🎲 系統從 **%d–%d** 擲一個數字\n"+
-		"⬆️ **比大**（%d–%d）／⬇️ **比小**（%d–%d）：贏了價值 **×%d**（機率 50%%）\n"+
-		"🎯 **猜數字**：猜中價值 **×%d**（機率 10%%）\n"+
-		"💀 輸了：下注的作物會被沒收\n"+
-		"🏆 贏得的作物存進倉庫的「賭場獎品」，可以在「💰 販售」賣出或留著展示\n"+
-		"✅ 只能押：稀有、傳說品質，或巨型作物、黃金作物、珍稀變種",
-		balance.GambleMin, balance.GambleMax, balance.GambleBigFrom, balance.GambleMax, balance.GambleMin, balance.GambleBigFrom-1,
-		balance.GambleHiloMultiplier, balance.GambleExactMultiplier)
-	var list any = p.s("背包裡沒有可以下注的作物（需要稀有以上品質或特殊突變）。")
-	if len(lines) > 0 {
-		list = Section{Title: p.s("可以下注的作物"), Lines: lines, Sep: "\n\n"}
-	}
-	e := &ui.Embed{Title: p.s("🎰 ✦ 幸運賭場 ✦"), Color: Purple, Description: sections(
-		Section{Title: p.s("規則"), Lines: []string{rulesText}},
-		list,
-		Section{Title: p.s("🏆 我的賭場獎品"), Lines: prizes},
-	)}
-	selected := ""
-	if bet != nil {
-		o := rows[bet.key]
-		selected = bet.key
-		e.AddField(p.s("🎲 這次下注"), p.f("**%s ×%d**（價值 %s 金）\n👇 選擇下注數量，然後按「比大」「比小」或從選單猜一個數字",
-			p.s(o.Name), bet.qty, money(o.UnitPrice*bet.qty)), false)
-	} else {
-		e.Footer = p.s("👇 先從選單選一種作物")
-	}
-
-	options := make([]option, len(keys))
-	for i, k := range keys {
-		o := rows[k]
-		options[i] = option{fmt.Sprintf("%s ×%d", p.s(o.Name), o.Quantity), k, p.f("🏷️ %s 金／個", money(o.UnitPrice)), cropEmoji(o.CropCode)}
-	}
-	p.selectMenu(p.s("🎰 選擇要下注的作物…"), options, func(ctx context.Context, it ui.Interaction, key string) error {
-		p.bet = &casinoBet{key: key, qty: 1}
-		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
-		return nil
-	}, 0, selected)
-	if bet != nil {
-		have := rows[bet.key].Quantity
-		for _, preset := range []struct {
-			label string
-			qty   int
-		}{{"×1", 1}, {p.s("一半"), max(1, have/2)}, {p.s("全部"), have}} {
-			style := ui.Secondary
-			if preset.qty == bet.qty {
-				style = ui.Primary
-			}
-			p.button(p.f("%s（%d）", preset.label, preset.qty), func(ctx context.Context, it ui.Interaction) error {
-				bet.qty = preset.qty
-				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
-				return nil
-			}, btn{row: 1, style: style})
-		}
-		p.button(p.s("自訂數量…"), func(ctx context.Context, it ui.Interaction) error {
-			return it.SendModal(ctx, quantityModal(p.s("下注數量"), p.s("數量"), have, func(ctx context.Context, mit ui.Interaction, q int) {
-				bet.qty = q
-				p.refresh(ctx, mit, "", nil, p.s("重繪"), time.Time{})
-			}))
-		}, btn{emoji: "✏️", row: 1})
-		o := rows[bet.key]
-		play := func(mode string, guess *int) ui.Handler {
-			return func(ctx context.Context, it ui.Interaction) error {
-				qty := bet.qty
-				p.act(ctx, it, func(ctx context.Context) (string, error) {
-					r, err := Call(ctx, p.cmds.Runner, "gamble", func(ctx context.Context) (services.GambleResult, error) {
-						return p.svc().Gamble(ctx, p.playerID, o.ItemCode, o.Quality, o.Mutation, qty, mode, guess)
-					})
-					return r.Message, err
-				}, actOpts{plain: true})
-				return nil
-			}
-		}
-		p.button(p.f("比大（%d–%d）", balance.GambleBigFrom, balance.GambleMax), play("big", nil),
-			btn{emoji: "⬆️", row: 2, style: ui.Success})
-		p.button(p.f("比小（%d–%d）", balance.GambleMin, balance.GambleBigFrom-1), play("small", nil),
-			btn{emoji: "⬇️", row: 2, style: ui.Danger})
-		var guesses []option
-		for n := balance.GambleMin; n <= balance.GambleMax; n++ {
-			guesses = append(guesses, option{p.f("猜 %d", n), fmt.Sprint(n), "", "🎯"})
-		}
-		p.selectMenu(p.f("🎯 猜一個數字（中了 ×%d）…", balance.GambleExactMultiplier), guesses,
-			func(ctx context.Context, it ui.Interaction, value string) error {
-				var n int
-				if _, err := fmt.Sscan(value, &n); err != nil {
-					return gameerr.Validationf("請選擇 %d–%d 的數字。", balance.GambleMin, balance.GambleMax)
-				}
-				return play("exact", &n)(ctx, it)
-			}, 3, "")
-	}
-	p.nav(p.s("賣獎品"), "sell", btn{emoji: "🏆", row: 4})
-	p.navBack(4)
-	p.attachImage(e, d.image)
-	return e, nil
 }
 
 // cancelCraftControls 取消加工訂單（Go 版新增）：從選單選一張加工中或排隊中的訂單，再按一次「確認取消」才取消，

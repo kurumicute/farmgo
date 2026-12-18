@@ -291,6 +291,13 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
+		// 玩家市集（2026-12-18）：賣場還沒看過的成交
+		sales, err := groupTimes(ctx, t, `SELECT tr.seller_farm_id AS farm_id, tr.created_at AS at FROM market_trades tr
+			JOIN market_shops sh ON sh.farm_id = tr.seller_farm_id
+			WHERE tr.seller_farm_id = ANY($1) AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)`, ids)
+		if err != nil {
+			return out{}, err
+		}
 		// 世界 Boss（2026-12-06）：全服活動與農場主人所在群組的活動，還沒結束、沒暫停、還沒打倒（開始時間可能還沒到）
 		boss, err := groupTimes(ctx, t, `SELECT f.id AS farm_id, e.starts_at AS at FROM farms f
 			JOIN world_boss_events e ON e.status = 'active' AND e.defeated_at IS NULL AND e.ends_at > $2
@@ -328,7 +335,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 			}
 			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
 				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID], RaceAt: race[r.FarmID],
-				AcademyAt: study[r.FarmID], CaravanAt: trips[r.FarmID]}
+				AcademyAt: study[r.FarmID], CaravanAt: trips[r.FarmID], MarketAt: sales[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
 			}

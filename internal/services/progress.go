@@ -597,14 +597,16 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		return nil, err
 	}
 	// 種子實驗室（Go 版新增）
-	var labBuilt, labCrosses, labMutations, labShares, popularity int
+	var labBuilt, labCrosses, labMutations, labShares, popularity, pollenLent, pollenCrosses int
 	if err := t.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM seed_labs WHERE farm_id = $1),
 			(SELECT count(*) FROM lab_records WHERE farm_id = $1 AND kind = 'cross' AND success),
 			(SELECT count(*) FROM lab_records WHERE farm_id = $1 AND kind = 'mutate' AND success),
 			(SELECT count(*) FROM lab_seed_shares WHERE sender_farm_id = $1),
-			(SELECT coalesce(max(total), 0) FROM farm_popularity WHERE farm_id = $1)`, farm.ID).
-		Scan(&labBuilt, &labCrosses, &labMutations, &labShares, &popularity); err != nil {
+			(SELECT coalesce(max(total), 0) FROM farm_popularity WHERE farm_id = $1),
+			(SELECT count(*) FROM pollen_loans WHERE lender_farm_id = $1),
+			(SELECT count(*) FROM pollen_loans WHERE borrower_farm_id = $1 AND status = 'used' AND success)`, farm.ID).
+		Scan(&labBuilt, &labCrosses, &labMutations, &labShares, &popularity, &pollenLent, &pollenCrosses); err != nil {
 		return nil, err
 	}
 	labHybrids := 0
@@ -619,6 +621,8 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		"lab_mutations":      labMutations,
 		"lab_hybrids":        labHybrids,
 		"lab_shares":         labShares,
+		"pollen_lent":        pollenLent,
+		"pollen_crosses":     pollenCrosses,
 		"popularity":         popularity, // 參觀農場收到的讚（Go 版新增）
 		"mushrooms":          sumQty(cats["mushroom"].Entries),
 		"codex_mushroom_pct": pct(cats["mushroom"].Discovered, cats["mushroom"].Total),
@@ -716,6 +720,8 @@ func achievementView(ctx context.Context, t *db.Tx, farm *models.Farm, categorie
 		} else if value >= a.Target {
 			state = "ready"
 			v.Ready++
+		} else if achievements.Retired[a.Code] { // 停用的成就（幸運兒）：還沒達成就不顯示
+			continue
 		}
 		v.Rows = append(v.Rows, AchievementRow{
 			Code: a.Code, Category: a.Category, Emoji: a.Emoji, Name: a.Name, Description: a.Description(),

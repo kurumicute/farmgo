@@ -89,6 +89,13 @@ var EventTypes = []string{
 	"caravan_depart",
 	"caravan_upgrade",
 	"caravan_reward",
+	// 0058 玩家市集與借花粉（Go 版新增）
+	"market_shop",
+	"market_list_fee",
+	"market_sale",
+	"market_purchase",
+	"pollen_fee",
+	"pollen_reward",
 }
 
 // QualityCodes 作物品質代碼（inventory_items／farm_plots 等的 quality CHECK）。

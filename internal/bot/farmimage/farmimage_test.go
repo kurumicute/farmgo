@@ -294,11 +294,7 @@ func TestShopIsFixedFile(t *testing.T) {
 	}
 }
 
-func TestCasinoAndExploreScenes(t *testing.T) {
-	casino := must(t)(CasinoPNG())
-	if !sameScene(t, casino, "scenes/casino.png") || len(casino) >= fileSize(t, "scenes/casino.png") { // 原檔沒有壓縮好
-		t.Fatal("casino", len(casino), fileSize(t, "scenes/casino.png"))
-	}
+func TestExploreScenes(t *testing.T) { // 賭場圖 2026-12-18 隨賭場移除
 	for _, code := range []string{"grassland", "forest", "mine", "ruins"} { // 每個探險區域都有自己的圖
 		if !sameScene(t, must(t)(ExplorePNG(code)), "scenes/explore_"+code+".png") {
 			t.Fatal(code)
@@ -478,7 +474,7 @@ func TestQuantizedColorsMatchPillow(t *testing.T) {
 		}
 		return c
 	}
-	casino, err := img("scenes/casino.png")
+	boss, err := img("scenes/world_boss.png") // 256 色的例子（原本用賭場圖，2026-12-18 移除；雜湊值用 Pillow 13 重算）
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +487,7 @@ func TestQuantizedColorsMatchPillow(t *testing.T) {
 		{"mixed", field(nil), 64, "6133a92a4a020d534240a8a78d152fd601fd9a4b1ad7ef66168476c7c6d50bf5"},
 		{"yard", yard, 64, "865255ded122d17cdc4fe5dc1c702eb1c4754ad6314f35fa32e55f30e2c5048b"},
 		{"pets", field(map[string]int{"dog": 1, "cat": 3}), 64, "cc491905d4b2e5546b7d9aa66c0decefddaa3b4777bbbaa62e3c2013a486ce8a"},
-		{"casino", casino, 256, "61a1d2fa8d5a815134d3eaeaa16c70061d7ec93a49896e9c0759771cfa4dcdc8"},
+		{"world_boss", boss, 256, "fcc4d061e9076c19625f71854da84ddc4efb109f66e1d289fdf6567041e59320"},
 	}
 	for _, c := range cases {
 		sum := sha256.Sum256(toNRGBA(quantize(c.src, c.n)).Pix)

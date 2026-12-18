@@ -13,9 +13,6 @@ import (
 	"farmgm/internal/services"
 )
 
-// withDice 換成固定擲出 n 的服務（Python AdminService(..., dice=lambda: n)）。
-func (e *botEnv) withDice(n int) { e.withOptions(services.Options{Dice: func() int { return n }}) }
-
 // withOptions 換成指定亂數來源的服務（時鐘沿用測試時鐘）。
 func (e *botEnv) withOptions(opt services.Options) {
 	opt.Clock = e.clock
@@ -237,73 +234,4 @@ func followupText(t *testing.T, it *uitest.Interaction) string {
 		t.Fatal("沒有 followup")
 	}
 	return text
-}
-
-func TestCasinoBetFromPanel(t *testing.T) {
-	e := setup(t)
-	e.withDice(8)
-	p := e.makePlayer(alice, guildA, "玩家")
-	pid := p.panel.playerID
-	if _, err := e.admin.SetInventory(e.ctx, "root", pid, "wheat", "rare", "none", 4); err != nil {
-		t.Fatal(err)
-	}
-	e.setInventory(pid, "carrot", 9) // 普通作物不能下注
-	p.goPage("casino")
-	contains(t, p.Text, "1–10", "×2", "×5")
-	if got := p.options("選擇要下注的作物"); !slices.Equal(got, []string{"wheat|rare|none"}) {
-		t.Fatal(got)
-	}
-	p.choose("選擇要下注的作物", "wheat|rare|none")
-	p.click("全部（4）")
-	contains(t, p.Text, "小麥【稀有】 ×4")
-	p.click("比大") // 擲出 8：贏
-	contains(t, p.Text, "擲出 **8**", "你贏了", "🏆 我的賭場獎品", "×2")
-	notContains(t, p.Text, "無法完成")
-	p.goPage("sell")
-	contains(t, p.Text, "賭場獎品")
-	var key string
-	for _, v := range p.options("選擇要賣的東西") {
-		if strings.HasPrefix(v, "z|") {
-			key = v
-		}
-	}
-	p.choose("選擇要賣的東西", key)
-	p.click("賣 1")
-	contains(t, p.Text, "已出售 1 個小麥【稀有】（賭場 ×2")
-	// 獎品要明確勾選才會賣（「全部賣出」不賣獎品）
-	p.chooseMany("選擇要賣的東西", []string{key}) // 只選 1 項：顯示數量按鈕
-	p.click("賣 3")
-	contains(t, p.Text, "已出售 3 個小麥【稀有】")
-	for _, v := range p.options("選擇要賣的東西") {
-		if strings.HasPrefix(v, "z|") {
-			t.Fatal(v)
-		}
-	}
-	e.checkLedger()
-}
-
-func TestCasinoLossAndCustomQuantity(t *testing.T) {
-	e := setup(t)
-	e.withDice(8)
-	p := e.makePlayer(alice, guildA, "玩家")
-	pid := p.panel.playerID
-	if _, err := e.admin.SetInventory(e.ctx, "root", pid, "carrot", "normal", "golden", 3); err != nil {
-		t.Fatal(err)
-	}
-	p.goPage("casino")
-	p.choose("選擇要下注的作物", "carrot|normal|golden")
-	p.modal("自訂數量…", "2")
-	contains(t, p.Text, "×2**（價值")
-	p.choose("猜一個數字", "3") // 擲出 8：沒猜中
-	contains(t, p.Text, "你輸了")
-	if lines := strings.Split(p.Text, "\n"); len(lines) < 2 || strings.Contains(lines[1], "✅") {
-		t.Fatal("輸了不顯示成功符號：", p.Text)
-	}
-	// 還剩 1 個：下注數量自動降到持有數量
-	contains(t, p.Text, "×1**（價值")
-	p.choose("猜一個數字", "3")
-	if got := p.options("選擇要下注的作物"); len(got) != 0 {
-		t.Fatal(got)
-	}
-	e.checkLedger()
 }

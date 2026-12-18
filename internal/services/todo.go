@@ -54,6 +54,9 @@ type TodoSummary struct {
 	AcademyNextAt   *time.Time // 研究完成的時間（還在進行）
 	CaravanReady    int        // 回來、還沒領取的商隊
 	CaravanReturnAt *time.Time // 下一支商隊回來的時間
+	// 玩家市集（2026-12-18）：和上面合在同一條查詢
+	MarketSold    int // 賣場還沒看過的成交筆數
+	MarketPending int // 待取回的格數（到期或下架）
 	// 魚塘（2026-11-24）：只在記憶體裡結算（不寫入、不繁殖），農場 Lv.pond.UnlockLevel 以上才查
 	PondBuilt     bool
 	PondFish      int
@@ -102,12 +105,16 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 				(SELECT ready_at FROM academy_research WHERE farm_id = $1),
 				(SELECT count(*)::int FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at <= $6),
 				(SELECT min(return_at) FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at > $6),
-				(SELECT string_agg(id::text, ',') FROM group_orders WHERE group_id = $4 AND status = 'done' AND ended_at > $7)
+				(SELECT string_agg(id::text, ',') FROM group_orders WHERE group_id = $4 AND status = 'done' AND ended_at > $7),
+				(SELECT count(*)::int FROM market_trades tr JOIN market_shops sh ON sh.farm_id = tr.seller_farm_id
+					WHERE tr.seller_farm_id = $1 AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)),
+				(SELECT count(*)::int FROM market_listings WHERE farm_id = $1 AND qty_left > 0
+					AND (status = 'cancelled' OR (status = 'open' AND expires_at <= $6)))
 			FROM (SELECT 1) AS one LEFT JOIN seed_labs l ON l.farm_id = $1
 			LEFT JOIN exploration_logs e ON e.farm_id = $1 AND e.claimed_at IS NULL`, farm.ID, npcorder.ToolCode, treasure.ToolCode,
 			farm.HomeGroupID, now.Add(-questboard.BuffHours*time.Hour), now, now.Add(-grouporder.BuffHours*time.Hour)).Scan(
 			&labLevel, &labExtra, &v.BasketCount, &tripArea, &v.TripReturnAt, &ordersRaw, &treasureRaw, &boardRaw,
-			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw); err != nil {
+			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw, &v.MarketSold, &v.MarketPending); err != nil {
 			return v, err
 		}
 		if v.AcademyNextAt != nil && !now.Before(*v.AcademyNextAt) {
@@ -166,7 +173,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 					v.LabNextAt = &at
 				}
 			}
-			v.LabFreeSlots = max(0, seedlab.SlotsFor(*labLevel, deref0(labExtra))-len(jobs))
+			v.LabFreeSlots = max(0, seedlab.SlotsFor(*labLevel, deref0(labExtra))+perksOf(farm).Breed.Slots-len(jobs))
 		}
 		if farm.Level >= pond.UnlockLevel() {
 			if err := pondTodo(ctx, t, farm.ID, now, &v); err != nil {

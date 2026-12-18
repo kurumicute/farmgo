@@ -45,6 +45,8 @@ var MetricOrder = []string{
 	"mushrooms", "codex_mushroom_pct", "lab_built", "lab_crosses", "lab_mutations", "lab_hybrids", "lab_shares", "codex_lab_pct",
 	// 參觀農場（Go 版新增，2026-12-04）
 	"popularity",
+	// 借花粉（Go 版新增，2026-12-18）
+	"pollen_lent", "pollen_crosses",
 }
 
 var Metrics = map[string]Metric{
@@ -77,6 +79,8 @@ var Metrics = map[string]Metric{
 	"lab_mutations":      {"突變研究成功", "次"},
 	"lab_hybrids":        {"雜交作物種子", "種"},
 	"lab_shares":         {"分享特殊種子", "顆"},
+	"pollen_lent":        {"花粉被借", "次"},
+	"pollen_crosses":     {"用借來的花粉雜交成功", "次"},
 	"codex_lab_pct":      {"特殊種子圖鑑", "%"},
 	"popularity":         {"參觀人氣", "個讚"},
 }
@@ -222,6 +226,10 @@ var BaseAchievements = []Achievement{
 	ach("lab_hybrid_all", "lab", "🌈", "雜交大師", "lab_hybrids", 12, 5_000, nil, "雜交大師"),
 	ach("lab_mutation_1", "lab", "☢️", "突變研究員", "lab_mutations", 1, 0, it{p: 2}, "突變研究員"),
 	ach("lab_share_10", "lab", "🎁", "慷慨育種家", "lab_shares", 10, 500, nil, "慷慨育種家"),
+	// 借花粉（2026-12-18）
+	ach("pollen_lent_10", "lab", "🌸", "花粉使者", "pollen_lent", 10, 500, nil, ""),
+	ach("pollen_lent_100", "lab", "🌸", "授粉大師", "pollen_lent", 100, 3_000, nil, "授粉大師"),
+	ach("pollen_cross_10", "lab", "🤝", "共同育種", "pollen_crosses", 10, 1_000, nil, ""),
 	ach("codex_lab_all", "lab", "🌰", "種子收藏家", "codex_lab_pct", 100, 5_000, nil, "種子收藏家"),
 	ach("mushroom_100", "lab", "🍄", "採菇人", "mushrooms", 100, 0, it{f: 5}, ""),
 	ach("codex_mushroom_all", "lab", "✨", "菇類達人", "codex_mushroom_pct", 100, 2_000, nil, "菇類達人"),
@@ -441,6 +449,21 @@ func Titles() map[string]bool {
 	for _, a := range Active() {
 		if a.Title != "" {
 			out[a.Title] = true
+		}
+	}
+	return out
+}
+
+// Retired 已停用的成就（2026-12-18 賭場移除，「🎰 幸運兒」再也達不到）：還沒達成的玩家看不到；
+// 已經領取的照樣列在成就頁、保留稱號，已經達成但還沒領的照樣可以領。定義不刪：已領取紀錄、稱號與管理網站都用代碼查。
+var Retired = map[string]bool{"gamble_50": true}
+
+// Available 介紹網站列出的成就（Active 去掉 Retired）。
+func Available() []Achievement {
+	var out []Achievement
+	for _, a := range Active() {
+		if !Retired[a.Code] {
+			out = append(out, a)
 		}
 	}
 	return out

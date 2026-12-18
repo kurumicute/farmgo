@@ -74,3 +74,20 @@ func TestAchievementOverrides(t *testing.T) {
 		t.Fatal(b)
 	}
 }
+
+// TestRetiredHiddenButKept 停用的成就（2026-12-18 賭場移除的「幸運兒」）：介紹網站不列，定義與稱號保留。
+func TestRetiredHiddenButKept(t *testing.T) {
+	for code := range Retired {
+		if _, ok := ByCode()[code]; !ok {
+			t.Fatalf("%s 的定義要保留（已領取紀錄用代碼查）", code)
+		}
+		for _, a := range Available() {
+			if a.Code == code {
+				t.Fatalf("%s 不能列在 Available", code)
+			}
+		}
+	}
+	if len(Available()) != len(Active())-len(Retired) || !Titles()["幸運兒"] {
+		t.Fatal("數量或稱號不對")
+	}
+}

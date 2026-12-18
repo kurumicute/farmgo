@@ -393,18 +393,6 @@ var guideKeys = []guideKey{
 		}
 		return recipes, nil
 	}},
-	{"gamble", nil, func(e *guideEnv) (any, error) {
-		gambleQ, gambleM := []string{}, []string{}
-		for _, q := range balance.GambleQualities {
-			gambleQ = append(gambleQ, balance.Qualities[q])
-		}
-		for _, m := range balance.GambleMutations {
-			gambleM = append(gambleM, balance.Mutations[m])
-		}
-		return map[string]any{"min": balance.GambleMin, "max": balance.GambleMax, "big_from": balance.GambleBigFrom,
-			"hilo_multiplier": balance.GambleHiloMultiplier, "exact_multiplier": balance.GambleExactMultiplier,
-			"qualities": gambleQ, "mutations": gambleM}, nil
-	}},
 	{"events", nil, func(e *guideEnv) (any, error) {
 		// 只列啟用中的活動（名稱、效果與時段本來就會在 Discord 面板公開顯示）
 		evs, err := events.ListAll(e.ctx, e.t)
@@ -466,7 +454,6 @@ var GuideParts = map[string][]string{
 	"ruins":        {"ruins"},
 	"news":         {"news"},
 	"steal":        {"start", "defenses"},
-	"gamble":       {"gamble"},
 	"activities":   {"events", "groups"},
 	"world_boss":   {"world_boss"},
 	"pets":         {"pets"},
@@ -616,9 +603,8 @@ func buildCards(e *guideEnv) (any, error) {
 		"crop_times":    cropTimes,
 		"fish_rarities": fishRarities,
 		"boss":          boss,
-		"hilo":          balance.GambleHiloMultiplier, "exact": balance.GambleExactMultiplier,
 		"transfer_days": balance.GroupTransferCooldownSeconds / 86400,
-		"achievements":  len(achievements.Active()),
+		"achievements":  len(achievements.Available()),
 		"checkin_days":  len(checkin.Rewards()),
 		"codex":         codexNames(),
 		"rename_cost":   expansion.Current().RenameBase, "rename_max": expansion.Current().RenameMax,
@@ -1029,7 +1015,7 @@ func buildProgress() map[string]any {
 		days = append(days, map[string]any{"day": i + 1, "reward": checkin.RewardText(r)})
 	}
 	list := []map[string]any{}
-	for _, a := range achievements.Active() {
+	for _, a := range achievements.Available() {
 		c := cats[a.Category]
 		var title any // 沒有稱號時為 null（Python None）
 		if a.Title != "" {

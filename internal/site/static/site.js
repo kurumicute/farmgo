@@ -184,19 +184,6 @@
       + `「📍 調整守護範圍」輸入起始農田編號；「🔦 巡查」消耗 1 張巡查券，可以看到近 ${g.start.patrol_days} 天是誰來偷。`);
   }
 
-  function renderGamble(g) {
-    const gm = g.gamble;
-    const half = gm.big_from - gm.min;
-    const span = gm.max - gm.min + 1;
-    liList("g-gamble", [
-      `只能押 ${gm.qualities.join("、")} 品質，或 ${gm.mutations.join("、")} 的作物。`,
-      `系統從 ${gm.min}–${gm.max} 擲一個數字：比大（${gm.big_from}–${gm.max}）／比小（${gm.min}–${gm.big_from - 1}）`
-        + `贏了價值 ×${gm.hilo_multiplier}（機率 ${Math.round(((span - half) / span) * 100)}%）；`
-        + `猜數字猜中價值 ×${gm.exact_multiplier}（機率 ${Math.round(100 / span)}%）。`,
-      "輸了下注的作物會被沒收；贏了存成「🏆 賭場獎品」，可以在販售頁賣掉，也可以留著展示。",
-    ]);
-  }
-
   // 加工：排隊上限、可以當原料的突變（Go 版新增）
   function renderCraft(g) {
     const c = g.craft;
@@ -232,7 +219,6 @@
     [["craft"], renderCraft],
     [["start", "defenses"], renderDefenses],
     [["exploration"], (g) => renderExploration(g.exploration)],
-    [["gamble"], renderGamble],
     [["events"], (g) => fillRows("g-events", g.events.length
       ? g.events.map((e) => [e.name, e.effects_text, e.schedule_text, statusTag(e.active_now)])
       : [["目前沒有排定的活動", "", "", ""]])],
@@ -605,6 +591,31 @@
       setText("g-car-rob", car.rob_pct);
       setText("g-car-slot", num.format(car.slot_price));
     }
+    const mk = e.market; // 玩家市集與借花粉（2026-12-18）
+    if (mk) {
+      setText("g-mk-level", `Lv.${mk.min_level}`);
+      setText("g-mk-days", mk.min_farm_days);
+      setText("g-mk-open", num.format(mk.open_gold));
+      setText("g-mk-slots", mk.base_slots);
+      setText("g-mk-step", mk.slot_step);
+      setText("g-mk-max", mk.max_slots);
+      setText("g-mk-itemx", mk.item_price_x);
+      setText("g-mk-seedx", mk.seed_price_x);
+      setText("g-mk-fee", mk.list_fee_pct);
+      setText("g-mk-feemin", num.format(mk.list_fee_min));
+      setText("g-mk-feemax", num.format(mk.list_fee_max));
+      setText("g-mk-trade", mk.trade_fee_pct);
+      setText("g-mk-hours", mk.list_hours);
+      setText("g-mk-buycap", num.format(mk.buyer_day_cap));
+      setText("g-mk-paircap", num.format(mk.pair_day_cap));
+      setText("g-mk-resale", mk.resale_hours);
+      setText("g-mk-pollenx", mk.pollen_fee_x);
+      setText("g-mk-pollenopen", mk.pollen_open_max);
+      setText("g-mk-pollenseed", mk.pollen_per_seed_day);
+      setText("g-mk-pollenfee", num.format(mk.pollen_system_fee));
+      setText("g-mk-pollenpct", mk.pollen_fee_pct);
+      setText("g-mk-pollenday", mk.pollen_per_borrow_day);
+    }
   }
 
   // 魚塘（Go 版新增，2026-11-25）：各級價格與倍率、成長、天氣、繁殖與魚飼料（管理網站可調整）
@@ -626,7 +637,7 @@
   // 農場日報與傳聞寶藏（固定規則）
   function renderNews(n) {
     $("g-news").replaceChildren(...[
-      `打開 /farm，總覽最下方的「📰 昨日農場日報」會刊出所屬伺服器成員昨天的大事：銷售冠軍、稀有突變、偷菜、防守、稀有魚、遺跡進度與守護者、賭場（最多 ${n.max_headlines} 條）。昨天完全沒有動靜就不顯示。`,
+      `打開 /farm，總覽最下方的「📰 昨日農場日報」會刊出所屬伺服器成員昨天的大事：銷售冠軍、稀有突變、偷菜、防守、稀有魚、遺跡進度與守護者（最多 ${n.max_headlines} 條）。昨天完全沒有動靜就不顯示。`,
       "日報只在你自己的面板裡顯示，Bot 不會發訊息到頻道，也沒有額外的按鈕。",
       `約 ${n.rumor_chance_pct}% 的日子最後會多一條「🗺️ 傳聞：某座農場的田底下埋了寶藏」，約 ${n.rumor_true_pct}% 是真的。`,
       `當天偷那座農場的菜成功時會順手挖一次（每人每天一次）；傳聞是真的就有 ${n.dig_chance_pct}% 機率挖到 ${num.format(n.treasure_gold[0])}–${num.format(n.treasure_gold[1])} 金幣，寶藏只有第一個挖到的人拿得到，隔天的日報會報導是誰挖到的。`,
@@ -690,8 +701,6 @@
     setList("c-buildings", c.buildings);
     setList("c-recipes", c.recipes);
     setList("c-defenses", c.defenses);
-    setText("c-hilo", String(c.hilo));
-    setText("c-exact", String(c.exact));
     setList("c-tools", c.tools);
     setList("c-areas", c.areas);
     setList("c-rare-seeds", c.rare_seeds);

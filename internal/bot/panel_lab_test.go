@@ -205,23 +205,23 @@ func TestLabClonePanel(t *testing.T) {
 	p.goPage("lab")
 	p.click("建造實驗室")
 	p.click("確認建造")
-	e.admin.LabRng = func() float64 { return 0.9 } // 基因都是 1 級：小麥售價 15 × 收成 2 個 × 50% = 每次育苗 15 金；0.9 → 每次 1 顆
+	e.admin.LabRng = func() float64 { return 0.9 } // 基因都是 1 級：小麥售價 15 × 收成 2 個 × 38% = 11.4 → 每次育苗 12 金；0.9 → 每次 1 顆
 	e.setInventory(pid, "seed_wheat", 1)
 	p.goPage("lab")
 	p.choose("鑑定一般種子", "wheat")
 	p.goPage("lab_seeds")
 	p.choose("選擇種子", p.options("選擇種子")[0])
-	contains(t, p.Text, "🌱 育苗：15 金", "得到 1–3 顆")
+	contains(t, p.Text, "🌱 育苗：12 金", "得到 1–3 顆")
 	p.click("育苗")
-	contains(t, p.Text, "✦ 育苗 ✦", "1 顆 70%、2 顆 20%、3 顆 10%", "1 顆 50%、2 顆 20%、3 顆 30%", "排程 **1** 次：15 金幣")
+	contains(t, p.Text, "✦ 育苗 ✦", "1 顆 70%、2 顆 20%、3 顆 10%", "1 顆 50%、2 顆 20%、3 顆 30%", "排程 **1** 次：12 金幣")
 	if !p.button("加藥草（需要 1，持有 0）").Disabled {
 		t.Fatal("沒有藥草時不能選加藥草")
 	}
 	p.choose("選擇育苗次數", "3")
-	contains(t, p.Text, "排程 **3** 次：45 金幣", "預計得到 **3–9** 顆")
-	p.click("開始育苗（45 金）")
+	contains(t, p.Text, "排程 **3** 次：36 金幣", "預計得到 **3–9** 顆")
+	p.click("開始育苗（36 金）")
 	contains(t, p.Text, "開始育苗 ×3 次：小麥種子 第 1 代", "🌱 育苗 ×3 次：小麥 第 1 代")
-	if e.gold(pid) != 100_000-5000-45-10 { // 建造 5,000、鑑定 10
+	if e.gold(pid) != 100_000-5000-36-10 { // 建造 5,000、鑑定 10
 		t.Fatal(e.gold(pid))
 	}
 	e.clock.Advance((3 * time.Hour).Seconds())
@@ -241,7 +241,7 @@ func TestLabClonePanel(t *testing.T) {
 		t.Fatal(got)
 	}
 	p.choose("選擇育苗次數", "30")
-	contains(t, p.Text, "排程 **30** 次：450 金幣", "預計得到 **30–90** 顆")
+	contains(t, p.Text, "排程 **30** 次：360 金幣", "預計得到 **30–90** 顆")
 
 	// 七彩星花育苗每次固定 1 顆（2026-12-09）：機率 0 本來會得到 3 顆，藥草不能用
 	e.admin.LabRng = func() float64 { return 0 }
@@ -257,16 +257,16 @@ func TestLabClonePanel(t *testing.T) {
 		t.Fatal("七彩星花不能加藥草")
 	}
 	p.choose("選擇育苗次數", "3")
-	// 育苗時間依作物生長時間（2026-12-09）：七彩星花 grow_seconds = 86400 → 每次 24 小時 × 20% = 288 分鐘，超過上限 3 小時，3 次 9 小時
+	// 育苗時間依作物生長時間（2026-12-09）：七彩星花 grow_seconds = 86400 → 每次 24 小時 × 5% = 72 分鐘，超過上限 45 分鐘，3 次 2 小時 15 分
 	e.exec("UPDATE crop_types SET grow_seconds = 86400 WHERE code = 'prism_flower'")
 	p.choose("選擇育苗次數", "3")
-	contains(t, p.Text, "預計得到 **3** 顆", "約 9 小時")
+	contains(t, p.Text, "預計得到 **3** 顆", "約 2 小時 15 分")
 	p.click("開始育苗")
 	t.Log(p.Text)
-	e.clock.Advance((8 * time.Hour).Seconds())
+	e.clock.Advance((2 * time.Hour).Seconds())
 	p.goPage("lab")
 	p.button("領取（0）")
-	e.clock.Advance((61 * time.Minute).Seconds())
+	e.clock.Advance((16 * time.Minute).Seconds())
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成（3 次：1、1、1）：七彩星花種子")

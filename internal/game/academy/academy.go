@@ -1,6 +1,6 @@
 // Package academy 農業學院（Go 版新增，2026-12-11，Migration 0056；設計見專案根目錄「金幣回收第三波_新玩法四項_流程圖.md」第 1 節）。
 //
-// 純規則，不碰資料庫：四條路線（種植、畜牧、加工、釣魚）每級的效果、每 5 級的特效節點、Lv.30 的大師技能、
+// 純規則，不碰資料庫：五條路線（種植、畜牧、加工、釣魚、植物育種家）每級的效果、每 5 級的特效節點、Lv.30 的大師技能、
 // 研究費用、時間與素材。數值都可以在管理網站「新功能設定」的「農業學院」調整（featurecfg key = ConfigKey）。
 //   - academy.go：設定。
 //   - perks.go：依等級算出目前生效的效果（Perks），其他服務只看 Perks，不自己判斷等級。
@@ -25,29 +25,31 @@ const (
 	MaxLevel = 30
 	// NodeStep 每幾級一個特效節點（也是要研究素材的等級）。
 	NodeStep = 5
-	// DoctorTitle 四條路線都到 MaxLevel 的稱號。
+	// DoctorTitle 種植、畜牧、加工、釣魚四條路線都到 MaxLevel 的稱號（植物育種家不算在內）。
 	DoctorTitle = "🎓 農學博士"
 )
 
-// 四條路線。
+// 研究路線。Breed（植物育種家，2026-12-18，Migration 0057）加強種子實驗室，要先建造實驗室才能研究。
 const (
 	Plant = "plant"
 	Ranch = "ranch"
 	Craft = "craft"
 	Fish  = "fish"
+	Breed = "breed"
 )
 
 // Branch 一條路線的顯示資料。
 type Branch struct{ Code, Name, Emoji string }
 
 // BranchOrder 顯示順序。
-var BranchOrder = []string{Plant, Ranch, Craft, Fish}
+var BranchOrder = []string{Plant, Ranch, Craft, Fish, Breed}
 
 var Branches = map[string]Branch{
 	Plant: {Plant, "種植", "🌾"},
 	Ranch: {Ranch, "畜牧", "🐄"},
 	Craft: {Craft, "加工", "🏭"},
 	Fish:  {Fish, "釣魚", "🎣"},
+	Breed: {Breed, "植物育種家", "🧬"},
 }
 
 // Config 目前生效的設定。
@@ -72,6 +74,8 @@ type Config struct {
 	BaitPct, BitePct, FragmentBP, BasketPlus, TwinPct int
 	// 大師技能
 	FeastDays, FeastMult, BarnSlots, CraftLines, TideMinutes, TideDays, DoctorMult int
+	// 植物育種家（2026-12-18）：每級收成取回 +，特效依序為時間、育苗費、雜交、多產育苗、突變、研究槽
+	BreedInheritBP, BreedTimePct, BreedFeePct, BreedCrossBP, BreedCloneBP, BreedMutateBP, BreedSlots int
 
 	// Materials 研究到那一級要的素材：路線 → 等級 → 素材（依填寫順序）
 	Materials map[string]map[int][]Material
@@ -118,6 +122,14 @@ var intFields = []struct {
 	{"tide_minutes", "大漁汛持續（分鐘）", 1, 240, 30, func(c *Config) *int { return &c.TideMinutes }},
 	{"tide_days", "大漁汛每幾天 1 次", 1, 30, 1, func(c *Config) *int { return &c.TideDays }},
 	{"doctor_mult", "農學博士：機率特效 ×", 1, 3, 2, func(c *Config) *int { return &c.DoctorMult }},
+	// 植物育種家（2026-12-18 使用者要求，效果給高一點）
+	{"breed_inherit_bp", "育種家每級收成取回 +（萬分比）", 0, 200, 50, func(c *Config) *int { return &c.BreedInheritBP }},
+	{"breed_time_pct", "快速育種：育苗、雜交、突變研究時間 -%", 0, 80, 30, func(c *Config) *int { return &c.BreedTimePct }},
+	{"breed_fee_pct", "育苗補助：育苗費 -%", 0, 80, 30, func(c *Config) *int { return &c.BreedFeePct }},
+	{"breed_cross_bp", "雜交專精：雜交成功率 +（萬分比）", 0, 5_000, 1_000, func(c *Config) *int { return &c.BreedCrossBP }},
+	{"breed_clone_bp", "多產育苗：2、3 顆機率各 +（萬分比）", 0, 5_000, 1_500, func(c *Config) *int { return &c.BreedCloneBP }},
+	{"breed_mutate_bp", "突變專家：突變研究、育苗複製突變 +（萬分比）", 0, 5_000, 1_500, func(c *Config) *int { return &c.BreedMutateBP }},
+	{"breed_slots", "育種大師：研究槽 +", 0, 3, 1, func(c *Config) *int { return &c.BreedSlots }},
 }
 
 func defaults() featurecfg.Value {
@@ -250,7 +262,7 @@ func init() {
 	featurecfg.Register(ConfigKey, "農業學院", defaults, ValidateConfig)
 }
 
-// ValidBranch 是不是四條路線之一。
+// ValidBranch 是不是研究路線之一。
 func ValidBranch(branch string) bool {
 	_, ok := Branches[strings.TrimSpace(branch)]
 	return ok
