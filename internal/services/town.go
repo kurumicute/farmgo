@@ -3,10 +3,12 @@ package services
 // 群組小鎮（Go 版新增，2026-11-29，Migration 0050；設計見「群組小鎮_流程圖.md」，規則在 game/town）。
 //
 // 同一個主群組（farms.home_group_id）的玩家捐金幣蓋小鎮建築，建好後整個群組有加成（boardBuffs 和委託板的增益
-// 一起讀出，以虛擬活動加進生效中的活動）。建築靠維護基金每次扣一週維持運轉；背景結算（SettleTowns）負責續約、
+// 一起讀出，以虛擬活動加進生效中的活動）。建築靠維護基金每次扣一週維持運轉（2026-12-19 起所有建築共用一份基金，
+// town_funds）；背景結算（SettleTowns）負責續約、
 // 每週自動捐款、停工與降級，以及每週一結算上週的小鎮繁榮榜。捐款記成 town_donate 交易，不算進「淨賺金幣」。
 //
-// 鎖定順序：農場（依 farm_id 由小到大）→ 建築列。小鎮頁讀取時的結算只鎖建築列，不會反過來等農場。
+// 鎖定順序：農場（依 farm_id 由小到大）→ 共用基金（town_funds）→ 建築列。小鎮頁讀取時的結算只鎖基金與建築列，
+// 不會反過來等農場；動到建築的操作一律先鎖基金，所以同一個群組的建築列不會互相等待。
 
 import (
 	"context"
@@ -37,15 +39,13 @@ type TownBuildingView struct {
 	Code, Name, Emoji string
 	Plot              int
 	Level             int
-	State             string // empty（空地）／funding（募集中）／active（運轉中）／stalled（停工）
+	State             string // empty（空地）／funding（募集中）／active（運轉中）／stalled（停工）／paused（投票暫停，2026-12-19）
 	Effect            int    // 目前的加成（百分比或萬分比）
 	EffectText        string // 目前的加成說明（Lv.0 是 Lv.1 的加成）
 	NextEffectText    string // 下一級的加成說明（已是最高等級時 ""）
 	ActiveUntil       *time.Time
 	DowngradeAt       *time.Time // 停工中時下一次降級的時間
-	Fund              int
-	Upkeep            int // 目前等級每 7 天的維護費（Lv.0 = Lv.1 的維護費，供參考）
-	FundRoom          int
+	Upkeep            int        // 目前等級每 7 天的維護費（Lv.0 = Lv.1 的維護費，供參考）
 	Progress          int
 	Target            int  // 下一級的募集目標（0 = 已是最高等級）
 	TargetLocked      bool // 目標已鎖定（有人捐過）
@@ -56,7 +56,11 @@ type TownBuildingView struct {
 	MySeconds         int
 	LastWeekGold      int
 	LastWeekSeconds   int
-	Autopay           int // 自己設定的每週自動捐款上限（0 = 沒有）
+	Paused            bool       // 已投票暫停（運轉中時表示到期後不續約）
+	PausedAt          *time.Time // 投票暫停的時間
+	VoteAction        string     // 現在投票的用途：pause（暫停）／resume（恢復）；Lv.0 時 ""
+	Voters            []string   // 這個用途目前有效的票（投票人的農場名稱，依投票時間）
+	MyVote            bool       // 自己投了這個用途的票
 }
 
 // TownDonorView 本週捐款排行的一列。
@@ -84,6 +88,10 @@ type TownView struct {
 	Medal        int // 上週繁榮榜名次（1～3；0 = 沒有獎牌）
 	BaseSales    int // 這週的基準銷售額 S
 	Buildings    []TownBuildingView
+	Fund         int // 共用維護基金（2026-12-19 起所有建築共用）
+	TotalUpkeep  int // 所有蓋好的建築每 7 天的維護費合計
+	FundRoom     int // 共用維護基金還能存多少（沒有蓋好的建築時 0）
+	Autopay      int // 自己設定的每週自動捐款上限（0 = 沒有）
 	Gold         int
 	FarmLevel    int
 	MinLevel     int
@@ -98,6 +106,8 @@ type TownView struct {
 	Logs         []TownLogView
 	FundWeeks    int
 	StallDays    int
+	VotesNeeded  int // 暫停／恢復建築需要幾票（小鎮成員比設定少時是全部成員）
+	VoteHours    int // 一票的有效時間
 }
 
 var errTownDisabled = gameerr.Validationf("群組小鎮目前沒有開放。")
@@ -158,52 +168,71 @@ func sameTime(a, b *time.Time) bool {
 }
 
 func sameBuilding(a, b *town.Building) bool {
-	return a.Level == b.Level && a.Fund == b.Fund && a.Progress == b.Progress && a.Target == b.Target &&
+	return a.Level == b.Level && a.Progress == b.Progress && a.Target == b.Target &&
 		a.BaseSales == b.BaseSales && sameTime(a.ActiveUntil, b.ActiveUntil) && sameTime(a.StallFrom, b.StallFrom) &&
-		sameTime(a.TargetUntil, b.TargetUntil) && sameTime(a.BaseWeek, b.BaseWeek)
+		sameTime(a.TargetUntil, b.TargetUntil) && sameTime(a.BaseWeek, b.BaseWeek) && sameTime(a.PausedAt, b.PausedAt)
 }
 
-// settleTown 讀取群組的建築並依時間結算（不含自動捐款）：需要寫入時才鎖定建築列（只鎖建築，不鎖農場）。
-func (s *GameService) settleTown(ctx context.Context, t *db.Tx, base *townBase, now time.Time) (map[string]*town.Building, error) {
+// settleTown 讀取群組的建築與共用基金並依時間結算（不含自動捐款）：需要寫入時才鎖定基金與建築列（不鎖農場）。
+func (s *GameService) settleTown(ctx context.Context, t *db.Tx, base *townBase, now time.Time) (map[string]*town.Building, int, error) {
 	groupID := base.groupID
 	list, err := townrepo.List(ctx, t, groupID, false)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
+	}
+	fund, err := townrepo.Fund(ctx, t, groupID)
+	if err != nil {
+		return nil, 0, err
 	}
 	if _, err := base.get(ctx, t, list); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	dirty := false
-	for _, b := range list {
+	probe := fund
+	for _, b := range town.Ordered(list) {
 		c := *b
 		if err := base.refresh(ctx, t, &c); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
-		town.Settle(&c, now)
+		town.Settle(&c, &probe, now)
 		if !sameBuilding(&c, b) {
 			dirty = true
 			break
 		}
 	}
 	if !dirty {
-		return list, nil
+		return list, fund, nil
+	}
+	if fund, err = townrepo.LockFund(ctx, t, groupID, now); err != nil {
+		return nil, 0, err
 	}
 	if list, err = townrepo.List(ctx, t, groupID, true); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	for _, b := range list {
+	ordered := town.Ordered(list)
+	for _, b := range ordered {
 		if err := base.refresh(ctx, t, b); err != nil {
-			return nil, err
-		}
-		logs := town.Settle(b, now)
-		if err := townrepo.Save(ctx, t, b, now); err != nil {
-			return nil, err
-		}
-		if err := townrepo.AddLogs(ctx, t, groupID, logs); err != nil {
-			return nil, err
+			return nil, 0, err
 		}
 	}
-	return list, nil
+	logs := town.SettleAll(ordered, &fund, now)
+	if err := s.saveTown(ctx, t, groupID, ordered, fund, logs, now); err != nil {
+		return nil, 0, err
+	}
+	return list, fund, nil
+}
+
+// saveTown 寫回建築、共用基金與動態（基金與建築都要已鎖定）。
+func (s *GameService) saveTown(ctx context.Context, t *db.Tx, groupID int64, list []*town.Building, fund int, logs []town.Log, now time.Time) error {
+	for _, b := range list {
+		if err := townrepo.Save(ctx, t, b, now); err != nil {
+			return err
+		}
+	}
+	if err := townrepo.SaveFund(ctx, t, groupID, fund, now); err != nil {
+		return err
+	}
+	return townrepo.AddLogs(ctx, t, groupID, logs)
 }
 
 func townState(b *town.Building, now time.Time) string {
@@ -214,6 +243,8 @@ func townState(b *town.Building, now time.Time) string {
 		return "funding"
 	case b.Active(now):
 		return "active"
+	case b.Paused():
+		return "paused"
 	}
 	return "stalled"
 }
@@ -235,7 +266,7 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 			return TownView{}, err
 		}
 		v := TownView{Enabled: c.Enabled, Gold: farm.Gold, FarmLevel: farm.Level, MinLevel: c.MinLevel, MinDonation: c.MinDonation,
-			DailyCap: c.DailyCap, GoldPerPoint: c.GoldPerPoint, FundWeeks: c.FundWeeks, StallDays: c.StallDays}
+			DailyCap: c.DailyCap, GoldPerPoint: c.GoldPerPoint, FundWeeks: c.FundWeeks, StallDays: c.StallDays, VoteHours: c.VoteHours}
 		if farm.HomeGroupID == nil {
 			return v, nil
 		}
@@ -247,10 +278,11 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 			return TownView{}, err
 		}
 		base := newTownBase(gid, now)
-		list, err := s.settleTown(ctx, t, base, now)
+		list, fund, err := s.settleTown(ctx, t, base, now)
 		if err != nil {
 			return TownView{}, err
 		}
+		v.Fund, v.TotalUpkeep, v.FundRoom = fund, town.TotalUpkeep(town.Ordered(list)), town.FundRoom(town.Ordered(list), fund)
 		if v.BaseSales, err = base.get(ctx, t, list); err != nil {
 			return TownView{}, err
 		}
@@ -258,7 +290,15 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 		if err != nil {
 			return TownView{}, err
 		}
-		autopay, err := townrepo.AutopayOf(ctx, t, farm.ID)
+		if v.Autopay, err = townrepo.AutopayOf(ctx, t, farm.ID); err != nil {
+			return TownView{}, err
+		}
+		members, err := townrepo.Members(ctx, t, gid)
+		if err != nil {
+			return TownView{}, err
+		}
+		v.VotesNeeded = town.VotesNeeded(members)
+		votes, err := townrepo.Votes(ctx, t, gid, now.Add(-time.Duration(c.VoteHours)*time.Hour))
 		if err != nil {
 			return TownView{}, err
 		}
@@ -268,12 +308,22 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 				b = &town.Building{GroupID: gid, Code: d.Code, BaseSales: v.BaseSales}
 			}
 			bv := TownBuildingView{Code: d.Code, Name: d.Name, Emoji: d.Emoji, Plot: d.Plot, Level: b.Level, State: townState(b, now),
-				Effect: town.EffectOf(d.Code, b.Level), ActiveUntil: b.ActiveUntil, DowngradeAt: b.DowngradeAt(now), Fund: b.Fund,
-				Upkeep: town.Upkeep(d.Code, max(1, b.Level), b.BaseSales), FundRoom: b.FundRoom(), Progress: b.Progress,
-				Target: b.NextTarget(), TargetLocked: b.Target > 0, TargetUntil: b.TargetUntil, Autopay: autopay[d.Code]}
-			bv.EffectText = town.EffectText(d.Code, town.EffectOf(d.Code, max(1, b.Level)))
+				Effect: town.EffectOf(d.Code, b.Level), ActiveUntil: b.ActiveUntil, DowngradeAt: b.DowngradeAt(now),
+				Upkeep: town.Upkeep(d.Code, max(1, b.Level), b.BaseSales), Progress: b.Progress,
+				Target: b.NextTarget(), TargetLocked: b.Target > 0, TargetUntil: b.TargetUntil}
+			bv.Paused, bv.PausedAt = b.Paused(), b.PausedAt
+			if b.Level > 0 {
+				bv.VoteAction = b.VoteAction()
+				for _, vote := range votes {
+					if vote.Code == d.Code && vote.Action == bv.VoteAction {
+						bv.Voters = append(bv.Voters, vote.Name)
+						bv.MyVote = bv.MyVote || vote.PlayerID == playerID
+					}
+				}
+			}
+			bv.EffectText = town.EffectText(d.Code, max(1, b.Level))
 			if b.Level < town.MaxLevel {
-				bv.NextEffectText = town.EffectText(d.Code, town.EffectOf(d.Code, b.Level+1))
+				bv.NextEffectText = town.EffectText(d.Code, b.Level+1)
 			}
 			for _, g := range gains {
 				if g.Code != d.Code {
@@ -348,8 +398,126 @@ func townLogText(ctx context.Context, name string, l town.Log) string {
 		return txf(ctx, "🔧 %s恢復運轉", name)
 	case town.LogDowngrade:
 		return txf(ctx, "📉 %s停工太久，降為 Lv.%d", name, l.Level)
+	case town.LogPause:
+		return txf(ctx, "⏸️ %s投票暫停（到期後不再扣維護費）", name)
+	case town.LogResume:
+		return txf(ctx, "▶️ %s投票恢復運轉", name)
 	}
 	return ""
+}
+
+// VoteTown 投票暫停／恢復一棟建築（2026-12-19 使用者要求）：建築沒暫停時投「暫停」，暫停中投「恢復」；
+// 已經投過同一個用途時再按一次是收回。有效的票（VoteHours 小時內、投票人的主群組還是這個群組）到 VotesNeeded 張就執行，
+// 並清空這棟建築的票。暫停的建築把已經付過的運轉期跑完，之後不續約、不扣維護費、不停工降級。
+func (s *GameService) VoteTown(ctx context.Context, playerID int64, code string) (ActionResult, error) {
+	d, err := checkTownBuilding(code)
+	if err != nil {
+		return ActionResult{}, err
+	}
+	c := town.Current()
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.farmOf(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if farm.HomeGroupID == nil {
+			return ActionResult{}, errNoHomeGroup()
+		}
+		if farm.Level < c.MinLevel {
+			return ActionResult{}, gameerr.Validationf("農場 Lv.%d 以上才能投票（目前 Lv.%d）。", c.MinLevel, farm.Level)
+		}
+		gid, now := *farm.HomeGroupID, s.now()
+		base := newTownBase(gid, now)
+		if _, _, err := s.settleTown(ctx, t, base, now); err != nil {
+			return ActionResult{}, err
+		}
+		fund, err := townrepo.LockFund(ctx, t, gid, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		b, err := townrepo.Lock(ctx, t, gid, code, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if b == nil || b.Level == 0 {
+			return ActionResult{}, gameerr.Validationf("%s還沒蓋好，不需要暫停。", txt(ctx, d.Name))
+		}
+		action := b.VoteAction()
+		members, err := townrepo.Members(ctx, t, gid)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		need := town.VotesNeeded(members)
+		since := now.Add(-time.Duration(c.VoteHours) * time.Hour)
+		count := func() (int, bool, error) {
+			votes, err := townrepo.Votes(ctx, t, gid, since)
+			n, mine := 0, false
+			for _, v := range votes {
+				if v.Code == code && v.Action == action {
+					n++
+					mine = mine || v.PlayerID == playerID
+				}
+			}
+			return n, mine, err
+		}
+		n, mine, err := count()
+		if err != nil {
+			return ActionResult{}, err
+		}
+		resume := action == town.VoteResume
+		name := d.Emoji + " " + txt(ctx, d.Name)
+		if mine {
+			if err := townrepo.DeleteVote(ctx, t, gid, code, playerID); err != nil {
+				return ActionResult{}, err
+			}
+			format := "已收回你對%s的暫停投票（目前 %d／%d 票）。"
+			if resume {
+				format = "已收回你對%s的恢復投票（目前 %d／%d 票）。"
+			}
+			return result(txf(ctx, format, name, n-1, need), farm.Gold, 0, "", 0), nil
+		}
+		if err := townrepo.SetVote(ctx, t, gid, code, playerID, action, now); err != nil {
+			return ActionResult{}, err
+		}
+		if n, _, err = count(); err != nil {
+			return ActionResult{}, err
+		}
+		if n < need {
+			format := "🗳️ 你投票暫停%s（目前 %d／%d 票，每票 %d 小時內有效）。"
+			if resume {
+				format = "🗳️ 你投票恢復%s（目前 %d／%d 票，每票 %d 小時內有效）。"
+			}
+			return result(txf(ctx, format, name, n, need, c.VoteHours), farm.Gold, 0, "", 0), nil
+		}
+		var logs []town.Log
+		if action == town.VotePause {
+			logs = append(logs, b.Pause(now))
+		} else {
+			logs = append(logs, b.Resume(now))
+		}
+		logs = append(logs, town.Settle(b, &fund, now)...)
+		if err := townrepo.ClearVotes(ctx, t, gid, code); err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.saveTown(ctx, t, gid, []*town.Building{b}, fund, logs, now); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txf(ctx, "🗳️ 投票通過（%d／%d 票）：%s暫停。", n, need, name)
+		switch {
+		case resume:
+			msg = txf(ctx, "🗳️ 投票通過（%d／%d 票）：%s恢復。", n, need, name)
+		case b.Active(now):
+			msg += txf(ctx, "已經付過的運轉期照常運轉到 %s，之後不再扣維護費，也不會停工降級。", taipeiFmt(*b.ActiveUntil, "01-02 15:04"))
+		default:
+			msg += txt(ctx, "之後不再扣維護費，也不會停工降級。")
+		}
+		for _, l := range logs[1:] {
+			if line := townLogText(ctx, name, l); line != "" {
+				msg += "\n" + line
+			}
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
 }
 
 func townKindName(ctx context.Context, kind string) string {
@@ -371,13 +539,21 @@ func checkTownBuilding(code string) (town.Def, error) {
 	return d, nil
 }
 
-// DonateTown 捐金幣給小鎮的建築：kind = upgrade（升級募集）或 upkeep（維護基金）。超過剩餘目標或基金上限的部分不扣。
+// DonateTown 捐金幣給小鎮：kind = upgrade（code 這棟建築的升級募集）或 upkeep（所有建築共用的維護基金，code 不使用）。
+// 超過剩餘目標或基金上限的部分不扣。
 func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind string, amount int) (ActionResult, error) {
-	d, err := checkTownBuilding(code)
-	if err != nil {
-		return ActionResult{}, err
-	}
-	if kind != town.KindUpgrade && kind != town.KindUpkeep {
+	var d town.Def
+	switch kind {
+	case town.KindUpgrade:
+		var err error
+		if d, err = checkTownBuilding(code); err != nil {
+			return ActionResult{}, err
+		}
+	case town.KindUpkeep:
+		if !town.Current().Enabled {
+			return ActionResult{}, errTownDisabled
+		}
+	default:
 		return ActionResult{}, gameerr.Validationf("不知道要捐給什麼（%s）。", kind)
 	}
 	c := town.Current()
@@ -397,25 +573,44 @@ func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind
 		}
 		now := s.now()
 		gid := *farm.HomeGroupID
-		b, err := townrepo.Lock(ctx, t, gid, code, now)
+		fund, err := townrepo.LockFund(ctx, t, gid, now)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if err := newTownBase(gid, now).refresh(ctx, t, b); err != nil {
-			return ActionResult{}, err
-		}
-		logs := town.Settle(b, now)
-		room := b.UpgradeRoom()
-		switch {
-		case kind == town.KindUpkeep && b.Level == 0:
-			return ActionResult{}, gameerr.Validationf("%s還沒蓋好，不需要維護，請先捐款升級。", d.Name)
-		case kind == town.KindUpgrade && b.Level >= town.MaxLevel:
-			return ActionResult{}, gameerr.Validationf("%s已經是最高等級 Lv.%d。", d.Name, town.MaxLevel)
-		case kind == town.KindUpkeep:
-			room = b.FundRoom()
-			if room <= 0 {
-				return ActionResult{}, gameerr.Validationf("%s的維護基金已經存滿（最多 %d 次的維護費）。", d.Name, c.FundWeeks)
+		base := newTownBase(gid, now)
+		var list []*town.Building // 這次結算、寫回的建築
+		if kind == town.KindUpkeep {
+			all, err := townrepo.List(ctx, t, gid, true)
+			if err != nil {
+				return ActionResult{}, err
 			}
+			list = town.Ordered(all)
+		} else {
+			b, err := townrepo.Lock(ctx, t, gid, code, now)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			list = []*town.Building{b}
+		}
+		for _, b := range list {
+			if err := base.refresh(ctx, t, b); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		logs := town.SettleAll(list, &fund, now)
+		var room int
+		if kind == town.KindUpkeep {
+			if town.TotalUpkeep(list) == 0 {
+				return ActionResult{}, gameerr.Validationf("小鎮還沒有蓋好的建築，不需要維護，請先捐款升級。")
+			}
+			if room = town.FundRoom(list, fund); room <= 0 {
+				return ActionResult{}, gameerr.Validationf("維護基金已經存滿（最多 %d 次所有建築的維護費）。", c.FundWeeks)
+			}
+		} else {
+			if list[0].Level >= town.MaxLevel {
+				return ActionResult{}, gameerr.Validationf("%s已經是最高等級 Lv.%d。", d.Name, town.MaxLevel)
+			}
+			room = list[0].UpgradeRoom()
 		}
 		took := min(amount, room)
 		start, end, err := ranking.PeriodBounds("daily", now)
@@ -437,32 +632,43 @@ func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind
 		if err != nil {
 			return ActionResult{}, err
 		}
-		took, more := town.ApplyDonation(b, kind, took, now)
+		var more []town.Log
+		if kind == town.KindUpkeep {
+			took, more = town.AddFund(list, &fund, took, now)
+		} else {
+			took, more = town.ApplyUpgrade(list[0], &fund, took, now)
+		}
 		logs = append(logs, more...)
-		if err := townrepo.Save(ctx, t, b, now); err != nil {
+		if err := s.saveTown(ctx, t, gid, list, fund, logs, now); err != nil {
 			return ActionResult{}, err
 		}
-		if err := townrepo.AddLogs(ctx, t, gid, logs); err != nil {
-			return ActionResult{}, err
+		target, name := town.FundCode, txt(ctx, town.FundName)
+		if kind == town.KindUpgrade {
+			target, name = d.Code, txt(ctx, d.Name)
 		}
-		if err := s.payTown(ctx, t, farm, gid, d, kind, took, false, now); err != nil {
+		if err := s.payTown(ctx, t, farm, gid, target, kind, took, false, now); err != nil {
 			return ActionResult{}, err
 		}
 		gained := (before.DonatedTotal+took)/c.GoldPerPoint - before.DonatedTotal/c.GoldPerPoint
-		msg := txf(ctx, "🏘️ 捐給%s %s 金幣（%s）。", d.Name, numfmt.Comma(took), townKindName(ctx, kind))
+		var msg string
+		if kind == town.KindUpkeep {
+			msg = txf(ctx, "🏘️ 捐給小鎮的共用維護基金 %s 金幣。", numfmt.Comma(took))
+		} else {
+			msg = txf(ctx, "🏘️ 捐給%s %s 金幣（%s）。", name, numfmt.Comma(took), townKindName(ctx, kind))
+		}
 		if took < amount {
 			msg += txf(ctx, "\n超過的 %s 金幣沒有扣。", numfmt.Comma(amount-took))
 		}
 		for _, l := range more {
 			if l.Kind != town.LogStall {
-				msg += "\n" + townLogText(ctx, d.Name, l)
+				ld, _ := town.Find(l.Code)
+				msg += "\n" + townLogText(ctx, txt(ctx, ld.Name), l)
 			}
 		}
-		switch {
-		case kind == town.KindUpgrade && b.Level < town.MaxLevel && b.Target > 0:
+		if kind == town.KindUpkeep {
+			msg += txf(ctx, "\n共用維護基金 %s（所有建築每週合計扣 %s）", numfmt.Comma(fund), numfmt.Comma(town.TotalUpkeep(list)))
+		} else if b := list[0]; b.Level < town.MaxLevel && b.Target > 0 {
 			msg += txf(ctx, "\n升級 Lv.%d：%s／%s", b.Level+1, numfmt.Comma(b.Progress), numfmt.Comma(b.Target))
-		case kind == town.KindUpkeep && b.ActiveUntil != nil:
-			msg += txf(ctx, "\n維護基金 %s（每週扣 %s）", numfmt.Comma(b.Fund), numfmt.Comma(b.Upkeep()))
 		}
 		if gained > 0 {
 			msg += txf(ctx, "\n🎁 建設點 +%d", gained)
@@ -471,32 +677,36 @@ func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind
 	})
 }
 
-// payTown 扣金幣、寫交易紀錄與捐款紀錄（農場已鎖定）。
-func (s *GameService) payTown(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64, d town.Def, kind string, amount int, auto bool, now time.Time) error {
+// payTown 扣金幣、寫交易紀錄與捐款紀錄（農場已鎖定）。code 是建築代碼或 town.FundCode（共用維護基金）。
+func (s *GameService) payTown(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64, code, kind string, amount int, auto bool, now time.Time) error {
 	farm.Gold -= amount
 	if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 		return err
 	}
-	desc := fmt.Sprintf("捐給小鎮的%s %d 金幣（%s）", d.Name, amount, townKindName(context.Background(), kind))
-	if auto {
-		desc = fmt.Sprintf("每週自動捐給小鎮的%s %d 金幣（維護基金）", d.Name, amount)
+	name, _ := town.Label(code)
+	desc := fmt.Sprintf("捐給小鎮的%s %d 金幣（%s）", name, amount, townKindName(context.Background(), kind))
+	switch {
+	case auto:
+		desc = fmt.Sprintf("每週自動捐給小鎮的共用維護基金 %d 金幣", amount)
+	case code == town.FundCode:
+		desc = fmt.Sprintf("捐給小鎮的共用維護基金 %d 金幣", amount)
 	}
-	if err := s.record(ctx, t, farm, rules.EvTownDonate, desc, rec{ItemCode: d.Code, Quantity: amount, GoldDelta: -amount}); err != nil {
+	if err := s.record(ctx, t, farm, rules.EvTownDonate, desc, rec{ItemCode: code, Quantity: amount, GoldDelta: -amount}); err != nil {
 		return err
 	}
-	return townrepo.AddDonation(ctx, t, groupID, d.Code, farm.ID, kind, amount, auto, now)
+	return townrepo.AddDonation(ctx, t, groupID, code, farm.ID, kind, amount, auto, now)
 }
 
-// SetTownAutopay 設定這棟建築每週自動捐款的上限（weeklyMax = 0 取消）。只在需要續約、基金不夠時才扣，依設定的金額比例分攤。
-func (s *GameService) SetTownAutopay(ctx context.Context, playerID int64, code string, weeklyMax int) (ActionResult, error) {
-	d, err := checkTownBuilding(code)
-	if err != nil {
-		return ActionResult{}, err
+// SetTownAutopay 設定每週自動捐進共用維護基金的上限（weeklyMax = 0 取消）。只在有建築快到期、基金不夠時才扣，
+// 依設定的金額比例分攤（2026-12-19 起每人一筆，所有建築共用）。
+func (s *GameService) SetTownAutopay(ctx context.Context, playerID int64, weeklyMax int) (ActionResult, error) {
+	c := town.Current()
+	if !c.Enabled {
+		return ActionResult{}, errTownDisabled
 	}
 	if weeklyMax < 0 || weeklyMax > 1_000_000_000_000 {
 		return ActionResult{}, gameerr.Validationf("每週上限要在 0 到 1,000,000,000,000 之間。")
 	}
-	c := town.Current()
 	if weeklyMax > 0 && weeklyMax < c.MinDonation {
 		return ActionResult{}, gameerr.Validationf("每週上限至少要 %s 金幣（0 = 取消）。", numfmt.Comma(c.MinDonation))
 	}
@@ -511,14 +721,14 @@ func (s *GameService) SetTownAutopay(ctx context.Context, playerID int64, code s
 		if weeklyMax > 0 && farm.Level < c.MinLevel {
 			return ActionResult{}, gameerr.Validationf("農場 Lv.%d 以上才能捐款給小鎮（目前 Lv.%d）。", c.MinLevel, farm.Level)
 		}
-		if err := townrepo.SetAutopay(ctx, t, farm.ID, *farm.HomeGroupID, code, weeklyMax, s.now()); err != nil {
+		if err := townrepo.SetAutopay(ctx, t, farm.ID, *farm.HomeGroupID, weeklyMax, s.now()); err != nil {
 			return ActionResult{}, err
 		}
 		if weeklyMax == 0 {
-			return result(txf(ctx, "🔁 已取消%s的每週自動捐款。", d.Name), farm.Gold, 0, "", 0), nil
+			return result(txt(ctx, "🔁 已取消每週自動捐款。"), farm.Gold, 0, "", 0), nil
 		}
-		return result(txf(ctx, "🔁 %s每週最多自動捐 %s 金幣：只在快到期、維護基金不夠時才扣，和其他設定的玩家依金額比例分攤。",
-			d.Name, numfmt.Comma(weeklyMax)), farm.Gold, 0, "", 0), nil
+		return result(txf(ctx, "🔁 每週最多自動捐 %s 金幣到共用維護基金：只在有建築快到期、基金不夠時才扣，和其他設定的玩家依金額比例分攤。",
+			numfmt.Comma(weeklyMax)), farm.Gold, 0, "", 0), nil
 	})
 }
 
@@ -739,15 +949,14 @@ func (s *GameService) settleProsperity(ctx context.Context, now time.Time) error
 	return err
 }
 
-// settleTownBuilding 結算一棟建築；快到期、基金不夠時向設定自動捐款的玩家依比例扣款。
-// 鎖定順序和捐款相同：先鎖農場（farm_id 由小到大），再鎖建築。
+// settleTownBuilding 結算一棟建築；快到期、共用基金不夠這棟的維護費時，向設定自動捐款的玩家依比例扣款。
+// 鎖定順序和捐款相同：先鎖農場（farm_id 由小到大），再鎖共用基金、建築。
 func (s *GameService) settleTownBuilding(ctx context.Context, groupID int64, code string, now time.Time) error {
-	d, ok := town.Find(code)
-	if !ok {
+	if _, ok := town.Find(code); !ok {
 		return nil
 	}
 	_, err := inTx(ctx, s, func(t *db.Tx) (struct{}, error) {
-		subs, err := townrepo.AutopayFor(ctx, t, groupID, code)
+		subs, err := townrepo.AutopayFor(ctx, t, groupID)
 		if err != nil {
 			return struct{}{}, err
 		}
@@ -761,6 +970,10 @@ func (s *GameService) settleTownBuilding(ctx context.Context, groupID int64, cod
 				payers = append(payers, f)
 			}
 		}
+		fund, err := townrepo.LockFund(ctx, t, groupID, now)
+		if err != nil {
+			return struct{}{}, err
+		}
 		b, err := townrepo.Lock(ctx, t, groupID, code, now)
 		if err != nil || b == nil {
 			return struct{}{}, err
@@ -769,39 +982,36 @@ func (s *GameService) settleTownBuilding(ctx context.Context, groupID int64, cod
 		if err := newTownBase(groupID, now).refresh(ctx, t, b); err != nil {
 			return struct{}{}, err
 		}
-		logs := town.Settle(b, now)
+		logs := town.Settle(b, &fund, now)
 		upkeep := b.Upkeep()
-		renew := b.Level > 0 && b.Fund < upkeep && (b.ActiveUntil == nil || b.ActiveUntil.Sub(now) < town.RenewBefore)
+		renew := b.Level > 0 && !b.Paused() && fund < upkeep && (b.ActiveUntil == nil || b.ActiveUntil.Sub(now) < town.RenewBefore)
 		if renew && len(payers) > 0 && town.IsOpen(code) {
 			caps := make([]int, len(payers))
 			for i, f := range payers {
-				used, err := townrepo.AutoDonated(ctx, t, f.ID, code, week)
+				used, err := townrepo.AutoDonated(ctx, t, f.ID, week)
 				if err != nil {
 					return struct{}{}, err
 				}
 				limit := 0
 				for _, sub := range subs {
 					if sub.FarmID == f.ID {
-						limit = sub.WeeklyMax
+						limit += sub.WeeklyMax
 					}
 				}
 				caps[i] = max(0, min(limit-used, f.Gold))
 			}
-			for i, share := range town.Split(upkeep-b.Fund, caps) {
+			for i, share := range town.Split(upkeep-fund, caps) {
 				if share <= 0 {
 					continue
 				}
-				if err := s.payTown(ctx, t, payers[i], groupID, d, town.KindUpkeep, share, true, now); err != nil {
+				if err := s.payTown(ctx, t, payers[i], groupID, town.FundCode, town.KindUpkeep, share, true, now); err != nil {
 					return struct{}{}, err
 				}
-				b.Fund += share
+				fund += share
 			}
-			logs = append(logs, town.Settle(b, now)...)
+			logs = append(logs, town.Settle(b, &fund, now)...)
 		}
-		if err := townrepo.Save(ctx, t, b, now); err != nil {
-			return struct{}{}, err
-		}
-		return struct{}{}, townrepo.AddLogs(ctx, t, groupID, logs)
+		return struct{}{}, s.saveTown(ctx, t, groupID, []*town.Building{b}, fund, logs, now)
 	})
 	return err
 }

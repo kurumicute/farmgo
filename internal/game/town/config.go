@@ -29,7 +29,7 @@ type Config struct {
 	GrowthPct    int // 建造費每級的倍率（%）
 	MinBuild     int // Lv.1 的最低建造費
 	MinUpkeepPct int // 最低維護費 = 最低建造費 × 這個 %
-	UpkeepScale  int // 維護費倍率（%）：算好的維護費（含最低維護費）再乘上這個（2026-12-18 使用者要求再降 25%，預設 75）
+	UpkeepScale  int // 維護費倍率（%）：算好的維護費（含最低維護費）再乘上這個（2026-12-18 使用者要求再降 25%，預設 75；2026-12-19 再少 10%，預設 67）
 	RunDays      int // 每次續約運轉幾天
 	FundWeeks    int // 維護基金最多存幾次的維護費
 	StallDays    int // 連續停工幾天降一級
@@ -40,6 +40,14 @@ type Config struct {
 	Anonymous    bool // 繁榮榜上其他群組不顯示名稱
 	Buildings    map[string]BuildingConfig
 	RedeemItems  []string // 建設點商店可以換的道具（顯示順序；2026-11-29 改成可設定）
+	// 種子實驗室（2026-12-19）：每級加成是育苗 2、3、4 顆的機率（萬分比），另外附帶雜交成功率與研究時間
+	SeedLabCrossPct     int // 雜交成功率加成 = 育苗加成 × 這個 %
+	SeedLabThreePct     int // 育苗 3 顆以上的機率加成 = 育苗加成（2 顆以上）× 這個 %（2026-12-19：Lv.10 +30%）
+	SeedLabFourPct      int // 育苗 4 顆的機率 = 育苗加成（2 顆以上）× 這個 %（2026-12-19：Lv.10 +20%）
+	SeedLabTimePerLevel int // 育苗、雜交、突變研究的時間每級 -%
+	// 投票暫停（2026-12-19）：群組成員投票讓建築到期後不再續約（不扣維護費、不降級），恢復也要投票
+	VoteNeeded int // 需要幾票（小鎮成員比這個少時，全部成員都投就算通過）
+	VoteHours  int // 一票的有效時間（小時）
 }
 
 // 預設每級加成。
@@ -48,10 +56,17 @@ var (
 	DefaultWindmillEffects = []int{4, 7, 10, 11, 12, 13, 14, 15, 16, 17}             // 生長時間 %
 	DefaultLabEffects      = []int{100, 200, 300, 350, 400, 450, 500, 550, 600, 650} // 品質萬分比
 	DefaultShrineEffects   = []int{30, 60, 100, 115, 130, 145, 160, 175, 190, 200}   // 突變萬分比
-	defaultBuildBP         = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300}
-	defaultUpkeepPct       = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15}          // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
-	defaultOpen            = map[string]bool{Market: true, Windmill: true, Lab: true, Shrine: true} // 研究所、神社 2026-12-18 開放
+	// DefaultSeedLabEffects 種子實驗室：育苗得到 2 顆以上的機率 +（萬分比；2026-12-19 使用者要求最高級 40%）。
+	// 3 顆以上、4 顆的機率是這個值的 seedlab_three_pct%、seedlab_four_pct%（使用者要求 Lv.10 分別 +30%、+20%）
+	DefaultSeedLabEffects = []int{800, 1200, 1600, 2000, 2400, 2700, 3000, 3300, 3600, 4000}
+	defaultBuildBP        = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300, SeedLab: 300}
+	defaultUpkeepPct      = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15, SeedLab: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
+	// 研究所、神社 2026-12-18 開放；種子實驗室 2026-12-19 新增
+	defaultOpen = map[string]bool{Market: true, Windmill: true, Lab: true, Shrine: true, SeedLab: true}
 )
+
+// optional 這棟建築可以在設定關閉（open_代碼）。
+func optional(code string) bool { return code == Lab || code == Shrine || code == SeedLab }
 
 func defaultEffects(code string) []int {
 	switch code {
@@ -61,21 +76,25 @@ func defaultEffects(code string) []int {
 		return DefaultWindmillEffects
 	case Lab:
 		return DefaultLabEffects
+	case SeedLab:
+		return DefaultSeedLabEffects
 	}
 	return DefaultShrineEffects
 }
 
 func defaults() featurecfg.Value {
 	v := featurecfg.Value{"enabled": 1, "min_level": 2, "min_donation": 1_000, "daily_cap": 1_000_000,
-		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "upkeep_scale_pct": 75, "run_days": 7, "fund_weeks": 2,
+		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "upkeep_scale_pct": 67, "run_days": 7, "fund_weeks": 2,
 		"stall_days": 14, "lock_days": 14, "gold_per_point": 10_000, "point_value": 1_000,
-		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0}
+		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0,
+		"seedlab_cross_pct": 25, "seedlab_time_per_level": 2,
+		"seedlab_three_pct": 75, "seedlab_four_pct": 50, "vote_needed": 3, "vote_hours": 72}
 	v["redeem_items"] = toAnyStrings(DefaultRedeemItems)
 	for _, d := range Defs {
 		v[d.Code+"_effects"] = toAny(defaultEffects(d.Code))
 		v[d.Code+"_build_bp"] = defaultBuildBP[d.Code]
 		v[d.Code+"_upkeep_pct"] = defaultUpkeepPct[d.Code]
-		if d.Code == Lab || d.Code == Shrine {
+		if optional(d.Code) {
 			open := 0
 			if defaultOpen[d.Code] {
 				open = 1
@@ -125,6 +144,12 @@ var fields = []field{
 	{"rank_bonus_1", "繁榮榜第 1 名建設點加碼（%）", 0, 1000, func(c *Config) *int { return &c.RankBonus[0] }},
 	{"rank_bonus_2", "繁榮榜第 2 名建設點加碼（%）", 0, 1000, func(c *Config) *int { return &c.RankBonus[1] }},
 	{"rank_bonus_3", "繁榮榜第 3 名建設點加碼（%）", 0, 1000, func(c *Config) *int { return &c.RankBonus[2] }},
+	{"seedlab_cross_pct", "種子實驗室：雜交成功率加成（育苗加成的 %）", 0, 200, func(c *Config) *int { return &c.SeedLabCrossPct }},
+	{"seedlab_time_per_level", "種子實驗室：每級縮短研究時間（%）", 0, 8, func(c *Config) *int { return &c.SeedLabTimePerLevel }},
+	{"vote_needed", "暫停／恢復建築需要幾票", 1, 25, func(c *Config) *int { return &c.VoteNeeded }},
+	{"vote_hours", "暫停／恢復的投票有效幾小時", 1, 720, func(c *Config) *int { return &c.VoteHours }},
+	{"seedlab_three_pct", "種子實驗室：3 顆以上的機率加成（2 顆加成的 %）", 0, 100, func(c *Config) *int { return &c.SeedLabThreePct }},
+	{"seedlab_four_pct", "種子實驗室：4 顆的機率（2 顆加成的 %）", 0, 100, func(c *Config) *int { return &c.SeedLabFourPct }},
 }
 
 func flag(raw featurecfg.Value, key, label string) (bool, error) {
@@ -141,11 +166,14 @@ func effectCap(d Def) int {
 		return balance.EventMaxGrowReductionPct
 	case "quality_bonus_bp":
 		return balance.EventMaxQualityBonusBP
+	case "lab_clone_bp":
+		return 5_000 // 種子實驗室：育苗 2、3、4 顆的機率最多各 +50%
 	}
 	return balance.EventMaxMutationBonusBP
 }
 
 func parse(raw featurecfg.Value) (*Config, error) {
+	raw = withDefaults(raw)
 	c := &Config{Buildings: map[string]BuildingConfig{}}
 	var err error
 	if c.Enabled, err = flag(raw, "enabled", "是否開放"); err != nil {
@@ -163,7 +191,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	}
 	for _, d := range Defs {
 		b := BuildingConfig{Open: defaultOpen[d.Code]}
-		if d.Code == Lab || d.Code == Shrine {
+		if optional(d.Code) {
 			if b.Open, err = flag(raw, "open_"+d.Code, d.Name+"是否開放"); err != nil {
 				return nil, err
 			}
@@ -188,6 +216,31 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		return nil, err
 	}
 	return c, nil
+}
+
+// withDefaults 補上設定快照裡沒有的欄位（之後新增的建築與設定用預設值；2026-12-19），不改動原本的值。
+func withDefaults(raw featurecfg.Value) featurecfg.Value {
+	def := defaults()
+	missing := false
+	for k := range def {
+		if _, ok := raw[k]; !ok {
+			missing = true
+			break
+		}
+	}
+	if !missing {
+		return raw
+	}
+	out := make(featurecfg.Value, len(def))
+	for k, v := range raw {
+		out[k] = v
+	}
+	for k, v := range def {
+		if _, ok := out[k]; !ok {
+			out[k] = v
+		}
+	}
+	return out
 }
 
 // MaxRedeemItems 建設點商店最多幾種道具（Discord 選單最多 25 項）。
@@ -240,7 +293,7 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 		out[d.Code+"_effects"] = toAny(b.Effects)
 		out[d.Code+"_build_bp"] = b.BuildBP
 		out[d.Code+"_upkeep_pct"] = b.UpkeepPct
-		if d.Code == Lab || d.Code == Shrine {
+		if optional(d.Code) {
 			out["open_"+d.Code] = b01(b.Open)
 		}
 	}

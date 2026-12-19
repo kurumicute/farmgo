@@ -38,7 +38,12 @@ func (p *Panel) townStateText(b services.TownBuildingView) string {
 	case "funding":
 		return p.s("🏗️ 募集中")
 	case "active":
+		if b.Paused {
+			return p.s("✅ 運轉中（已投票暫停）")
+		}
 		return p.s("✅ 運轉中")
+	case "paused":
+		return p.s("⏸️ 暫停中")
 	}
 	return p.s("⚠️ 停工")
 }
@@ -65,14 +70,29 @@ func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (str
 	} else {
 		lines = append(lines, "✨ "+p.s(b.EffectText))
 	}
-	switch b.State {
-	case "active":
+	switch {
+	case b.State == "active" && b.Paused:
+		lines = append(lines, p.f("運轉到 %s，之後暫停（不扣維護費、不會降級）", ts(b.ActiveUntil)))
+	case b.State == "active":
 		lines = append(lines, p.f("運轉到 %s", ts(b.ActiveUntil)))
-	case "stalled":
+	case b.State == "paused":
+		lines = append(lines, p.s("群組投票暫停中：沒有加成，不扣維護費，也不會降級"))
+	case b.State == "stalled":
 		lines = append(lines, p.f("維護基金不夠一週，加成暫停；%s降一級", ts(b.DowngradeAt)))
 	}
-	if b.Level > 0 {
-		lines = append(lines, p.f("🔧 維護基金 %s（每 7 天扣 %s，最多存 %s）", money(b.Fund), money(b.Upkeep), money(b.Fund+b.FundRoom)))
+	if b.Level > 0 && !b.Paused {
+		lines = append(lines, p.f("🔧 每 7 天從共用維護基金扣 %s", money(b.Upkeep)))
+	}
+	if len(b.Voters) > 0 {
+		names := make([]string, len(b.Voters))
+		for i, n := range b.Voters {
+			names[i] = escapeMD(n)
+		}
+		format := "🗳️ 投票暫停 %d／%d：%s"
+		if b.VoteAction == town.VoteResume {
+			format = "🗳️ 投票恢復 %d／%d：%s"
+		}
+		lines = append(lines, p.f(format, len(b.Voters), v.VotesNeeded, strings.Join(names, p.s("、"))))
 	}
 	if b.Target > 0 {
 		head := p.f("🔨 升級 Lv.%d（%s）", b.Level+1, p.s(b.NextEffectText))
@@ -90,10 +110,19 @@ func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (str
 	if g := p.townGainText(b); g != "" {
 		lines = append(lines, g)
 	}
-	if b.Autopay > 0 {
-		lines = append(lines, p.f("🔁 你的自動捐款：每週最多 %s", money(b.Autopay)))
-	}
 	return name, strings.Join(lines, "\n")
+}
+
+// townFundLines 共用維護基金（2026-12-19 起所有建築共用一份）。
+func (p *Panel) townFundLines(v services.TownView) []string {
+	if v.TotalUpkeep == 0 {
+		return []string{p.s("蓋好第一棟建築後才需要維護；之後所有建築都從這裡扣維護費。")}
+	}
+	lines := []string{p.f("%s %s／%s（所有建築每 7 天合計扣 %s）", bar(v.Fund, v.Fund+v.FundRoom, 10), money(v.Fund), money(v.Fund+v.FundRoom), money(v.TotalUpkeep))}
+	if v.Autopay > 0 {
+		lines = append(lines, p.f("🔁 你的自動捐款：每週最多 %s", money(v.Autopay)))
+	}
+	return lines
 }
 
 var townMedals = map[int]string{1: "🥇", 2: "🥈", 3: "🥉"}
@@ -137,8 +166,9 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 		logs = append(logs, p.f("%s %s", ts(&l.At), p.townLogLine(l)))
 	}
 	e.Description = runes(sections(
-		p.s("群組的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。建築要靠維護基金運轉，每 7 天扣一次；基金不夠就停工，停工太久會降級。捐出的金幣不會退還。"),
+		p.s("群組的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。所有建築共用一份維護基金，每棟每 7 天扣一次；基金不夠就停工，停工太久會降級。用不到的建築可以投票暫停（不扣維護費、不會降級）。捐出的金幣不會退還。"),
 		p.f("📊 本週費用基準：群組作物銷售額 %s 金", money(v.BaseSales)),
+		Section{Title: p.s("🔧 共用維護基金"), Lines: p.townFundLines(v)},
 		Section{Title: p.s("🏆 小鎮繁榮榜（跨群組）"), Lines: []string{rank}},
 		Section{Title: p.s("本週捐款排行"), Lines: donors},
 		Section{Title: p.s("最近動態"), Lines: logs},
@@ -186,11 +216,11 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 					target = b
 				}
 			}
-			what := p.s("升級募集")
+			text := p.f("捐給%s **%s** 金幣（%s，不會退還；超過需要的部分不扣）", p.s(target.Name), money(amount), p.s("升級募集"))
 			if kind == town.KindUpkeep {
-				what = p.s("維護基金")
+				text = p.f("捐給共用維護基金 **%s** 金幣（所有建築共用，不會退還；超過上限的部分不扣）", money(amount))
 			}
-			e.AddField(p.s("🏘️ 確認捐款"), p.f("捐給%s **%s** 金幣（%s，不會退還；超過需要的部分不扣）", p.s(target.Name), money(amount), what), false)
+			e.AddField(p.s("🏘️ 確認捐款"), text, false)
 			p.button(p.f("確認捐 %s 金", money(amount)), func(ctx context.Context, it ui.Interaction) error {
 				p.confirm = ""
 				p.act(ctx, it, p.call("donate_town", func(ctx context.Context) (services.ActionResult, error) {
@@ -207,6 +237,9 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	ask := func(kind, title, hint string) ui.Handler {
 		code := sel.Code
+		if kind == town.KindUpkeep {
+			code = town.FundCode
+		}
 		return func(ctx context.Context, it ui.Interaction) error {
 			return it.SendModal(ctx, &ui.Modal{
 				Title:  title,
@@ -216,7 +249,7 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 					if !ok || n < 1 {
 						return mit.SendMessage(ctx, ui.Message{Content: ptr(p.s("請輸入正整數的金額。")), Ephemeral: true})
 					}
-					p.townSel, p.confirm = code, fmt.Sprintf("town:%s:%s:%d", kind, code, n)
+					p.confirm = fmt.Sprintf("town:%s:%s:%d", kind, code, n)
 					p.refresh(ctx, mit, "", nil, p.s("重繪"), time.Time{})
 					return nil
 				},
@@ -226,12 +259,11 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 	room := max(0, sel.Target-sel.Progress)
 	p.button(p.s("捐款升級"), ask(town.KindUpgrade, p.f("升級%s", p.s(sel.Name)), p.f("還差 %s（至少 %s）", money(room), money(v.MinDonation))),
 		btn{emoji: "🔨", row: 1, style: ui.Primary, disabled: !canDonate || sel.Target == 0 || v.Gold < v.MinDonation})
-	p.button(p.s("捐維護基金"), ask(town.KindUpkeep, p.f("%s的維護基金", p.s(sel.Name)), p.f("最多還能存 %s", money(sel.FundRoom))),
-		btn{emoji: "🔧", row: 1, disabled: !canDonate || sel.Level == 0 || sel.FundRoom == 0 || v.Gold < v.MinDonation})
-	code := sel.Code
+	p.button(p.s("捐維護基金"), ask(town.KindUpkeep, p.s("共用維護基金"), p.f("最多還能存 %s", money(v.FundRoom))),
+		btn{emoji: "🔧", row: 1, disabled: !canDonate || v.FundRoom == 0 || v.Gold < v.MinDonation})
 	p.button(p.s("自動捐款"), func(ctx context.Context, it ui.Interaction) error {
 		return it.SendModal(ctx, &ui.Modal{
-			Title: p.f("%s每週自動捐款", p.s(sel.Name)),
+			Title: p.s("每週自動捐維護基金"),
 			Inputs: []ui.TextInput{{Label: p.s("每週最多捐多少（0 = 取消）"),
 				Placeholder: p.s("只在快到期、維護基金不夠時才扣"), MaxLength: 12, Required: true}},
 			OnSubmit: func(ctx context.Context, mit ui.Interaction, values []string) error {
@@ -240,12 +272,29 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 					return mit.SendMessage(ctx, ui.Message{Content: ptr(p.s("請輸入 0 或正整數的金額。")), Ephemeral: true})
 				}
 				p.act(ctx, mit, p.call("town_autopay", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().SetTownAutopay(ctx, p.playerID, code, n)
+					return p.svc().SetTownAutopay(ctx, p.playerID, n)
 				}), actOpts{noProgress: true})
 				return nil
 			},
 		})
-	}, btn{emoji: "🔁", row: 1, disabled: !canDonate && sel.Autopay == 0})
+	}, btn{emoji: "🔁", row: 1, disabled: !canDonate && v.Autopay == 0})
+	// 投票暫停／恢復（2026-12-19）：選取的建築蓋好才能投；已經投過時按鈕變成收回
+	if sel.VoteAction != "" {
+		label := p.f("投票暫停 %d／%d", len(sel.Voters), v.VotesNeeded)
+		if sel.VoteAction == town.VoteResume {
+			label = p.f("投票恢復 %d／%d", len(sel.Voters), v.VotesNeeded)
+		}
+		if sel.MyVote {
+			label = p.s("收回投票")
+		}
+		code := sel.Code
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("town_vote", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().VoteTown(ctx, p.playerID, code)
+			}), actOpts{noProgress: true})
+			return nil
+		}, btn{emoji: "🗳️", row: 1, disabled: !canDonate})
+	}
 	p.nav(p.s("繁榮榜"), "town_board", btn{emoji: "🏆", row: 2})
 	p.nav(p.s("建設點商店"), "town_shop", btn{emoji: "🎁", row: 2})
 	p.button(p.s("捐獻紀錄"), func(ctx context.Context, it ui.Interaction) error {
@@ -270,6 +319,10 @@ func (p *Panel) townLogLine(l services.TownLogView) string {
 		return p.f("%s恢復運轉", name)
 	case town.LogDowngrade:
 		return p.f("%s降為 Lv.%d", name, l.Level)
+	case town.LogPause:
+		return p.f("%s投票暫停", name)
+	case town.LogResume:
+		return p.f("%s投票恢復", name)
 	}
 	return name
 }

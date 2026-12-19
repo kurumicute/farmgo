@@ -211,13 +211,16 @@ func TestExpansions(t *testing.T) {
 	featurecfg.Reset()
 	defer featurecfg.Reset()
 	base := Current().LibraryCapacity
-	if LibraryCap(0) != base || LibraryCap(2) != base+20 || LibraryCap(99) != base+100 {
+	if LibraryCap(0) != base || LibraryCap(2) != base+20 || LibraryCap(99) != base+200 {
 		t.Fatal(LibraryCap(0), LibraryCap(2), LibraryCap(99))
 	}
 	if p, ok := NextLibrary(9); !ok || p != 400_000 {
 		t.Fatal(p, ok)
 	}
-	if _, ok := NextLibrary(10); ok {
+	if p, ok := NextLibrary(19); !ok || p != 2_000_000 { // 2026-12-19 起 20 級
+		t.Fatal(p, ok)
+	}
+	if _, ok := NextLibrary(20); ok {
 		t.Fatal("滿級")
 	}
 	if SlotsFor(3, 0) != 3 || SlotsFor(3, 1) != 4 || SlotsFor(3, 5) != 8 || SlotsFor(3, 9) != 8 || SlotsFor(1, 1) != 2 {
@@ -237,8 +240,25 @@ func TestExpansions(t *testing.T) {
 		t.Fatal(err)
 	}
 	featurecfg.SetCurrent(ConfigKey, v)
-	if p, ok := NextExtraSlot(1); !ok || p != 200_000 || SlotsFor(3, 2) != 5 || len(Current().LibraryPrices) != 10 {
+	if p, ok := NextExtraSlot(1); !ok || p != 200_000 || SlotsFor(3, 2) != 5 || len(Current().LibraryPrices) != 20 {
 		t.Fatal(p, ok)
+	}
+	// 2026-12-19 前存的快照只有 10 個價格：後 10 級用預設價格補上；少於 10 個時照設定（管理員刻意關掉後面的等級）
+	raw["library_prices"] = []any{1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+	c, err := parseConfig(raw)
+	if err != nil || len(c.LibraryPrices) != 20 || c.LibraryPrices[9] != 10 || c.LibraryPrices[10] != 500_000 || c.LibraryPrices[19] != 2_000_000 {
+		t.Fatal(err, c.LibraryPrices)
+	}
+	raw["library_prices"] = []any{1, 2, 3}
+	if c, err := parseConfig(raw); err != nil || len(c.LibraryPrices) != 3 {
+		t.Fatal(err)
+	}
+	raw["library_prices"] = make([]any, 21)
+	for i := range 21 {
+		raw["library_prices"].([]any)[i] = i + 1
+	}
+	if _, err := parseConfig(raw); err == nil {
+		t.Fatal("種子庫最多 20 級")
 	}
 	raw["extra_slot_prices"] = []any{1, 2, 3, 4, 5, 6}
 	if _, err := featurecfg.Validate(ConfigKey, raw); err == nil {
@@ -447,5 +467,37 @@ func TestMutationResearch(t *testing.T) {
 		if _, ok := balance.Mutations[m]; !ok || !slices.Contains(balance.MutationOrder, m) {
 			t.Errorf("突變 %s 沒有登記在 balance", m)
 		}
+	}
+}
+
+// TestRollCopies 群組小鎮的種子實驗室（2026-12-19）：「至少 N 顆」各自的機率、4 顆只在 four > 0 時出現。
+func TestRollCopies(t *testing.T) {
+	roll := func(two, three, four int, u float64) int { return RollCopies("tomato", two, three, four, u) }
+	if roll(6_000, 3_000, 0, 0) != 3 || roll(6_000, 3_000, 0, 0.9999) != 1 || roll(6_000, 3_000, 0, 0.5) != 2 {
+		t.Fatal("沒有 4 顆的機率時最多 3 顆")
+	}
+	// 基礎 60／30 + Lv.10（+40％／+30％／20％）：4 顆 20%、3 顆 40%、2 顆 40%、1 顆 0
+	for _, c := range []struct {
+		u    float64
+		want int
+	}{{0, 4}, {0.1999, 4}, {0.2, 3}, {0.5999, 3}, {0.6, 2}, {0.9999, 2}} {
+		if got := roll(10_000, 6_000, 2_000, c.u); got != c.want {
+			t.Fatal(c, got)
+		}
+	}
+	if roll(1_000, 500, 2_000, 0.15) != 4 || roll(1_000, 500, 2_000, 0.2) != 1 {
+		t.Fatal("「至少 N 顆」要單調：4 顆的機率比 3 顆高時 3 顆以上至少是 4 顆的機率")
+	}
+	if RollCopies("prism_flower", 10_000, 10_000, 10_000, 0) != 1 {
+		t.Fatal("固定 1 顆的作物不受影響")
+	}
+	if got := RollCloneCopiesPlus("tomato", false, 0, 0); got != 3 {
+		t.Fatal(got)
+	}
+	if o := CloneOdds(10_000, 6_000, 2_000); o != [4]int{0, 4_000, 4_000, 2_000} {
+		t.Fatal(o)
+	}
+	if o := CloneOdds(10_000, 7_000, 4_000); o[0]+o[1]+o[2]+o[3] != 10_000 || o[3] != 4_000 || o[2] != 3_000 {
+		t.Fatal(o)
 	}
 }

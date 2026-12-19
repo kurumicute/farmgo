@@ -11,7 +11,7 @@ import (
 )
 
 // AlembicHead Go 版程式對應的 Alembic 版本。
-const AlembicHead = "0058" // 0058：玩家市集與借花粉（2026-12-18）
+const AlembicHead = "0061" // 0059：群組小鎮共用維護基金、種子實驗室；0060：種子庫擴充 20 級；0061：小鎮建築投票暫停（2026-12-19）
 
 // StartupCheckError 啟動檢查失敗。
 type StartupCheckError struct{ Msg string }

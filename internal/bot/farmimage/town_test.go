@@ -14,7 +14,7 @@ import (
 // 小鎮素材都要在：每棟建築 3 種外觀、工地、停工告示牌、三角旗。
 func TestTownAssets(t *testing.T) {
 	names := []string{"base", "construction", "closed_sign", "pennant"}
-	for _, code := range []string{"market", "windmill", "lab", "shrine"} {
+	for _, code := range []string{"market", "windmill", "lab", "shrine", "seedlab"} {
 		for tier := 1; tier <= 3; tier++ {
 			names = append(names, code+"_"+string(rune('0'+tier)))
 		}
@@ -35,10 +35,11 @@ func TestTownPNG(t *testing.T) {
 		{Code: "windmill", Plot: 1, Level: 2, State: "stalled"},
 		{Code: "lab", Plot: 2, Level: 0, State: "funding", Progress: 35, Target: 100},
 		{Code: "shrine", Plot: 3, Level: 0, State: "empty"},
+		{Code: "seedlab", Plot: 4, Level: 7, State: "active"},
 	}}
 	plots := TownPlotsFromView(v)
 	if plots[0].Sprite != "market_2" || !plots[1].Stalled || plots[1].Sprite != "windmill_1" || plots[2].Sprite != "construction" ||
-		plots[2].Progress != 35 || plots[3].Sprite != "" || plots[3].Progress != -1 {
+		plots[2].Progress != 35 || plots[3].Sprite != "" || plots[3].Progress != -1 || plots[4].Sprite != "seedlab_3" {
 		t.Fatalf("%+v", plots)
 	}
 	data, err := TownPNG(plots, 1)

@@ -37,6 +37,7 @@ type townAdjustBody struct {
 	RunHours json.Number `json:"run_hours"`
 	Fund     json.Number `json:"fund"`
 	Progress json.Number `json:"progress"`
+	Paused   *bool       `json:"paused"` // false = 取消投票暫停（2026-12-19）；true = 直接暫停
 	Reason   *string     `json:"reason"`
 }
 
@@ -45,7 +46,7 @@ func (a *App) adjustTownBuilding(w http.ResponseWriter, r *http.Request, actor s
 	id := p.pathID("group_id")
 	code := r.PathValue("code")
 	if !townCodeRe.MatchString(code) {
-		p.fail(badParam("參數 code 必須是建築代碼（%s）。", "market、windmill、lab、shrine"))
+		p.fail(badParam("參數 code 必須是建築代碼（%s）。", "market、windmill、lab、shrine、seedlab"))
 	}
 	if !p.ok() {
 		return
@@ -59,6 +60,7 @@ func (a *App) adjustTownBuilding(w http.ResponseWriter, r *http.Request, actor s
 		Level:    intPtr(v.optInt("level", body.Level, 0, town.MaxLevel)),
 		Fund:     intPtr(v.optInt("fund", body.Fund, 0, 1_000_000_000_000)),
 		Progress: intPtr(v.optInt("progress", body.Progress, 0, 1_000_000_000_000)),
+		Paused:   body.Paused,
 		Reason:   v.optStr("reason", body.Reason, "", 0, services.AdminReasonMaxLen, nil),
 	}
 	if body.RunHours != "" {

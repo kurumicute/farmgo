@@ -684,3 +684,31 @@ func TestRecipesAndWorkshopViews(t *testing.T) {
 		t.Fatalf("%+v", ws)
 	}
 }
+
+// TestCraftUsesQualityIngredients 手動加工先用普通品質，不夠時才依優良 → 稀有 → 傳說補（2026-12-19）；取消退回普通品質。
+func TestCraftUsesQualityIngredients(t *testing.T) {
+	e := setup(t)
+	f := e.rancher()
+	e.ok(e.r.Build(e.ctx, f, "磨坊"))
+	e.give(f, "wheat", 2)
+	e.giveQ(f, "wheat", 3, "rare")
+	e.giveQ(f, "wheat", 2, "good")
+	left := func(q string) int {
+		return e.scalar(`SELECT coalesce(sum(i.quantity), 0)::int FROM inventory_items i JOIN farms fa ON fa.id = i.farm_id
+			WHERE fa.player_id = $1 AND i.item_code = 'wheat' AND i.quality = $2`, f, q)
+	}
+	_, err := e.r.StartCraft(e.ctx, f, "flour", 3) // 需要 9 個、只有 7 個
+	wantMsg(t, err, gameerr.InsufficientItems, "小麥 需要 9、只有 7")
+	r := e.ok(e.r.StartCraft(e.ctx, f, "flour", 2)) // 6 個：普通 2 → 優良 2 → 稀有 2
+	if !strings.Contains(r.Message, "用了 4 個有品質的") {
+		t.Fatal(r.Message)
+	}
+	if left("normal") != 0 || left("good") != 0 || left("rare") != 1 {
+		t.Fatal(left("normal"), left("good"), left("rare"))
+	}
+	o := e.orders(f, false)[0]
+	e.ok(e.r.CancelCraft(e.ctx, f, o.OrderID))
+	if left("normal") != 6 || left("rare") != 1 {
+		t.Fatal(left("normal"), left("rare"))
+	}
+}

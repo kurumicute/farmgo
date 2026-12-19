@@ -144,3 +144,33 @@ func TestGroupOrder(t *testing.T) {
 	}
 	e.invariant()
 }
+
+// TestGroupOrderQualityCrops 有品質的作物也能交合作訂單（2026-12-19 確認）：先交普通品質，不夠才交優良以上；
+// 報酬、貢獻價值都照基準售價算，不因品質變高。
+func TestGroupOrderQualityCrops(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a := e.farmer("阿明", g)
+	e.s.TreasureRng = func() float64 { return 0 }
+	e.exec("UPDATE farms SET warehouse_capacity = 5000")
+	v := must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a))
+	l0 := v.Lines[0]
+	e.setInv(a, l0.Code, "normal", "none", 1)
+	e.setInv(a, l0.Code, "legendary", "none", 1)
+	e.setInv(a, l0.Code, "good", "none", l0.Qty)
+	if v = must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a)); v.Lines[0].Have != l0.Qty+2 {
+		t.Fatal("持有數量要含有品質的", v.Lines[0].Have)
+	}
+	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code))
+	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty) {
+		t.Fatal(r.Message, r.GoldDelta)
+	}
+	left := func(q string) int {
+		return e.scalar(`SELECT coalesce(sum(i.quantity), 0)::int FROM inventory_items i JOIN farms f ON f.id = i.farm_id
+			WHERE f.player_id = $1 AND i.item_code = $2 AND i.quality = $3`, a, l0.Code, q)
+	}
+	// 先扣普通 1 個、再扣優良 Qty-1 個；剩優良 1 個、傳說 1 個
+	if left("normal") != 0 || left("good") != 1 || left("legendary") != 1 {
+		t.Fatal(left("normal"), left("good"), left("legendary"))
+	}
+}

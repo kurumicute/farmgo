@@ -1219,7 +1219,8 @@ func buildTown() map[string]any {
 	for lv := 1; lv <= town.MaxLevel; lv++ {
 		levels = append(levels, map[string]any{"level": lv, "market": town.EffectOf(town.Market, lv),
 			"windmill": town.EffectOf(town.Windmill, lv), "min_build": town.MinBuild(lv),
-			"lab": float64(town.EffectOf(town.Lab, lv)) / 100, "shrine": float64(town.EffectOf(town.Shrine, lv)) / 100}) // 萬分比換成 %
+			"lab": float64(town.EffectOf(town.Lab, lv)) / 100, "shrine": float64(town.EffectOf(town.Shrine, lv)) / 100, // 萬分比換成 %
+			"seedlab": float64(town.EffectOf(town.SeedLab, lv)) / 100}) // 種子實驗室：育苗 2 顆以上的機率（3 顆以上、4 顆依設定的比例；2026-12-19）
 	}
 	rate := func(code string) map[string]any {
 		b := c.Buildings[code]
@@ -1227,8 +1228,10 @@ func buildTown() map[string]any {
 	}
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_donation": c.MinDonation, "daily_cap": c.DailyCap,
 		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": float64(c.MinUpkeepPct*c.UpkeepScale) / 100, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,
-		"stall_days": c.StallDays, "lock_days": c.LockDays, "gold_per_point": c.GoldPerPoint, "point_value": c.PointValue,
+		"stall_days": c.StallDays, "vote_needed": c.VoteNeeded, "vote_hours": c.VoteHours, "lock_days": c.LockDays, "gold_per_point": c.GoldPerPoint, "point_value": c.PointValue,
 		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "lab": rate(town.Lab), "shrine": rate(town.Shrine), "levels": levels,
+		"seedlab": rate(town.SeedLab), "seedlab_cross_pct": c.SeedLabCrossPct, "seedlab_time_per_level": c.SeedLabTimePerLevel,
+		"seedlab_three_pct": c.SeedLabThreePct, "seedlab_four_pct": c.SeedLabFourPct,
 		"redeem_items": redeemNames(c.RedeemItems)}
 }
 

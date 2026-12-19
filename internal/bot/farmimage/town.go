@@ -57,9 +57,9 @@ func TownPlotsFromView(v services.TownView) []TownPlot {
 			if b.Target > 0 {
 				p.Progress = min(100, b.Progress*100/b.Target)
 			}
-		case "active", "stalled":
+		case "active", "stalled", "paused": // 投票暫停（2026-12-19）和停工一樣畫成灰色
 			p.Sprite = fmt.Sprintf("%s_%d", b.Code, TownTier(b.Level))
-			p.Stalled = b.State == "stalled"
+			p.Stalled = b.State != "active"
 		}
 		out = append(out, p)
 	}

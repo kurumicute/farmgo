@@ -27,9 +27,10 @@ func Unlock() int { return Current().UnlockLevel }
 // Slots 研究槽數量（Lv.1 1 個、Lv.2 2 個、Lv.3 3 個）。
 func Slots(level int) int { return max(1, min(level, MaxLevel)) }
 
-// 擴充的上限（seed_labs.library_level、extra_slots 的 CHECK）。
+// 擴充的上限（seed_labs.library_level、extra_slots 的 CHECK）。種子庫 2026-12-19 起 20 級（Migration 0060，原本 10 級）。
 const (
-	MaxLibraryLevel = 10
+	MaxLibraryLevel = 20
+	oldLibraryLevel = 10 // 2026-12-19 前的上限：存過的設定快照只有 10 個價格時，後 10 級用預設價格補上
 	MaxExtraSlots   = 5
 )
 
@@ -577,18 +578,35 @@ func RollCloneCopies(crop string, herb bool, u float64) int {
 
 // RollCloneCopiesPlus 同 RollCloneCopies，2 顆以上、3 顆的機率再各加 plusBP（農業學院・植物育種家，2026-12-18）。
 func RollCloneCopiesPlus(crop string, herb bool, plusBP int, u float64) int {
+	two, three := CloneChanceBP(herb)
+	return RollCopies(crop, two+plusBP, three+plusBP, 0, u)
+}
+
+// RollCopies 依「2 顆以上、3 顆以上、4 顆」的機率（萬分比，已含所有加成）擲出這次育苗的顆數（2026-12-19；
+// 4 顆只有群組小鎮的種子實驗室會給）。u < 4 顆 → 4；u < 3 顆以上 → 3；u < 2 顆以上 → 2；否則 1。七彩星花固定 1 顆。
+func RollCopies(crop string, two, three, four int, u float64) int {
 	if CloneFixed(crop) {
 		return 1
 	}
-	two, three := CloneChanceBP(herb)
-	two, three = max(0, min(10_000, two+plusBP)), max(0, min(10_000, three+plusBP))
+	two, three = max(0, min(10_000, two)), max(0, min(10_000, three))
+	four = max(0, min(10_000, four))
 	switch n := int(u * 10_000); {
-	case n < three:
+	case n < four:
+		return 4
+	case n < max(three, four):
 		return 3
-	case n < max(two, three):
+	case n < max(two, three, four):
 		return 2
 	}
 	return 1
+}
+
+// CloneOdds 依「至少 2、3、4 顆」的機率算出剛好 1～4 顆的機率（萬分比，index 0 = 1 顆）。
+func CloneOdds(two, three, four int) [4]int {
+	four = max(0, min(10_000, four))
+	three = max(three, four)
+	two = max(two, three)
+	return [4]int{10_000 - two, two - three, three - four, four}
 }
 
 // MutateDuration 突變研究的時間。

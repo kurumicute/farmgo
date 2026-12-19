@@ -165,7 +165,7 @@ func (p *Panel) labSeedSources() []string {
 	return []string{
 		p.s("🔬 **鑑定**：背包的一般種子 → 特殊種子（商店不賣的稀有種子，例如琥珀瓜、月光花，基因比較高）"),
 		p.s("🧬 **雜交／改良**：兩顆特殊種子培育出一顆新的（只消耗父本，母本放回種子庫）；不同品種配對成功會得到雜交作物"),
-		p.f("🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高；原本有突變時每顆 %s%% 機率複製），可以一次排程好幾次，用來種滿農田", bpPct(seedlab.Current().CloneMutationBP)),
+		p.f("🌱 **育苗**：付金幣複製同基因的種子，每次 1–3 顆（加藥草機率更高；群組小鎮的種子實驗室最多 4 顆；原本有突變時每顆 %s%% 機率複製），可以一次排程好幾次，用來種滿農田", bpPct(seedlab.Current().CloneMutationBP)),
 		p.f("🌾 **收成取回**：種下特殊種子，收成時有 %s%% 機率取回 1 顆同基因的種子", bpPct(seedlab.Current().InheritBP)),
 		p.f("🎁 **朋友分享**：同伺服器的玩家每天最多送 %d 顆，沒有實驗室也能收", seedlab.Current().ShareSendPerDay),
 		p.s("🍈 稀有的一般種子（琥珀瓜、月光花）來自⛰️ 山洞探險與🎁 每週特賣，拿到後可以鑑定；雜交作物的種子只能靠雜交、收成取回或朋友分享。"),
@@ -532,7 +532,7 @@ func (p *Panel) buildLabHelp(_ context.Context, _ any) (*ui.Embed, error) {
 			p.f("之後再有 %s%% 機率升 1 級、%s%% 機率降 1 級", bpPct(c.GeneUpBP), bpPct(c.GeneDownBP)),
 		}},
 		Section{Title: p.s("育苗"), Lines: []string{
-			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高）", bpPct(two), bpPct(three)),
+			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高；群組小鎮的種子實驗室運轉中時另外有機率得到 4 顆）", bpPct(two), bpPct(three)),
 			p.f("原本的種子有突變時，得到的每顆種子有 %s%% 機率帶同樣的突變", bpPct(c.CloneMutationBP)),
 		}},
 		Section{Title: p.s("特殊種子怎麼來"), Lines: p.labSeedSources()},
@@ -679,11 +679,11 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			detail = append(detail, p.s("⚠️ 農田目前沒有空地：收成後空出來的土地就能種下這顆種子。"))
 		}
 		if v.Built {
-			cloneLine := "🌱 育苗：%s 金、約 %s，得到 1–3 顆同基因的種子"
+			cloneLine := p.f("🌱 育苗：%s 金、約 %s，得到 1–%d 顆同基因的種子", money(sel.CloneFee), p.dur(true, cloneSeconds(v, *sel, 1)), v.Breed.MaxCopies())
 			if seedlab.CloneFixed(sel.CropCode) {
-				cloneLine = "🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子"
+				cloneLine = p.f("🌱 育苗：%s 金、約 %s，固定得到 1 顆同基因的種子", money(sel.CloneFee), p.dur(true, cloneSeconds(v, *sel, 1)))
 			}
-			detail = append(detail, p.f(cloneLine, money(sel.CloneFee), p.dur(true, cloneSeconds(v, *sel, 1))))
+			detail = append(detail, cloneLine)
 			detail = append(detail, p.f("☢️ 突變研究：成功率 %s%%（加古木核心 %s%%），💎水晶 ×%d、約 %s",
 				bpPct(v.Breed.Mutate(seedlab.MutateChanceBP(sel.Genes.Mutation, false))),
 				bpPct(v.Breed.Mutate(seedlab.MutateChanceBP(sel.Genes.Mutation, true))),
@@ -937,11 +937,12 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 		st.cloneHerb = false
 	}
 	// 得到的顆數範圍（一般 1–3 顆；固定的作物每次 1 顆）
+	most := v.Breed.MaxCopies() // 小鎮的種子實驗室運轉中時最多 4 顆（2026-12-19）
 	yield := func(n int) string {
 		if fixed {
 			return fmt.Sprint(n)
 		}
-		return fmt.Sprintf("%d–%d", n, n*3)
+		return fmt.Sprintf("%d–%d", n, n*most)
 	}
 	fee := sel.CloneFee
 	total := fee * batches
@@ -950,12 +951,18 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	room := v.Capacity - len(v.Seeds) // 每次至少 1 顆要放得下（還沒領取的育苗在服務端另外算）
 	e := &ui.Embed{Title: p.s("🌱 ✦ 育苗 ✦"), Color: Teal}
 	chance := func(two, three int) string {
-		return p.f("1 顆 %s%%、2 顆 %s%%、3 顆 %s%%", bpPct(10_000-two), bpPct(two-three), bpPct(three))
+		o := seedlab.CloneOdds(two, three, v.Breed.Four())
+		if most == 4 {
+			return p.f("1 顆 %s%%、2 顆 %s%%、3 顆 %s%%、4 顆 %s%%", bpPct(o[0]), bpPct(o[1]), bpPct(o[2]), bpPct(o[3]))
+		}
+		return p.f("1 顆 %s%%、2 顆 %s%%、3 顆 %s%%", bpPct(o[0]), bpPct(o[1]), bpPct(o[2]))
 	}
 	results := []string{p.f("💰 每次 %s 金幣、約 %s", money(fee), p.dur(true, cloneSeconds(v, *sel, 1))),
 		p.f("🌿 不加藥草：%s", chance(two, three)), p.f("🌿 加藥草（每次 ×%d）：%s", cfg.CloneHerb, chance(htwo, hthree))}
 	if fixed {
 		results = []string{results[0], p.f("🌈 %s育苗每次固定 **1** 顆（不會多得種子，不需要藥草）", p.s(sel.CropName))}
+	} else if v.TownLab > 0 { // 小鎮種子實驗室的加成已經算進上面的機率（2026-12-19）
+		results = append(results, p.f("🏘️ 群組小鎮的種子實驗室 Lv.%d 加成中（已算進上面的機率與時間）", v.TownLab))
 	}
 	if sel.MutationName != "" { // 2026-12-12 起育苗有機會複製突變
 		results = append(results, p.f("✨ 每顆有 %s%% 機率複製到「%s」", bpPct(v.Breed.Mutate(cfg.CloneMutationBP)), p.s(sel.MutationName)))
@@ -968,7 +975,7 @@ func (p *Panel) buildLabClone(ctx context.Context, data any) (*ui.Embed, error) 
 	if fixed {
 		plan = append(plan, p.f("預計得到 **%d** 顆", batches))
 	} else {
-		plan = append(plan, p.f("預計得到 **%d–%d** 顆（%s）", batches, batches*3, map[bool]string{true: p.s("加藥草"), false: p.s("不加藥草")}[st.cloneHerb]))
+		plan = append(plan, p.f("預計得到 **%d–%d** 顆（%s）", batches, batches*most, map[bool]string{true: p.s("加藥草"), false: p.s("不加藥草")}[st.cloneHerb]))
 	}
 	if v.Gold < total {
 		plan = append(plan, p.f("❌ 金幣不足（目前 %s）", money(v.Gold)))

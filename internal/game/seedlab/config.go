@@ -137,6 +137,9 @@ var defaultHybrids = map[string]HybridSetting{
 //
 // 2026-11-30 種子庫擴充 4 級 → 10 級（使用者要求加更多升級，MaxLibraryLevel 本來就是 10，不用 Migration）：
 // 後 6 級 12 萬／16 萬／20 萬／25 萬／30 萬／40 萬。正式環境已存過設定快照，要在管理網站「種子實驗室」補上價格才會生效。
+//
+// 2026-12-19 種子庫擴充 10 級 → 20 級（使用者要求，Migration 0060）：Lv.11～20 是 50 萬～100 萬每級 +10 萬，
+// 之後 120 萬／140 萬／160 萬／200 萬（後 10 級合計 1,070 萬）。存過的快照剛好 10 個價格時，後 10 級自動用這裡的預設價格。
 func DefaultConfig() *Config {
 	c := &Config{
 		UnlockLevel: 5, BuildGold: 5000, LibraryCapacity: 25,
@@ -153,7 +156,8 @@ func DefaultConfig() *Config {
 		ExpIdentify: 2, ExpCross: 10, ExpCrossFail: 15, ExpMutate: 8, ExpClone: 3,
 		LevelExp:    [MaxLevel + 1]int{0, 0, 100, 300},
 		Hybrids:     map[string]HybridSetting{},
-		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000}, ExtraSlotPrices: []int{100_000, 200_000, 300_000, 400_000, 500_000},
+		LibraryStep: 10, LibraryPrices: []int{10_000, 20_000, 40_000, 80_000, 120_000, 160_000, 200_000, 250_000, 300_000, 400_000,
+			500_000, 600_000, 700_000, 800_000, 900_000, 1_000_000, 1_200_000, 1_400_000, 1_600_000, 2_000_000}, ExtraSlotPrices: []int{100_000, 200_000, 300_000, 400_000, 500_000},
 	}
 	for code, h := range defaultHybrids {
 		c.Hybrids[code] = h
@@ -306,6 +310,9 @@ func parseConfig(raw featurecfg.Value) (*Config, error) {
 		list, err := featurecfg.IntList(v, l.label, 1, 1_000_000_000, 0, l.max)
 		if err != nil {
 			return nil, err
+		}
+		if l.key == "library_prices" && len(list) == oldLibraryLevel {
+			list = append(list, l.def[oldLibraryLevel:]...) // 2026-12-19 前存的快照：後 10 級用預設價格
 		}
 		*l.ptr = list
 	}

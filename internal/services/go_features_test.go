@@ -179,7 +179,7 @@ func TestCraftUsesGiantCrops(t *testing.T) {
 	e.ok(e.r.Build(e.ctx, f, "磨坊"))
 	e.setInv(f, "wheat", "normal", "none", 2)
 	e.setInv(f, "wheat", "normal", "giant", 5)
-	e.setInv(f, "wheat", "good", "none", 9) // 優良品質不能加工
+	e.setInv(f, "wheat", "good", "none", 9) // 優良品質：2026-12-19 起普通品質不夠時才用
 	stock := func(mutation, quality string) int {
 		n := 0
 		if err := e.s.transaction(e.ctx, func(tx *dbTx) error {
@@ -193,7 +193,7 @@ func TestCraftUsesGiantCrops(t *testing.T) {
 	}
 	pid := f
 	for _, r := range must[[]RecipeView](t)(e.r.Recipes(e.ctx, &pid)) {
-		if r.Code == "flour" && (r.CanMake == nil || *r.CanMake != 2) { // (2 + 5) / 3 = 2 份
+		if r.Code == "flour" && (r.CanMake == nil || *r.CanMake != 5) { // (2 + 5 + 優良 9) / 3 = 5 份
 			t.Fatalf("可做份數不對：%+v", r.CanMake)
 		}
 	}
@@ -201,8 +201,10 @@ func TestCraftUsesGiantCrops(t *testing.T) {
 	if stock("none", "normal") != 0 || stock("giant", "normal") != 1 || stock("none", "good") != 9 {
 		t.Fatal(stock("none", "normal"), stock("giant", "normal"), stock("none", "good"))
 	}
-	_, err := e.r.StartCraft(e.ctx, f, "flour", 1) // 只剩 1 個巨型小麥
-	wantKind(t, err, gameerr.InsufficientItems)
+	r := e.ok(e.r.StartCraft(e.ctx, f, "flour", 1)) // 只剩 1 個巨型小麥：再用 2 個優良的
+	if stock("giant", "normal") != 0 || stock("none", "good") != 7 || !strings.Contains(r.Message, "用了 2 個有品質的") {
+		t.Fatal(stock("giant", "normal"), stock("none", "good"), r.Message)
+	}
 }
 
 // 快速生長作物也能當加工原料（2026-11-14 使用者要求）：扣除順序 無突變 → 巨型 → 快速生長；黃金作物不算。
@@ -252,7 +254,7 @@ func TestCraftUsesCrystalCrops(t *testing.T) {
 	}
 	pid := f
 	for _, r := range must[[]RecipeView](t)(e.r.Recipes(e.ctx, &pid)) {
-		if r.Code == "flour" && (r.CanMake == nil || *r.CanMake != 2) { // (1 + 5) / 3 = 2 份
+		if r.Code == "flour" && (r.CanMake == nil || *r.CanMake != 5) { // (1 + 5 + 優良水晶 9) / 3 = 5 份；夜光不算
 			t.Fatalf("可做份數不對：%+v", r.CanMake)
 		}
 	}

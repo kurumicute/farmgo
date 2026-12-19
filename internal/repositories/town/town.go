@@ -1,6 +1,6 @@
 // Package town 群組小鎮的資料存取（Go 版新增，2026-11-29，Migration 0050）：建築（town_buildings）、捐款（town_donations）、
-// 每週自動捐款（town_autopay）、建築收益（town_gains）、建設點（farm_town_points）、繁榮榜（town_prosperity_weeks）
-// 與動態（town_logs）。
+// 每週自動捐款（town_autopay）、建築收益（town_gains）、建設點（farm_town_points）、繁榮榜（town_prosperity_weeks）、
+// 動態（town_logs），以及所有建築共用的維護基金（town_funds，Migration 0059；town_buildings.upkeep_fund 不再使用）。
 //
 // 日期參數（week）是台灣日期（台灣 00:00 的 time.Time）；讀回的 DATE 也轉成台灣日期。
 package town
@@ -13,8 +13,8 @@ import (
 	townrules "farmgm/internal/game/town"
 )
 
-const buildingCols = "group_id, code, level, active_until, stall_from, upkeep_fund, upgrade_progress, upgrade_target, " +
-	"target_until, base_sales, base_week"
+const buildingCols = "group_id, code, level, active_until, stall_from, upgrade_progress, upgrade_target, " +
+	"target_until, base_sales, base_week, paused_at"
 
 type buildingRow struct {
 	GroupID         int64      `db:"group_id"`
@@ -22,18 +22,18 @@ type buildingRow struct {
 	Level           int        `db:"level"`
 	ActiveUntil     *time.Time `db:"active_until"`
 	StallFrom       *time.Time `db:"stall_from"`
-	UpkeepFund      int        `db:"upkeep_fund"`
 	UpgradeProgress int        `db:"upgrade_progress"`
 	UpgradeTarget   *int       `db:"upgrade_target"`
 	TargetUntil     *time.Time `db:"target_until"`
 	BaseSales       int        `db:"base_sales"`
 	BaseWeek        *time.Time `db:"base_week"`
+	PausedAt        *time.Time `db:"paused_at"`
 }
 
 func (r buildingRow) building() *townrules.Building {
 	b := &townrules.Building{GroupID: r.GroupID, Code: r.Code, Level: r.Level, ActiveUntil: r.ActiveUntil, StallFrom: r.StallFrom,
-		Fund: r.UpkeepFund, Progress: r.UpgradeProgress, TargetUntil: r.TargetUntil, BaseSales: r.BaseSales,
-		BaseWeek: db.TaipeiDatePtr(r.BaseWeek)}
+		Progress: r.UpgradeProgress, TargetUntil: r.TargetUntil, BaseSales: r.BaseSales,
+		BaseWeek: db.TaipeiDatePtr(r.BaseWeek), PausedAt: r.PausedAt}
 	if r.UpgradeTarget != nil {
 		b.Target = *r.UpgradeTarget
 	}
@@ -85,17 +85,106 @@ func Save(ctx context.Context, t *db.Tx, b *townrules.Building, now time.Time) e
 	if b.Target > 0 {
 		target = &b.Target
 	}
-	_, err := t.Exec(ctx, `UPDATE town_buildings SET level = $3, active_until = $4, stall_from = $5, upkeep_fund = $6,
-		upgrade_progress = $7, upgrade_target = $8, target_until = $9, base_sales = $10, base_week = $11, updated_at = $12
-		WHERE group_id = $1 AND code = $2`, b.GroupID, b.Code, b.Level, b.ActiveUntil, b.StallFrom, b.Fund, b.Progress,
-		target, b.TargetUntil, b.BaseSales, dateParam(b.BaseWeek), now)
+	_, err := t.Exec(ctx, `UPDATE town_buildings SET level = $3, active_until = $4, stall_from = $5,
+		upgrade_progress = $6, upgrade_target = $7, target_until = $8, base_sales = $9, base_week = $10, updated_at = $11,
+		paused_at = $12
+		WHERE group_id = $1 AND code = $2`, b.GroupID, b.Code, b.Level, b.ActiveUntil, b.StallFrom, b.Progress,
+		target, b.TargetUntil, b.BaseSales, dateParam(b.BaseWeek), now, b.PausedAt)
 	return err
+}
+
+// ---------- 投票暫停（2026-12-19，Migration 0061） ----------
+
+// Vote 一張還有效的票。
+type Vote struct {
+	Code     string    `db:"code"`
+	PlayerID int64     `db:"player_id"`
+	Name     string    `db:"name"`
+	Action   string    `db:"action"`
+	At       time.Time `db:"created_at"`
+}
+
+// Votes 群組裡 since 之後投的票（依建築、時間排序）。投票人的主群組換掉之後，票就不算。
+func Votes(ctx context.Context, t *db.Tx, groupID int64, since time.Time) ([]Vote, error) {
+	return db.QueryStructs[Vote](ctx, t, `SELECT v.code, v.player_id, coalesce(f.name, p.display_name) AS name, v.action, v.created_at
+		FROM town_votes v JOIN players p ON p.id = v.player_id JOIN farms f ON f.player_id = v.player_id
+		WHERE v.group_id = $1 AND v.created_at > $2 AND f.home_group_id = $1
+		ORDER BY v.code, v.created_at, v.player_id`, groupID, since)
+}
+
+// SetVote 投票（同一棟建築每人一票，重投會覆蓋用途與時間）。
+func SetVote(ctx context.Context, t *db.Tx, groupID int64, code string, playerID int64, action string, now time.Time) error {
+	_, err := t.Exec(ctx, `INSERT INTO town_votes (group_id, code, player_id, action, created_at) VALUES ($1, $2, $3, $4, $5)
+		ON CONFLICT (group_id, code, player_id) DO UPDATE SET action = EXCLUDED.action, created_at = EXCLUDED.created_at`,
+		groupID, code, playerID, action, now)
+	return err
+}
+
+// DeleteVote 收回自己對這棟建築的票。
+func DeleteVote(ctx context.Context, t *db.Tx, groupID int64, code string, playerID int64) error {
+	_, err := t.Exec(ctx, "DELETE FROM town_votes WHERE group_id = $1 AND code = $2 AND player_id = $3", groupID, code, playerID)
+	return err
+}
+
+// ClearVotes 投票通過後清空這棟建築的票。
+func ClearVotes(ctx context.Context, t *db.Tx, groupID int64, code string) error {
+	_, err := t.Exec(ctx, "DELETE FROM town_votes WHERE group_id = $1 AND code = $2", groupID, code)
+	return err
+}
+
+// Members 小鎮成員數：主群組是這個群組的農場。
+func Members(ctx context.Context, t *db.Tx, groupID int64) (int, error) {
+	n, _, err := db.QueryValue[int](ctx, t, "SELECT count(*)::int FROM farms WHERE home_group_id = $1", groupID)
+	return n, err
+}
+
+// ---------- 共用維護基金 ----------
+
+// Fund 群組的共用維護基金（沒有紀錄時 0）。
+func Fund(ctx context.Context, t *db.Tx, groupID int64) (int, error) {
+	v, _, err := db.QueryValue[int](ctx, t, "SELECT fund FROM town_funds WHERE group_id = $1", groupID)
+	return v, err
+}
+
+// LockFund 取得並鎖定群組的共用維護基金（沒有時先建立）。鎖定順序：農場 → 基金 → 建築列。
+func LockFund(ctx context.Context, t *db.Tx, groupID int64, now time.Time) (int, error) {
+	if _, err := t.Exec(ctx, `INSERT INTO town_funds (group_id, updated_at) VALUES ($1, $2)
+		ON CONFLICT (group_id) DO NOTHING`, groupID, now); err != nil {
+		return 0, err
+	}
+	v, _, err := db.QueryValue[int](ctx, t, "SELECT fund FROM town_funds WHERE group_id = $1 FOR UPDATE", groupID)
+	return v, err
+}
+
+// SaveFund 寫回共用維護基金（要先 LockFund）。
+func SaveFund(ctx context.Context, t *db.Tx, groupID int64, fund int, now time.Time) error {
+	_, err := t.Exec(ctx, "UPDATE town_funds SET fund = $2, updated_at = $3 WHERE group_id = $1", groupID, fund, now)
+	return err
+}
+
+// AllFunds 所有群組的共用維護基金（管理網站用）。
+func AllFunds(ctx context.Context, t *db.Tx) (map[int64]int, error) {
+	rows, err := t.Query(ctx, "SELECT group_id, fund FROM town_funds")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var g int64
+		var f int
+		if err := rows.Scan(&g, &f); err != nil {
+			return nil, err
+		}
+		out[g] = f
+	}
+	return out, rows.Err()
 }
 
 // Due 需要背景結算的建築：運轉剩不到 renewBefore（含停工中）或升級目標的鎖定已到期。
 func Due(ctx context.Context, t *db.Tx, now time.Time, renewBefore time.Duration) ([][2]any, error) {
 	rows, err := t.Query(ctx, `SELECT group_id, code FROM town_buildings
-		WHERE (level > 0 AND (active_until IS NULL OR active_until < $1))
+		WHERE (level > 0 AND paused_at IS NULL AND (active_until IS NULL OR active_until < $1))
 		   OR (upgrade_target IS NOT NULL AND target_until <= $2)
 		ORDER BY group_id, code`, now.Add(renewBefore), now)
 	if err != nil {
@@ -172,10 +261,10 @@ func ManualDonated(ctx context.Context, t *db.Tx, farmID int64, from, to time.Ti
 	return v, err
 }
 
-// AutoDonated 這座農場從 since 起自動捐給這棟建築多少（每週自動捐款的額度）。
-func AutoDonated(ctx context.Context, t *db.Tx, farmID int64, code string, since time.Time) (int, error) {
+// AutoDonated 這座農場從 since 起自動捐了多少（每週自動捐款的額度；含 2026-12-19 以前捐給各建築的）。
+func AutoDonated(ctx context.Context, t *db.Tx, farmID int64, since time.Time) (int, error) {
 	v, _, err := db.QueryValue[int](ctx, t, `SELECT coalesce(sum(amount), 0)::bigint FROM town_donations
-		WHERE farm_id = $1 AND code = $2 AND auto AND created_at >= $3`, farmID, code, since)
+		WHERE farm_id = $1 AND auto AND created_at >= $2`, farmID, since)
 	return v, err
 }
 
@@ -242,32 +331,28 @@ type Autopay struct {
 	WeeklyMax int    `db:"weekly_max"`
 }
 
-// SetAutopay 設定每週自動捐款上限（weeklyMax ≤ 0 時取消）。
-func SetAutopay(ctx context.Context, t *db.Tx, farmID, groupID int64, code string, weeklyMax int, now time.Time) error {
+// SetAutopay 設定每週自動捐進共用維護基金的上限（weeklyMax ≤ 0 時取消；每座農場一筆，code = fund）。
+func SetAutopay(ctx context.Context, t *db.Tx, farmID, groupID int64, weeklyMax int, now time.Time) error {
 	if weeklyMax <= 0 {
-		_, err := t.Exec(ctx, "DELETE FROM town_autopay WHERE farm_id = $1 AND code = $2", farmID, code)
+		_, err := t.Exec(ctx, "DELETE FROM town_autopay WHERE farm_id = $1", farmID)
 		return err
 	}
 	_, err := t.Exec(ctx, `INSERT INTO town_autopay (farm_id, code, group_id, weekly_max, created_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (farm_id, code) DO UPDATE SET weekly_max = EXCLUDED.weekly_max, group_id = EXCLUDED.group_id`,
-		farmID, code, groupID, weeklyMax, now)
+		farmID, townrules.FundCode, groupID, weeklyMax, now)
 	return err
 }
 
-// AutopayOf 這座農場的自動捐款設定（代碼 → 每週上限）。
-func AutopayOf(ctx context.Context, t *db.Tx, farmID int64) (map[string]int, error) {
-	rows, err := db.QueryStructs[Autopay](ctx, t, "SELECT farm_id, code, weekly_max FROM town_autopay WHERE farm_id = $1", farmID)
-	out := map[string]int{}
-	for _, r := range rows {
-		out[r.Code] = r.WeeklyMax
-	}
-	return out, err
+// AutopayOf 這座農場的每週自動捐款上限（0 = 沒有設定）。
+func AutopayOf(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
+	v, _, err := db.QueryValue[int](ctx, t, "SELECT coalesce(sum(weekly_max), 0)::bigint FROM town_autopay WHERE farm_id = $1", farmID)
+	return v, err
 }
 
-// AutopayFor 這棟建築的自動捐款設定（依 farm_id 由小到大，鎖定農場時照這個順序）。
-func AutopayFor(ctx context.Context, t *db.Tx, groupID int64, code string) ([]Autopay, error) {
+// AutopayFor 群組的自動捐款設定（依 farm_id 由小到大，鎖定農場時照這個順序）。
+func AutopayFor(ctx context.Context, t *db.Tx, groupID int64) ([]Autopay, error) {
 	return db.QueryStructs[Autopay](ctx, t, `SELECT farm_id, code, weekly_max FROM town_autopay
-		WHERE group_id = $1 AND code = $2 ORDER BY farm_id`, groupID, code)
+		WHERE group_id = $1 ORDER BY farm_id`, groupID)
 }
 
 // ---------- 建築收益 ----------

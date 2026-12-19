@@ -1656,13 +1656,14 @@ if (typeof document !== "undefined") {
   }
 
   // ---------- 群組小鎮（Go 版新增，2026-11-29）----------
-  const TOWN_STATES = { empty: "空地", funding: "募集中", active: "運轉中", stalled: "停工" };
-  const TOWN_STATE_TONES = { empty: "muted", funding: "neutral", active: "good", stalled: "bad" };
+  const TOWN_STATES = { empty: "空地", funding: "募集中", active: "運轉中", stalled: "停工", paused: "投票暫停" };
+  const TOWN_STATE_TONES = { empty: "muted", funding: "neutral", active: "good", stalled: "bad", paused: "muted" };
   const TOWN_KINDS = { upgrade: "升級募集", upkeep: "維護基金" };
+  const TOWN_FUND = { code: "fund", emoji: "🔧", name: "共用維護基金" }; // 2026-12-19 起所有建築共用一份維護基金
   const TOWN_LOGS = { built: "蓋好", upgrade: "升級", stall: "停工", restart: "恢復運轉", downgrade: "降級" };
   const town = { list: [], selected: null };
   const townBuildingName = (list, code) => {
-    const b = (list || []).find((x) => x.code === code);
+    const b = code === TOWN_FUND.code ? TOWN_FUND : (list || []).find((x) => x.code === code);
     return b ? `${b.emoji} ${b.name}` : code;
   };
 
@@ -1685,8 +1686,8 @@ if (typeof document !== "undefined") {
         return el("td", {}, [document.createTextNode(`Lv.${b.level} `), badge(TOWN_STATES[b.state], TOWN_STATE_TONES[b.state])]);
       };
       const tr = el("tr", { className: "clickable" }, [
-        td(g.group_id, "num"), td(g.name), cell("market"), cell("windmill"), cell("lab"), cell("shrine"),
-        td(g.levels, "num"), td(fmtNum(g.week_donated), "num"), td(g.week_rank || "—", "num"),
+        td(g.group_id, "num"), td(g.name), cell("market"), cell("windmill"), cell("lab"), cell("shrine"), cell("seedlab"),
+        td(g.fund_cap ? `${fmtNum(g.fund)}／${fmtNum(g.fund_cap)}` : "—", "num"), td(g.levels, "num"), td(fmtNum(g.week_donated), "num"), td(g.week_rank || "—", "num"),
         td(g.last_week_rank || "—", "num"), td(fmtNum(g.base_sales), "num"),
       ]);
       if (g.group_id === town.selected) tr.classList.add("selected");
@@ -1696,7 +1697,7 @@ if (typeof document !== "undefined") {
       tr.addEventListener("keydown", (e) => { if (e.key === "Enter") pick(); });
       return tr;
     });
-    replaceRows($("town-rows"), rows, "還沒有群組捐款蓋小鎮", 11);
+    replaceRows($("town-rows"), rows, "還沒有群組捐款蓋小鎮", 13);
   }
 
   async function loadTownDetail() {
@@ -1714,14 +1715,15 @@ if (typeof document !== "undefined") {
     if (id !== town.selected) return;
     $("town-detail").hidden = false;
     $("town-detail-title").textContent = `#${d.group_id}「${d.name}」的小鎮`;
-    const buildings = plainTable(["建築", "玩家看得到", "等級", "狀態", "加成", "運轉到", "降級時間", "維護基金／每次維護費", "升級募集"],
+    const buildings = plainTable(["建築", "玩家看得到", "等級", "狀態", "加成", "運轉到", "降級時間", "每次維護費", "升級募集"],
       d.buildings.map((b) => el("tr", {}, [
         td(`${b.emoji} ${b.name}`), td(b.open ? "是" : "否（未開放）"), td(`Lv.${b.level}`),
-        el("td", {}, [badge(TOWN_STATES[b.state], TOWN_STATE_TONES[b.state])]), td(b.level ? b.effect_text : "—"),
-        td(fmtTime(b.active_until)), td(fmtTime(b.downgrade_at)), td(b.level ? `${fmtNum(b.fund)}／${fmtNum(b.upkeep)}` : "—"),
+        el("td", {}, [badge(TOWN_STATES[b.state], TOWN_STATE_TONES[b.state]),
+          ...(b.paused_at && b.state === "active" ? [document.createTextNode("（已投票暫停，到期不續約）")] : [])]), td(b.level ? b.effect_text : "—"),
+        td(fmtTime(b.active_until)), td(fmtTime(b.downgrade_at)), td(b.level ? fmtNum(b.upkeep) : "—", "num"),
         td(b.target ? `${fmtNum(b.progress)}／${fmtNum(b.target)}${b.target_locked ? `（鎖定到 ${fmtTime(b.target_until)}）` : "（估算）"}` : "已是最高等級"),
       ])), "");
-    const autopay = plainTable(["農場", "建築", "每週上限"], d.autopay.map((a) => el("tr", {}, [
+    const autopay = plainTable(["農場", "捐給", "每週上限"], d.autopay.map((a) => el("tr", {}, [
       td(`#${a.farm_id} ${a.farm_name}`), td(townBuildingName(d.buildings, a.code)), td(fmtNum(a.weekly_max), "num"),
     ])), "沒有人設定自動捐款");
     const records = plainTable(["時間", "農場", "建築", "用途", "金額", "自動"], d.records.map((r) => el("tr", {}, [
@@ -1733,7 +1735,8 @@ if (typeof document !== "undefined") {
     ])), "還沒有動態");
     $("town-detail-body").replaceChildren(
       infoLine([["繁榮度", String(d.levels)], ["本週捐款", fmtNum(d.week_donated)], ["本週名次", d.week_rank ? `第 ${d.week_rank} 名` : "—"],
-        ["上週名次", d.last_week_rank ? `第 ${d.last_week_rank} 名` : "—"], ["基準銷售額 S", fmtNum(d.base_sales)]]),
+        ["上週名次", d.last_week_rank ? `第 ${d.last_week_rank} 名` : "—"], ["基準銷售額 S", fmtNum(d.base_sales)],
+        ["共用維護基金", `${fmtNum(d.fund)}／${fmtNum(d.fund_cap)}`], ["每 7 天維護費合計", fmtNum(d.total_upkeep)]]),
       buildings,
       townAdjustForm(d),
       el("h3", { text: "🔁 自動捐款設定" }), autopay,
@@ -1810,12 +1813,14 @@ if (typeof document !== "undefined") {
       return x;
     };
     const level = field("不改", 0, 10), hours = field("不改", 0, 8760, "any"), fund = field("不改", 0, 1000000000000), progress = field("不改", 0, 1000000000000);
+    const pause = el("select"); // 投票暫停（2026-12-19）
+    [["", "不改"], ["true", "暫停"], ["false", "取消暫停"]].forEach(([v, t]) => { const o = el("option", { text: t }); o.value = v; pause.append(o); });
     const current = () => d.buildings.find((b) => b.code === pick.value);
     const hint = el("p", { className: "muted small" });
     const showHint = () => {
       const b = current();
-      hint.textContent = `目前：Lv.${b.level}、${TOWN_STATES[b.state]}、運轉到 ${fmtTime(b.active_until)}、維護基金 ${fmtNum(b.fund)}、升級募集 ${fmtNum(b.progress)}。` +
-        "運轉時間是「從現在起幾小時」，填 0 會立刻停工並從現在開始算降級；改等級會清除鎖定的升級目標（進度保留）。";
+      hint.textContent = `目前：Lv.${b.level}、${TOWN_STATES[b.state]}${b.paused_at ? `（${fmtTime(b.paused_at)} 投票暫停）` : ""}、運轉到 ${fmtTime(b.active_until)}、升級募集 ${fmtNum(b.progress)}；群組的共用維護基金 ${fmtNum(d.fund)}。` +
+        "運轉時間是「從現在起幾小時」，填 0 會立刻停工並從現在開始算降級；改等級會清除鎖定的升級目標（進度保留）；維護基金是整個群組共用的。";
     };
     pick.addEventListener("change", showHint);
     showHint();
@@ -1832,8 +1837,12 @@ if (typeof document !== "undefined") {
       };
       take(level, "level", "等級", `Lv.${b.level}`, (v) => `Lv.${v}`);
       take(hours, "run_hours", "運轉到", fmtTime(b.active_until), (v) => (v === 0 ? "立刻停工" : `現在起 ${v} 小時`));
-      take(fund, "fund", "維護基金", fmtNum(b.fund), fmtNum);
+      take(fund, "fund", "共用維護基金", fmtNum(d.fund), fmtNum);
       take(progress, "progress", "升級募集進度", fmtNum(b.progress), fmtNum);
+      if (pause.value !== "") {
+        body.paused = pause.value === "true";
+        diff.push(["投票暫停", b.paused_at ? "暫停中" : "沒有暫停", body.paused ? "暫停" : "取消暫停（清空這棟的票）"]);
+      }
       if (!diff.length) { toast("沒有要調整的項目。", "warn"); return; }
       const answer = await confirmDialog({
         title: `調整 #${d.group_id}「${d.name}」的${b.emoji} ${b.name}`, diff, confirmText: "確認調整",
@@ -1844,7 +1853,7 @@ if (typeof document !== "undefined") {
       try {
         await sendAdminRequest("PUT", `/api/admin/towns/${encodeURIComponent(d.group_id)}/buildings/${encodeURIComponent(b.code)}`, body);
         toast(`已調整${b.name}。`, "good");
-        [level, hours, fund, progress].forEach((x) => { x.value = ""; });
+        [level, hours, fund, progress, pause].forEach((x) => { x.value = ""; });
         loadTowns();
       } catch (err) {
         toast(`調整失敗：${err.message}`, "bad");
@@ -1853,7 +1862,7 @@ if (typeof document !== "undefined") {
     return el("div", { className: "subpanel" }, [
       el("h3", { text: "🛠️ 調整建築（管理員）" }),
       el("div", { className: "controls" }, [labeled("建築", pick), labeled("等級（0–10）", level), labeled("運轉時間（小時）", hours),
-        labeled("維護基金", fund), labeled("升級募集進度", progress), save]),
+        labeled("共用維護基金", fund), labeled("升級募集進度", progress), labeled("投票暫停", pause), save]),
       hint,
     ]);
   }
@@ -5185,7 +5194,7 @@ if (typeof document !== "undefined") {
         if (list.length > maxLen) throw new Error(`${label}最多 ${maxLen} 個。`);
         return list;
       };
-      value.library_prices = optList(libPrices, "種子庫擴充價格", 10);
+      value.library_prices = optList(libPrices, "種子庫擴充價格", 20);
       value.extra_slot_prices = optList(slotPrices, "研究槽擴充價格", 5);
       diff.push(diffRow("種子庫擴充價格", listText(c.library_prices), listText(value.library_prices)));
       diff.push(diffRow("研究槽擴充價格", listText(c.extra_slot_prices), listText(value.extra_slot_prices)));
@@ -5519,15 +5528,22 @@ if (typeof document !== "undefined") {
     ["min_level", "農場幾級以上才能捐", 1, 100], ["min_donation", "一次最少捐多少", 1, 1000000000],
     ["daily_cap", "每天手動捐款上限（0 = 不限）", 0, 1000000000000], ["growth_pct", "建造費每級倍率（%）", 100, 500],
     ["min_build", "Lv.1 最低建造費", 1, 1000000000], ["min_upkeep_pct", "最低維護費（最低建造費的 %）", 0, 1000], ["upkeep_scale_pct", "維護費倍率（%，套在全部維護費上）", 0, 1000],
-    ["run_days", "每次續約運轉幾天", 1, 60], ["fund_weeks", "維護基金最多存幾次的維護費", 1, 52],
+    ["run_days", "每次續約運轉幾天", 1, 60], ["fund_weeks", "共用維護基金最多存幾次（所有建築維護費合計）", 1, 52],
     ["stall_days", "連續停工幾天降一級", 1, 365], ["lock_days", "升級目標鎖定幾天", 1, 365],
     ["gold_per_point", "捐多少金幣得 1 點建設點", 1, 1000000000], ["point_value", "1 點建設點換價值多少金幣的道具", 1, 1000000000],
     ["rank_bonus_1", "繁榮榜第 1 名建設點加碼（%）", 0, 1000], ["rank_bonus_2", "第 2 名加碼（%）", 0, 1000],
     ["rank_bonus_3", "第 3 名加碼（%）", 0, 1000],
+    ["seedlab_cross_pct", "種子實驗室：雜交成功率加成（育苗加成的 %）", 0, 200],
+    ["seedlab_time_per_level", "種子實驗室：每級縮短研究時間（%）", 0, 8],
+    ["seedlab_three_pct", "種子實驗室：3 顆以上的機率加成（2 顆加成的 %）", 0, 100],
+    ["seedlab_four_pct", "種子實驗室：4 顆的機率（2 顆加成的 %）", 0, 100],
+    ["vote_needed", "暫停／恢復建築需要幾票", 1, 25],
+    ["vote_hours", "暫停／恢復的投票有效幾小時", 1, 720],
   ];
   const TOWN_BUILDINGS = [
     ["market", "🏪 市集", "售價 %", 200], ["windmill", "🌬️ 風車", "生長時間 -%", 75],
-    ["lab", "🔬 研究所（第二版）", "品質萬分比", 3000], ["shrine", "⛩️ 豐收祭壇（第二版）", "突變萬分比", 3000],
+    ["lab", "🔬 研究所", "品質萬分比", 3000], ["shrine", "⛩️ 豐收祭壇", "突變萬分比", 3000],
+    ["seedlab", "🧪 種子實驗室", "育苗 2 顆以上機率萬分比", 5000],
   ];
   function townCard() {
     const c = featureKey("town").current;
@@ -5542,7 +5558,7 @@ if (typeof document !== "undefined") {
       effects.classList.add("reason-input");
       return {
         code, name, unit, max, effects,
-        open: code === "lab" || code === "shrine" ? check(c["open_" + code]) : null,
+        open: code === "lab" || code === "shrine" || code === "seedlab" ? check(c["open_" + code]) : null,
         bp: numInput(null, c[code + "_build_bp"], 1, 1000000),
         upkeep: numInput(null, c[code + "_upkeep_pct"], 0, 1000),
       };
@@ -5559,7 +5575,7 @@ if (typeof document !== "undefined") {
         labeled("建造費率（S 的萬分比）", r.bp),
         labeled("維護比例（加成收入的 %）", r.upkeep),
       ])),
-      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所與豐收祭壇是第二版，打開後玩家就看得到。" }),
+      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。所有建築共用一份維護基金（上限＝所有蓋好的建築維護費合計 × 最多存幾次），每棟到期時各自扣自己的維護費。種子實驗室的加成是育苗得到 2、3 顆的機率，另外附帶雜交成功率（育苗加成 × 設定的 %）與研究時間（每級 −設定的 %）。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所、豐收祭壇、種子實驗室可以個別關閉。" }),
     ]);
     return featureCard("town", "🏘️ 群組小鎮", body, () => {
       const value = { enabled: enabled.checked ? 1 : 0, anonymous: anonymous.checked ? 1 : 0 };

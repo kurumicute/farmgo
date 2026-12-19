@@ -926,7 +926,7 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 				if _, ok := have[item]; ok {
 					continue
 				}
-				if have[item], err = craftStock(ctx, t, farm.ID, item); err != nil {
+				if have[item], err = craftStockAll(ctx, t, farm.ID, item); err != nil {
 					return nil, err
 				}
 			}
@@ -1074,7 +1074,7 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	for _, item := range sp.InputOrder {
 		amount := sp.Inputs[item] * quantity
 		needed[item] = amount
-		have, err := craftStock(ctx, t, farm.ID, item) // 普通品質（無突變＋巨型、快速生長、水晶作物）
+		have, err := craftStockAll(ctx, t, farm.ID, item) // 所有品質（無突變＋巨型、快速生長、水晶作物；2026-12-19 起含有品質的）
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -1086,14 +1086,16 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 		return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "原料不足：%s。", strings.Join(lacking, "；"))
 	}
 	// 扣除原料與建立訂單在同一筆交易中完成
+	qualityUsed := 0
 	for _, item := range sp.InputOrder {
-		ok, err := removeCraftStock(ctx, t, farm.ID, item, needed[item])
+		q, ok, err := removeCraftStockAll(ctx, t, farm.ID, item, needed[item])
 		if err != nil {
 			return ActionResult{}, err
 		}
 		if !ok {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "原料不足：%s。", ItemName(item, names))
 		}
+		qualityUsed += q
 	}
 	out := sp.OutputQty * quantity
 	order, err := addOrder(ctx, t, ranch.NewOrder{FarmID: farm.ID, RecipeCode: sp.Code, BuildingCode: sp.Building,
@@ -1116,8 +1118,12 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	if after != nil {
 		wait = txf(ctx, "排在訂單 #%d 之後，", after.ID)
 	}
-	return result(txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name,
-		used, wait, rules.FormatDuration(rules.RemainingSeconds(&order.ReadyAt, now))), farm.Gold, 0, sp.Output, out), nil
+	msg := txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name,
+		used, wait, rules.FormatDuration(rules.RemainingSeconds(&order.ReadyAt, now)))
+	if qualityUsed > 0 {
+		msg += txf(ctx, "\n（普通品質的原料不夠，用了 %d 個有品質的；加工品不分品質，取消訂單時退回普通品質）", qualityUsed)
+	}
+	return result(msg, farm.Gold, 0, sp.Output, out), nil
 }
 
 // CraftOrders includeCollected 預設 false，limit 預設 20。
@@ -1512,8 +1518,55 @@ func (r *RanchService) UpgradePet(ctx context.Context, playerID int64, petCode s
 
 // CraftMutations 可以當加工原料的突變（依扣除順序）：巨型作物只是收成數量 ×2、快速生長只縮短生長時間、
 // 水晶作物只在收成時多給水晶，售價都和普通的一樣，所以也能拿來加工
-// （巨型 2026-11-12、快速生長 2026-11-14、水晶 2026-11-21 使用者要求）。品質一律只收普通品質；退回原料時退成普通、無突變。
+// （巨型 2026-11-12、快速生長 2026-11-14、水晶 2026-11-21 使用者要求）。退回原料時退成普通、無突變。
+// 手動加工從 2026-12-19 起也收有品質的原料（craftStockAll：先扣普通品質，不夠才依優良 → 稀有 → 傳說補）；
+// 自動加工機、商隊、自動販售機「保留可加工的」仍只算普通品質（craftStock），不會自動用掉有品質的作物。
 var CraftMutations = []string{"none", "giant", "fast", "crystal"}
+
+// craftStockAll 手動加工可以用的數量：所有品質、CraftMutations 的總和（2026-12-19）。
+func craftStockAll(ctx context.Context, t *db.Tx, farmID int64, item string) (int, error) {
+	total := 0
+	for _, q := range models.QualityCodes {
+		for _, m := range CraftMutations {
+			n, err := inventory.GetQuantity(ctx, t, farmID, item, q, m)
+			if err != nil {
+				return 0, err
+			}
+			total += n
+		}
+	}
+	return total, nil
+}
+
+// removeCraftStockAll 扣除加工原料：先扣普通品質（依 CraftMutations 的順序），不夠時依品質由低到高補。
+// 回傳用掉幾個有品質（優良以上）的原料；不夠時 ok = false（呼叫端應回滾）。
+func removeCraftStockAll(ctx context.Context, t *db.Tx, farmID int64, item string, quantity int) (quality int, ok bool, err error) {
+	left := quantity
+	for _, q := range models.QualityCodes {
+		for _, m := range CraftMutations {
+			if left == 0 {
+				return quality, true, nil
+			}
+			n, err := inventory.GetQuantity(ctx, t, farmID, item, q, m)
+			if err != nil {
+				return 0, false, err
+			}
+			take := min(n, left)
+			if take == 0 {
+				continue
+			}
+			removed, err := inventory.Remove(ctx, t, farmID, item, take, q, m)
+			if err != nil || !removed {
+				return 0, false, err
+			}
+			left -= take
+			if q != "normal" {
+				quality += take
+			}
+		}
+	}
+	return quality, left == 0, nil
+}
 
 // craftStock 可以拿來加工的數量（普通品質、CraftMutations 的總和）。
 func craftStock(ctx context.Context, t *db.Tx, farmID int64, item string) (int, error) {

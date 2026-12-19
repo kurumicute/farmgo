@@ -9,6 +9,9 @@
 //	建造費（升到 Lv.n）= max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))
 //	維護費（每 7 天）  = max(最低建造費 × 倍率^(n−1) × 最低維護比例, S × 維護比例 × 該等級的加成) × 維護費倍率
 //
+// 維護基金從 2026-12-19（Migration 0059）起是整個小鎮共用一份（town_funds）：捐一次就給所有建築用，
+// 每棟建築到期時各自從共用基金扣自己的維護費；上限是 FundWeeks 次「所有蓋好的建築維護費合計」。
+//
 // 數值可在管理網站「群組小鎮」調整（featurecfg key = ConfigKey）。
 package town
 
@@ -29,7 +32,26 @@ const (
 	Windmill = "windmill"
 	Lab      = "lab"
 	Shrine   = "shrine"
+	SeedLab  = "seedlab" // 種子實驗室（2026-12-19，Migration 0059）
 )
+
+// FundCode 捐進共用維護基金、每週自動捐款時記的代碼（town_donations.code、town_autopay.code；不是建築）。
+const FundCode = "fund"
+
+// FundName 共用維護基金的名稱（捐款紀錄、交易說明）。
+const FundName = "維護基金"
+
+// FundEmoji 共用維護基金的圖示。
+const FundEmoji = "🔧"
+
+// Label 捐款紀錄等處顯示的名稱與圖示：建築代碼或 FundCode。
+func Label(code string) (name, emoji string) {
+	if code == FundCode {
+		return FundName, FundEmoji
+	}
+	d, _ := Find(code)
+	return d.Name, d.Emoji
+}
 
 // MaxLevel 最高等級（資料庫 CHECK level BETWEEN 0 AND 10）。
 const MaxLevel = 10
@@ -44,6 +66,14 @@ const (
 	LogStall     = "stall"
 	LogRestart   = "restart"
 	LogDowngrade = "downgrade"
+	LogPause     = "pause"  // 投票暫停（2026-12-19）
+	LogResume    = "resume" // 投票恢復
+)
+
+// 投票（town_votes.action）。
+const (
+	VotePause  = "pause"
+	VoteResume = "resume"
 )
 
 // 捐款用途（town_donations.kind）。
@@ -61,12 +91,14 @@ type Def struct {
 	Plot              int    // 小鎮圖上的地皮（0～5，左上起由左到右）
 }
 
-// Defs 所有建築（顯示順序）。研究所與豐收祭壇是第二版，預設不開放（設定 open_lab／open_shrine）。
+// Defs 所有建築（顯示順序）。研究所、豐收祭壇、種子實驗室可以在設定關閉（open_lab／open_shrine／open_seedlab）。
+// 種子實驗室的加成是育苗與雜交（不是活動效果），Effect 只用來區分，不會經 events.BonusOf 加總。
 var Defs = []Def{
 	{Market, "市集", "🏪", "sell_price_pct", false, -10, 0},
 	{Windmill, "風車", "🌬️", "grow_reduction_pct", false, -11, 1},
 	{Lab, "研究所", "🔬", "quality_bonus_bp", true, -12, 2},
 	{Shrine, "豐收祭壇", "⛩️", "mutation_bonus_bp", true, -13, 3},
+	{SeedLab, "種子實驗室", "🧪", "lab_clone_bp", true, -14, 4},
 }
 
 // Find 依代碼找建築。
@@ -106,9 +138,28 @@ func EffectOf(code string, level int) int {
 	return b.Effects[min(level, len(b.Effects))-1]
 }
 
-// EffectText 加成的說明，例如「作物售價 +3%」「澆水後生長時間 -4%」「品質機率 +1%」。
-func EffectText(code string, value int) string {
+// SeedLabCrossBP 種子實驗室 level 級的雜交成功率加成（萬分比）= 育苗加成 × SeedLabCrossPct%。
+func SeedLabCrossBP(level int) int {
+	return EffectOf(SeedLab, level) * Current().SeedLabCrossPct / 100
+}
+
+// SeedLabThreeBP、SeedLabFourBP 種子實驗室 level 級的育苗 3 顆以上、4 顆機率加成（萬分比）= 2 顆加成 × 設定的 %。
+func SeedLabThreeBP(level int) int { return EffectOf(SeedLab, level) * Current().SeedLabThreePct / 100 }
+
+func SeedLabFourBP(level int) int { return EffectOf(SeedLab, level) * Current().SeedLabFourPct / 100 }
+
+// SeedLabTimePct 種子實驗室 level 級的研究時間縮短（%）= 等級 × SeedLabTimePerLevel。
+func SeedLabTimePct(level int) int {
+	return max(0, level) * Current().SeedLabTimePerLevel
+}
+
+// EffectText level 級加成的說明，例如「作物售價 +3%」「澆水後生長時間 -4%」「品質機率 +1%」（Lv.0 是 0）。
+func EffectText(code string, level int) string {
+	value := EffectOf(code, level)
 	switch code {
+	case SeedLab: // 一律用同一個句型（英文翻譯以整句比對）
+		return fmt.Sprintf("育苗得到 2 顆以上 +%s%%、3 顆以上 +%s%%、4 顆 +%s%% 的機率，雜交成功率 +%s%%、育苗／雜交／突變研究時間 -%d%%",
+			bpText(value), bpText(SeedLabThreeBP(level)), bpText(SeedLabFourBP(level)), bpText(SeedLabCrossBP(level)), SeedLabTimePct(level))
 	case Market:
 		return fmt.Sprintf("作物售價 +%d%%", value)
 	case Windmill:
@@ -131,8 +182,8 @@ func bpText(bp int) string {
 // Event 這棟建築在 level 級的加成（虛擬活動）。
 func (d Def) Event(level int) *events.Event {
 	v := EffectOf(d.Code, level)
-	e := &events.Event{ID: d.EventID, Name: fmt.Sprintf("群組小鎮・%s Lv.%d", d.Name, level), Description: EffectText(d.Code, v),
-		SellPricePct: 100, ScheduleType: "once", Enabled: true, CreatedBy: "town"}
+	e := &events.Event{ID: d.EventID, Name: fmt.Sprintf("群組小鎮・%s Lv.%d", d.Name, level), Description: EffectText(d.Code, level),
+		SellPricePct: 100, ScheduleType: "once", Enabled: true, CreatedBy: "town", TownLevel: level}
 	switch d.Code {
 	case Market:
 		e.SellPricePct = 100 + v
@@ -142,6 +193,9 @@ func (d Def) Event(level int) *events.Event {
 		e.QualityBonusBP = v
 	case Shrine:
 		e.MutationBonusBP = v
+	case SeedLab:
+		e.LabCloneBP, e.LabThreeBP, e.LabFourBP = v, SeedLabThreeBP(level), SeedLabFourBP(level)
+		e.LabCrossBP, e.LabTimePct = SeedLabCrossBP(level), SeedLabTimePct(level)
 	}
 	return e
 }
@@ -191,12 +245,12 @@ type Building struct {
 	Level       int
 	ActiveUntil *time.Time
 	StallFrom   *time.Time
-	Fund        int
 	Progress    int
 	Target      int
 	TargetUntil *time.Time
 	BaseSales   int
 	BaseWeek    *time.Time
+	PausedAt    *time.Time // 投票暫停的時間（nil = 沒有暫停；2026-12-19）
 }
 
 // Log 結算或捐款時發生的動態（寫進 town_logs）。
@@ -211,18 +265,85 @@ func (b *Building) Active(now time.Time) bool {
 	return b.Level > 0 && b.ActiveUntil != nil && b.ActiveUntil.After(now)
 }
 
-// Stalled 是否停工中（蓋好了但沒有運轉）。
-func (b *Building) Stalled(now time.Time) bool { return b.Level > 0 && !b.Active(now) }
+// Paused 是否已投票暫停：已經付過的運轉期照常運轉，到期後不續約（不扣維護費），也不會停工降級。
+func (b *Building) Paused() bool { return b.PausedAt != nil }
+
+// Stalled 是否停工中（蓋好了但沒有運轉，而且不是投票暫停的）。
+func (b *Building) Stalled(now time.Time) bool { return b.Level > 0 && !b.Active(now) && !b.Paused() }
 
 // Upkeep 目前等級的維護費。
 func (b *Building) Upkeep() int { return Upkeep(b.Code, b.Level, b.BaseSales) }
 
-// FundRoom 維護基金還能存多少（上限是 FundWeeks 週的維護費；Lv.0 不能存）。
-func (b *Building) FundRoom() int {
-	if b.Level <= 0 {
-		return 0
+// Pause 投票通過暫停：之後不續約；停工中的建築不再往降級倒數。
+func (b *Building) Pause(now time.Time) Log {
+	b.PausedAt, b.StallFrom = ptrTime(now), nil
+	return Log{b.Code, LogPause, b.Level, now}
+}
+
+// Resume 投票通過恢復：已經不在運轉的建築從現在開始算（基金夠就馬上續約，不夠就從現在開始停工倒數）。
+func (b *Building) Resume(now time.Time) Log {
+	b.PausedAt, b.StallFrom = nil, nil
+	if !b.Active(now) {
+		b.ActiveUntil = ptrTime(now)
 	}
-	return max(0, Current().FundWeeks*b.Upkeep()-b.Fund)
+	return Log{b.Code, LogResume, b.Level, now}
+}
+
+// VoteAction 現在對這棟建築投票的用途：暫停中投「恢復」，否則投「暫停」。
+func (b *Building) VoteAction() string {
+	if b.Paused() {
+		return VoteResume
+	}
+	return VotePause
+}
+
+// VotesNeeded 投票通過需要的票數：設定的票數，小鎮成員（主群組是這個群組的農場）比較少時全部成員都投就通過。
+func VotesNeeded(members int) int { return max(1, min(Current().VoteNeeded, members)) }
+
+// ---------- 共用維護基金 ----------
+
+// TotalUpkeep 所有蓋好、沒有暫停的建築每 RunDays 天的維護費合計。
+func TotalUpkeep(list []*Building) int {
+	total := 0
+	for _, b := range list {
+		if !b.Paused() {
+			total += b.Upkeep() // Lv.0 是 0
+		}
+	}
+	return total
+}
+
+// FundCap 共用維護基金的上限：FundWeeks 次所有蓋好的建築維護費合計（沒有蓋好的建築時 0）。
+func FundCap(list []*Building) int { return Current().FundWeeks * TotalUpkeep(list) }
+
+// FundRoom 共用維護基金還能存多少。
+func FundRoom(list []*Building, fund int) int { return max(0, FundCap(list)-fund) }
+
+// Ordered 依顯示順序排好的建築（map 裡沒有的略過）。
+func Ordered(m map[string]*Building) []*Building {
+	out := make([]*Building, 0, len(m))
+	for _, d := range Defs {
+		if b := m[d.Code]; b != nil {
+			out = append(out, b)
+		}
+	}
+	return out
+}
+
+// SettleAll 依顯示順序結算多棟建築（共用同一份基金；基金不夠時排前面的先續約）。
+func SettleAll(list []*Building, fund *int, now time.Time) []Log {
+	var logs []Log
+	for _, b := range list {
+		logs = append(logs, Settle(b, fund, now)...)
+	}
+	return logs
+}
+
+// AddFund 捐進共用維護基金：回傳實際收下的金額（超過上限的部分不收）與結算後的動態（停工的建築可能恢復運轉）。
+func AddFund(list []*Building, fund *int, amount int, now time.Time) (int, []Log) {
+	took := min(max(0, amount), FundRoom(list, *fund))
+	*fund += took
+	return took, SettleAll(list, fund, now)
 }
 
 // NextTarget 下一級的募集目標：已鎖定就用鎖定的，否則依目前的 S 計算（已是最高等級時回傳 0）。
@@ -281,22 +402,22 @@ func (b *Building) lockTarget(now time.Time) {
 	b.TargetUntil = ptrTime(now.Add(time.Duration(Current().LockDays) * 24 * time.Hour))
 }
 
-// Settle 依時間結算（不含自動捐款）：續約、停工、降級、目標鎖定到期重算。可以重複呼叫。
-func Settle(b *Building, now time.Time) []Log {
+// Settle 依時間結算（不含自動捐款）：續約（從共用基金 fund 扣這棟的維護費）、停工、降級、目標鎖定到期重算。可以重複呼叫。
+func Settle(b *Building, fund *int, now time.Time) []Log {
 	c := Current()
 	var logs []Log
 	for range 4 * MaxLevel { // 每一輪只做一件事；上限只是防呆
-		if b.Level > 0 {
+		if b.Level > 0 && !b.Paused() { // 投票暫停的建築不續約、不停工、不降級
 			upkeep := b.Upkeep()
 			active := b.Active(now)
-			if b.Fund >= upkeep && (b.ActiveUntil == nil || b.ActiveUntil.Sub(now) < RenewBefore) {
+			if *fund >= upkeep && (b.ActiveUntil == nil || b.ActiveUntil.Sub(now) < RenewBefore) {
 				start := now
 				if active {
 					start = *b.ActiveUntil
 				} else {
 					logs = append(logs, Log{b.Code, LogRestart, b.Level, now})
 				}
-				b.Fund -= upkeep
+				*fund -= upkeep
 				b.ActiveUntil, b.StallFrom = ptrTime(start.Add(runFor())), nil
 				continue
 			}
@@ -335,29 +456,22 @@ func Settle(b *Building, now time.Time) []Log {
 	return logs
 }
 
-// ApplyDonation 捐款（金額已經檢查過、扣過金幣之前呼叫）：回傳實際收下的金額（超過剩餘目標或基金上限的部分不收）與動態。
-func ApplyDonation(b *Building, kind string, amount int, now time.Time) (int, []Log) {
-	var logs []Log
-	switch kind {
-	case KindUpgrade:
-		if b.Level >= MaxLevel {
-			return 0, nil
-		}
-		if b.Target == 0 {
-			b.lockTarget(now)
-		}
-		took := min(amount, max(0, b.Target-b.Progress))
-		b.Progress += took
-		if b.Progress >= b.Target {
-			logs = append(logs, b.complete(now))
-		}
-		return took, append(logs, Settle(b, now)...)
-	case KindUpkeep:
-		took := min(amount, b.FundRoom())
-		b.Fund += took
-		return took, Settle(b, now)
+// ApplyUpgrade 升級募集的捐款（金額已經檢查過、扣過金幣之前呼叫）：回傳實際收下的金額（超過剩餘目標的部分不收）與動態。
+// 維護基金的捐款用 AddFund。
+func ApplyUpgrade(b *Building, fund *int, amount int, now time.Time) (int, []Log) {
+	if b.Level >= MaxLevel {
+		return 0, nil
 	}
-	return 0, nil
+	var logs []Log
+	if b.Target == 0 {
+		b.lockTarget(now)
+	}
+	took := min(amount, max(0, b.Target-b.Progress))
+	b.Progress += took
+	if b.Progress >= b.Target {
+		logs = append(logs, b.complete(now))
+	}
+	return took, append(logs, Settle(b, fund, now)...)
 }
 
 // ---------- 自動捐款 ----------

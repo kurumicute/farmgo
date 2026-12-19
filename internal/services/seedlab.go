@@ -221,6 +221,8 @@ type SeedLabView struct {
 	// Breed 農業學院・植物育種家的效果（2026-12-18）：Slots、FreeSlots、種子的 CloneFee 已經算進去；
 	// 面板自己算的機率與時間（育苗、雜交、突變研究）要再經過這裡換算。
 	Breed academy.Breeder
+	// TownLab 主群組的小鎮種子實驗室運轉中時的等級（0 = 沒有；加成已算進 Breed；2026-12-19）
+	TownLab int
 }
 
 // LabRecordView 一筆培育紀錄。
@@ -343,9 +345,12 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			return SeedLabView{}, err
 		}
 		cfg := seedlab.Current()
-		breed := perksOf(farm).Breed
+		breed, townLab, err := s.labBreeder(ctx, t, farm)
+		if err != nil {
+			return SeedLabView{}, err
+		}
 		v := SeedLabView{Level: farm.Level, UnlockLevel: cfg.UnlockLevel, Gold: farm.Gold, BuildGold: cfg.BuildGold,
-			Capacity: cfg.LibraryCapacity, Materials: map[string]int{}, Breed: breed}
+			Capacity: cfg.LibraryCapacity, Materials: map[string]int{}, Breed: breed, TownLab: townLab}
 		names, err := catalog.ItemNames(ctx, t)
 		if err != nil {
 			return v, err
@@ -862,7 +867,10 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		plan := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: resin, Herb: herb, Catalyst: catalyst}
 		// 配方隱藏：任兩個品種都可以試驗配對；不在雜交表中的組合一定得到母本品種（和雜交失敗一樣，材料退回）
 		code, bp, _ := plan.Result()
-		breed := perksOf(farm).Breed
+		breed, _, err := s.labBreeder(ctx, t, farm)
+		if err != nil {
+			return ActionResult{}, err
+		}
 		bp = breed.Cross(bp)
 		duration := breed.Time(plan.Duration())
 		known, err := knownHybrids(ctx, t, farm.ID)
@@ -953,7 +961,10 @@ func (s *GameService) StartMutation(ctx context.Context, playerID, seedID int64,
 		if ancientCore {
 			stored[seedlab.MatAncientCore] = 1
 		}
-		breed := perksOf(farm).Breed
+		breed, _, err := s.labBreeder(ctx, t, farm)
+		if err != nil {
+			return ActionResult{}, err
+		}
 		duration := breed.Time(seedlab.MutateDuration())
 		readyAt := now.Add(duration)
 		if _, err := labrepo.AddJob(ctx, t, farm.ID, slot, "mutate", seed.ID, nil, stored, now, readyAt); err != nil {
@@ -1024,7 +1035,10 @@ func (s *GameService) StartClone(ctx context.Context, playerID, seedID int64, ba
 		if crop == nil {
 			return ActionResult{}, gameerr.NotFoundf("找不到這個作物。")
 		}
-		breed := perksOf(farm).Breed
+		breed, _, err := s.labBreeder(ctx, t, farm)
+		if err != nil {
+			return ActionResult{}, err
+		}
 		fee := breed.Fee(seedlab.CloneFee(genes, crop.SellPrice, crop.HarvestQuantity)) * batches
 		duration := breed.Time(seedlab.CloneDuration(crop.GrowSeconds, batches))
 		if farm.Gold < fee {
@@ -1155,12 +1169,16 @@ func (s *GameService) collectClone(ctx context.Context, t *db.Tx, farm *models.F
 	genes := labrepo.GenesOf(seed)
 	herbs, _ := toInt(j.Materials[seedlab.MatHerb])
 	batches := cloneBatches(j.Materials)
-	breed := perksOf(farm).Breed
+	breed, _, err := s.labBreeder(ctx, t, farm)
+	if err != nil {
+		return "", 0, err
+	}
 	mutationBP := breed.Mutate(seedlab.Current().CloneMutationBP)
 	total, firstID := 0, int64(0)
 	rolls := make([]string, batches)
 	for i := range batches {
-		n := seedlab.RollCloneCopiesPlus(seed.CropCode, herbs > 0, breed.CloneBP, s.LabRng())
+		two, three := breed.Clone(seedlab.CloneChanceBP(herbs > 0))
+		n := seedlab.RollCopies(seed.CropCode, two, three, breed.Four(), s.LabRng())
 		rolls[i] = fmt.Sprint(n)
 		total += n
 	}
@@ -2052,4 +2070,31 @@ func (s *GameService) DiscardLabSeeds(ctx context.Context, playerID int64, seedI
 		}
 		return result(txf(ctx, "🗑️ 已丟棄 %d 顆特殊種子。", len(labels)), farm.Gold, 0, "", len(labels)), nil
 	})
+}
+
+// labBreeder 種子實驗室的加成：農業學院・植物育種家，加上主群組運轉中的小鎮種子實驗室（2026-12-19）。
+// townLab 是小鎮種子實驗室的等級（沒有運轉時 0）。研究時間的縮短合計最多 80%。
+func (s *GameService) labBreeder(ctx context.Context, t *db.Tx, farm *models.Farm) (b academy.Breeder, townLab int, err error) {
+	b = perksOf(farm).Breed
+	if farm.HomeGroupID == nil {
+		return b, 0, nil
+	}
+	buffs, err := s.boardBuffs(ctx, t, *farm.HomeGroupID)
+	if err != nil {
+		return b, 0, err
+	}
+	for _, e := range buffs {
+		if e.LabCloneBP == 0 && e.LabThreeBP == 0 && e.LabFourBP == 0 && e.LabCrossBP == 0 && e.LabTimePct == 0 {
+			continue
+		}
+		b.TwoBP += e.LabCloneBP // 小鎮的種子實驗室：2 顆以上、3 顆以上、4 顆各自的加成（2026-12-19）
+		b.ThreeBP += e.LabThreeBP
+		b.FourBP += e.LabFourBP
+		b.CrossBP += e.LabCrossBP
+		if e.LabTimePct > 0 {
+			b.TimePct = min(80, b.TimePct+e.LabTimePct)
+		}
+		townLab = e.TownLevel
+	}
+	return b, townLab, nil
 }

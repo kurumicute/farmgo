@@ -42,7 +42,7 @@ func TestTownAdminMonitorAndAdjust(t *testing.T) {
 	home := e.group("主群組")
 	pid := e.townFarmer("阿明", home, 1_000_000)
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 5_000))
-	e.ok(e.s.SetTownAutopay(e.ctx, pid, town.Market, 3_000))
+	e.ok(e.s.SetTownAutopay(e.ctx, pid, 3_000))
 	m := NewMonitorService(e.d, e.clock)
 	list := must[[]TownGroupJSON](t)(m.Towns(e.ctx))
 	if len(list) != 1 || list[0].GroupID != home || len(list[0].Buildings) != len(town.Defs) || list[0].Buildings[0].State != "active" ||
@@ -61,8 +61,11 @@ func TestTownAdminMonitorAndAdjust(t *testing.T) {
 	lv, hours, fund := 3, 48.0, 2_000
 	b := must[TownBuildingJSON](t)(e.a.AdjustTownBuilding(e.ctx, "root", home, town.Windmill,
 		TownAdjust{Level: &lv, RunHours: &hours, Fund: &fund, Reason: "補償停機"}))
-	if b.Level != 3 || b.State != "active" || b.Fund != 2_000 || !b.ActiveUntil.Equal(e.clock.Now().Add(48*time.Hour)) {
+	if b.Level != 3 || b.State != "active" || !b.ActiveUntil.Equal(e.clock.Now().Add(48*time.Hour)) || e.town(pid).Fund != 2_000 {
 		t.Fatalf("%+v", b)
+	}
+	if d := must[*TownDetailJSON](t)(m.TownDetail(e.ctx, home)); d.Fund != 2_000 || d.TotalUpkeep == 0 || d.FundCap != 2*d.TotalUpkeep {
+		t.Fatalf("%+v", d.TownGroupJSON)
 	}
 	if w := e.townBuilding(pid, town.Windmill); w.Level != 3 || w.State != "active" || w.EffectText != "澆水後生長時間 -10%" {
 		t.Fatalf("%+v", w)

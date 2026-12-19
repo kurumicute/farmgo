@@ -22,6 +22,7 @@ var GameTables = []string{
 	"academy_research", "farm_caravans", // 農業學院、商隊貿易（Migration 0056）
 	"farm_reminders", "farm_likes", "farm_popularity", "fishing_cup_entries", "fishing_cups", // 提醒私訊、參觀按讚、釣魚大賽（Migration 0052）
 	"town_logs", "town_prosperity_weeks", "farm_town_points", "town_gains", "town_autopay", "town_donations", "town_buildings", // 群組小鎮（Migration 0050）
+	"town_funds", "town_votes", // 群組小鎮的共用維護基金（Migration 0059）、投票暫停（0061）
 	"aid_logs",                                   // 送禮與互助（Migration 0044）
 	"farm_cosmetics", "auctions", "auction_bids", // 金幣回收第二波（Migration 0046）
 	"lab_seed_shares", "lab_records", "lab_jobs", "seed_labs", "lab_seeds", // 種子實驗室（Migration 0039）

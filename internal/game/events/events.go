@@ -72,6 +72,13 @@ type Event struct {
 	Enabled          bool
 	CreatedBy        string
 	UpdatedAt        time.Time
+	// 種子實驗室的加成（只有群組小鎮的種子實驗室會設定，不在 events 資料表、不經 BonusOf；2026-12-19）
+	LabCloneBP int // 育苗得到 2 顆以上的機率 +
+	LabThreeBP int // 育苗得到 3 顆以上的機率 +
+	LabFourBP  int // 育苗得到 4 顆的機率
+	LabCrossBP int // 不同品種雜交的成功率 +
+	LabTimePct int // 育苗、雜交、突變研究的時間 -%
+	TownLevel  int // 群組小鎮建築的等級（只有小鎮建築的虛擬活動會設定）
 }
 
 // EffectValue 依欄位名稱取效果值（Python getattr(event, effect)）；未知欄位回傳 0。

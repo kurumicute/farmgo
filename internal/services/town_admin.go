@@ -82,9 +82,9 @@ func (s *GameService) TownRecords(ctx context.Context, playerID int64, page int,
 		}
 		v.Page = min(page, v.Pages-1)
 		for _, r := range rows {
-			d, _ := town.Find(r.Code)
+			what, emoji := town.Label(r.Code)
 			v.Rows = append(v.Rows, TownRecordView{At: r.CreatedAt, Name: r.Name, Badge: cosmetics.BadgeEmoji(r.Badge), Code: r.Code,
-				Emoji: d.Emoji, What: d.Name, Kind: r.Kind, Amount: r.Amount, Auto: r.Auto, Mine: r.FarmID == farm.ID})
+				Emoji: emoji, What: what, Kind: r.Kind, Amount: r.Amount, Auto: r.Auto, Mine: r.FarmID == farm.ID})
 		}
 		return v, nil
 	})
@@ -104,12 +104,12 @@ type TownBuildingJSON struct {
 	ActiveUntil *time.Time `json:"active_until"`
 	StallFrom   *time.Time `json:"stall_from"`
 	DowngradeAt *time.Time `json:"downgrade_at"`
-	Fund        int        `json:"fund"`
 	Upkeep      int        `json:"upkeep"`
 	Progress    int        `json:"progress"`
 	Target      int        `json:"target"` // 下一級的目標（已鎖定的或依目前 S 估算；最高等級時 0）
 	Locked      bool       `json:"target_locked"`
 	TargetUntil *time.Time `json:"target_until"`
+	PausedAt    *time.Time `json:"paused_at"` // 投票暫停的時間（2026-12-19；null = 沒有暫停）
 }
 
 // TownGroupJSON 管理網站一個群組的小鎮。
@@ -121,20 +121,24 @@ type TownGroupJSON struct {
 	WeekDonated  int                `json:"week_donated"`
 	WeekRank     int                `json:"week_rank"`      // 本週目前名次（0 = 本週沒有捐款）
 	LastWeekRank int                `json:"last_week_rank"` // 上週繁榮榜名次（0 = 沒有上榜）
+	Fund         int                `json:"fund"`           // 共用維護基金（2026-12-19 起所有建築共用）
+	TotalUpkeep  int                `json:"total_upkeep"`   // 所有蓋好的建築每 7 天的維護費合計
+	FundCap      int                `json:"fund_cap"`       // 共用維護基金的上限
 	Buildings    []TownBuildingJSON `json:"buildings"`
 }
 
 func townBuildingJSON(b *town.Building, now time.Time) TownBuildingJSON {
 	d, _ := town.Find(b.Code)
 	return TownBuildingJSON{Code: b.Code, Name: d.Name, Emoji: d.Emoji, Open: town.IsOpen(b.Code), Level: b.Level,
-		State: townState(b, now), EffectText: town.EffectText(b.Code, town.EffectOf(b.Code, b.Level)),
-		ActiveUntil: b.ActiveUntil, StallFrom: b.StallFrom, DowngradeAt: b.DowngradeAt(now), Fund: b.Fund,
-		Upkeep: b.Upkeep(), Progress: b.Progress, Target: b.NextTarget(), Locked: b.Target > 0, TargetUntil: b.TargetUntil}
+		State: townState(b, now), EffectText: town.EffectText(b.Code, b.Level),
+		ActiveUntil: b.ActiveUntil, StallFrom: b.StallFrom, DowngradeAt: b.DowngradeAt(now),
+		Upkeep: b.Upkeep(), Progress: b.Progress, Target: b.NextTarget(), Locked: b.Target > 0, TargetUntil: b.TargetUntil,
+		PausedAt: b.PausedAt}
 }
 
 // townGroupsJSON 依群組整理建築（每個群組列出所有建築，沒有建立的視為 Lv.0）。
-func townGroupsJSON(list []*town.Building, names map[int64]string, totals []townrepo.GroupTotal, last []townrepo.GroupTotal,
-	now time.Time) []TownGroupJSON {
+func townGroupsJSON(list []*town.Building, names map[int64]string, funds map[int64]int, totals []townrepo.GroupTotal,
+	last []townrepo.GroupTotal, now time.Time) []TownGroupJSON {
 	byGroup := map[int64]map[string]*town.Building{}
 	var order []int64
 	for _, b := range list {
@@ -146,7 +150,8 @@ func townGroupsJSON(list []*town.Building, names map[int64]string, totals []town
 	}
 	out := make([]TownGroupJSON, 0, len(order))
 	for _, gid := range order {
-		g := TownGroupJSON{GroupID: gid, Name: names[gid]}
+		g := TownGroupJSON{GroupID: gid, Name: names[gid], Fund: funds[gid]}
+		all := make([]*town.Building, 0, len(town.Defs))
 		for _, d := range town.Defs {
 			b := byGroup[gid][d.Code]
 			if b == nil {
@@ -157,7 +162,9 @@ func townGroupsJSON(list []*town.Building, names map[int64]string, totals []town
 			}
 			g.Levels += b.Level
 			g.Buildings = append(g.Buildings, townBuildingJSON(b, now))
+			all = append(all, b)
 		}
+		g.TotalUpkeep, g.FundCap = town.TotalUpkeep(all), town.FundCap(all)
 		for i, x := range totals {
 			if x.GroupID == gid {
 				g.WeekRank, g.WeekDonated = i+1, x.Donated
@@ -182,6 +189,10 @@ func (m *MonitorService) Towns(ctx context.Context) ([]TownGroupJSON, error) {
 		if err != nil {
 			return nil, err
 		}
+		funds, err := townrepo.AllFunds(ctx, t)
+		if err != nil {
+			return nil, err
+		}
 		totals, err := townrepo.WeekTotals(ctx, t, week, week.AddDate(0, 0, 7))
 		if err != nil {
 			return nil, err
@@ -190,7 +201,7 @@ func (m *MonitorService) Towns(ctx context.Context) ([]TownGroupJSON, error) {
 		if err != nil {
 			return nil, err
 		}
-		return townGroupsJSON(list, names, totals, last, now), nil
+		return townGroupsJSON(list, names, funds, totals, last, now), nil
 	})
 }
 
@@ -259,7 +270,12 @@ func (m *MonitorService) TownDetail(ctx context.Context, groupID int64) (*TownDe
 		if err != nil {
 			return nil, err
 		}
-		out := &TownDetailJSON{TownGroupJSON: townGroupsJSON(all, map[int64]string{groupID: g.Name}, totals, last, now)[0],
+		fund, err := townrepo.Fund(ctx, t, groupID)
+		if err != nil {
+			return nil, err
+		}
+		out := &TownDetailJSON{TownGroupJSON: townGroupsJSON(all, map[int64]string{groupID: g.Name}, map[int64]int{groupID: fund},
+			totals, last, now)[0],
 			Records: []TownRecordJSON{}, Logs: []TownLogJSON{}, Autopay: []TownAutopayJSON{}}
 		records, total, err := townrepo.Records(ctx, t, groupID, 0, 100, 0)
 		if err != nil {
@@ -293,13 +309,14 @@ func (m *MonitorService) TownDetail(ctx context.Context, groupID int64) (*TownDe
 type TownAdjust struct {
 	Level    *int     // 0～10；改等級時清除升級募集的目標（進度保留）
 	RunHours *float64 // 從現在起運轉幾小時（0 = 立刻停工，從現在開始算降級）；Lv.0 時不能設定
-	Fund     *int     // 維護基金
+	Fund     *int     // 群組的共用維護基金（所有建築共用，改這棟時一起改）
 	Progress *int     // 升級募集進度
+	Paused   *bool    // 暫停（true）或恢復（false），同投票通過；這棟建築的票一起清空（2026-12-19）
 	Reason   string
 }
 
-func townSnapshot(b *town.Building) map[string]any {
-	return map[string]any{"level": b.Level, "active_until": b.ActiveUntil, "fund": b.Fund, "progress": b.Progress}
+func townSnapshot(b *town.Building, fund int) map[string]any {
+	return map[string]any{"level": b.Level, "active_until": b.ActiveUntil, "fund": fund, "progress": b.Progress, "paused_at": b.PausedAt}
 }
 
 // AdjustTownBuilding 管理員調整群組小鎮的一棟建築（寫入管理操作紀錄）。
@@ -312,7 +329,7 @@ func (a *AdminService) AdjustTownBuilding(ctx context.Context, actor string, gro
 		return TownBuildingJSON{}, err
 	}
 	switch {
-	case in.Level == nil && in.RunHours == nil && in.Fund == nil && in.Progress == nil:
+	case in.Level == nil && in.RunHours == nil && in.Fund == nil && in.Progress == nil && in.Paused == nil:
 		return TownBuildingJSON{}, gameerr.Validationf("沒有要調整的項目。")
 	case in.Level != nil && (*in.Level < 0 || *in.Level > town.MaxLevel):
 		return TownBuildingJSON{}, gameerr.Validationf("等級要在 0～%d 之間。", town.MaxLevel)
@@ -332,6 +349,10 @@ func (a *AdminService) AdjustTownBuilding(ctx context.Context, actor string, gro
 			return TownBuildingJSON{}, gameerr.NotFoundf("找不到群組 #%d。", groupID)
 		}
 		now := a.now()
+		fund, err := townrepo.LockFund(ctx, t, groupID, now)
+		if err != nil {
+			return TownBuildingJSON{}, err
+		}
 		b, err := townrepo.Lock(ctx, t, groupID, code, now)
 		if err != nil {
 			return TownBuildingJSON{}, err
@@ -339,7 +360,7 @@ func (a *AdminService) AdjustTownBuilding(ctx context.Context, actor string, gro
 		if err := newTownBase(groupID, now).refresh(ctx, t, b); err != nil {
 			return TownBuildingJSON{}, err
 		}
-		before := townSnapshot(b)
+		before := townSnapshot(b, fund)
 		if in.Level != nil && *in.Level != b.Level {
 			b.Level = *in.Level
 			b.Target, b.TargetUntil = 0, nil
@@ -359,15 +380,39 @@ func (a *AdminService) AdjustTownBuilding(ctx context.Context, actor string, gro
 			}
 		}
 		if in.Fund != nil {
-			b.Fund = *in.Fund
+			fund = *in.Fund
+			if err := townrepo.SaveFund(ctx, t, groupID, fund, now); err != nil {
+				return TownBuildingJSON{}, err
+			}
 		}
 		if in.Progress != nil {
 			b.Progress = *in.Progress
 		}
+		var logs []town.Log
+		if in.Paused != nil && *in.Paused != b.Paused() {
+			if b.Level == 0 {
+				return TownBuildingJSON{}, gameerr.Validationf("Lv.0 的建築不能暫停。")
+			}
+			if *in.Paused {
+				logs = append(logs, b.Pause(now))
+			} else {
+				logs = append(logs, b.Resume(now))
+				logs = append(logs, town.Settle(b, &fund, now)...)
+				if err := townrepo.SaveFund(ctx, t, groupID, fund, now); err != nil {
+					return TownBuildingJSON{}, err
+				}
+			}
+			if err := townrepo.ClearVotes(ctx, t, groupID, code); err != nil {
+				return TownBuildingJSON{}, err
+			}
+		}
 		if err := townrepo.Save(ctx, t, b, now); err != nil {
 			return TownBuildingJSON{}, err
 		}
-		details := withReason(map[string]any{"code": code, "before": before, "after": townSnapshot(b)}, reason)
+		if err := townrepo.AddLogs(ctx, t, groupID, logs); err != nil {
+			return TownBuildingJSON{}, err
+		}
+		details := withReason(map[string]any{"code": code, "before": before, "after": townSnapshot(b, fund)}, reason)
 		if err := a.audit(ctx, t, actor, "adjust_town_building", "town", &groupID, details); err != nil {
 			return TownBuildingJSON{}, err
 		}

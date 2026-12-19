@@ -74,6 +74,9 @@ type Breeder struct {
 	FeePct    int // 育苗費 -%
 	CrossBP   int // 不同品種雜交的成功率 +
 	CloneBP   int // 育苗得到 2 顆以上、3 顆的機率各 +
+	TwoBP     int // 育苗得到 2 顆以上的機率再 +（學院沒有，群組小鎮的種子實驗室；2026-12-19）
+	ThreeBP   int // 育苗得到 3 顆以上的機率再 +（同上）
+	FourBP    int // 育苗得到 4 顆的機率（同上）
 	MutateBP  int // 突變研究成功率、育苗時複製原本突變的機率 +
 	Slots     int // 研究槽 +
 }
@@ -86,9 +89,20 @@ func (b Breeder) Inherit(bp int) int { return addBP(bp, b.InheritBP) }
 // Cross 不同品種雜交的成功率（同品種本來就 100%，呼叫端不必另外判斷）。
 func (b Breeder) Cross(bp int) int { return addBP(bp, b.CrossBP) }
 
-// Clone 育苗得到 2 顆以上、3 顆的機率。
+// Clone 育苗得到 2 顆以上、3 顆以上的機率。
 func (b Breeder) Clone(two, three int) (int, int) {
-	return addBP(two, b.CloneBP), addBP(three, b.CloneBP)
+	return addBP(two, b.CloneBP+b.TwoBP), addBP(three, b.CloneBP+b.ThreeBP)
+}
+
+// Four 育苗得到 4 顆的機率（0 = 最多 3 顆）。
+func (b Breeder) Four() int { return max(0, min(10_000, b.FourBP)) }
+
+// MaxCopies 一次育苗最多幾顆。
+func (b Breeder) MaxCopies() int {
+	if b.Four() > 0 {
+		return 4
+	}
+	return 3
 }
 
 // Mutate 突變研究成功率，或育苗時複製突變的機率（可以超過突變研究的成功率上限，最多 100%）。
