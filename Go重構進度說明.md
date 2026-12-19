@@ -564,7 +564,8 @@
   - **種子庫擴充 10 級 → 20 級**（使用者要求，**Migration 0060**：`seed_labs.library_level` 的 CHECK 0–10 → 0–20；`db.AlembicHead` 改成 0060）：`seedlab.MaxLibraryLevel` 20，Lv.11～20 的預設價格 50 萬／60 萬／70 萬／80 萬／90 萬／100 萬／120 萬／140 萬／160 萬／200 萬（合計 1,070 萬，全部 20 級 1,228 萬）。存過的設定快照剛好 10 個價格時（正式環境就是），後 10 級自動用預設價格補上；少於 10 個時照設定。正式環境每級 +30 格，Lv.20 = 700 格。管理網站的價格欄位最多 20 個。降版會把超過 10 級的種子庫改回 10 級（金幣不退）。
   - 小鎮圖的種子實驗室素材 `farm/town/seedlab_1～3.png`：使用者提供的正式圖（三個等級並排的透明背景圖），切開後縮成寬 118／140／152 px。
   - **種子實驗室建造費合計最多 1,000 萬**（使用者要求，不用 Migration）：建築設定多 `<代碼>_max_total`（`BuildingConfig.MaxTotal`，0 = 不限；預設只有種子實驗室 10,000,000）。依 S 算出的 Lv.1～10 建造費合計超過上限時，各級按比例壓低（不低於最低建造費），沒超過的群組照原本的算法（`town.BuildCost`、`TotalBuildCost`）。以正式環境銷售額最高的群組（S 約 1,285 萬）來說，合計約 4,370 萬 → 1,000 萬（Lv.1 約 8.8 萬、Lv.10 約 339 萬）；其他群組合計都不到 1,000 萬，不受影響。已經鎖定的升級目標維持到鎖定期限。管理網站小鎮設定每棟多「建造費合計上限」，介紹網站小鎮手冊加一條（`/api/guide` 的 `town.<代碼>.max_total`）。測試：`TestBuildCostCap`。
-  - **自動播種機-改**（使用者要求，Go 版新增，不用 Migration）：新奢侈品工具 `auto_planter_plus`（`balance.ToolAutoPlanterPlus`，500 萬金幣，存在 `farm_tools`）。啟用時 `autoPlant` 先從種子庫隨機挑可以種的特殊種子（存放中、沒開放借花粉、作物啟用且在季節內；`autoPlantLabSeeds`，每格經 `plantWith`，基因與突變照常套用），不夠的格子再用背包的一般種子；訊息列成「🧪特殊<作物>×N」。一般的自動播種機不變，只種一般種子；兩台都啟用時以「改」為準。同一筆交易只用一次 `ListTools` 判斷是哪一台（`autoPlanterKey`），SQL 次數不變。買下時立即播種（和一般播種機相同）。**是自動播種機的升級品**：要先有自動播種機才能買（`balance.ToolRequires`，`BuyItem` 檢查），沒有自動播種機時商店與背包都不顯示，商店標成「⬆️ 自動播種機的升級」。背包頁第 1 列已經有 5 個工具開關，「改」的開關放在第 4 列（`bot.toolRow`）。商店、背包、介紹網站與英文翻譯一起更新。測試：`TestAutoPlanterLabSeeds`、`TestBackpackContents`、`TestShopUpgradeToolHidden`。
+  - **自動播種機改成空地空滿 1 小時後才種**（使用者要求，兩台播種機都一樣，不用 Migration）：`autoPlant`（`autoPlantRun`）只種 `farm_plots.updated_at` 早於「現在 − `balance.AutoPlantDelay`（1 小時）」的空地（收成、清除時會更新 updated_at；其他寫入只動有作物的格子），剛空出來的地留著，訊息改成「🤖 自動播種機：N 格空地空滿 1 小時後會自動種下。」（`svc.autoplant.wait`）。收成、買種子、買播種機等操作照樣會順便種到時間的空地。新增背景補種 `SettleAutoPlanters`（接在每分鐘的背景結算最後，`WorldBossSettlement.AutoPlanted`）：只挑有啟用播種機、有到時間的空地、而且有種子（背包一般種子；「改」另外看種子庫存放中的種子）的農場，每次最多 200 座、每座一筆交易；種完還空著的地（種子不夠、不在季節、設成不種、蜂箱）把 updated_at 改成現在，一小時後才再檢查。測試用 `env.ageEmptyPlots` 把空地改舊（測試時鐘與資料庫時間不同）。
+  - **自動播種機-改**（使用者要求，Go 版新增，不用 Migration）：新奢侈品工具 `auto_planter_plus`（`balance.ToolAutoPlanterPlus`，500 萬金幣，存在 `farm_tools`）。啟用時 `autoPlant` 先從種子庫隨機挑可以種的特殊種子（存放中、沒開放借花粉、作物啟用且在季節內；`autoPlantLabSeeds`，每格經 `plantWith`，基因與突變照常套用），不夠的格子再用背包的一般種子；訊息列成「🧪特殊<作物>×N」。一般的自動播種機不變，只種一般種子；兩台都啟用時以「改」為準。同一筆交易只用一次 `ListTools` 判斷是哪一台（`autoPlanterKey`），SQL 次數不變。買下時立即播種（和一般播種機相同）。**是自動播種機的升級品**：要先有自動播種機才能買（`balance.ToolRequires`，`BuyItem` 檢查），沒有自動播種機時商店與背包都不顯示，商店標成「⬆️ 自動播種機的升級」。背包頁第 1 列已經有 5 個工具開關，「改」的開關放在第 4 列（`bot.toolRow`）。商店、背包、介紹網站與英文翻譯一起更新。**設定頁**（使用者要求，仿照自動販售機）：背包頁第 4 列「🤖 播種機-改設定」（頁面 `auto_planter`，`bot/pages_autoplanter.go`）。第 1 個選單勾選要種的作物（列出背包有一般種子、種子庫有特殊種子的作物，加上設成不種的作物），存成 `farm_tools.settings.skip_crops`（記不種的作物，之後新拿到的作物預設會種；特殊種子和一般種子都套用）。**鎖定種子**：種子庫選了種子時第 4 列多「🔒 播種機不種這顆／🔓 讓播種機種這顆」（只有持有「改」時出現），鎖定的種子存在 `settings.keep_seeds`（種子 ID），清單標 🔒、詳情說明已鎖定；設定頁列出鎖定的種子，第 2 個選單勾選解除。儲存時順便移除已經不在種子庫的 ID。服務：`services/autoplanter.go`（`AutoPlanter`、`SetAutoPlanterCrops`、`SetAutoPlanterSeedLock`）；種子庫多查一次「改」（`SeedLabView.PlanterPlus`、`LabSeedView.PlanterKept`）。測試：`TestAutoPlanterLabSeeds`、`TestBackpackContents`、`TestShopUpgradeToolHidden`、`TestAutoPlanterPlusSettings`、`TestAutoPlanterPlusPanel`。
   - **育苗機率文字**：3 顆的機率一律寫成「3 顆以上」（實驗室說明、學院植物育種家「多產育苗」、管理網站欄位與錯誤訊息），實驗室說明補上「機率最高 100%」；介紹網站育苗的預設數字改成正式環境現在的值（2 顆以上 60%、3 顆以上 20%、加藥草 80%／40%、生長時間 10%、3 分鐘～1 小時），並說明植物育種家與種子實驗室會再提高、最高 100%。
   - **投票暫停建築**（使用者要求，**Migration 0061**：`town_buildings.paused_at`、新表 `town_votes`、`town_logs.kind` 加 `pause`／`resume`；`db.AlembicHead` 改成 0061）：用不到的建築可以投票暫停，不再扣維護費。小鎮頁選好建築按「🗳️ 投票暫停 n／3」（`VoteTown`），有效的票（`vote_hours` 預設 72 小時內、投票人的主群組還是這個群組）到 `vote_needed`（預設 3）張就通過；小鎮成員（主群組是這個群組的農場）比較少時全部成員都投就算（`town.VotesNeeded`）。再按一次是收回；農場等級要達到捐款門檻（`min_level`）。通過後已經付過的運轉期照常跑完（加成也照常），到期後不續約、不扣維護費、不停工也不降級（`Building.PausedAt`、`Paused()`；`Settle` 跳過、`TotalUpkeep`／基金上限不算、背景結算 `Due` 不列、自動捐款不扣），停工中的建築暫停後不再往降級倒數。恢復也要投同樣的票數（暫停中的建築按鈕變成「投票恢復」），通過時已經不在運轉的建築從現在開始算：基金夠就馬上續約，不夠就從現在開始停工倒數（`Resume`）。通過後清空這棟建築的票，寫一筆小鎮動態（日報也會顯示）。面板：狀態「⏸️ 暫停中」「✅ 運轉中（已投票暫停）」，欄位列出投票人；小鎮圖暫停中的建築和停工一樣畫成灰色。管理網站：狀態「投票暫停」，調整建築多「投票暫停」選項（暫停／取消暫停，同時清空票；`TownAdjust.Paused`、API 欄位 `paused`），設定卡片多 `vote_needed`、`vote_hours`。介紹網站小鎮手冊加一條說明（`/api/guide` 的 `town.vote_needed`、`vote_hours`）。降版：暫停中、已經不在運轉的建築從降版時開始停工倒數，刪除 pause／resume 動態與 `town_votes`。測試：`TestPause`、`TestTownVotePause`、`TestTownVoteSmallGroup`。
   - **有品質的作物可以加工**：手動加工（`StartCraft` → `startOrder`）改用 `craftStockAll`／`removeCraftStockAll`：先扣普通品質（依 `CraftMutations` 順序），不夠時才依優良 → 稀有 → 傳說補，訊息會說用了幾個有品質的；加工品不分品質，取消訂單照舊退回普通品質。加工頁的可做份數也算有品質的。**自動加工機、商隊、自動販售機的「保留可加工的」仍只算普通品質**（不會自動用掉有品質的作物）。面板加工頁與介紹網站加工手冊的說明一起改。
@@ -976,7 +977,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 608 列（2026-12-19 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 610 列（2026-12-19 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1004,12 +1005,12 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.mod` | `0f677fcf628adbd2910231efd84f04bba5a165c6876708eb4d121315ff8a6f17` |
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
-| `i18n/en.json` | `925515538b8e6efd342f1d2d861442ad6e3b8bf1f827d24eee4ea13f390c9f5d` |
-| `i18n/en.text.json` | `54e8490ccccc65666d80d6cc144bc41bddada3703ef076fa0875a02330fcded3` |
+| `i18n/en.json` | `a87a95e99e738243d09661accc9f565190c0c76408d3516cfe415e3e23fd46ea` |
+| `i18n/en.text.json` | `5b137396951d3e32c34b5cc721076361c0219ff36ba4ff5965aca15f8805e59f` |
 | `i18n/i18n.go` | `9607e661181898dfaa80baafd02f6a5863597b1cc00ca34013dea211a3dd23e4` |
 | `i18n/i18n_test.go` | `c30f905a93d9aeab3427254876b1b037a537203ba30088723304fa8c22cb8840` |
-| `i18n/site/en.json` | `c0ea71360f4091b0e3f19450a8ab9a83cdbd15cf8ba9174902607db854a19867` |
-| `i18n/zh-TW.json` | `588f61d273fa2501a1f5da70604917b4381b5d3726adc33576d02579b8ec03a2` |
+| `i18n/site/en.json` | `5aeb923cfe547ebbe13de39da32cca8f9c670a4ff9b078b900c37e30c87a8802` |
+| `i18n/zh-TW.json` | `0d1866cda75a7e6c82d7e83cfce083e575cfdb0089ce719f17ede208fde2a220` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
 | `internal/bot/commands.go` | `84c0895ca689aa0dc1f71c73a48107c3d04ccf2cd858d2e3d9c112ea8e7ccf96` |
@@ -1058,6 +1059,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_academy.go` | `3f6176500559aec230923cab64ca3c1f9aeeaa754c28a4b192bf2eb7205cc362` |
 | `internal/bot/pages_academy_test.go` | `a5ef87466c46da4548dca9c7901538a30db4b2507299dc5204cb19b0d488e76c` |
 | `internal/bot/pages_aid.go` | `e40fc5531f95bc3e08ff72cae369821d5676dfdc748fb2d1d38cc21c628892f8` |
+| `internal/bot/pages_autoplanter.go` | `78ec3604646230e3260861143f13cdb65bfea7ffafe13a93c4fc994f57646683` |
 | `internal/bot/pages_autoseller.go` | `bc178ad5e63bc9b742a3dfebffb4ef8da4e0a37ce71a50521dff56fdec4801f3` |
 | `internal/bot/pages_beehive.go` | `c0d1d532a172643e2b9cb383f932034753cc835100bbff87eff1dd52d2bdb46a` |
 | `internal/bot/pages_boosts.go` | `ebb856b3100491679fa00b3cbab0a79e104668cb355d2e45df67af5fca1b02b3` |
@@ -1071,8 +1073,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_fishing.go` | `50df63eac48ded1ee92f81452af10ea58737303bf371b05eba899a4ea7981bf6` |
 | `internal/bot/pages_goldsink.go` | `cd668c59605874f98c71ca4933ca1bc25a1eecd2c04fde9111e553c2c465d125` |
 | `internal/bot/pages_grouporder.go` | `019f751e94dcc9aec8098f39c86f4d922e43f865a591a8723cd268df4b72810b` |
-| `internal/bot/pages_lab.go` | `f461b7b3dfd7d3a81dbec6b81ec95939e193876d78d0522c7e94b50c78a2d5e7` |
-| `internal/bot/pages_main.go` | `4a91a8b042a3984a98e2dfb1f97c23a11c0e0ab16200517bf40dfdc6897a9a45` |
+| `internal/bot/pages_lab.go` | `333b0c29e499f29379a0533982937c064feacad4ab98da4092fb2a2ce0a6677b` |
+| `internal/bot/pages_main.go` | `221ffa122f05dfd8ed1acb9d80d903d3e4992fc61a546539115909a74b117ab6` |
 | `internal/bot/pages_market.go` | `3428a3fc82ee9eb5942bab639ec20bee7fcbeda71199bfd8b0e1a3e09e68b3d0` |
 | `internal/bot/pages_npc.go` | `f66706ae6248e93a339e93bfa2c9a91a65c52582ba152e381034c4dd82810394` |
 | `internal/bot/pages_pond.go` | `ea12a57c5a7eebca2af633d8d9f7f71ac20af2c264668f63620c9e437d260eec` |
@@ -1095,7 +1097,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_fishing_test.go` | `7a1e1ee28c345c5f1b6aba3103d9fdff5b901c6b3d9fc4e8c9b7cbe3efd69228` |
 | `internal/bot/panel_go_features_test.go` | `5e2ae2a3a752f6b9b35541372f799e01706fe7592292b0a2ea511040b6de261f` |
 | `internal/bot/panel_grouporder_test.go` | `67f4e6c9e24acbc038b0019465e60f1a8db1fec69471791c5df187449311dbe5` |
-| `internal/bot/panel_lab_test.go` | `99463b28152bd4b78ec0d38a435c9c77f30e67f37c5701c9fe3af54451364609` |
+| `internal/bot/panel_lab_test.go` | `5f024f021f98931409c7663e75e6166c994d5cc23999bb771f975778cbf6a892` |
 | `internal/bot/panel_market_test.go` | `341c3da6cbe31314f09e69d3069a9eed3085a4f7bbe63518bc49cf4c8309578f` |
 | `internal/bot/panel_progress_test.go` | `f8738ee2532b93da6ec75847d1f7c0114388a4606bf2d2122c86a6ed10ea4f6c` |
 | `internal/bot/panel_ranch_test.go` | `5771e865d9031c484c81cd2d3b2b99e21b8963791183627cca95ceb8d0fcb5bb` |
@@ -1156,7 +1158,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/auction/auction.go` | `09cc4372d2d16986bc9405fa48f582242ee349aa9d59d12044edc709ff78ba10` |
 | `internal/game/autofish/autofish.go` | `c5225a81ea3dae402bae92b16c266cdfd846acad2b05061136327a2b52955fdb` |
 | `internal/game/autofish/autofish_test.go` | `3638f72d743d34fa270d8a1f46b33334d83051c326b62e04e80881ad37f10dd4` |
-| `internal/game/balance/balance.go` | `6df1292bbde0859cfc2ebd9fb12175c51c86040bca8f261d30c08128010de42e` |
+| `internal/game/balance/balance.go` | `cbede711f3fff4507c81abd9214d306741a848061859e0b32b7dc2c5380be89c` |
 | `internal/game/balance/boosts.go` | `18df16718981775972e113b633858c6e5d73f58d889b242ceb211d2cd5ccd88c` |
 | `internal/game/beehive/beehive.go` | `69b0a90c8165e4718961f274cca0d3c3be69029d522e9388e6898e313619c397` |
 | `internal/game/beehive/beehive_test.go` | `0ceeb77b3b335f92f43345efa9adb718f532af05af198abda47eaa3a55bbc0f2` |
@@ -1349,6 +1351,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/autofish.go` | `46481b85130188926395926668f693fa3507b93880b0603919aeddef192d96bd` |
 | `internal/services/autofish_test.go` | `8e6edb0992c97f7d453beda5ccab71dff33609f810ad60f6e7b99c153f6ddff5` |
 | `internal/services/automachines.go` | `83f5744218b07dee40e7b65dc691c437b009c1c56794ce4f03cdc0a4051664fb` |
+| `internal/services/autoplanter.go` | `54ca779f81da9fe31273d7e2db3633b6fd76e08b46b09ab8cf59953ffd1b9f17` |
 | `internal/services/autoseller.go` | `569f639d7f029391a3d966847722ebe4043c85111a9f51697a46822169e56c51` |
 | `internal/services/autoseller_test.go` | `f500ecb3b54ba9082b54f687251b7b3d42e56891647d6a894090463ae112f350` |
 | `internal/services/away_test.go` | `35ab2172ea393d71579dc438506697abcb850324c264316c157cb00ce6e0ee40` |
@@ -1368,7 +1371,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/community_test.go` | `cd27c98e2803163fbbdd953e099f30a12b95f9b0ec2f15fac066658fcc53d28d` |
 | `internal/services/craftprice.go` | `7ff1bd7ca7b6f44adb75bb7a2ab831cfba2adeb556346e585355167b5bb895d4` |
 | `internal/services/craftprice_test.go` | `9da8799ec1702f914c9fd9fd223bf8e8e494f3656b00ca90b587c365985a5a35` |
-| `internal/services/crops.go` | `71e83ce5ab0f679d3ac08117cc2f5054e51294d01cb8989e92164631e2c2477b` |
+| `internal/services/crops.go` | `c9dc849e887cb1fe0c73f665a4af688b46755d05081a3f3d8d86faffeadc866d` |
 | `internal/services/crops_grow_test.go` | `ef34a6cae2f8a31df2b005d6e5e194e52868dfd01dbadc9aeeacd413820837fc` |
 | `internal/services/dailyprice.go` | `8c4ba837f287ad936fee7df71fff8659b887f992aef50e8bec1624667a92b60a` |
 | `internal/services/dairy_test.go` | `3c6d950f72daa794a01b11a83843fd0f8cf950d3bfb2cad786d0babeb9eeb524` |
@@ -1406,7 +1409,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/items_test.go` | `f484c8e88b191bf9064c720bb7c834eca0292282967ef1ea322c0e03ff273179` |
 | `internal/services/jam_test.go` | `720a5ddb0ae73309585edb285c8249d00dfc3671dd67d17a3df95c8538fa261e` |
 | `internal/services/lang.go` | `10111be3a61cc1936aeb94241f6d6127221bf97870aeaaab57a5764895d174fb` |
-| `internal/services/luxury_test.go` | `67d282ce110dc0cc48c10e73cb017c6729575248211262315dd6d420ab40cdb4` |
+| `internal/services/luxury_test.go` | `7f4bad442a316535ac91256e30d7723c9774899f7c4b511fd18c4b5098b9cae8` |
 | `internal/services/market.go` | `650faabe30ef0730c9f4abb089d9c4d7a43b5afba34266f1d14eafa5304d0974` |
 | `internal/services/market_admin.go` | `452cb7feb61e9f9fa8d9ea3898e9b99ff036d5dbc536de47a81e1e9ba17c9899` |
 | `internal/services/market_test.go` | `692a0024b25bd4594039bc1410d5cefaefb5187fc4871aa3ede09481c3436025` |
@@ -1451,7 +1454,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/reminder_test.go` | `b25b0788b628e55225b59c13c13b16c57caeed7f434fe88d095e236facc70693` |
 | `internal/services/retry.go` | `ba146e2ae2ceca83016f2af28ee78a44af39f946325459e372dc994c267c5385` |
 | `internal/services/ruins_test.go` | `80565e5b64a40c7d283bb7ecfaad5cafd3c4a1ac34853a216d38d609618d40d6` |
-| `internal/services/seedlab.go` | `0262bdb8e2aa5279e915af4d2ace4f98f0f36e941307e064a389978e29d72a05` |
+| `internal/services/seedlab.go` | `3f03f378754ceb71a60f39030d9c9109a55eb4764e2ce8ceeb3cb5b5313832b6` |
 | `internal/services/seedlab_hybrid_test.go` | `c82ca09d3242ca5975ff7bb335c6b32dd31480f56db3a89e997a43591901eb64` |
 | `internal/services/seedlab_test.go` | `9610dc294581f7f5abd3583fbd373bbbaa956e8e37f049bc92c18db0ef0f621d` |
 | `internal/services/service.go` | `1375289a62383589cf85ea2608eae0d6a4ce84b5679ffe8c547018ee2c47bade` |
@@ -1471,14 +1474,14 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/visit.go` | `0717507fd966a2731aa9218b67c198313b2f585fce046bc5ec7acf3018ae77f8` |
 | `internal/services/visit_test.go` | `c62ff719419f1bae7e0eef79ffe9e206827986e6c96a6f8794ea9bc826475f70` |
 | `internal/services/weather_test.go` | `ca98ebbc02be0aab4b3f63ab790f467fe397b9a3465eb7d016d95f30b6ede8db` |
-| `internal/services/worldboss.go` | `55c40c35134fbfc6296c57cdd5b0db94c8c594f9b47d537136a2c975fed30de8` |
+| `internal/services/worldboss.go` | `46c99b26d4f631d867f2b7121e4d39ec27414d37cc3e23667a534ce3cf5d717e` |
 | `internal/services/worldboss_test.go` | `c6414f5daa932273c004d779218f57110ffe134adf744918982d8c552afb6c14` |
 | `internal/site/lang.go` | `638b8a19b15f23ad1f54edc209f4e06e43f0fed86417fbfc57b0daab16b7ea6d` |
 | `internal/site/lang_test.go` | `cadfcf39f169b75a30c98835d5ef303bdad7851fb0c5f09b776175d1bcf65743` |
 | `internal/site/site.go` | `34ab3268ef78497a7ae14e694bd5cb3b3c80f677c387cd37af4252bab3628428` |
 | `internal/site/site_test.go` | `ffd50ab56f5ac04d34c7777c2f3b2e43072d951dd15c3186cf767c739b785164` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `f1e192870e27910d25f602c4aa577a431b3274bf84c65a7b7d646534cabb8cb1` |
+| `internal/site/static/index.html` | `62624f475a17967b8d13af711daa9a7d3fc897ca9007297e504224fd57799561` |
 | `internal/site/static/site.css` | `56f05f9bc4a6d534c099bcce76589383b88b36bde91b42796cebb9c68ee8b067` |
 | `internal/site/static/site.js` | `38c3a6ab64e602fad50c4a74014328e587670ac67e85a62143aaa7dbf44abc6e` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |

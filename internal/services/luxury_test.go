@@ -70,25 +70,48 @@ func (e *env) plotCodes(pid int64) (empty int, planted []string) {
 	return
 }
 
+// ageEmptyPlots 把空地的 updated_at 改成很久以前：自動播種機要空地空滿 1 小時才種（2026-12-19），
+// 測試時鐘從 2026-01-01 開始，但 updated_at 是資料庫的真實時間，所以直接改。
+func (e *env) ageEmptyPlots(pid int64) {
+	e.exec("UPDATE farm_plots SET updated_at = '2025-01-01' WHERE crop_type_id IS NULL AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid)
+}
+
+// TestAutoPlanterFillsEmptyPlotsFromBackpack 自動播種機從背包隨機挑種子種空地；2026-12-19 起空地要空滿 1 小時才種，
+// 到時間的空地由背景結算（SettleAutoPlanters）補種，操作時也會順便種。
 func TestAutoPlanterFillsEmptyPlotsFromBackpack(t *testing.T) {
 	e := setup(t)
 	pid := e.rich()
 	e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", 2))
 	e.ok(e.s.BuySeeds(e.ctx, pid, "wheat", 1))
-	if r := e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanter, 1)); !strings.Contains(r.Message, "自動播種機種下 3 格") {
-		t.Fatal(r.Message)
+	if r := e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanter, 1)); !strings.Contains(r.Message, "空滿 1 小時後會自動種下") {
+		t.Fatal(r.Message) // 剛建立的農田還沒空滿 1 小時
+	}
+	if n := must[int](t)(e.s.SettleAutoPlanters(e.ctx)); n != 0 {
+		t.Fatal(n)
+	}
+	e.ageEmptyPlots(pid)
+	if n := must[int](t)(e.s.SettleAutoPlanters(e.ctx)); n != 3 {
+		t.Fatal(n)
 	}
 	if _, planted := e.plotCodes(pid); !slices.Equal(planted, []string{"carrot", "carrot", "wheat"}) || // 只會用背包裡的種子
 		len(must[Backpack](t)(e.s.GetBackpack(e.ctx, pid)).Seeds) != 0 {
 		t.Fatal(planted)
 	}
-	// 收成後立即補種；沒有種子時說明原因，空地保留
+	// 種子不夠時剩下的空地改成「剛檢查過」，一小時內背景結算不再挑這座農場
+	if n := e.text("SELECT count(*) FROM farm_plots WHERE crop_type_id IS NULL AND updated_at > '2025-01-02' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid); n != "1" {
+		t.Fatal(n)
+	}
+	// 收成後剛空出來的地先不種
 	e.ok(e.s.WaterCrop(e.ctx, pid, 1))
 	e.clock.Advance(700)
-	if r := e.ok(e.s.HarvestCrop(e.ctx, pid, 1)); !strings.Contains(r.Message, "沒有種子可以種") {
+	if r := e.ok(e.s.HarvestCrop(e.ctx, pid, 1)); !strings.Contains(r.Message, "2 格空地空滿 1 小時後會自動種下") {
 		t.Fatal(r.Message)
 	}
-	e.ok(e.s.BuySeeds(e.ctx, pid, "tomato", 5)) // 買種子也會觸發，把 2 格空地種滿
+	e.ageEmptyPlots(pid)
+	if n := must[int](t)(e.s.SettleAutoPlanters(e.ctx)); n != 0 { // 沒有種子：不挑這座農場
+		t.Fatal(n)
+	}
+	e.ok(e.s.BuySeeds(e.ctx, pid, "tomato", 5)) // 買種子也會觸發，把 2 格空滿 1 小時的空地種滿
 	seeds := 0
 	for _, x := range must[Backpack](t)(e.s.GetBackpack(e.ctx, pid)).Seeds {
 		seeds += x.Quantity
@@ -232,6 +255,7 @@ func TestAutoPlanterLabSeeds(t *testing.T) {
 	}
 	e.setGoldRecorded(pid, 10_000_000)
 	e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", 1))
+	e.ageEmptyPlots(pid)
 	// 升級品：沒有自動播種機時不能買，背包也不列出
 	_, err := e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanterPlus, 1)
 	wantMsg(t, err, gameerr.Validation, "要先有自動播種機")
@@ -271,5 +295,86 @@ func TestAutoPlanterLabSeeds(t *testing.T) {
 		}
 	}
 	e.ok(e.s.SetToolEnabled(e.ctx, pid, "auto_planter_plus", false))
+	e.invariant()
+}
+
+// TestAutoPlanterPlusSettings 自動播種機-改的設定（2026-12-19）：只種勾選的作物（特殊種子和一般種子都一樣），
+// 鎖定的特殊種子不會被種；解除鎖定後照常種。
+func TestAutoPlanterPlusSettings(t *testing.T) {
+	e := setup(t)
+	pid := e.labOwner("阿明", e.group("主群組"))
+	e.s.LabRng = func() float64 { return 0.9 }
+	w1, w2, cr := e.putSeed(pid, "wheat", pid, false), e.putSeed(pid, "wheat", pid, false), e.putSeed(pid, "carrot", pid, false)
+	e.setGoldRecorded(pid, 10_000_000)
+	if v := must[AutoPlanterView](t)(e.s.AutoPlanter(e.ctx, pid)); v.Owned {
+		t.Fatal(v)
+	}
+	// 先用一般播種機把農田種滿，買「改」時才不會馬上種掉特殊種子
+	e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanter, 1))
+	plots := len(e.status(pid).Plots)
+	e.ageEmptyPlots(pid)
+	e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", plots))
+	if empty, _ := e.plotCodes(pid); empty != 0 {
+		t.Fatal(empty)
+	}
+	e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanterPlus, 1))
+
+	_, err := e.s.SetAutoPlanterCrops(e.ctx, pid, nil)
+	wantMsg(t, err, gameerr.Validation, "至少勾選一種作物")
+	if r := e.ok(e.s.SetAutoPlanterCrops(e.ctx, pid, []string{"wheat"})); !strings.Contains(r.Message, "只種：小麥") {
+		t.Fatal(r.Message)
+	}
+	_, err = e.s.SetAutoPlanterSeedLock(e.ctx, pid, []int64{999_999}, true)
+	wantMsg(t, err, gameerr.NotFound, "種子庫裡沒有這顆種子")
+	if r := e.ok(e.s.SetAutoPlanterSeedLock(e.ctx, pid, []int64{w2}, true)); !strings.Contains(r.Message, "目前共鎖定 1 顆") {
+		t.Fatal(r.Message)
+	}
+	v := must[AutoPlanterView](t)(e.s.AutoPlanter(e.ctx, pid))
+	if !v.Owned || v.All || len(v.Locked) != 1 || v.Locked[0].ID != w2 {
+		t.Fatalf("%+v", v)
+	}
+	picked := map[string]bool{}
+	for _, o := range v.Options {
+		picked[o.Code] = o.Selected
+	}
+	if len(picked) != 2 || !picked["wheat"] || picked["carrot"] {
+		t.Fatal(picked)
+	}
+	for _, s := range must[SeedLabView](t)(e.s.SeedLab(e.ctx, pid)).Seeds {
+		if s.PlanterKept != (s.ID == w2) {
+			t.Fatalf("%+v", s)
+		}
+	}
+
+	// 收成空出 1 格：只能種 w1（w2 鎖定、胡蘿蔔沒勾）
+	e.ok(e.s.WaterCrop(e.ctx, pid, 1))
+	e.ok(e.s.WaterCrop(e.ctx, pid, 2))
+	e.clock.Advance(700)
+	e.ok(e.s.HarvestCrop(e.ctx, pid, 1))
+	e.ageEmptyPlots(pid)
+	if n := must[int](t)(e.s.SettleAutoPlanters(e.ctx)); n != 1 {
+		t.Fatal(n)
+	}
+	// 再空出 1 格：沒有可以種的特殊種子；背包的胡蘿蔔種子也不種
+	e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", 1))
+	e.ok(e.s.HarvestCrop(e.ctx, pid, 2))
+	e.ageEmptyPlots(pid)
+	if n := must[int](t)(e.s.SettleAutoPlanters(e.ctx)); n != 0 {
+		t.Fatal(n)
+	}
+	for id, want := range map[int64]string{w1: "planted", w2: "stored", cr: "stored"} {
+		if st := e.text("SELECT status FROM lab_seeds WHERE id = $1", id); st != want {
+			t.Fatal(id, st, want)
+		}
+	}
+	// 解除鎖定後照常種
+	e.ok(e.s.SetAutoPlanterSeedLock(e.ctx, pid, []int64{w2}, false))
+	e.ageEmptyPlots(pid) // 上面背景結算沒種成時把空地改成「剛檢查過」
+	if r := e.ok(e.s.BuySeeds(e.ctx, pid, "wheat", 1)); !strings.Contains(r.Message, "🧪特殊小麥×1") {
+		t.Fatal(r.Message)
+	}
+	if st := e.text("SELECT status FROM lab_seeds WHERE id = $1", w2); st != "planted" {
+		t.Fatal(st)
+	}
 	e.invariant()
 }

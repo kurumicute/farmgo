@@ -395,6 +395,7 @@
     "clear.done": "已清除 {n} 格乾枯的作物。",
     "autoplant.no_seed": " 🤖 自動播種機：背包沒有種子可以種。",
     "autoplant.done": " 🤖 自動播種機種下 {n} 格（{list}）。",
+    "autoplant.wait": " 🤖 自動播種機：{n} 格空地空滿 1 小時後會自動種下。",
     "list_sep": "、",
     "upgrade.max": "農田已達上限 {n} 格，無法再擴建。",
     "upgrade.no_gold": "金幣不足：擴建需要 {need}，目前只有 {have}。",

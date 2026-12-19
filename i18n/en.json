@@ -395,6 +395,7 @@
     "clear.done": "Cleared {n} withered plots.",
     "autoplant.no_seed": " 🤖 Auto-Planter: no seeds in your Inventory to plant.",
     "autoplant.done": " 🤖 Auto-Planter planted {n} plots ({list}).",
+    "autoplant.wait": " 🤖 Auto-Planter: {n} empty plots will be planted automatically once they have been empty for 1 hour.",
     "list_sep": ", ",
     "upgrade.max": "Your farm is at the maximum of {n} plots.",
     "upgrade.no_gold": "Not enough Gold: expanding costs {need}, but you only have {have}.",

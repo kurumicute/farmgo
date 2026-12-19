@@ -58,6 +58,7 @@ func (p *Panel) registerPages() {
 		"lab_help":        {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},
 		"backpack":        {p.loadBackpack, p.buildBackpack},
 		"auto_seller":     {p.loadAutoSeller, p.buildAutoSeller},
+		"auto_planter":    {p.loadAutoPlanter, p.buildAutoPlanter},
 		"boosts":          {p.loadBoosts, p.buildBoosts},
 		"shop":            {p.loadShop, p.buildShop},
 		"prices":          {p.loadPrices, p.buildPrices},
@@ -1284,6 +1285,11 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 		// 自動販售機（2026-11-22 販售項目與保留條件移到獨立的設定頁，背包頁只留摘要）
 		e.AddField(p.s("🏧 自動販售機"), p.autoSellerSummary(sv), false)
 		p.nav(p.s("自動販售機設定"), "auto_seller", btn{emoji: "🏧", row: 3})
+	}
+	for _, t := range bp.Tools { // 自動播種機-改設定（2026-12-19）
+		if t.Code == balance.ToolAutoPlanterPlus && t.Owned {
+			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3})
+		}
 	}
 	p.navBack(4)
 	return e, nil

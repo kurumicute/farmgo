@@ -746,3 +746,43 @@ func TestLabCancelPanel(t *testing.T) {
 	}
 	e.checkLedger()
 }
+
+// TestAutoPlanterPlusPanel 自動播種機-改（2026-12-19）：種子庫選種子可以鎖定不被播種機種下，設定頁勾選作物、解除鎖定。
+func TestAutoPlanterPlusPanel(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.setLevel(pid, 5)
+	e.setGold(pid, 100_000)
+	p.goPage("lab")
+	p.click("建造實驗室")
+	p.click("確認建造")
+	e.setInventory(pid, "seed_wheat", 1)
+	p.goPage("lab")
+	p.choose("鑑定一般種子", "wheat")
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	if strings.Contains(strings.Join(p.labels(), ","), "播種機不種這顆") {
+		t.Fatal("沒有自動播種機-改時不顯示鎖定按鈕")
+	}
+	for _, code := range []string{"auto_planter", "auto_planter_plus"} {
+		e.exec("INSERT INTO farm_tools (farm_id, tool_code, enabled, acquired_at) SELECT id, $2, true, now() FROM farms WHERE player_id = $1", pid, code)
+	}
+	p.goPage("lab_seeds")
+	p.choose("選擇種子", p.options("選擇種子")[0])
+	p.click("播種機不種這顆")
+	contains(t, p.Text, "已鎖定 1 顆種子", "🔒 已鎖定：自動播種機-改不會種下這顆種子")
+	p.button("讓播種機種這顆")
+
+	p.goPage("backpack")
+	p.click("播種機-改設定")
+	contains(t, p.Text, "自動播種機-改設定", "種：全部", "鎖定 1 顆特殊種子", "🔒 鎖定的特殊種子")
+	if got := p.options("勾選自動播種機-改要種的作物"); !slices.Equal(got, []string{"wheat"}) {
+		t.Fatal(got)
+	}
+	p.chooseMany("勾選要解除鎖定的種子", p.options("勾選要解除鎖定的種子"))
+	contains(t, p.Text, "已解除鎖定 1 顆種子")
+	if p.selectMenu("勾選要解除鎖定的種子") != nil {
+		t.Fatal("沒有鎖定的種子時不顯示解除選單")
+	}
+}

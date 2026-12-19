@@ -629,6 +629,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 	p.lab.seedPage = page
 	var lines []string
 	for _, s := range pageSeeds {
+		if s.PlanterKept { // 鎖定不給自動播種機-改種（2026-12-19）
+			lines = append(lines, seedLine(s)+" 🔒")
+			continue
+		}
 		lines = append(lines, seedLine(s))
 	}
 	sel := findSeed(v, p.lab.seed)
@@ -665,6 +669,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		if sel.PollenOpen {
 			detail = append(detail, p.f("🌸 開放借花粉中：謝禮 %s 金（今天被借 %d／%d）", money(sel.PollenFee), sel.PollenToday,
 				market.Current().PollenPerSeedDay), p.s("🔒 已鎖定：不會被種下、當父本或丟棄，關閉借花粉後解除。"))
+		}
+		if sel.PlanterKept {
+			detail = append(detail, p.s("🔒 已鎖定：自動播種機-改不會種下這顆種子。"))
 		}
 		if sel.Hybrid {
 			detail = append(detail, p.s("🌟 雜交作物：商店買不到，只能自己培育或由朋友分享。"))
@@ -858,6 +865,19 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 					},
 				})
 			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.NoClone})
+		}
+		// 自動播種機-改（2026-12-19）：鎖定這顆種子不被自動種下，留著育苗、雜交
+		if v.PlanterPlus {
+			label, emoji := p.s("播種機不種這顆"), "🔒"
+			if sel.PlanterKept {
+				label, emoji = p.s("讓播種機種這顆"), "🔓"
+			}
+			p.button(label, func(ctx context.Context, it ui.Interaction) error {
+				p.act(ctx, it, p.call("set_planter_seed_lock", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().SetAutoPlanterSeedLock(ctx, p.playerID, []int64{seedID}, !sel.PlanterKept)
+				}), actOpts{noProgress: true})
+				return nil
+			}, btn{emoji: emoji, row: 3})
 		}
 	}
 	// 丟棄不要的種子（2026-11-20）：沒選種子時放在空著的第 3 列；選了種子時放在最後一列，並預先勾選這顆

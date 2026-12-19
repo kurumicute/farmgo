@@ -7,6 +7,7 @@ package balance
 
 import (
 	"fmt"
+	"time"
 
 	"farmgm/internal/numfmt"
 )
@@ -157,6 +158,9 @@ const (
 // FertilizerPct 說明文字用（Python round((1 - FERTILIZER_TIME_FACTOR) * 100)）。
 var FertilizerPct = numfmt.Round((1 - FertilizerTimeFactor) * 100)
 
+// AutoPlantDelay 空地要空多久自動播種機才種（2026-12-19 使用者要求：空滿 1 小時後才種）。
+const AutoPlantDelay = time.Hour
+
 var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
 
 // toolRequires 要先持有哪個工具才能買（升級品；2026-12-19 自動播種機-改要先有自動播種機），商店也只對持有的人顯示。
@@ -240,9 +244,9 @@ var Items = map[string]Item{
 		[]string{"蚯蚓", "人工養殖蚯蚓"}},
 	ToolAutoWaterer: {"自動澆水器", 3500, "tool", "永久工具：啟用時種植後自動澆水", []string{"澆水器", "自動澆水器"}},
 	ToolAutoPlanter: {"自動播種機", 30_000, "tool",
-		"奢侈品：啟用時，收成、清除乾枯、擴建或購買種子後，自動從背包隨機挑選種子把空著的農田種滿", []string{"播種機", "自動播種機"}},
+		"奢侈品：啟用時，農田空滿 1 小時後，自動從背包隨機挑選種子種下", []string{"播種機", "自動播種機"}},
 	ToolAutoPlanterPlus: {"自動播種機-改", 5_000_000, "tool",
-		"奢侈品：自動播種機的升級，要先有自動播種機才能買。啟用時先從種子庫隨機挑可以種的特殊種子種下（開放借花粉、培育中的不種），不夠的格子再用背包的一般種子補滿；和自動播種機同時啟用時以這台為準",
+		"奢侈品：自動播種機的升級，要先有自動播種機才能買。啟用時農田空滿 1 小時後，先從種子庫隨機挑可以種的特殊種子種下（開放借花粉、培育中的不種），不夠的格子再用背包的一般種子補滿；和自動播種機同時啟用時以這台為準。可以在背包的「播種機-改設定」勾選要種的作物，在種子庫鎖定想留下來的種子",
 		[]string{"播種機改", "播種機-改", "自動播種機改", "自動播種機-改"}},
 	ToolAutoSeller: {"自動販售機", 150_000, "tool",
 		"奢侈品：啟用時，收成的農作物依當下價目表自動賣出（不佔倉庫）；可以在背包勾選只賣哪些東西", []string{"販售機", "自動販售機"}},

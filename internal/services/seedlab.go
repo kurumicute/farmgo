@@ -59,6 +59,7 @@ type LabSeedView struct {
 	PollenOpen                       bool   // 開放借花粉
 	PollenFee                        int    // 借花粉的謝禮
 	PollenToday                      int    // 今天被借了幾次（只有種子庫會填）
+	PlanterKept                      bool   // 鎖定：自動播種機-改不會種（2026-12-19；只有種子庫會填）
 }
 
 // Label 例如「紫莓 第 3 代 ✨夜光作物」。
@@ -191,6 +192,7 @@ type LabShareTargetView struct {
 // 研究等級、研究槽與可鑑定的種子只有建造後才有。
 type SeedLabView struct {
 	FarmID      int64 // 自己的農場（顯示培育者時判斷是不是自己，2026-12-18）
+	PlanterPlus bool  // 有自動播種機-改：種子庫可以鎖定種子不被播種機種下（2026-12-19）
 	Unlocked    bool
 	Built       bool
 	Level       int // 農場等級
@@ -388,6 +390,17 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 		views := make([]*LabSeedView, len(v.Seeds))
 		for i := range v.Seeds {
 			views[i] = &v.Seeds[i]
+		}
+		plus, err := planterPlus(ctx, t, farm.ID)
+		if err != nil {
+			return v, err
+		}
+		if plus != nil {
+			v.PlanterPlus = true
+			keep := planterKeep(plus)
+			for _, x := range views {
+				x.PlanterKept = keep[x.ID]
+			}
 		}
 		if err := s.fillSeedNames(ctx, t, views); err != nil {
 			return v, err
