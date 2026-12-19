@@ -215,6 +215,8 @@ type Backpack struct {
 	MaterialUsed     int            // 素材背包（不佔倉庫）
 	MaterialCapacity int
 	MaterialBagLevel int // 素材背包擴充等級（2026-11-19）
+	// OwnedTools 持有的工具與機器代碼（升級品要先有前一級，例如自動收割機是探索機器、不在 Tools 裡；2026-12-19）
+	OwnedTools map[string]bool
 }
 
 func (b Backpack) IsEmpty() bool {

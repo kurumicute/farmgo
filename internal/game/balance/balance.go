@@ -146,13 +146,17 @@ const (
 	ToolAutoPlanter = "auto_planter"
 	// ToolAutoPlanterPlus 自動播種機-改（Go 版新增，2026-12-19 使用者要求）：也種種子庫的特殊種子
 	ToolAutoPlanterPlus = "auto_planter_plus"
-	ToolAutoSeller      = "auto_seller"
-	ToolThiefGlove      = "thief_glove"
-	ToolAutoFisher      = "auto_fisher" // Go 版新增（2026-11-15），規則在 game/autofish
-	ItemHourglass       = "hourglass"   // 加速沙漏（Go 版新增，2026-11-15），規則在 game/hourglass
-	EffectEarthworm     = "earthworm"
-	ItemPatrolTicket    = "patrol_ticket"
-	ItemFishFeed        = "fish_feed" // 魚飼料（Go 版新增，2026-11-24），魚塘用，規則在 game/pond
+	// ToolAutoHarvesterPlus 自動收割機-改（Go 版新增，2026-12-19 使用者要求）：不用開面板，背景定時收成
+	ToolAutoHarvesterPlus = "auto_harvester_plus"
+	// MachineAutoHarvester 自動收割機（探索做出來的機器，存在 farm_tools；規則在 game/exploration）
+	MachineAutoHarvester = "auto_harvester"
+	ToolAutoSeller       = "auto_seller"
+	ToolThiefGlove       = "thief_glove"
+	ToolAutoFisher       = "auto_fisher" // Go 版新增（2026-11-15），規則在 game/autofish
+	ItemHourglass        = "hourglass"   // 加速沙漏（Go 版新增，2026-11-15），規則在 game/hourglass
+	EffectEarthworm      = "earthworm"
+	ItemPatrolTicket     = "patrol_ticket"
+	ItemFishFeed         = "fish_feed" // 魚飼料（Go 版新增，2026-11-24），魚塘用，規則在 game/pond
 )
 
 // FertilizerPct 說明文字用（Python round((1 - FERTILIZER_TIME_FACTOR) * 100)）。
@@ -161,10 +165,13 @@ var FertilizerPct = numfmt.Round((1 - FertilizerTimeFactor) * 100)
 // AutoPlantDelay 空地要空多久自動播種機才種（2026-12-19 使用者要求：空滿 1 小時後才種）。
 const AutoPlantDelay = time.Hour
 
-var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
+// AutoHarvestInterval 自動收割機-改背景收成的間隔：每座農場最多每 30 分鐘收一次（2026-12-19 使用者要求）。
+const AutoHarvestInterval = 30 * time.Minute
+
+var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
 
 // toolRequires 要先持有哪個工具才能買（升級品；2026-12-19 自動播種機-改要先有自動播種機），商店也只對持有的人顯示。
-var toolRequires = map[string]string{ToolAutoPlanterPlus: ToolAutoPlanter}
+var toolRequires = map[string]string{ToolAutoPlanterPlus: ToolAutoPlanter, ToolAutoHarvesterPlus: MachineAutoHarvester}
 
 // ToolRequires 這個工具要先持有的工具代碼（沒有限制時為空字串）。
 func ToolRequires(code string) string { return toolRequires[code] }
@@ -180,7 +187,7 @@ type Item struct {
 
 // ItemOrder 道具顯示順序（Python ITEMS 的 dict 順序）。
 var ItemOrder = []string{ItemFertilizer, ItemEarthworm, ItemHourglass, ItemStormGuard, ItemSprinkler, ToolAutoWaterer, ToolAutoPlanter,
-	ToolAutoPlanterPlus, ToolAutoSeller, ToolAutoFisher, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
+	ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolAutoFisher, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
 
 // priceOverrides 可在管理網站調整價格的道具（自動釣魚機、加速沙漏，由各規則套件的 init 以 RegisterPrice 登記）。
 var priceOverrides = map[string]func() int{}
@@ -245,6 +252,8 @@ var Items = map[string]Item{
 	ToolAutoWaterer: {"自動澆水器", 3500, "tool", "永久工具：啟用時種植後自動澆水", []string{"澆水器", "自動澆水器"}},
 	ToolAutoPlanter: {"自動播種機", 30_000, "tool",
 		"奢侈品：啟用時，農田空滿 1 小時後，自動從背包隨機挑選種子種下", []string{"播種機", "自動播種機"}},
+	ToolAutoHarvesterPlus: {"自動收割機-改", 2_000_000, "tool", "奢侈品：自動收割機的升級，要先有自動收割機才能買。啟用時不用開面板，作物成熟後在背景自動收成（每座農場最多每 30 分鐘收一次；成熟後才乾枯的作物也照收），收成後一樣會接著執行自動播種機、自動販售機",
+		[]string{"收割機改", "收割機-改", "自動收割機改", "自動收割機-改"}},
 	ToolAutoPlanterPlus: {"自動播種機-改", 5_000_000, "tool",
 		"奢侈品：自動播種機的升級，要先有自動播種機才能買。啟用時農田空滿 1 小時後，先從種子庫隨機挑可以種的特殊種子種下（開放借花粉、培育中的不種），不夠的格子再用背包的一般種子補滿；和自動播種機同時啟用時以這台為準。可以在背包的「播種機-改設定」勾選要種的作物，在種子庫鎖定想留下來的種子",
 		[]string{"播種機改", "播種機-改", "自動播種機改", "自動播種機-改"}},

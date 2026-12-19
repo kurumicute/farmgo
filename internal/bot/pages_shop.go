@@ -71,6 +71,9 @@ func (p *Panel) loadShop(ctx context.Context) (any, error) {
 			d.held["item:"+t.Code] = 1
 		}
 	}
+	for code := range bp.OwnedTools { // 探索機器（升級品判斷前一級用，例如自動收割機-改，2026-12-19）
+		d.held["item:"+code] = 1
+	}
 	status, err := svc.GetFarmStatus(ctx, pid)
 	if err != nil {
 		return nil, err
@@ -234,7 +237,7 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 				tag = p.s("💎 奢侈品")
 			}
 			if req != "" {
-				tag = p.f("⬆️ %s的升級", p.s(balance.Items[req].Name))
+				tag = p.f("⬆️ %s的升級", p.s(services.ToolName(req)))
 			}
 			own := p.s("🔒 未擁有")
 			if have != 0 {

@@ -365,4 +365,15 @@ func TestShopUpgradeToolHidden(t *testing.T) {
 	if !slices.Contains(p.options("選擇要買的商品"), "item:auto_planter_plus") {
 		t.Fatal(p.options("選擇要買的商品"))
 	}
+	// 自動收割機-改：前一級是探索做的自動收割機（2026-12-19）
+	if strings.Contains(p.Text, "自動收割機-改") {
+		t.Fatal("沒有自動收割機時不應顯示自動收割機-改")
+	}
+	e.exec("INSERT INTO farm_tools (farm_id, tool_code, enabled, acquired_at) SELECT id, 'auto_harvester', true, now() FROM farms WHERE player_id = $1", p.panel.playerID)
+	p.goPage("shop")
+	p.click("工具與倉庫")
+	contains(t, p.Text, "自動收割機-改", "⬆️ 自動收割機的升級", "2,000,000")
+	if !slices.Contains(p.options("選擇要買的商品"), "item:auto_harvester_plus") {
+		t.Fatal(p.options("選擇要買的商品"))
+	}
 }

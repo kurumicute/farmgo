@@ -123,8 +123,10 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 		return Backpack{}, err
 	}
 	owned := map[string]*models.FarmTool{}
+	bp.OwnedTools = map[string]bool{}
 	for i := range tools {
 		owned[tools[i].ToolCode] = &tools[i]
+		bp.OwnedTools[tools[i].ToolCode] = true
 	}
 	for _, code := range balance.ItemOrder {
 		it := balance.ItemOf(code)

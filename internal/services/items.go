@@ -13,6 +13,7 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/dailyprice"
+	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/repositories/crops"
@@ -55,6 +56,14 @@ func FindItem(key string) string {
 		}
 	}
 	return ""
+}
+
+// ToolName 工具或探索機器的名稱（升級品的前一級可能是機器，例如自動收割機；2026-12-19）。
+func ToolName(code string) string {
+	if it, ok := balance.Items[code]; ok {
+		return it.Name
+	}
+	return exploration.Machines[code].Name
 }
 
 func contains(list []string, v string) bool {
@@ -108,7 +117,8 @@ func (s *GameService) BuyItem(ctx context.Context, playerID int64, itemCode stri
 					return ActionResult{}, err
 				}
 				if base == nil {
-					return ActionResult{}, gameerr.Validationf("%s是%s的升級，要先有%s才能購買。", it.Name, balance.Items[req].Name, balance.Items[req].Name)
+					name := ToolName(req)
+					return ActionResult{}, gameerr.Validationf("%s是%s的升級，要先有%s才能購買。", it.Name, name, name)
 				}
 			}
 		}

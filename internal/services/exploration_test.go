@@ -862,3 +862,46 @@ func TestDogShortensExpedition(t *testing.T) {
 	must[ExploreReward](t)(e.x.ClaimExploration(e.ctx, pid))
 	e.invariant()
 }
+
+// TestAutoHarvesterPlusBackground 自動收割機-改（2026-12-19）：要先有自動收割機才能買；不用開面板，背景結算收成，
+// 每座農場最多每 30 分鐘收一次；停用後不再背景收成。
+func TestAutoHarvesterPlusBackground(t *testing.T) {
+	e := setup(t)
+	pid := e.explorer()
+	e.setGoldRecorded(pid, 5_000_000)
+	_, err := e.s.BuyItem(e.ctx, pid, balance.ToolAutoHarvesterPlus, 1)
+	wantMsg(t, err, gameerr.Validation, "要先有自動收割機")
+	e.ownMachine(pid, "auto_harvester")
+	if r := e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoHarvesterPlus, 1)); !strings.Contains(r.Message, "已購買 1 個自動收割機-改") {
+		t.Fatal(r.Message)
+	}
+	if n := must[int](t)(e.x.SettleAutoHarvesters(e.ctx)); n != 0 { // 沒有成熟的作物：不挑這座農場
+		t.Fatal(n)
+	}
+	e.ok(e.s.PlantAll(e.ctx, pid, "wheat"))
+	e.ok(e.s.WaterAll(e.ctx, pid))
+	e.clock.Advance(60)
+	if n := must[int](t)(e.x.SettleAutoHarvesters(e.ctx)); n != 1 || e.bpQty(pid, "wheat") != 8 || e.allPlots(pid, rules.PlotEmpty) != 4 {
+		t.Fatal(n, e.bpQty(pid, "wheat"))
+	}
+	// 30 分鐘內不再收
+	e.ok(e.s.PlantAll(e.ctx, pid, "wheat"))
+	e.ok(e.s.WaterAll(e.ctx, pid))
+	e.clock.Advance(60)
+	if n := must[int](t)(e.x.SettleAutoHarvesters(e.ctx)); n != 0 {
+		t.Fatal(n)
+	}
+	e.clock.Advance(float64(balance.AutoHarvestInterval / time.Second))
+	if n := must[int](t)(e.x.SettleAutoHarvesters(e.ctx)); n != 1 || e.bpQty(pid, "wheat") != 16 {
+		t.Fatal(n, e.bpQty(pid, "wheat"))
+	}
+	// 停用後不再背景收成
+	e.ok(e.s.PlantAll(e.ctx, pid, "wheat"))
+	e.ok(e.s.WaterAll(e.ctx, pid))
+	e.ok(e.s.SetToolEnabled(e.ctx, pid, "auto_harvester_plus", false))
+	e.clock.Advance(float64(balance.AutoHarvestInterval/time.Second) + 60)
+	if n := must[int](t)(e.x.SettleAutoHarvesters(e.ctx)); n != 0 {
+		t.Fatal(n)
+	}
+	e.invariant()
+}

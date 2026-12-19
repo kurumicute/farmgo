@@ -44,7 +44,7 @@ var (
 	MaterialEmoji = map[string]string{"wood": "🪵", "stone": "🪨", "copper_ore": "🟠", "iron_ore": "⛓️", "resin": "🍯",
 		"herb": "🌿", "gear": "⚙️", "crystal": "💎", "ancient_core": "🌳", "machine_core": "🔩", "fake_coin": "🪙"}
 	ItemEmoji = map[string]string{"auto_fisher": "🤖", "hourglass": "⏳", "fertilizer": "🧪", "earthworm": "🪱", "auto_waterer": "🚿", "patrol_ticket": "🔦",
-		"auto_planter": "🤖", "auto_planter_plus": "🤖", "auto_seller": "🏧", "thief_glove": "🧤", "fish_feed": "🌾"}
+		"auto_planter": "🤖", "auto_planter_plus": "🤖", "auto_harvester_plus": "🚜", "auto_seller": "🏧", "thief_glove": "🧤", "fish_feed": "🌾"}
 	PlotEmoji = map[rules.PlotState]string{rules.PlotEmpty: "⬜", rules.PlotWaitingWater: "💧", rules.PlotGrowing: "🌱",
 		rules.PlotReady: "✅", rules.PlotWithered: "🥀", rules.PlotBeehive: "🐝"}
 	// plotStateOrder Python PlotState 列舉的順序
@@ -376,7 +376,7 @@ func fishLine(f services.BasketFish, n int) string {
 
 // toolRow 背包頁工具開關按鈕的列：第 1 列最多 5 個，自動播種機-改（2026-12-19 新增的第 6 個工具）放到第 4 列。
 func toolRow(code string) int {
-	if code == balance.ToolAutoPlanterPlus {
+	if code == balance.ToolAutoPlanterPlus || code == balance.ToolAutoHarvesterPlus {
 		return 3
 	}
 	return 0
