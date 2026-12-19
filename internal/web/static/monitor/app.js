@@ -5022,7 +5022,7 @@ if (typeof document !== "undefined") {
       ["clone_max_minutes", "每次最長（分鐘）", 1, 10080],
       ["clone_max_batches", "一次最多排程幾次", 1, 50],
       ["clone_mutation_bp", "原本有突變時，每顆複製突變的機率（%）", 0, 10000, true],
-      ["clone_two_bp", "得到 2 顆以上的機率（%）", 0, 10000, true], ["clone_three_bp", "得到 3 顆的機率（%）", 0, 10000, true],
+      ["clone_two_bp", "得到 2 顆以上的機率（%）", 0, 10000, true], ["clone_three_bp", "得到 3 顆以上的機率（%）", 0, 10000, true],
       ["clone_herb", "加藥草（選用）時每次用掉幾個", 1, 100], ["clone_herb_bonus_bp", "加藥草增加的機率（2 顆以上、3 顆各 +%）", 0, 10000, true]]],
     ["🌰 擴充", [["library_step", "種子庫每次擴充的格數", 1, 100]]],
     ["🎁 分享", [["share_send_per_day", "每人每天最多送出（顆）", 0, 100], ["share_receive_senders", "每人每天最多收幾位玩家", 1, 100]]],
@@ -5185,7 +5185,7 @@ if (typeof document !== "undefined") {
         }
       }
       if (value.gene_up_bp + value.gene_down_bp > 10000) throw new Error("基因升級與退化機率加起來不能超過 100%。");
-      if (value.clone_three_bp > value.clone_two_bp) throw new Error("育苗得到 3 顆的機率不能高於 2 顆以上的機率。");
+      if (value.clone_three_bp > value.clone_two_bp) throw new Error("育苗得到 3 顆以上的機率不能高於 2 顆以上的機率。");
       if (value.level3_exp <= value.level2_exp) throw new Error("Lv.3 需要的經驗必須大於 Lv.2。");
       const optList = (input, label, maxLen) => {
         if (!input.value.trim()) return [];
@@ -5561,6 +5561,7 @@ if (typeof document !== "undefined") {
         open: code === "lab" || code === "shrine" || code === "seedlab" ? check(c["open_" + code]) : null,
         bp: numInput(null, c[code + "_build_bp"], 1, 1000000),
         upkeep: numInput(null, c[code + "_upkeep_pct"], 0, 1000),
+        maxTotal: numInput(null, c[code + "_max_total"] || 0, 0, 1000000000000),
       };
     });
     const body = el("div", {}, [
@@ -5574,8 +5575,9 @@ if (typeof document !== "undefined") {
         labeled(`每級加成（${r.unit}，10 級）`, r.effects),
         labeled("建造費率（S 的萬分比）", r.bp),
         labeled("維護比例（加成收入的 %）", r.upkeep),
+        labeled("建造費合計上限（0 = 不限）", r.maxTotal),
       ])),
-      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。所有建築共用一份維護基金（上限＝所有蓋好的建築維護費合計 × 最多存幾次），每棟到期時各自扣自己的維護費。種子實驗室的加成是育苗得到 2、3 顆的機率，另外附帶雜交成功率（育苗加成 × 設定的 %）與研究時間（每級 −設定的 %）。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所、豐收祭壇、種子實驗室可以個別關閉。" }),
+      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。所有建築共用一份維護基金（上限＝所有蓋好的建築維護費合計 × 最多存幾次），每棟到期時各自扣自己的維護費。建造費合計上限：依 S 算出的 Lv.1～10 建造費合計超過時，各級按比例壓低（種子實驗室預設 1,000 萬）。種子實驗室的加成是育苗得到 2 顆以上的機率（3 顆以上、4 顆依設定的 %），另外附帶雜交成功率（育苗加成 × 設定的 %）與研究時間（每級 −設定的 %）。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所、豐收祭壇、種子實驗室可以個別關閉。" }),
     ]);
     return featureCard("town", "🏘️ 群組小鎮", body, () => {
       const value = { enabled: enabled.checked ? 1 : 0, anonymous: anonymous.checked ? 1 : 0 };
@@ -5586,6 +5588,7 @@ if (typeof document !== "undefined") {
         value[r.code + "_effects"] = listIn(r.effects, `${r.name}每級加成`, 1, r.max, 10, 10);
         value[r.code + "_build_bp"] = intIn(r.bp, `${r.name}建造費率`, 1, 1000000);
         value[r.code + "_upkeep_pct"] = intIn(r.upkeep, `${r.name}維護比例`, 0, 1000);
+        value[r.code + "_max_total"] = intIn(r.maxTotal, `${r.name}建造費合計上限`, 0, 1000000000000);
         if (r.open) value["open_" + r.code] = r.open.checked ? 1 : 0;
       });
       const flag = (v) => (v ? "是" : "否");
@@ -5598,6 +5601,7 @@ if (typeof document !== "undefined") {
           diffRow(`${r.name}每級加成`, listText(c[r.code + "_effects"]), listText(value[r.code + "_effects"])),
           diffRow(`${r.name}建造費率`, fmtNum(c[r.code + "_build_bp"]), fmtNum(value[r.code + "_build_bp"])),
           diffRow(`${r.name}維護比例`, fmtNum(c[r.code + "_upkeep_pct"]), fmtNum(value[r.code + "_upkeep_pct"])),
+          diffRow(`${r.name}建造費合計上限`, fmtNum(c[r.code + "_max_total"] || 0), fmtNum(value[r.code + "_max_total"])),
           ...(r.open ? [diffRow(`${r.name}開放`, flag(c["open_" + r.code]), flag(value["open_" + r.code]))] : []),
         ]),
       ].filter(Boolean)];
@@ -5763,7 +5767,7 @@ if (typeof document !== "undefined") {
         "🧬 植物育種家（種子實驗室；不受農學博士加倍，研究槽 +1 在 Lv.30）",
         ["breed_inherit_bp", "育種家每級收成取回 +（萬分比）", 0, 200], ["breed_time_pct", "快速育種：育苗、雜交、突變研究時間 -%", 0, 80],
         ["breed_fee_pct", "育苗補助：育苗費 -%", 0, 80], ["breed_cross_bp", "雜交專精：雜交成功率 +（萬分比）", 0, 5000],
-        ["breed_clone_bp", "多產育苗：2、3 顆機率各 +（萬分比）", 0, 5000], ["breed_mutate_bp", "突變專家：突變研究、育苗複製突變 +（萬分比）", 0, 5000],
+        ["breed_clone_bp", "多產育苗：2 顆以上、3 顆以上機率各 +（萬分比）", 0, 5000], ["breed_mutate_bp", "突變專家：突變研究、育苗複製突變 +（萬分比）", 0, 5000],
         ["breed_slots", "育種大師：研究槽 +", 0, 3],
         "🪨 研究素材（格式：等級:素材數量、素材數量；例如 5:木材5、藥草3；10:木材10）"],
       [["materials_plant", "🌾 種植", "5:木材5、藥草3；10:…", 1000], ["materials_ranch", "🐄 畜牧", "5:木材5、藥草3；10:…", 1000],

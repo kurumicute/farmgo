@@ -51,8 +51,8 @@ type Config struct {
 	CloneMinMinutes       int // 每次育苗最短幾分鐘
 	CloneMaxMinutes       int // 每次育苗最長幾分鐘
 	CloneTwoBP            int // 每次育苗得到 2 顆以上的機率
-	CloneThreeBP          int // 每次育苗得到 3 顆的機率
-	CloneHerbBonusBP      int // 加藥草時，2 顆以上與 3 顆的機率各增加
+	CloneThreeBP          int // 每次育苗得到 3 顆以上的機率
+	CloneHerbBonusBP      int // 加藥草時，2 顆以上與 3 顆以上的機率各增加
 	CloneMaxBatches       int // 一次最多排程幾次育苗
 	CloneMutationBP       int // 原本的種子有突變時，育苗得到的每顆種子複製這個突變的機率（2026-12-12，原本一律不複製）
 	ShareSendPerDay       int
@@ -223,7 +223,7 @@ var intFields = []intField{
 	{"clone_min_minutes", "每次育苗最短時間（分鐘）", 1, 1440, func(c *Config) *int { return &c.CloneMinMinutes }},
 	{"clone_max_minutes", "每次育苗最長時間（分鐘）", 1, 10_080, func(c *Config) *int { return &c.CloneMaxMinutes }},
 	{"clone_two_bp", "育苗得到 2 顆以上的機率", 0, 10_000, func(c *Config) *int { return &c.CloneTwoBP }},
-	{"clone_three_bp", "育苗得到 3 顆的機率", 0, 10_000, func(c *Config) *int { return &c.CloneThreeBP }},
+	{"clone_three_bp", "育苗得到 3 顆以上的機率", 0, 10_000, func(c *Config) *int { return &c.CloneThreeBP }},
 	{"clone_herb_bonus_bp", "育苗加藥草增加的機率", 0, 10_000, func(c *Config) *int { return &c.CloneHerbBonusBP }},
 	{"clone_max_batches", "一次最多排程幾次育苗", 1, 50, func(c *Config) *int { return &c.CloneMaxBatches }},
 	{"clone_mutation_bp", "育苗時每顆種子複製原本突變的機率", 0, 10_000, func(c *Config) *int { return &c.CloneMutationBP }},
@@ -280,7 +280,7 @@ func parseConfig(raw featurecfg.Value) (*Config, error) {
 		return nil, gameerr.Validationf("基因升級與退化機率加起來不能超過 100%%。")
 	}
 	if c.CloneThreeBP > c.CloneTwoBP {
-		return nil, gameerr.Validationf("育苗得到 3 顆的機率不能高於 2 顆以上的機率。")
+		return nil, gameerr.Validationf("育苗得到 3 顆以上的機率不能高於 2 顆以上的機率。")
 	}
 	if c.CloneMinMinutes > c.CloneMaxMinutes {
 		return nil, gameerr.Validationf("每次育苗最短時間不能長於最長時間。")

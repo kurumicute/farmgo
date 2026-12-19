@@ -73,7 +73,7 @@ type Breeder struct {
 	TimePct   int // 育苗、雜交、突變研究的時間 -%
 	FeePct    int // 育苗費 -%
 	CrossBP   int // 不同品種雜交的成功率 +
-	CloneBP   int // 育苗得到 2 顆以上、3 顆的機率各 +
+	CloneBP   int // 育苗得到 2 顆以上、3 顆以上的機率各 +
 	TwoBP     int // 育苗得到 2 顆以上的機率再 +（學院沒有，群組小鎮的種子實驗室；2026-12-19）
 	ThreeBP   int // 育苗得到 3 顆以上的機率再 +（同上）
 	FourBP    int // 育苗得到 4 顆的機率（同上）
@@ -286,7 +286,7 @@ func (c *Config) Nodes(branch string) []Node {
 			{5, "⏩", "快速育種", "育苗、雜交、突變研究的時間 -%d%%", []any{c.BreedTimePct}},
 			{10, "💰", "育苗補助", "育苗費 -%d%%", []any{c.BreedFeePct}},
 			{15, "🧪", "雜交專精", "不同品種雜交的成功率 +%g%%", []any{bp(c.BreedCrossBP)}},
-			{20, "🌱", "多產育苗", "育苗得到 2 顆、3 顆的機率各 +%g%%", []any{bp(c.BreedCloneBP)}},
+			{20, "🌱", "多產育苗", "育苗得到 2 顆以上、3 顆以上的機率各 +%g%%", []any{bp(c.BreedCloneBP)}},
 			{25, "☢️", "突變專家", "突變研究成功率、育苗複製突變的機率各 +%g%%", []any{bp(c.BreedMutateBP)}},
 			{30, "🔬", "育種大師", "種子實驗室的研究槽 +%d 個", []any{c.BreedSlots}},
 		}

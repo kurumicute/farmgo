@@ -532,7 +532,7 @@ func (p *Panel) buildLabHelp(_ context.Context, _ any) (*ui.Embed, error) {
 			p.f("之後再有 %s%% 機率升 1 級、%s%% 機率降 1 級", bpPct(c.GeneUpBP), bpPct(c.GeneDownBP)),
 		}},
 		Section{Title: p.s("育苗"), Lines: []string{
-			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高；群組小鎮的種子實驗室運轉中時另外有機率得到 4 顆）", bpPct(two), bpPct(three)),
+			p.f("付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆以上 %s%%；加藥草、農業學院的植物育種家更高，機率最高 100%%；群組小鎮的種子實驗室運轉中時還會再提高，並有機率得到 4 顆）", bpPct(two), bpPct(three)),
 			p.f("原本的種子有突變時，得到的每顆種子有 %s%% 機率帶同樣的突變", bpPct(c.CloneMutationBP)),
 		}},
 		Section{Title: p.s("特殊種子怎麼來"), Lines: p.labSeedSources()},

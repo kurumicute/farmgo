@@ -826,7 +826,7 @@
                 </ul>
               </li>
               <li><b>遺傳與選用材料</b>：子代大多繼承比較好的基因，雜交時可以加入樹脂、藥草、水晶提高成功率、縮短時間或指定基因升級（機率見「進階數值」）。</li>
-              <li><b>🌱 育苗</b>：在「🌰 種子庫」選一顆種子按「育苗」，<b>只要金幣</b>，每次的時間是作物生長時間的 <span id="g-lab-clone-grow-pct">20</span>%（最短 <span id="g-lab-clone-min">10 分鐘</span>、最長 <span id="g-lab-clone-max-time">3 小時</span>，生長越快育苗越快），得到 1–3 顆（群組小鎮的種子實驗室運轉中時最多 4 顆）<b>基因、世代相同</b>的種子（原本有突變時，每顆有 <span id="g-lab-clone-mut">10</span>% 機率複製），原本的種子也會放回種子庫，用來種滿農田。
+              <li><b>🌱 育苗</b>：在「🌰 種子庫」選一顆種子按「育苗」，<b>只要金幣</b>，每次的時間是作物生長時間的 <span id="g-lab-clone-grow-pct">10</span>%（最短 <span id="g-lab-clone-min">3 分鐘</span>、最長 <span id="g-lab-clone-max-time">1 小時</span>，生長越快育苗越快），得到 1–3 顆（群組小鎮的種子實驗室運轉中時最多 4 顆）<b>基因、世代相同</b>的種子（原本有突變時，每顆有 <span id="g-lab-clone-mut">10</span>% 機率複製），原本的種子也會放回種子庫，用來種滿農田。
                 <ul>
                   <li><b>排程</b>：一次可以排 1–<span id="g-lab-clone-max">30</span> 次（費用、時間 × 次數），全部完成後一起領取；種子庫要能放下每次至少 1 顆。</li>
                 </ul>
@@ -852,7 +852,7 @@
               <summary>📊 進階數值（機率、費用與等級表）</summary>
               <ul>
                 <li><b>遺傳</b>：每個基因有 <span id="g-lab-dominant">70</span>% 機率直接繼承<b>比較高的那個親本</b>（優勢遺傳），其餘才是母本、父本各半；培育時再有 <span id="g-lab-gene-up">25</span>% 升級、<span id="g-lab-gene-down">2</span>% 退化；世代會一代代往上加。雙親有突變時，子代有 <span id="g-lab-inherit-mut">50</span>% 機率遺傳。可以加入選用材料：🍯 樹脂（成功率 +<span id="g-lab-resin">15</span>%）、🌿 藥草（時間 -<span id="g-lab-herb">30</span>%）、💎 水晶（指定一個基因升級機率 +<span id="g-lab-catalyst">30</span>%）。</li>
-                <li><b>育苗顆數</b>：2 顆以上 <span id="g-lab-clone-two">30</span>%、3 顆 <span id="g-lab-clone-three">10</span>%；選用 🌿 藥草（每次 ×<span id="g-lab-clone-herb">1</span>）提高到 2 顆以上 <span id="g-lab-clone-herb-two">50</span>%、3 顆 <span id="g-lab-clone-herb-three">30</span>%。</li>
+                <li><b>育苗顆數</b>：2 顆以上 <span id="g-lab-clone-two">60</span>%、3 顆以上 <span id="g-lab-clone-three">20</span>%；選用 🌿 藥草（每次 ×<span id="g-lab-clone-herb">1</span>）提高到 2 顆以上 <span id="g-lab-clone-herb-two">80</span>%、3 顆以上 <span id="g-lab-clone-herb-three">40</span>%。農業學院的植物育種家（多產育苗）、群組小鎮的種子實驗室運轉中時會再提高，機率最高 100%。</li>
                 <li><b>育苗費用</b>（每次）：這顆種子一次收成的售價的 <span id="g-lab-clone-fee-pct">50</span>%，也就是「作物售價 × 一次收成數量（含產量基因）× <span id="g-lab-clone-fee-pct2">50</span>%」。例如售價 300、一次收成 3 個，育苗一次 <span id="g-lab-clone-fee-example">450</span> 金幣。</li>
                 <li><b>擴充價格</b>：種子庫每次 +<span id="g-lab-lib-step">10</span> 格（<span id="g-lab-lib-prices">10,000 → 20,000 → 40,000 → 80,000</span> 金幣）；研究槽 <span id="g-lab-slot-prices">100,000</span> 金幣。</li>
               </ul>
@@ -1360,6 +1360,7 @@
               <li><b>費用基準 S</b>：群組上週的作物銷售額，和最近 28 天的週平均取比較高的，每週一更新。群組越會賺，建築越貴。</li>
               <li><b>升級</b>：選建築按「🔨 捐款升級」。第一筆捐款會鎖定這一級的目標金額 <span id="g-town-lock">14</span> 天，募集滿了就升級，並且先送 <span id="g-town-run">7</span> 天運轉。
                 超過目標的金額不會扣。</li>
+              <li><b>建造費上限</b>：🧪 種子實驗室 Lv.1～10 的建造費合計最多 <span id="g-town-seedlab-cap">10,000,000</span> 金；群組銷售額高、算出來超過時，各級按比例降低。</li>
               <li><b>維護</b>：所有建築共用一份「維護基金」，每棟建築快到期時從基金扣自己的維護費、延長 <span id="g-town-run2">7</span> 天；基金最多存 <span id="g-town-fund">2</span> 次（所有蓋好的建築維護費合計）。
                 可以設定「🔁 自動捐款」：每週最多捐多少，只在有建築快到期、基金不夠時才扣，和其他設定的玩家依金額比例分攤。</li>
               <li><b>停工與降級</b>：到期時基金不夠就停工（加成暫停），補滿一週的維護費就恢復；連續停工 <span id="g-town-stall">14</span> 天降一級。</li>

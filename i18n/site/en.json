@@ -1074,6 +1074,7 @@
  "%（最短": "% of the crop's growth time (at least",
  "、最長": ", at most",
  "10 分鐘": "10m",
+ "3 分鐘": "3m",
  "3 小時": "3h",
  "，成功率": ". Success rate:",
  "，成熟時間會在 Discord 上自動倒數。": ", and Discord counts down to harvest time automatically.",
@@ -1680,5 +1681,10 @@
  "投票暫停": "Vote to pause",
  "：用不到的建築可以按「🗳️ 投票暫停」，": ": Buildings you don't need can be paused with “🗳️ Vote to pause”. Once ",
  "位成員投票就暫停（成員比較少時全部成員都投就算；每票": "members vote, it pauses (in smaller towns, every member voting is enough; each vote lasts",
- "小時內有效，再按一次可以收回）。已經付過的運轉期會跑完，之後不扣維護費、不會停工降級，也沒有加成；要恢復同樣要投票，恢復時基金夠就馬上續約。": "hours, and pressing again withdraws it). The time already paid for runs out first; after that there's no upkeep, no closing or losing levels, and no bonus. Resuming also takes a vote, and the building restarts right away if the fund can cover it."
+ "小時內有效，再按一次可以收回）。已經付過的運轉期會跑完，之後不扣維護費、不會停工降級，也沒有加成；要恢復同樣要投票，恢復時基金夠就馬上續約。": "hours, and pressing again withdraws it). The time already paid for runs out first; after that there's no upkeep, no closing or losing levels, and no bonus. Resuming also takes a vote, and the building restarts right away if the fund can cover it.",
+ "建造費上限": "Build cost cap",
+ "：🧪 種子實驗室 Lv.1～10 的建造費合計最多": ": The 🧪 Seed Lab's total build cost for Lv.1–10 is capped at",
+ "金；群組銷售額高、算出來超過時，各級按比例降低。": "Gold; if a group's high sales would push it above that, every level is scaled down proportionally.",
+ "%、3 顆以上": "%, 3+ seeds",
+ "%。農業學院的植物育種家（多產育苗）、群組小鎮的種子實驗室運轉中時會再提高，機率最高 100%。": "%. The Academy's Plant Breeder (Prolific Propagation) and a running group town Seed Lab raise these further, up to 100%."
 }

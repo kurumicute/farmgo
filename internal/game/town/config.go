@@ -18,6 +18,7 @@ type BuildingConfig struct {
 	Effects   []int // 每級的加成（MaxLevel 個，不遞減）
 	BuildBP   int   // 建造費率（S 的萬分比）
 	UpkeepPct int   // 維護比例（加成帶來的收入的 %）
+	MaxTotal  int   // Lv.1～10 建造費合計的上限（0 = 不限）：依 S 算出的合計超過時各級按比例壓低（2026-12-19）
 }
 
 // Config 目前生效的設定（唯讀）。
@@ -60,7 +61,9 @@ var (
 	// 3 顆以上、4 顆的機率是這個值的 seedlab_three_pct%、seedlab_four_pct%（使用者要求 Lv.10 分別 +30%、+20%）
 	DefaultSeedLabEffects = []int{800, 1200, 1600, 2000, 2400, 2700, 3000, 3300, 3600, 4000}
 	defaultBuildBP        = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300, SeedLab: 300}
-	defaultUpkeepPct      = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15, SeedLab: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
+	// defaultMaxTotal 建造費合計上限（2026-12-19 使用者要求種子實驗室最多 1,000 萬；其他建築不限）
+	defaultMaxTotal  = map[string]int{SeedLab: 10_000_000}
+	defaultUpkeepPct = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15, SeedLab: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
 	// 研究所、神社 2026-12-18 開放；種子實驗室 2026-12-19 新增
 	defaultOpen = map[string]bool{Market: true, Windmill: true, Lab: true, Shrine: true, SeedLab: true}
 )
@@ -94,6 +97,7 @@ func defaults() featurecfg.Value {
 		v[d.Code+"_effects"] = toAny(defaultEffects(d.Code))
 		v[d.Code+"_build_bp"] = defaultBuildBP[d.Code]
 		v[d.Code+"_upkeep_pct"] = defaultUpkeepPct[d.Code]
+		v[d.Code+"_max_total"] = defaultMaxTotal[d.Code]
 		if optional(d.Code) {
 			open := 0
 			if defaultOpen[d.Code] {
@@ -210,6 +214,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		if b.UpkeepPct, err = featurecfg.IntValue(raw[d.Code+"_upkeep_pct"], d.Name+"維護比例（%）", 0, 1000); err != nil {
 			return nil, err
 		}
+		if b.MaxTotal, err = featurecfg.IntValue(raw[d.Code+"_max_total"], d.Name+"建造費合計上限（0 = 不限）", 0, 1_000_000_000_000); err != nil {
+			return nil, err
+		}
 		c.Buildings[d.Code] = b
 	}
 	if c.RedeemItems, err = redeemItems(raw["redeem_items"]); err != nil {
@@ -293,6 +300,7 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 		out[d.Code+"_effects"] = toAny(b.Effects)
 		out[d.Code+"_build_bp"] = b.BuildBP
 		out[d.Code+"_upkeep_pct"] = b.UpkeepPct
+		out[d.Code+"_max_total"] = b.MaxTotal
 		if optional(d.Code) {
 			out["open_"+d.Code] = b01(b.Open)
 		}

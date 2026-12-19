@@ -127,7 +127,7 @@ var intFields = []struct {
 	{"breed_time_pct", "快速育種：育苗、雜交、突變研究時間 -%", 0, 80, 30, func(c *Config) *int { return &c.BreedTimePct }},
 	{"breed_fee_pct", "育苗補助：育苗費 -%", 0, 80, 30, func(c *Config) *int { return &c.BreedFeePct }},
 	{"breed_cross_bp", "雜交專精：雜交成功率 +（萬分比）", 0, 5_000, 1_000, func(c *Config) *int { return &c.BreedCrossBP }},
-	{"breed_clone_bp", "多產育苗：2、3 顆機率各 +（萬分比）", 0, 5_000, 1_500, func(c *Config) *int { return &c.BreedCloneBP }},
+	{"breed_clone_bp", "多產育苗：2 顆以上、3 顆以上機率各 +（萬分比）", 0, 5_000, 1_500, func(c *Config) *int { return &c.BreedCloneBP }},
 	{"breed_mutate_bp", "突變專家：突變研究、育苗複製突變 +（萬分比）", 0, 5_000, 1_500, func(c *Config) *int { return &c.BreedMutateBP }},
 	{"breed_slots", "育種大師：研究槽 +", 0, 3, 1, func(c *Config) *int { return &c.BreedSlots }},
 }

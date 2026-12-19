@@ -409,3 +409,23 @@ func TestPause(t *testing.T) {
 		t.Fatal(VotesNeeded(10), VotesNeeded(2))
 	}
 }
+
+// TestBuildCostCap 種子實驗室建造費合計最多 1,000 萬（2026-12-19）：合計超過時各級按比例壓低，沒超過的不變；其他建築不限。
+func TestBuildCostCap(t *testing.T) {
+	if got := TotalBuildCost(SeedLab, 12_850_000); got < 9_999_990 || got > 10_000_010 {
+		t.Fatal(got)
+	}
+	// 銷售額 112 萬：合計約 381 萬，沒超過上限，照原本的算法
+	if BuildCost(SeedLab, 3, 1_120_000) != 75_600 || TotalBuildCost(SeedLab, 1_120_000) >= 10_000_000 {
+		t.Fatal(BuildCost(SeedLab, 3, 1_120_000))
+	}
+	if TotalBuildCost(Market, 12_850_000) < 50_000_000 {
+		t.Fatal("市集不限")
+	}
+	if BuildCost(SeedLab, 1, 0) != 5_000 {
+		t.Fatal(BuildCost(SeedLab, 1, 0))
+	}
+	for l := 1; l <= MaxLevel; l++ {
+		t.Logf("Lv.%d %d", l, BuildCost(SeedLab, l, 12_850_000))
+	}
+}

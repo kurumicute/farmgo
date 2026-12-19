@@ -776,7 +776,6 @@
  "今天已被 %d 人偷過｜%s": "Robbed by %d players today | %s",
  "今天（台灣時間 0 點重新計算）": "Today (resets at 00:00 Taiwan time)",
  "今日天氣・": "Today's weather:",
- "付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆 %s%%；加藥草更高；群組小鎮的種子實驗室運轉中時另外有機率得到 4 顆）": "Pay Gold to copy a seed with the same genes and generation, 1–3 seeds each time (2+ seeds %s%%, 3 seeds %s%%; higher with herbs; while your group town's Seed Lab is running you can also get 4)",
  "任務 #%d %s，無法領取獎勵。": "Quest #%d %s — no reward to claim.",
  "任務 #%d 已取消（原因：%s），無法領取獎勵。": "Quest #%d was cancelled (reason: %s), so there's no reward to claim.",
  "任務 #%d 目前為「%s」，不能取消。": "Quest #%d is \"%s\" and can't be cancelled.",
@@ -2310,8 +2309,6 @@
  "育苗加藥草增加的機率": "Extra chance when propagating with herbs",
  "育苗加藥草時每次用掉的藥草": "Herbs used per propagation with herbs",
  "育苗得到 2 顆以上的機率": "Chance of 2+ seeds from propagation",
- "育苗得到 3 顆的機率": "Chance of 3 seeds from propagation",
- "育苗得到 3 顆的機率不能高於 2 顆以上的機率。": "The chance of 3 seeds from propagation can't be higher than the chance of 2+.",
  "育苗的研究經驗": "Research XP for propagation",
  "育苗的種子基因、世代和原本的一樣；原本有突變時每顆有 %s%% 機率複製到。完成前原本的種子不能種或雜交，完成後放回種子庫。": "Propagated seeds have the same genes and generation as the original; if it has a mutation, each copy has a %s%% chance to carry it. The original seed can't be planted or crossbred until it's done, then goes back to your Seed Vault.",
  "育苗費用（一次收成售價的 %）": "Propagation fee (% of one harvest's value)",
@@ -4686,7 +4683,6 @@
  "雜交專精": "Crossbreeding Expert",
  "不同品種雜交的成功率 +%g%%": "crossbreeding success rate between different crops +%g%%",
  "多產育苗": "Prolific Propagation",
- "育苗得到 2 顆、3 顆的機率各 +%g%%": "chance of getting 2 or 3 seeds per propagation +%g%% each",
  "突變專家": "Mutation Expert",
  "突變研究成功率、育苗複製突變的機率各 +%g%%": "mutation research success rate and the chance for propagated seeds to copy a mutation +%g%% each",
  "育種大師": "Master Breeder",
@@ -4954,5 +4950,9 @@
  "已收回你對%s的暫停投票（目前 %d／%d 票）。": "Withdrew your vote to pause %s (now %d/%d votes).",
  "已收回你對%s的恢復投票（目前 %d／%d 票）。": "Withdrew your vote to resume %s (now %d/%d votes).",
  "🗳️ 你投票暫停%s（目前 %d／%d 票，每票 %d 小時內有效）。": "🗳️ You voted to pause %s (now %d/%d votes; each vote lasts %d hours).",
- "🗳️ 你投票恢復%s（目前 %d／%d 票，每票 %d 小時內有效）。": "🗳️ You voted to resume %s (now %d/%d votes; each vote lasts %d hours)."
+ "🗳️ 你投票恢復%s（目前 %d／%d 票，每票 %d 小時內有效）。": "🗳️ You voted to resume %s (now %d/%d votes; each vote lasts %d hours).",
+ "付金幣複製同基因、同世代的種子，每次 1–3 顆（2 顆以上 %s%%、3 顆以上 %s%%；加藥草、農業學院的植物育種家更高，機率最高 100%%；群組小鎮的種子實驗室運轉中時還會再提高，並有機率得到 4 顆）": "Pay Gold to copy a seed with the same genes and generation, 1–3 seeds each time (2+ seeds %s%%, 3+ seeds %s%%; higher with herbs and the Academy's Plant Breeder, up to 100%%; while your group town's Seed Lab is running the chances go up further and you can also get 4)",
+ "育苗得到 2 顆以上、3 顆以上的機率各 +%g%%": "chance of getting 2+ or 3+ seeds per propagation +%g%% each",
+ "育苗得到 3 顆以上的機率": "Chance of 3+ seeds from propagation",
+ "育苗得到 3 顆以上的機率不能高於 2 顆以上的機率。": "The chance of 3+ seeds from propagation can't be higher than the chance of 2+."
 }

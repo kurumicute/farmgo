@@ -504,6 +504,7 @@
   function renderTown(t) {
     setText("g-town-level", `Lv.${t.min_level}`);
     setText("g-town-lock", t.lock_days);
+    if (t.seedlab && t.seedlab.max_total) setText("g-town-seedlab-cap", num.format(t.seedlab.max_total));
     setText("g-town-run", t.run_days);
     setText("g-town-run2", t.run_days);
     setText("g-town-fund", t.fund_weeks);

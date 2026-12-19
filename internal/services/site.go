@@ -1224,7 +1224,8 @@ func buildTown() map[string]any {
 	}
 	rate := func(code string) map[string]any {
 		b := c.Buildings[code]
-		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": float64(b.UpkeepPct*c.UpkeepScale) / 100} // 含維護費倍率
+		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": float64(b.UpkeepPct*c.UpkeepScale) / 100, // 含維護費倍率
+			"max_total": b.MaxTotal} // 建造費合計上限（0 = 不限；2026-12-19）
 	}
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_donation": c.MinDonation, "daily_cap": c.DailyCap,
 		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": float64(c.MinUpkeepPct*c.UpkeepScale) / 100, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,

@@ -211,10 +211,32 @@ func round(x float64) int { return int(math.Round(x)) }
 // MinBuild 升到 level 級的最低建造費。
 func MinBuild(level int) int { return round(float64(Current().MinBuild) * growth(level)) }
 
-// BuildCost 升到 level 級的建造費（sales：基準銷售額 S）。
+// BuildCost 升到 level 級的建造費（sales：基準銷售額 S）。有設定建造費合計上限（MaxTotal）、
+// 依 S 算出的 Lv.1～10 合計超過上限時，各級按比例壓低（不低於最低建造費）。
 func BuildCost(code string, level int, sales int) int {
 	b := Current().Buildings[code]
-	return max(MinBuild(level), round(float64(sales)*float64(b.BuildBP)/10000*growth(level)))
+	raw := func(l int) int { return max(MinBuild(l), round(float64(sales)*float64(b.BuildBP)/10000*growth(l))) }
+	cost := raw(level)
+	if b.MaxTotal <= 0 {
+		return cost
+	}
+	total := 0
+	for l := 1; l <= MaxLevel; l++ {
+		total += raw(l)
+	}
+	if total <= b.MaxTotal {
+		return cost
+	}
+	return max(MinBuild(level), round(float64(cost)*float64(b.MaxTotal)/float64(total)))
+}
+
+// TotalBuildCost Lv.1～10 的建造費合計（依 S；含合計上限）。
+func TotalBuildCost(code string, sales int) int {
+	total := 0
+	for l := 1; l <= MaxLevel; l++ {
+		total += BuildCost(code, l, sales)
+	}
+	return total
 }
 
 // Upkeep level 級的維護費（每 RunDays 天；Lv.0 = 0）。
