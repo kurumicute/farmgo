@@ -139,23 +139,31 @@ const (
 	EarthwormDurationSeconds = 3 * 24 * 3600 // 蚯蚓效果持續 3 天；有效期間再次使用再延長 3 天
 	EarthwormGrowMultiplier  = 0.85          // 蚯蚓有效期間澆水的作物，生長時間 ×0.85（2026-11-06 由 ×0.75 調降）
 
-	ItemFertilizer   = "fertilizer"
-	ItemEarthworm    = "earthworm"
-	ToolAutoWaterer  = "auto_waterer"
-	ToolAutoPlanter  = "auto_planter"
-	ToolAutoSeller   = "auto_seller"
-	ToolThiefGlove   = "thief_glove"
-	ToolAutoFisher   = "auto_fisher" // Go 版新增（2026-11-15），規則在 game/autofish
-	ItemHourglass    = "hourglass"   // 加速沙漏（Go 版新增，2026-11-15），規則在 game/hourglass
-	EffectEarthworm  = "earthworm"
-	ItemPatrolTicket = "patrol_ticket"
-	ItemFishFeed     = "fish_feed" // 魚飼料（Go 版新增，2026-11-24），魚塘用，規則在 game/pond
+	ItemFertilizer  = "fertilizer"
+	ItemEarthworm   = "earthworm"
+	ToolAutoWaterer = "auto_waterer"
+	ToolAutoPlanter = "auto_planter"
+	// ToolAutoPlanterPlus 自動播種機-改（Go 版新增，2026-12-19 使用者要求）：也種種子庫的特殊種子
+	ToolAutoPlanterPlus = "auto_planter_plus"
+	ToolAutoSeller      = "auto_seller"
+	ToolThiefGlove      = "thief_glove"
+	ToolAutoFisher      = "auto_fisher" // Go 版新增（2026-11-15），規則在 game/autofish
+	ItemHourglass       = "hourglass"   // 加速沙漏（Go 版新增，2026-11-15），規則在 game/hourglass
+	EffectEarthworm     = "earthworm"
+	ItemPatrolTicket    = "patrol_ticket"
+	ItemFishFeed        = "fish_feed" // 魚飼料（Go 版新增，2026-11-24），魚塘用，規則在 game/pond
 )
 
 // FertilizerPct 說明文字用（Python round((1 - FERTILIZER_TIME_FACTOR) * 100)）。
 var FertilizerPct = numfmt.Round((1 - FertilizerTimeFactor) * 100)
 
-var LuxuryTools = []string{ToolAutoPlanter, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
+var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
+
+// toolRequires 要先持有哪個工具才能買（升級品；2026-12-19 自動播種機-改要先有自動播種機），商店也只對持有的人顯示。
+var toolRequires = map[string]string{ToolAutoPlanterPlus: ToolAutoPlanter}
+
+// ToolRequires 這個工具要先持有的工具代碼（沒有限制時為空字串）。
+func ToolRequires(code string) string { return toolRequires[code] }
 
 // Item 道具：名稱、價格、種類（consumable／tool）、說明、別名。
 type Item struct {
@@ -168,7 +176,7 @@ type Item struct {
 
 // ItemOrder 道具顯示順序（Python ITEMS 的 dict 順序）。
 var ItemOrder = []string{ItemFertilizer, ItemEarthworm, ItemHourglass, ItemStormGuard, ItemSprinkler, ToolAutoWaterer, ToolAutoPlanter,
-	ToolAutoSeller, ToolAutoFisher, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
+	ToolAutoPlanterPlus, ToolAutoSeller, ToolAutoFisher, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
 
 // priceOverrides 可在管理網站調整價格的道具（自動釣魚機、加速沙漏，由各規則套件的 init 以 RegisterPrice 登記）。
 var priceOverrides = map[string]func() int{}
@@ -233,6 +241,9 @@ var Items = map[string]Item{
 	ToolAutoWaterer: {"自動澆水器", 3500, "tool", "永久工具：啟用時種植後自動澆水", []string{"澆水器", "自動澆水器"}},
 	ToolAutoPlanter: {"自動播種機", 30_000, "tool",
 		"奢侈品：啟用時，收成、清除乾枯、擴建或購買種子後，自動從背包隨機挑選種子把空著的農田種滿", []string{"播種機", "自動播種機"}},
+	ToolAutoPlanterPlus: {"自動播種機-改", 5_000_000, "tool",
+		"奢侈品：自動播種機的升級，要先有自動播種機才能買。啟用時先從種子庫隨機挑可以種的特殊種子種下（開放借花粉、培育中的不種），不夠的格子再用背包的一般種子補滿；和自動播種機同時啟用時以這台為準",
+		[]string{"播種機改", "播種機-改", "自動播種機改", "自動播種機-改"}},
 	ToolAutoSeller: {"自動販售機", 150_000, "tool",
 		"奢侈品：啟用時，收成的農作物依當下價目表自動賣出（不佔倉庫）；可以在背包勾選只賣哪些東西", []string{"販售機", "自動販售機"}},
 	ToolAutoFisher: {"自動釣魚機", 100_000, "tool",

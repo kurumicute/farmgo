@@ -1255,7 +1255,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SetToolEnabled(ctx, p.playerID, t.Code, !t.Enabled)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: emoji, style: style, row: 0})
+		}, btn{emoji: emoji, style: style, row: toolRow(t.Code)})
 	}
 	p.nav(p.s("前往販售"), "sell", btn{emoji: "💰", row: 1})
 	p.nav(p.s("商店"), "shop", btn{emoji: "🏪", row: 1})

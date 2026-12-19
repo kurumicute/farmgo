@@ -347,3 +347,22 @@ func TestSellShowsFloatingCraftPrice(t *testing.T) {
 	p.choose("選擇要賣的東西", "g|cheese")
 	contains(t, p.Text, "全部賣出預計", "浮動售價")
 }
+
+// TestShopUpgradeToolHidden 自動播種機-改（2026-12-19）：沒有自動播種機時商店不顯示，買了自動播種機後才出現。
+func TestShopUpgradeToolHidden(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	gold := 2_000_000
+	must[services.FarmValues](t)(e.admin.SetFarmValues(e.ctx, "root", p.panel.playerID, &gold, nil))
+	p.goPage("shop")
+	p.click("工具與倉庫")
+	if strings.Contains(p.Text, "自動播種機-改") || slices.Contains(p.options("選擇要買的商品"), "item:auto_planter_plus") {
+		t.Fatal("沒有自動播種機時不應顯示自動播種機-改")
+	}
+	p.choose("選擇要買的商品", "item:auto_planter")
+	p.click("確認購買")
+	contains(t, p.Text, "已購買 1 個自動播種機", "自動播種機-改", "⬆️ 自動播種機的升級")
+	if !slices.Contains(p.options("選擇要買的商品"), "item:auto_planter_plus") {
+		t.Fatal(p.options("選擇要買的商品"))
+	}
+}

@@ -1686,5 +1686,9 @@
  "：🧪 種子實驗室 Lv.1～10 的建造費合計最多": ": The 🧪 Seed Lab's total build cost for Lv.1–10 is capped at",
  "金；群組銷售額高、算出來超過時，各級按比例降低。": "Gold; if a group's high sales would push it above that, every level is scaled down proportionally.",
  "%、3 顆以上": "%, 3+ seeds",
- "%。農業學院的植物育種家（多產育苗）、群組小鎮的種子實驗室運轉中時會再提高，機率最高 100%。": "%. The Academy's Plant Breeder (Prolific Propagation) and a running group town Seed Lab raise these further, up to 100%."
+ "%。農業學院的植物育種家（多產育苗）、群組小鎮的種子實驗室運轉中時會再提高，機率最高 100%。": "%. The Academy's Plant Breeder (Prolific Propagation) and a running group town Seed Lab raise these further, up to 100%.",
+ "🤖 自動播種機-改": "🤖 Auto-Planter Plus",
+ "5,000,000": "5,000,000",
+ "奢侈品：自動播種機的升級，要先有自動播種機才能買（商店裡也只對有自動播種機的人顯示）；先隨機種種子庫可以種的特殊種子（開放借花粉的不種），不夠再用背包的一般種子": "Luxury: an upgrade for the Auto-Planter — you need an Auto-Planter to buy it (it only shows in the Shop once you have one). It first plants random plantable special seeds from your Seed Vault (not ones lent for pollen), then uses regular seeds from your Inventory",
+ "：在「🌱 農田」頁的「🧬 勾選特殊種子」選單一次勾選好幾顆，每顆依序種到一格空地（有可種的特殊種子和空地時才會出現；選單第一項「🔎 篩選作物」可以只看某種作物，例如小麥）；也可以從「種子庫」選種子和空地。自動播種機的升級「🤖 自動播種機-改」（要先有自動播種機才能在商店買）會先隨機種下可以種的特殊種子（開放借花粉的不種）。收成時有": ": On the \"🌱 Plots\" page, use the \"🧬 Select Lab Seeds\" menu to check several seeds at once, and each one gets planted in an empty plot in order (the menu only appears when you have plantable Lab Seeds and empty plots; its first option, \"🔎 Filter by crop\", lets you show just one crop, like Wheat). You can also pick seeds and empty plots from the \"Seed Vault\". The \"🤖 Auto-Planter Plus\" upgrade (you need an Auto-Planter to buy it in the Shop) plants random plantable special seeds first (not ones lent for pollen). On harvest:"
 }

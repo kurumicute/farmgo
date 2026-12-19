@@ -215,3 +215,61 @@ func TestNewEventFieldsValidated(t *testing.T) {
 	_, err = e.createEvent("測試活動", map[string]any{"free_water": 2})
 	wantKind(t, err, gameerr.Validation)
 }
+
+// TestAutoPlanterLabSeeds 自動播種機-改（2026-12-19）：先隨機種種子庫可以種的特殊種子（開放借花粉的不種），
+// 不夠的格子再用背包的一般種子；一般的自動播種機不動種子庫。兩台都啟用時以「改」為準，停用「改」後回到一般播種機。
+func TestAutoPlanterLabSeeds(t *testing.T) {
+	e := setup(t)
+	pid := e.labOwner("阿明", e.group("主群組"))
+	e.s.LabRng = func() float64 { return 0.9 }
+	a, b, locked := e.putSeed(pid, "wheat", pid, false), e.putSeed(pid, "wheat", pid, false), e.putSeed(pid, "wheat", pid, false)
+	e.exec("UPDATE lab_seeds SET pollen_open = true WHERE id = $1", locked)
+	if plots := len(e.status(pid).Plots); plots < 4 {
+		t.Fatal(plots)
+	}
+	if it := balance.Items[balance.ToolAutoPlanterPlus]; it.Price != 5_000_000 || !slices.Contains(balance.LuxuryTools, balance.ToolAutoPlanterPlus) {
+		t.Fatal(it)
+	}
+	e.setGoldRecorded(pid, 10_000_000)
+	e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", 1))
+	// 升級品：沒有自動播種機時不能買，背包也不列出
+	_, err := e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanterPlus, 1)
+	wantMsg(t, err, gameerr.Validation, "要先有自動播種機")
+	hasPlus := func() bool {
+		for _, x := range must[Backpack](t)(e.s.GetBackpack(e.ctx, pid)).Tools {
+			if x.Code == balance.ToolAutoPlanterPlus {
+				return true
+			}
+		}
+		return false
+	}
+	if hasPlus() {
+		t.Fatal("沒有自動播種機時背包不應列出自動播種機-改")
+	}
+	// 一般的自動播種機：只種一般種子
+	if r := e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanter, 1)); !strings.Contains(r.Message, "自動播種機種下 1 格") {
+		t.Fatal(r.Message)
+	}
+	stored := "SELECT count(*) FROM lab_seeds WHERE farm_id = (SELECT id FROM farms WHERE player_id = $1) AND status = 'stored'"
+	if n := e.text(stored, pid); n != "3" {
+		t.Fatal(n)
+	}
+	if !hasPlus() {
+		t.Fatal("有自動播種機後背包要列出自動播種機-改")
+	}
+	// 買下「改」（一般的也還啟用著，以「改」為準）：立即種下 2 顆特殊種子；背包沒有一般種子，其餘空地保留
+	if r := e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanterPlus, 1)); !strings.Contains(r.Message, "自動播種機種下 2 格（🧪特殊小麥×2）") {
+		t.Fatal(r.Message)
+	}
+	// 之後買種子觸發：特殊種子沒有了（剩下的開放借花粉），用一般種子
+	if r := e.ok(e.s.BuySeeds(e.ctx, pid, "carrot", 1)); !strings.Contains(r.Message, "胡蘿蔔×1") {
+		t.Fatal(r.Message)
+	}
+	for id, want := range map[int64]string{a: "planted", b: "planted", locked: "stored"} {
+		if st := e.text("SELECT status FROM lab_seeds WHERE id = $1", id); st != want {
+			t.Fatal(id, st, want)
+		}
+	}
+	e.ok(e.s.SetToolEnabled(e.ctx, pid, "auto_planter_plus", false))
+	e.invariant()
+}

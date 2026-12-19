@@ -134,6 +134,9 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 				bp.Consumables = append(bp.Consumables, line(code, it.Name, n, it.Price, it.Desc))
 			}
 		case "tool":
+			if req := balance.ToolRequires(code); req != "" && owned[code] == nil && owned[req] == nil {
+				continue // 升級品：沒有前一級的工具時不列出（2026-12-19）
+			}
 			ts := ToolStatus{Code: code, Name: it.Name, Description: it.Desc}
 			if tool := owned[code]; tool != nil {
 				acquired := tool.AcquiredAt

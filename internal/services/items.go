@@ -102,6 +102,15 @@ func (s *GameService) BuyItem(ctx context.Context, playerID int64, itemCode stri
 			if tool != nil {
 				return ActionResult{}, gameerr.New(gameerr.AlreadyExists, "你已經永久持有%s，不需要再購買。", it.Name)
 			}
+			if req := balance.ToolRequires(itemCode); req != "" { // 升級品（2026-12-19）
+				base, err := items.GetTool(ctx, t, farm.ID, req)
+				if err != nil {
+					return ActionResult{}, err
+				}
+				if base == nil {
+					return ActionResult{}, gameerr.Validationf("%s是%s的升級，要先有%s才能購買。", it.Name, balance.Items[req].Name, balance.Items[req].Name)
+				}
+			}
 		}
 		cost := it.Price * quantity
 		raised := "" // 消耗品當天逐次加價（2026-11-24 Go 版新增，game/dailyprice）
@@ -139,9 +148,9 @@ func (s *GameService) BuyItem(ctx context.Context, playerID int64, itemCode stri
 			rec{ItemCode: itemCode, Quantity: quantity, GoldDelta: -cost}); err != nil {
 			return ActionResult{}, err
 		}
-		// 剛買下自動播種機時，立即把空地種滿
+		// 剛買下自動播種機（或自動播種機-改）時，立即把空地種滿
 		auto := ""
-		if itemCode == balance.ToolAutoPlanter {
+		if itemCode == balance.ToolAutoPlanter || itemCode == balance.ToolAutoPlanterPlus {
 			if auto, err = s.autoPlant(ctx, t, farm); err != nil {
 				return ActionResult{}, err
 			}

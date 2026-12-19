@@ -224,10 +224,17 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 		it := balance.ItemOf(code)
 		have := held["item:"+code]
 		emoji := lookupOr(ItemEmoji, code, "🎁")
+		req := balance.ToolRequires(code)
+		if req != "" && have == 0 && held["item:"+req] == 0 {
+			continue // 升級品只對持有前一級工具的人顯示（2026-12-19 自動播種機-改）
+		}
 		if it.Kind == "tool" {
 			tag := p.s("♾️ 永久工具")
 			if slices.Contains(balance.LuxuryTools, code) {
 				tag = p.s("💎 奢侈品")
+			}
+			if req != "" {
+				tag = p.f("⬆️ %s的升級", p.s(balance.Items[req].Name))
 			}
 			own := p.s("🔒 未擁有")
 			if have != 0 {
@@ -425,6 +432,9 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 				p.f("🎒 +%d 格｜💰 %s 金", expansion.Current().MaterialBagStep, money(bagPrice)), "🎒"})
 		}
 		for _, code := range balance.ItemOrder {
+			if req := balance.ToolRequires(code); req != "" && held["item:"+req] == 0 {
+				continue
+			}
 			if it := balance.ItemOf(code); it.Kind == "tool" && held["item:"+code] == 0 {
 				options = append(options, option{p.s(it.Name), "item:" + code, p.f("💎 工具｜💰 %s 金", money(it.Price)), ItemEmoji[code]})
 			}

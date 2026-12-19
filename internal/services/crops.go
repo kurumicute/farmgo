@@ -34,6 +34,7 @@ import (
 	"farmgm/internal/repositories/feedback"
 	"farmgm/internal/repositories/inventory"
 	"farmgm/internal/repositories/items"
+	labrepo "farmgm/internal/repositories/seedlab"
 	"farmgm/internal/repositories/steals"
 
 	eventrules "farmgm/internal/game/events"
@@ -288,9 +289,22 @@ func (s *GameService) plantWith(ctx context.Context, t *db.Tx, farm *models.Farm
 }
 
 // autoPlant 自動播種機：從背包隨機挑選種子把所有空地種滿。未持有或停用時不做任何事，回傳空字串。
+// 自動播種機-改（2026-12-19）先從種子庫隨機挑可以種的特殊種子（開放借花粉、培育中、不在季節的不種），不夠的格子再用一般種子；
+// 兩台都啟用時以「改」為準。
 func (s *GameService) autoPlant(ctx context.Context, t *db.Tx, farm *models.Farm) (string, error) {
-	on, err := s.toolEnabled(ctx, t, farm.ID, balance.ToolAutoPlanter)
-	if err != nil || !on {
+	labSeeds, err := db.Memo(t, autoPlanterKey{farm.ID}, func() (int, error) { // 0 = 沒有啟用的播種機、1 = 一般、2 = 改
+		tools, err := items.ListTools(ctx, t, farm.ID)
+		mode := 0
+		for _, x := range tools {
+			if x.Enabled && x.ToolCode == balance.ToolAutoPlanterPlus {
+				mode = 2
+			} else if x.Enabled && x.ToolCode == balance.ToolAutoPlanter && mode == 0 {
+				mode = 1
+			}
+		}
+		return mode, err
+	})
+	if err != nil || labSeeds == 0 {
 		return "", err
 	}
 	// 一次鎖定全部土地再挑空地（同 plotsInState）
@@ -333,6 +347,17 @@ func (s *GameService) autoPlant(ctx context.Context, t *db.Tx, farm *models.Farm
 	}
 	var order []string
 	planted := map[string]int{}
+	note := func(name string) {
+		if planted[name] == 0 {
+			order = append(order, name)
+		}
+		planted[name]++
+	}
+	if labSeeds == 2 {
+		if empty, err = s.autoPlantLabSeeds(ctx, t, farm, empty, list, note); err != nil {
+			return "", err
+		}
+	}
 	err = t.Bulk(ctx, func() error {
 		for _, plot := range empty {
 			var choices []*entry
@@ -352,11 +377,7 @@ func (s *GameService) autoPlant(ctx context.Context, t *db.Tx, farm *models.Farm
 			if _, _, err := s.plant(ctx, t, farm, plot, e.crop, "自動播種機："); err != nil {
 				return err
 			}
-			name := cropNameCtx(ctx, e.crop)
-			if planted[name] == 0 {
-				order = append(order, name)
-			}
-			planted[name]++
+			note(cropNameCtx(ctx, e.crop))
 		}
 		return nil
 	})
@@ -372,6 +393,45 @@ func (s *GameService) autoPlant(ctx context.Context, t *db.Tx, farm *models.Farm
 		total += planted[name]
 	}
 	return tr(ctx, "svc.autoplant.done", "n", total, "list", strings.Join(parts, tr(ctx, "svc.list_sep"))), nil
+}
+
+// autoPlanterKey 同一筆交易中自動播種機只查一次（收成、清除後各呼叫一次 autoPlant；購買、切換開關是另一筆交易）。
+type autoPlanterKey struct{ farmID int64 }
+
+// autoPlantLabSeeds 自動播種機種特殊種子：每格空地從可以種的特殊種子隨機挑一顆，回傳還空著的土地。
+func (s *GameService) autoPlantLabSeeds(ctx context.Context, t *db.Tx, farm *models.Farm, empty []*models.FarmPlot,
+	list []models.CropType, note func(string)) ([]*models.FarmPlot, error) {
+	seeds, err := labrepo.ListSeeds(ctx, t, farm.ID)
+	if err != nil || len(seeds) == 0 {
+		return empty, err
+	}
+	byCode := map[string]*models.CropType{}
+	for i := range list {
+		byCode[list[i].Code] = &list[i]
+	}
+	now := s.now()
+	var pool []*models.LabSeed
+	for i := range seeds {
+		c := byCode[seeds[i].CropCode]
+		if seeds[i].Status == models.LabSeedStored && !seeds[i].PollenOpen && c != nil && c.Active &&
+			seasons.Available(c.Seasons, c.HourStart, c.HourEnd, now) {
+			pool = append(pool, &seeds[i])
+		}
+	}
+	for len(empty) > 0 && len(pool) > 0 {
+		i := s.Pick(len(pool))
+		seed, crop := pool[i], byCode[pool[i].CropCode]
+		pool = slices.Delete(pool, i, i+1)
+		if err := labrepo.SetStatus(ctx, t, seed.ID, models.LabSeedPlanted, now); err != nil {
+			return nil, err
+		}
+		if _, _, err := s.plantWith(ctx, t, farm, empty[0], crop, "自動播種機：", seed); err != nil {
+			return nil, err
+		}
+		note(txf(ctx, "🧪特殊%s", cropNameCtx(ctx, crop)))
+		empty = empty[1:]
+	}
+	return empty, nil
 }
 
 // growBoosts 這座農場目前的生長加速（澆水與種植選單的預估時間共用，2026-11-19 抽出）。
