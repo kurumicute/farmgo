@@ -123,8 +123,12 @@ func TestLabPollenPanel(t *testing.T) {
 	contains(t, p.Text, "開放借花粉，謝禮 0 金幣")
 	p.goPage("lab_seeds")
 	p.choose("選擇種子", p.options("選擇種子")[0])
-	contains(t, p.Text, "🌸 開放借花粉中")
+	contains(t, p.Text, "🌸 開放借花粉中", "🔒 已鎖定")
 	p.button("關閉借花粉")
+	// 2026-12-19：開放借花粉的種子鎖定，種下選單停用
+	if m := p.selectMenu("已鎖定不能種下"); m == nil || !m.Disabled {
+		t.Fatal("開放借花粉的種子不能種下")
+	}
 
 	b := e.makePlayer(bob, guildA, "小華")
 	e.setLevel(b.panel.playerID, 5)

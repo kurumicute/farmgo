@@ -1545,7 +1545,7 @@
  "🌸 借花粉：在種子庫選一顆種子「開放借花粉」並設定謝禮（最多作物基本售價的": "🌸 Lending pollen: pick a seed in your Seed Vault, press “Lend pollen” and set a thank-you (up to",
  "倍），每人最多開放": "times the crop's base price). You can lend from up to",
  "顆，每顆每天最多被借": "seeds, and each can be borrowed up to",
- "次。只有和你在同一個群組的玩家才借得到。": "times a day. Only players who share a server with you can borrow it.",
+ "次。只有和你在同一個群組的玩家才借得到。開放中的種子會鎖定，不會被種下、當父本或丟棄。": "times a day. Only players who share a server with you can borrow it. While lending, the seed is locked: it can't be planted, used as a Father Seed or discarded.",
  "借的人在實驗室按「🌸 借花粉」，用自己的母本加上借來的花粉雜交，付謝禮加手續費": "To borrow, press “🌸 Borrow pollen” in the lab and cross your own mother seed with the borrowed pollen. You pay the thank-you plus a",
  "金幣（另加謝禮的": "Gold fee (plus",
  "%），每天最多借": "% of the thank-you), up to",

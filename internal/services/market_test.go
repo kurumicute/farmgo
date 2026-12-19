@@ -459,3 +459,39 @@ func TestPollenLending(t *testing.T) {
 	_, err = e.s.SetPollen(e.ctx, lender, e.putSeed(lender, "wheat", lender, false), true, 0)
 	wantMsg(t, err, gameerr.Validation, "最多只能開放")
 }
+
+// TestPollenOpenSeedLocked 開放借花粉的種子鎖定：不能種下、當父本或丟棄，仍可以當母本；關閉後解除（2026-12-19 使用者要求）。
+func TestPollenOpenSeedLocked(t *testing.T) {
+	e := setup(t)
+	home := e.group("主群組")
+	lender := e.trader("阿明", home)
+	open := e.putSeed(lender, "wheat", lender, false)
+	other := e.putSeed(lender, "wheat", lender, false)
+	e.ok(e.s.SetPollen(e.ctx, lender, open, true, 0))
+
+	_, err := e.s.PlantLabSeed(e.ctx, lender, open, 1)
+	wantMsg(t, err, gameerr.Validation, "已鎖定")
+	_, err = e.s.PlantLabSeeds(e.ctx, lender, []int64{open})
+	wantMsg(t, err, gameerr.Validation, "已鎖定")
+	for _, s := range must[[]LabSeedView](t)(e.s.PlantableLabSeeds(e.ctx, lender)) {
+		if s.ID == open {
+			t.Fatal("開放借花粉的種子不應該出現在種植選單")
+		}
+	}
+	_, err = e.s.StartCross(e.ctx, lender, other, open, false, false, "")
+	wantMsg(t, err, gameerr.Validation, "已鎖定")
+	_, err = e.s.DiscardLabSeeds(e.ctx, lender, []int64{open})
+	wantMsg(t, err, gameerr.Validation, "已鎖定")
+	if st := e.text("SELECT status FROM lab_seeds WHERE id = $1", open); st != "stored" {
+		t.Fatalf("種子應該還在種子庫：%s", st)
+	}
+
+	// 當母本可以（母本完成後放回種子庫）
+	e.ok(e.s.StartCross(e.ctx, lender, open, other, false, false, ""))
+
+	// 關閉借花粉後解除鎖定
+	third := e.putSeed(lender, "wheat", lender, false)
+	e.ok(e.s.SetPollen(e.ctx, lender, third, true, 0))
+	e.ok(e.s.SetPollen(e.ctx, lender, third, false, 0))
+	e.ok(e.s.DiscardLabSeeds(e.ctx, lender, []int64{third}))
+}

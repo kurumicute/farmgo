@@ -4919,5 +4919,8 @@
  "上架不收費、成交手續費 %d%%；市集的收支不算進「淨賺金幣」排行。": "No listing fee, %d%% sales fee; market income and spending don't count toward the net Gold ranking.",
  "🏷️ 上架不收費，賣出時收 %d%% 手續費；%d 小時後到期。": "🏷️ Listing is free; sales take a %d%% fee. Listings expire after %d hours.",
  "🧾 %s ×%d，單價 %s：總價 %s，全部賣掉實拿 %s 金": "🧾 %s ×%d at %s each: total %s, you get %s Gold if all sell",
- "🏷️ 已上架 %s ×%d，單價 %s 金幣。全部賣掉實拿 %s 金幣，%d 小時後到期。": "🏷️ Listed %s ×%d at %s Gold each. You get %s Gold if all sell; expires in %d hours."
+ "🏷️ 已上架 %s ×%d，單價 %s 金幣。全部賣掉實拿 %s 金幣，%d 小時後到期。": "🏷️ Listed %s ×%d at %s Gold each. You get %s Gold if all sell; expires in %d hours.",
+ "這顆種子開放借花粉中，已鎖定：不能種下、當父本或丟棄；要用的話先在種子庫按「關閉借花粉」。": "This seed is lending pollen and is locked: it can't be planted, used as a Father Seed or discarded. Tap “Stop lending pollen” in the seed library first.",
+ "🌸 開放借花粉中，已鎖定不能種下（先關閉借花粉）": "🌸 Lending pollen: locked, can't be planted (stop lending first)",
+ "🔒 已鎖定：不會被種下、當父本或丟棄，關閉借花粉後解除。": "🔒 Locked: won't be planted, used as a Father Seed or discarded until you stop lending pollen."
 }

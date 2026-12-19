@@ -664,7 +664,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}
 		if sel.PollenOpen {
 			detail = append(detail, p.f("🌸 開放借花粉中：謝禮 %s 金（今天被借 %d／%d）", money(sel.PollenFee), sel.PollenToday,
-				market.Current().PollenPerSeedDay))
+				market.Current().PollenPerSeedDay), p.s("🔒 已鎖定：不會被種下、當父本或丟棄，關閉借花粉後解除。"))
 		}
 		if sel.Hybrid {
 			detail = append(detail, p.s("🌟 雜交作物：商店買不到，只能自己培育或由朋友分享。"))
@@ -745,6 +745,8 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		// 不能種的時候留一個停用的選單說明原因（以前沒有空地時選單會整個消失，玩家以為不能種）
 		blocked := ""
 		switch {
+		case sel.PollenOpen: // 2026-12-19：開放借花粉的種子鎖定，不會被種掉
+			blocked = p.s("🌸 開放借花粉中，已鎖定不能種下（先關閉借花粉）")
 		case sel.OffSeason != "":
 			blocked = p.s("🌱 現在不是") + p.s(sel.CropName) + p.s("的季節，不能種下")
 		case len(plots) == 0:
@@ -1044,7 +1046,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 	father := findSeed(v, st.father)
 	// 配方隱藏（2026-11-14）：任兩顆種子都能試驗配對，不再只列出相容的種子。
 	// 2026-12-09 父本選單一開始就顯示（不用等選好母本，介面才不會跳動），可以先選父本；母本改選成同一顆時清掉父本
-	if father == nil || father.Busy || (mother != nil && father.ID == mother.ID) {
+	if father == nil || father.Busy || father.PollenOpen || (mother != nil && father.ID == mother.ID) {
 		father, st.father = nil, 0
 	}
 	if st.resin && v.Materials[seedlab.MatResin] == 0 {
@@ -1143,7 +1145,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 	// 選好母本後不列母本那顆；還沒選母本時說明只顯示種子本身。
 	var fathers []services.LabSeedView
 	for _, s := range mothers {
-		if mother == nil || s.ID != mother.ID {
+		if (mother == nil || s.ID != mother.ID) && !s.PollenOpen { // 父本會用掉，開放借花粉的種子不能當父本（2026-12-19）
 			fathers = append(fathers, s)
 		}
 	}
@@ -1425,7 +1427,7 @@ func (p *Panel) buildLabDiscard(_ context.Context, data any) (*ui.Embed, error) 
 	var stored []services.LabSeedView
 	byID := map[int64]services.LabSeedView{}
 	for _, s := range v.Seeds {
-		if !s.Busy {
+		if !s.Busy && !s.PollenOpen { // 開放借花粉的種子鎖定，不列出（2026-12-19）
 			stored = append(stored, s)
 			byID[s.ID] = s
 		}

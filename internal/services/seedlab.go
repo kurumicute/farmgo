@@ -856,6 +856,9 @@ func (s *GameService) StartCross(ctx context.Context, playerID, motherID, father
 		if mother.ID != motherID {
 			mother, father = b, a
 		}
+		if father.PollenOpen { // 父本會用掉，開放借花粉的種子只能當母本
+			return ActionResult{}, gameerr.Validationf("%s", txt(ctx, PollenLockedReason))
+		}
 		plan := seedlab.CrossPlan{Mother: mother.CropCode, Father: father.CropCode, Resin: resin, Herb: herb, Catalyst: catalyst}
 		// 配方隱藏：任兩個品種都可以試驗配對；不在雜交表中的組合一定得到母本品種（和雜交失敗一樣，材料退回）
 		code, bp, _ := plan.Result()
@@ -1571,6 +1574,9 @@ func jsonUnmarshal(raw json.RawMessage, v any) error {
 // stripMarks 交易紀錄不保留 Markdown 粗體。
 func stripMarks(s string) string { return strings.ReplaceAll(s, "**", "") }
 
+// PollenLockedReason 開放借花粉的種子鎖定，不會被種掉、當父本用掉或丟棄（2026-12-19 使用者要求）。母本、育苗、分享、上架照舊。
+const PollenLockedReason = "這顆種子開放借花粉中，已鎖定：不能種下、當父本或丟棄；要用的話先在種子庫按「關閉借花粉」。"
+
 // PlantLabSeed 把特殊種子種到指定的空地：基因影響品質、突變、收成數量與生長時間，種子本身的突變會直接帶到作物上。
 func (s *GameService) PlantLabSeed(ctx context.Context, playerID, seedID int64, plotNumber int) (ActionResult, error) {
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
@@ -1592,6 +1598,9 @@ func (s *GameService) plantLabSeed(ctx context.Context, t *db.Tx, farm *models.F
 	seed, err := storedSeed(ctx, t, farm.ID, seedID)
 	if err != nil {
 		return "", nil, err
+	}
+	if seed.PollenOpen {
+		return "", nil, gameerr.Validationf("%s", txt(ctx, PollenLockedReason))
 	}
 	crop, err := crops.ByCode(ctx, t, seed.CropCode, false)
 	if err != nil {
@@ -1660,7 +1669,7 @@ func (s *GameService) PlantableLabSeeds(ctx context.Context, playerID int64) ([]
 		var out []LabSeedView
 		for i := range seeds {
 			c := cropsByCode[seeds[i].CropCode]
-			if seeds[i].Status != models.LabSeedStored || c == nil || !c.Active ||
+			if seeds[i].Status != models.LabSeedStored || seeds[i].PollenOpen || c == nil || !c.Active ||
 				!seasons.Available(c.Seasons, c.HourStart, c.HourEnd, now) {
 				continue
 			}
@@ -2024,6 +2033,9 @@ func (s *GameService) DiscardLabSeeds(ctx context.Context, playerID int64, seedI
 			seed, err := storedSeed(ctx, t, farm.ID, id)
 			if err != nil {
 				return ActionResult{}, err
+			}
+			if seed.PollenOpen {
+				return ActionResult{}, gameerr.Validationf("%s", txt(ctx, PollenLockedReason))
 			}
 			if err := labrepo.SetStatus(ctx, t, seed.ID, models.LabSeedUsed, now); err != nil {
 				return ActionResult{}, err
