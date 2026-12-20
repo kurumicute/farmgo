@@ -223,8 +223,11 @@ func (r *RanchService) claimableGroupOrders(ctx context.Context, t *db.Tx, group
 	return total, err
 }
 
-// DeliverGroupOrder 交貨：把 code 交到還差的數量（最多交到持有的數量），馬上拿 PayPct% 的基準售價。
-func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID, orderID int64, code string) (ActionResult, error) {
+// DeliverGroupOrder 交貨：把 code 交到還差的數量（最多交到持有的數量；qty > 0 時最多交 qty 個，2026-12-19），馬上拿 PayPct% 的基準售價。
+func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID, orderID int64, code string, qty int) (ActionResult, error) {
+	if qty < 0 {
+		return ActionResult{}, gameerr.Validationf("數量必須大於 0。")
+	}
 	return inTx(ctx, r.GameService, func(t *db.Tx) (ActionResult, error) {
 		if err := requireMember(ctx, t, groupID, playerID); err != nil {
 			return ActionResult{}, err
@@ -261,6 +264,9 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 			return ActionResult{}, err
 		}
 		take := min(left, stock[code])
+		if qty > 0 { // 指定數量（2026-12-19 使用者要求）；0 = 交到還差的數量
+			take = min(take, qty)
+		}
 		if take <= 0 {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "你沒有可以交的%s（黃金、珍稀變種不會被交出去）。", name)
 		}

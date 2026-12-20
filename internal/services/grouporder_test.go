@@ -39,18 +39,28 @@ func TestGroupOrder(t *testing.T) {
 	// 阿明交第一種，差 1 個；小美交 5 個只會交 1 個
 	l0 := v.Lines[0]
 	e.setInv(a, l0.Code, "normal", "none", l0.Qty-1)
-	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code))
-	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty-1) || e.qty(a, l0.Code) != 0 {
+	// 指定數量（2026-12-19）：先交 2 個，剩下的再交完；負數不行
+	_, err = e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, -1)
+	wantMsg(t, err, gameerr.Validation, "數量必須大於 0")
+	if l0.Qty < 4 {
+		t.Fatal("訂單數量太少", l0.Qty)
+	}
+	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 2))
+	if r.GoldDelta != grouporder.Pay(l0.Price, 2) || e.qty(a, l0.Code) != l0.Qty-3 {
+		t.Fatal(r.Message, r.GoldDelta)
+	}
+	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0))
+	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty-3) || e.qty(a, l0.Code) != 0 {
 		t.Fatal(r.Message, r.GoldDelta)
 	}
 	e.setInv(b, l0.Code, "normal", "none", 5)
-	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code))
+	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code, 0))
 	if r.GoldDelta != grouporder.Pay(l0.Price, 1) || !strings.Contains(r.Message, "只差 1 個") || e.qty(b, l0.Code) != 4 {
 		t.Fatal(r.Message)
 	}
-	_, err = e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code)
+	_, err = e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code, 0)
 	wantMsg(t, err, gameerr.Validation, "已經交齊")
-	_, err = e.r.DeliverGroupOrder(e.ctx, g, c, v.ID, l0.Code)
+	_, err = e.r.DeliverGroupOrder(e.ctx, g, c, v.ID, l0.Code, 0)
 	wantKind(t, err, gameerr.NotGroupMember)
 	_, err = e.r.ClaimGroupOrders(e.ctx, g, a)
 	wantMsg(t, err, gameerr.Validation, "沒有可以領")
@@ -58,7 +68,7 @@ func TestGroupOrder(t *testing.T) {
 	// 小美把其他的交齊
 	for _, l := range v.Lines[1:] {
 		e.setInv(b, l.Code, "normal", "none", l.Qty)
-		r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l.Code))
+		r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l.Code, 0))
 	}
 	if !strings.Contains(r.Message, "交齊了") || !strings.Contains(r.Message, "全伺服器獲得增益") {
 		t.Fatal(r.Message)
@@ -137,7 +147,7 @@ func TestGroupOrder(t *testing.T) {
 	// 逾時
 	e.clock.Advance(grouporder.DurationHours * 3600)
 	e.setInv(a, next.Lines[0].Code, "normal", "none", 1)
-	_, err = e.r.DeliverGroupOrder(e.ctx, g, a, next.ID, next.Lines[0].Code)
+	_, err = e.r.DeliverGroupOrder(e.ctx, g, a, next.ID, next.Lines[0].Code, 0)
 	wantMsg(t, err, gameerr.Validation, "已經結束")
 	if v := view(a); v.Status != "expired" || v.ID != next.ID {
 		t.Fatalf("%+v", v)
@@ -161,7 +171,7 @@ func TestGroupOrderQualityCrops(t *testing.T) {
 	if v = must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a)); v.Lines[0].Have != l0.Qty+2 {
 		t.Fatal("持有數量要含有品質的", v.Lines[0].Have)
 	}
-	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code))
+	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0))
 	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty) {
 		t.Fatal(r.Message, r.GoldDelta)
 	}

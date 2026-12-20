@@ -4150,9 +4150,6 @@
  "你還沒有交貨。": "You haven't delivered anything yet.",
  "你交了 %d 個（價值 %s 金幣），已經拿到 %s 金幣。": "You delivered %d (worth %s Gold) and have been paid %s Gold.",
  "🎁 有 **%s** 金幣的完成獎勵可以領（交齊後 %d 天內有效）。": "🎁 You have **%s** Gold in completion bonuses to claim (valid for %d days after completion).",
- "交貨時先交品質最低的作物；黃金、珍稀變種不會被交出去。一次交到還差的數量，多的留在倉庫。": "Lowest-quality crops are handed in first; Golden and Rare Variant crops are never used. Each delivery fills what's still needed and the rest stays in your Warehouse.",
- "交 %s ×%d（還差 %d）": "Deliver %s ×%d (%d still needed)",
- "馬上拿 %s 金幣": "Get %s Gold now",
  "📦 選要交的物品…": "📦 Choose an item to deliver…",
  "你身上沒有這張訂單要的物品，去種一些再來交吧！": "You don't have any of the items this order needs. Grow some and come back!",
  "領完成獎勵（%s 金幣）": "Claim bonus (%s Gold)",
@@ -4988,5 +4985,13 @@
  "奢侈品：自動播種機的升級，要先有自動播種機才能買。啟用時農田空滿 1 小時後，先從種子庫隨機挑可以種的特殊種子種下（開放借花粉、培育中的不種），不夠的格子再用背包的一般種子補滿；和自動播種機同時啟用時以這台為準。可以在背包的「播種機-改設定」勾選要種的作物，在種子庫鎖定想留下來的種子": "Luxury: an upgrade for the Auto-Planter — you need an Auto-Planter to buy it. When on, once a plot has been empty for 1 hour, it first plants random plantable special seeds from your Seed Vault (not ones lent for pollen or being bred), then fills the remaining plots with regular seeds from your Inventory; if both Auto-Planters are on, this one is used. In your Inventory, \"Auto-Planter Plus settings\" lets you choose which crops to plant, and you can lock seeds you want to keep in your Seed Vault",
  "農田空滿 1 小時後，自動播種機-改先隨機種種子庫的特殊種子，不夠的空地再用背包的一般種子。": "Once a plot has been empty for 1 hour, the Auto-Planter Plus first plants random special seeds from your Seed Vault, then fills the remaining plots with regular seeds from your Inventory.",
  "自動收割機-改": "Auto-Harvester Plus",
- "奢侈品：自動收割機的升級，要先有自動收割機才能買。啟用時不用開面板，作物成熟後在背景自動收成（每座農場最多每 30 分鐘收一次；成熟後才乾枯的作物也照收），收成後一樣會接著執行自動播種機、自動販售機": "Luxury: an upgrade for the Auto-Harvester — you need an Auto-Harvester to buy it. When on, ripe crops are harvested in the background without opening your panel (at most once every 30 minutes per farm; crops that withered after ripening are harvested too), and the Auto-Planter and Auto-Seller run afterwards as usual"
+ "奢侈品：自動收割機的升級，要先有自動收割機才能買。啟用時不用開面板，作物成熟後在背景自動收成（每座農場最多每 30 分鐘收一次；成熟後才乾枯的作物也照收），收成後一樣會接著執行自動播種機、自動販售機": "Luxury: an upgrade for the Auto-Harvester — you need an Auto-Harvester to buy it. When on, ripe crops are harvested in the background without opening your panel (at most once every 30 minutes per farm; crops that withered after ripening are harvested too), and the Auto-Planter and Auto-Seller run afterwards as usual",
+ "交貨時先交品質最低的作物；黃金、珍稀變種不會被交出去。選好物品後再選要交幾個，多的留在倉庫。": "Lowest-quality crops are handed in first; Golden and Rare Variant crops are never used. Pick an item, then choose how many to deliver; the rest stays in your Warehouse.",
+ "交 %s（最多 %d，還差 %d）": "Deliver %s (up to %d, %d still needed)",
+ "全部交馬上拿 %s 金幣": "Deliver all to get %s Gold now",
+ "📦 交 %s": "📦 Deliver %s",
+ "交": "Deliver",
+ "全部交（%d）": "Deliver all (%d)",
+ "交 %d": "Deliver %d",
+ "還差 **%d** 個，你有 **%d** 個，最多交 **%d** 個（每個馬上拿 %s 金幣）\n👇 選擇要交的數量": "**%d** still needed, you have **%d**, you can deliver up to **%d** (%s Gold each right away)\n👇 Choose how many to deliver"
 }

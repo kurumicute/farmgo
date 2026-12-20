@@ -33,7 +33,16 @@ func TestGroupOrderPanel(t *testing.T) {
 	}
 	e.setInventory(a.panel.playerID, lines[0].code, lines[0].qty)
 	a.click("重新整理")
+	// 選物品後再選數量（2026-12-19）：先交 1 個，再全部交
 	a.choose("選要交的物品", lines[0].code)
+	contains(t, a.Text, "選擇要交的數量", fmt.Sprintf("最多交 **%d** 個", lines[0].qty))
+	a.click("交 1")
+	contains(t, a.Text, "謝謝！", fmt.Sprintf("**1／%d**", lines[0].qty))
+	if n, _ := e.scalar("SELECT COALESCE(SUM(quantity), 0)::int FROM inventory_items i JOIN farms f ON f.id = i.farm_id WHERE f.player_id = $1 AND item_code = $2", a.panel.playerID, lines[0].code).(int32); int(n) != lines[0].qty-1 {
+		t.Fatal("只交 1 個")
+	}
+	a.choose("選要交的物品", lines[0].code)
+	a.click("全部交")
 	contains(t, a.Text, "謝謝！", fmt.Sprintf("**%d／%d**", lines[0].qty, lines[0].qty))
 	for _, l := range lines[1:] {
 		e.setInventory(b.panel.playerID, l.code, l.qty)
@@ -41,7 +50,9 @@ func TestGroupOrderPanel(t *testing.T) {
 	b.goPage("aid") // 互助頁也能進
 	b.click("群組合作訂單")
 	b.choose("選要交的物品", lines[1].code)
+	b.click("全部交")
 	b.choose("選要交的物品", lines[2].code)
+	b.click("全部交")
 	contains(t, b.Text, "合作訂單交齊了", "領完成獎勵")
 	before := e.gold(a.panel.playerID)
 	a.click("重新整理")
