@@ -360,6 +360,7 @@ var (
 const (
 	BaitMaxHold          = 999
 	BaitMaxBuy           = BaitMaxHold // 2026-12-03 使用者要求開放：一次最多買到持有上限（Python 版 99）
+	GearSellPct          = 50          // 賣掉不要的釣具：退回目前商店價格的 %（2026-12-21 使用者要求，Go 版新增）
 	SellMaxPerAction     = 200
 	ShareCooldownSeconds = 10 // 同一隻魚連續分享的最短間隔（避免洗版）
 )

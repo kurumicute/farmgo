@@ -796,3 +796,35 @@ func TestSettingsValidationRequires100Percent(t *testing.T) {
 	_, err = e.a.UpdateFishingSettings(e.ctx, "test", settingsWith(successPct(120)))
 	wantKind(t, err, gameerr.Validation)
 }
+
+// 賣掉不要的釣具（2026-12-21 使用者要求，Go 版新增）：裝備中的不能賣；魚竿、魚線賣 1 個，魚餌一次賣掉全部；
+// 拿回目前商店價格的一半，寫一筆 fishing_buy（金幣為正），金幣與交易紀錄一致。
+func TestSellFishingGear(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.exec("UPDATE farms SET level = 2 WHERE player_id = $1", pid)
+	e.setGoldRecorded(pid, 2000)
+	e.ok(e.f.BuyFishingGear(e.ctx, pid, "bamboo_rod", 1))
+	e.ok(e.f.BuyFishingGear(e.ctx, pid, "wooden_rod", 1))
+	e.ok(e.f.BuyFishingGear(e.ctx, pid, "worm_bait", 7))
+	_, err := e.f.SellFishingGear(e.ctx, pid, "bamboo_rod") // 裝備中
+	wantKind(t, err, gameerr.Validation)
+	_, err = e.f.SellFishingGear(e.ctx, pid, "iron_rod") // 沒有
+	wantKind(t, err, gameerr.NotFound)
+	r := e.ok(e.f.SellFishingGear(e.ctx, pid, "wooden_rod"))
+	if r.GoldDelta != 300 || r.Gold != 2000-100-600-21+300 {
+		t.Fatalf("%+v", r)
+	}
+	e.ok(e.f.EquipFishingGear(e.ctx, pid, "bamboo_rod"))
+	if _, ok := e.shop(pid)["wooden_rod"]; ok && e.shop(pid)["wooden_rod"].Owned {
+		t.Fatal("賣掉後不應該還持有")
+	}
+	e.ok(e.f.BuyFishingGear(e.ctx, pid, "premium_bait", 3)) // 已經有蚯蚓裝備中：高級魚餌不會自動裝備
+	if r := e.ok(e.f.SellFishingGear(e.ctx, pid, "premium_bait")); r.GoldDelta != 9 || r.Quantity != 3 {
+		t.Fatalf("%+v", r)
+	}
+	_, err = e.f.SellFishingGear(e.ctx, pid, "worm_bait") // 裝備中的魚餌
+	wantKind(t, err, gameerr.Validation)
+	e.ok(e.f.BuyFishingGear(e.ctx, pid, "wooden_rod", 1)) // 賣掉後可以再買
+	e.invariant()
+}

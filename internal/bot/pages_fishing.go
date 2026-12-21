@@ -185,9 +185,12 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🎣", style: ui.Success, row: 0})
 	}
+	// 元件列（2026-12-21 修正：原本第 0 列放了 6 個按鈕、週末大賽時第 1 列也滿，擠到後面的列，
+	// 有可以更換的裝備時「切換釣點、釣法」選單會因為放不下被略過）：
+	// 第 0 列開始釣魚與常用頁面（5 個）、第 1 列商店與其他頁面（5 個）、第 2 列更換裝備、第 3 列切換釣點與釣法、
+	// 第 4 列出航（最多 2 個）、釣魚大賽、說明。
 	p.nav(p.s("我的魚簍"), "fish_basket", btn{emoji: "🎒", row: 0})
 	p.nav(p.s("魚類圖鑑"), "fish_codex", btn{emoji: "📖", row: 0})
-	p.nav(p.s("魚塘"), "pond", btn{emoji: "🐟", row: 0}) // 2026-11-24
 	p.nav(p.s("漁船"), "boat", btn{emoji: "🚤", row: 0}) // 2026-12-21
 	questStyle := ui.Secondary                        // 📜 漁會委託（第 8 批）：有可以領的時候變綠色
 	if o.QuestsClaimable > 0 {
@@ -199,17 +202,18 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	p.nav(questLabel, "fish_quests", btn{emoji: "📜", row: 0, style: questStyle})
 	p.nav(p.s("釣具商店"), "fish_shop", btn{emoji: "🛒", row: 1})
-	p.nav(p.s("釣魚排行榜"), "fish_rank", btn{emoji: "🏆", row: 1})
-	if o.Cup != nil {
-		p.nav(p.s("釣魚大賽"), "fish_cup", btn{emoji: "🏅", row: 1})
-	}
-	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 1})
+	p.nav(p.s("魚塘"), "pond", btn{emoji: "🐟", row: 1}) // 2026-11-24
 	// 🤖 釣魚機頁（2026-12-21）：組件、釣點、加速（原本在這裡的「釣魚機加速」搬進去）
 	p.nav(p.s("釣魚機"), "autofisher", btn{emoji: "🤖", row: 1})
-	p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 4}) // 規則與個人紀錄（2026-12-21 面板精簡）
+	p.nav(p.s("釣魚排行榜"), "fish_rank", btn{emoji: "🏆", row: 1})
+	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 1})
 	p.equipSelect(d.shop.Items, 2)
 	p.spotSelect(o, 3)  // 2026-12-21：小溪、海岸
 	p.tripButtons(o, 4) // 2026-12-21：出航到外海、深海
+	if o.Cup != nil {
+		p.nav(p.s("釣魚大賽"), "fish_cup", btn{emoji: "🏅", row: 4})
+	}
+	p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 4}) // 規則與個人紀錄（2026-12-21 面板精簡）
 	return e, nil
 }
 
@@ -1157,12 +1161,64 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	p.selectMenu(p.s("🛒 選擇要買的釣具…"), options, pick, 0, selected)
-	p.quantityButtons(1)
+	if p.picker != nil {
+		p.quantityButtons(1)
+	} else {
+		p.sellGearRow(e, d.Items, 1) // 2026-12-21：賣掉不要的釣具（第 1 列在選了商品時是數量按鈕）
+	}
 	p.equipSelect(d.Items, 2)
 	p.shopTabs(3, shopTabFish)
 	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 4})
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 4})
 	return e, nil
+}
+
+// sellGearRow 釣具商店「💰 賣掉不要的釣具」（2026-12-21 使用者要求，Go 版新增）：過渡用的魚竿、魚線、剩下的魚餌太多，
+// 更換裝備的選單很擠。選了以後同一列換成確認、取消按鈕（p.confirm = "sell_gear:代碼"）；裝備中的不列出。
+func (p *Panel) sellGearRow(e *ui.Embed, items []services.GearView, row int) {
+	if code, ok := strings.CutPrefix(p.confirm, "sell_gear:"); ok {
+		idx := slices.IndexFunc(items, func(g services.GearView) bool { return g.Code == code && g.Owned && !g.Equipped })
+		if idx >= 0 {
+			i := items[idx]
+			qty := 1
+			if i.Kind == "bait" {
+				qty = i.Quantity
+			}
+			gold := services.GearSellValue(i.Price, qty)
+			e.AddField(p.s("⚠️ 確認賣掉"), p.f("%s **%s** ×%d，拿回 **%s** 金幣（商店價格的 %d%%）",
+				i.Emoji, p.s(i.Name), qty, money(gold), fishing.GearSellPct), false)
+			p.button(p.f("確認賣掉（+%s 金）", money(gold)), func(ctx context.Context, it ui.Interaction) error {
+				p.act(ctx, it, p.call("sell_fishing_gear", func(ctx context.Context) (services.ActionResult, error) {
+					return p.svc().SellFishingGear(ctx, p.playerID, code)
+				}), actOpts{})
+				return nil
+			}, btn{emoji: "✅", row: row, style: ui.Danger})
+			p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
+				p.confirm = ""
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+				return nil
+			}, btn{emoji: "✖️", row: row})
+			return
+		}
+		p.confirm = ""
+	}
+	var options []option
+	for _, i := range items {
+		if !i.Owned || i.Equipped {
+			continue
+		}
+		qty := 1
+		if i.Kind == "bait" {
+			qty = i.Quantity
+		}
+		options = append(options, option{p.f("賣掉%s：%s ×%d", p.s(i.KindName), p.s(i.Name), qty), i.Code,
+			p.f("拿回 %s 金幣（商店價格的 %d%%）", money(services.GearSellValue(i.Price, qty)), fishing.GearSellPct), i.Emoji})
+	}
+	p.selectMenu(p.s("💰 賣掉不要的釣具…"), options, func(ctx context.Context, it ui.Interaction, code string) error {
+		p.confirm = "sell_gear:" + code
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, row, "")
 }
 
 // ======================================================================

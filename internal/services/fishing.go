@@ -940,6 +940,57 @@ func (f *FishingService) EquipFishingGear(ctx context.Context, playerID int64, c
 	})
 }
 
+// GearSellValue 賣掉持有的釣具拿回的金幣：目前商店價格 × GearSellPct%（無條件捨去）；魚餌、假餌一次賣掉全部。
+func GearSellValue(price, quantity int) int {
+	return price * quantity * fishing.GearSellPct / 100
+}
+
+// SellFishingGear 賣掉不要的釣具（2026-12-21 使用者要求，Go 版新增）：過渡用的魚竿、魚線、剩下的魚餌太多，
+// 更換裝備的選單很擠。裝備中的不能賣；魚竿、魚線賣 1 個，魚餌、假餌一次賣掉全部；退回目前商店價格的 GearSellPct%，
+// 交易紀錄沿用 fishing_buy（金幣為正，釣魚經濟儀表板算成釣具支出的退款）。
+func (f *FishingService) SellFishingGear(ctx context.Context, playerID int64, code string) (ActionResult, error) {
+	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := f.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		owned, err := fishrepo.GetOwned(ctx, t, farm.ID, code, true)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		gear, err := fishrepo.GetGear(ctx, t, code, false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if owned == nil || gear == nil {
+			return ActionResult{}, gameerr.NotFoundf("你沒有這個釣具。")
+		}
+		if owned.Equipped {
+			return ActionResult{}, gameerr.Validationf("%s正在裝備中，不能賣掉；先換上別的%s。", gear.Name, fishing.GearKindNames[gear.Kind])
+		}
+		quantity := 1
+		if gear.Kind == "bait" {
+			quantity = max(0, owned.Quantity)
+		}
+		gold := GearSellValue(gear.Price, quantity)
+		if _, err := t.Exec(ctx, "DELETE FROM farm_fishing_gear WHERE id = $1", owned.ID); err != nil {
+			return ActionResult{}, err
+		}
+		if gold > 0 {
+			farm.Gold += gold
+			if err := f.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		if err := f.record(ctx, t, farm, rules.EvFishingBuy, fmt.Sprintf("賣掉%s ×%d，獲得 %d 金幣", gear.Name, quantity, gold),
+			rec{ItemCode: gear.Code, Quantity: quantity, GoldDelta: gold}); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "%s 賣掉了 %s ×%d，拿回 %d 金幣。", gear.Emoji, gear.Name, quantity, gold),
+			farm.Gold, gold, gear.Code, quantity), nil
+	})
+}
+
 // ---------- 釣魚 ----------
 
 // FishingState 目前進行中的釣魚，或最近一次釣魚的結果；先依時間判定逾時。沒有任何紀錄時回傳 nil。
