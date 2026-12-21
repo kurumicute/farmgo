@@ -26,8 +26,23 @@ func (p *Panel) loadPond(ctx context.Context) (any, error) {
 
 // pondRule 這個等級的數值說明。
 func (p *Panel) pondRule(level int) string {
-	return p.f("容量 **%d** 隻（史詩魚最多 %d 隻）　每 %d 小時成長 **%s%%**（佔重量區間，晴天）　池養極品 **×%s**",
+	s := p.f("容量 **%d** 隻（史詩魚最多 %d 隻）　每 %d 小時成長 **%s%%**（佔重量區間，晴天）　池養極品 **×%s**",
 		pond.Capacity(level), pond.EpicLimit(level), pond.PeriodHours, num(pond.GrowPctOf(level)), num(float64(pond.PremiumPct(level))/100))
+	if n := pond.RareLimit(level); n > 0 { // 🌟 珍稀魚（2026-12-21 釣魚深化）
+		s += "\n" + p.f("🌟 珍稀魚（傳說魚、外海與深海的魚）最多 **%d** 隻，極品 **×%s**，不會繁殖", n, num(float64(pond.RarePremiumPct(level))/100))
+	}
+	return s
+}
+
+// pondRareRule 還不能放珍稀魚時的提示。
+func (p *Panel) pondRareRule(level int) string {
+	if pond.RareLimit(level) > 0 {
+		return ""
+	}
+	if lv := pond.RareUnlockLevel(); lv > 0 {
+		return p.f("🌟 傳說魚、外海與深海的魚要魚塘 Lv.%d 才能放", lv)
+	}
+	return p.s("🚫 傳說魚、外海與深海的魚不能放")
 }
 
 func (p *Panel) pondFishLine(f services.PondFishView) string {
@@ -58,7 +73,7 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 	if v.Level == 0 {
 		e.Description = sections(intro,
 			Section{Title: p.s("Lv.1 效果"), Lines: []string{p.pondRule(1)}},
-			p.s("🚫 傳說魚和要用指定魚餌才釣得到的深海魚不能放。"),
+			p.pondRareRule(1),
 			p.f("💰 建造費 **%s** 金幣（你有 %s 金幣）", money(v.NextPrice), money(v.Gold)))
 		confirming := p.confirm == "pond_build"
 		label, style := p.f("建造魚塘（%s 金）", money(v.NextPrice)), ui.Success
@@ -98,7 +113,7 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 		lines = []string{p.s("魚塘空空的，從下面的選單把魚簍裡的魚放進來吧！")}
 	}
 	parts := []any{
-		p.f("魚塘 Lv.**%d**／%d　🐡 史詩魚 %d/%d", v.Level, v.MaxLevel, v.EpicCount, v.EpicLimit),
+		p.pondStatus(v),
 		Section{Title: p.s("效果"), Lines: []string{p.pondRule(level)}},
 	}
 	if v.Level < v.MaxLevel {
@@ -136,8 +151,10 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 	parts = append(parts, strings.Join(bottom, "\n"))
 	e.Description = runes(sections(parts...), 4000)
 	today := weather.Today(v.Now)
-	e.Footer = p.f("今天%s：成長 ×%s　💰 持有 %s 金幣　🚫 傳說魚、深海魚不能放", p.s(today.Label()),
-		num(float64(pond.WeatherPct(v.Now))/100), money(v.Gold))
+	e.Footer = p.f("今天%s：成長 ×%s　💰 持有 %s 金幣", p.s(today.Label()), num(float64(pond.WeatherPct(v.Now))/100), money(v.Gold))
+	if rule := p.pondRareRule(level); rule != "" {
+		e.Footer += "　" + rule
+	}
 
 	// 第 0 列：放魚（魚簍裡可以放的魚）
 	free := v.Capacity - len(fish)
@@ -291,4 +308,13 @@ func parseIDs(values []string) ([]int64, error) {
 		ids = append(ids, id)
 	}
 	return ids, nil
+}
+
+// pondStatus 魚塘等級與名額（史詩、🌟 珍稀魚）。
+func (p *Panel) pondStatus(v services.PondView) string {
+	s := p.f("魚塘 Lv.**%d**／%d　🐡 史詩魚 %d/%d", v.Level, v.MaxLevel, v.EpicCount, v.EpicLimit)
+	if v.RareLimit > 0 {
+		s += p.f("　🌟 珍稀魚 %d/%d", v.RareCount, v.RareLimit)
+	}
+	return s
 }

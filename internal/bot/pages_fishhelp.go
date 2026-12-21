@@ -1,0 +1,129 @@
+package bot
+
+// ❓ 釣魚說明（2026-12-21 釣魚深化：面板精簡）：釣魚中心、拉扯、結算畫面只留關鍵資訊，規則和個人紀錄放這一頁，
+// 用下拉選單一次看一個主題（和總覽的「說明」一樣）。數字盡量從設定讀，管理網站改了這裡跟著變。
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"farmgm/internal/bot/ui"
+	"farmgm/internal/game/boat"
+	"farmgm/internal/game/fishing"
+	"farmgm/internal/game/seasons"
+	"farmgm/internal/services"
+)
+
+// fishHelpTopics 主題標題（順序就是選單的值）。
+var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 拉扯", "🐟 魚的個性", "🎯 釣法", "🥅 收尾", "🌊 潮汐", "⛵ 出航與保養", "📜 漁會委託", "🪜 新手逐步開放"}
+
+func (p *Panel) loadFishHelp(ctx context.Context) (any, error) {
+	return p.svc().FishingOverview(ctx, p.playerID)
+}
+
+func (p *Panel) buildFishHelp(_ context.Context, data any) (*ui.Embed, error) {
+	o := data.(services.FishingOverview)
+	topic := 0
+	if i, err := strconv.Atoi(p.fishHelpTopic); err == nil && i >= 0 && i < len(fishHelpTopics) {
+		topic = i
+	}
+	e := &ui.Embed{Title: p.s("❓ 釣魚說明"), Color: Sea}
+	e.AddField(p.s(fishHelpTopics[topic]), p.fishHelpText(topic, o), false) // 選取的主題放在最下方，貼近選單
+	options := make([]option, len(fishHelpTopics))
+	for i, name := range fishHelpTopics {
+		options[i] = option{p.s(name), strconv.Itoa(i), "", ""}
+	}
+	p.selectMenu(p.s("📚 看其他主題…"), options, func(ctx context.Context, it ui.Interaction, value string) error {
+		p.fishHelpTopic = value
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, 1, strconv.Itoa(topic))
+	if o.Active { // 從拉扯畫面過來：直接回到釣竿旁（Session 還在）
+		p.button(p.s("回到釣竿旁"), func(ctx context.Context, it ui.Interaction) error {
+			p.fishCache = nil
+			p.goTo(ctx, it, "fish_game", "")
+			return nil
+		}, btn{emoji: "🎣", style: ui.Success, row: 0})
+	}
+	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 0})
+	return e, nil
+}
+
+func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
+	switch topic {
+	case 0: // 從釣魚中心搬過來的：季節、這次魚餌的機率、基礎成功率、個人紀錄
+		st := o.Stats
+		rate := "—"
+		if st.Sessions != 0 {
+			rate = fmt.Sprintf("%d%%", st.Landed*100/st.Sessions)
+		}
+		chances := make([]string, len(fishing.Rarities))
+		for i, r := range fishing.Rarities {
+			chances[i] = fmt.Sprintf("%s%.1f%%", fishing.RarityEmoji[r], o.Chances[r])
+		}
+		return p.f("%s（部分魚只在特定季節或時段出現，見魚類圖鑑）\n🎲 這次魚餌的出現機率：%s\n✅ 基礎成功率 **%d%%**（稀有度只影響拉扯難度）\n"+
+			"📊 釣魚 %d 次｜成功 %d（%s）｜🟡 傳說 %d",
+			seasons.NowTextLang(p.lang, time.Now()), strings.Join(chances, p.s("　")), o.BaseSuccessPct, st.Sessions, st.Landed, rate, st.Legendary)
+	case 1:
+		return p.s("🌊 平靜 → 🎐 浮標動了一下（試探，先別拉）→ 🔻 浮標沉下去 → 馬上按「🎣 拉竿」\n" +
+			"・試探時拉竿會把魚嚇跑，要重等幾秒；同一竿嚇跑 2 次魚就走了\n" +
+			"・🦈 猛咬的魚直接沉；🧠 很警戒的魚試探比較多次；🐢 慢慢拖走的魚反應時間比較長\n" +
+			"・⚓ 底釣看「📳 竿尖」；🎣 路亞沒有試探，「✋ 手上一沉」就拉")
+	case 2:
+		return p.s("⭐ 照 💬 提示操作最穩\n" +
+			"・🎣 收線：成功算 1 下；連續收線張力會越來越高（🔥×N）\n" +
+			"・⏳ 等待：張力下降　・↩️ 放線：張力大降，但魚會游遠\n" +
+			"・魚竄向一邊：一定要壓同方向（算 1 下），按其他鍵都會被扯\n" +
+			"・🪢 張力滿了會斷線、📏 距離太遠魚會逃走（快到的時候會出現 ⚠️）\n" +
+			"・拉扯沒有時間限制；畫面沒反應時重新開啟面板就能接著拉")
+	case 3:
+		return p.s("每種魚有自己的個性，拉扯中的招式會直接寫在 💬 提示：\n" +
+			"🐟 群游：少拉 1 下　🪨 鑽洞：只能 ⏳ 等待\n🚀 衝刺：連續放線或等待　🐬 跳躍：這回合一定要放線\n" +
+			"🦈 翻滾：竄動比較多　🌀 纏繞：同方向連壓 2 次\n🐢 笨重：多拉 2 下　🦑 噴墨：下一回合看不到提示，不確定就等待\n" +
+			"🐋 巨物：很少見、特別重、售價 ×2，要多拉幾下\n📖 釣到過的魚，圖鑑會寫牠的個性、在哪一層、愛哪種潮汐")
+	case 4:
+		return p.s("有漁船以後，可以在釣點選單換釣法（沒有漁船時只能浮釣；裝路亞假餌會自動用路亞）：\n" +
+			"🎈 浮釣：上層的魚比較多，浮標最好判斷（深海不能用）\n" +
+			"⚓ 底釣：底層的魚比較多、比較容易遇到巨物，上鉤稍慢\n" +
+			"🎣 路亞：要裝假餌、不扣魚餌（斷線或魚逃走才掉 1 個）；掠食魚比較多、上鉤快，但拉扯多 1 下\n" +
+			"釣法只改「抽到哪一種魚」，不改稀有度機率")
+	case 5:
+		return p.f("「還要拉 1 下」時可以選怎麼收尾：\n"+
+			"🥅 抄網：一定撈得起來、品相 +1（%d kg 以下的魚）\n"+
+			"🪝 魚鉤叉：大魚一定拉得上來，品相 −1\n"+
+			"💪 直接拉起：連竿 +2，但越重的魚越可能在最後掉\n"+
+			"（新手前 %d 條魚不用選，直接拉起）", fishing.NetMaxG/1000, boat.NoviceCatches)
+	case 6:
+		return p.s("只有 🌊 海岸有潮汐，每 3 小時換一次（台灣時間）：\n" +
+			"🌊 漲潮（0–3、6–9、12–15、18–21 點）：稀有、史詩魚變多，漲潮魚比較常出現\n" +
+			"🏖️ 退潮（3–6、9–12、15–18、21–24 點）：上鉤比較快，退潮魚比較常出現\n" +
+			"釣魚中心第一行會寫現在是哪種潮汐、什麼時候結束；也可以設定漲潮提醒")
+	case 7:
+		c := boat.Current()
+		fees := make([]string, len(c.Upkeep.Fees))
+		for i, f := range c.Upkeep.Fees {
+			fees[i] = money(f)
+		}
+		return p.f("⛵ 外海要專業漁船、🌀 深海要深海探測，而且要裝 🦑 深海誘餌以上（或鐵板假餌）\n"+
+			"・每次出航 %d 分鐘，期間拋的竿都在那個釣點；每天最多 %d 次（台灣時間 00:00 重置）\n"+
+			"・出航要付出航費；回來後要等漁船整備好才能再出航\n"+
+			"・🔧 每出航 %d 次要保養一次（外海／深海：%s 金幣），保養完才能再出航",
+			c.TripMinutes, c.TripsPerDay, c.Upkeep.Every, strings.Join(fees, p.s("／")))
+	case 8:
+		q := boat.Current().Quests
+		return p.f("📜 漁會每天（台灣時間 00:00）給 %d 個委託，買了漁船才開放；還沒有漁船時先做 📘 教學委託\n"+
+			"・釣魚時自動記進度，完成後到「📜 委託」領金幣或道具\n"+
+			"・🧺 交魚的委託：領獎時會收走魚，並用售價的 %d%% 付錢\n"+
+			"・不想做的委託可以花金幣換一個（每天第一次 %s 金幣，越換越貴；教學委託不能換）",
+			boat.QuestsPerDay, q.DeliverPct, money(q.RerollCostAt(0)))
+	default:
+		return p.f("剛開始只要專心看浮標、照提示拉：\n"+
+			"・前 %d 條魚只會遇到 🐟 群游、🪨 鑽洞這兩種好懂的個性，最後 1 下也不用選收尾\n"+
+			"・釣滿 %d 條以後，其他個性和 🥅 抄網收尾一起開放（結算畫面會寫「🆕 解鎖了」）\n"+
+			"・買了漁船：可以選釣法、到海岸、開放每日漁會委託\n"+
+			"・漁船升級：外海、深海出航", boat.NoviceCatches, boat.NoviceCatches)
+	}
+}

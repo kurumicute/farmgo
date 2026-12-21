@@ -70,6 +70,7 @@
         <button type="button" data-tab="animals" title="動物種類"><svg class="icon"><use href="#i-paw"/></svg><span>動物種類</span></button>
         <button type="button" data-tab="ranch" title="養殖與加工"><svg class="icon"><use href="#i-factory"/></svg><span>養殖與加工</span></button>
         <button type="button" data-tab="fishing" title="釣魚管理"><svg class="icon"><use href="#i-fish"/></svg><span>釣魚管理</span></button>
+        <button type="button" data-tab="fisheco" title="釣魚經濟"><svg class="icon"><use href="#i-activity"/></svg><span>釣魚經濟</span></button>
         <button type="button" data-tab="features" title="新功能設定"><svg class="icon"><use href="#i-gift"/></svg><span>新功能設定</span></button>
 
         <p class="nav-group">活動管理</p>
@@ -337,6 +338,43 @@
           </section>
         </div>
 
+        <!-- ===== 📊 釣魚經濟（2026-12-21 釣魚深化第 10 批，ECharts；只有管理員看得到）===== -->
+        <div class="tab-panel" data-tab-panel="fisheco" hidden>
+          <section class="panel" aria-labelledby="fisheco-title">
+            <div class="panel-head">
+              <h2 id="fisheco-title">釣魚經濟</h2>
+              <div class="seg" role="group" aria-label="天數">
+                <button type="button" data-fe-days="7">7 天</button>
+                <button type="button" data-fe-days="14" class="on">14 天</button>
+                <button type="button" data-fe-days="30">30 天</button>
+              </div>
+            </div>
+            <p class="muted small">全伺服器的釣魚收入與支出，直接從交易紀錄統計（台灣時間）。上線後第一週每天看一次：收入太高或太低時到「新功能設定」微調出航費、委託金幣、保養費等數值。</p>
+            <div id="fisheco-note" class="chart-empty" hidden></div>
+            <div id="fisheco-body" hidden>
+              <div class="kpi-grid">
+                <article class="kpi card">
+                  <div class="kpi-head"><span class="kpi-icon tone-gold" aria-hidden="true"><svg class="icon"><use href="#i-coins"/></svg></span><span class="label">今天賣魚總額</span></div>
+                  <span class="value" id="fe-today">—</span>
+                  <span class="kpi-sub" id="fe-today-sub">—</span>
+                </article>
+                <article class="kpi card">
+                  <div class="kpi-head"><span class="kpi-icon tone-info" aria-hidden="true"><svg class="icon"><use href="#i-activity"/></svg></span><span class="label">和上週同一天比較</span></div>
+                  <span class="value" id="fe-change">—</span>
+                  <span class="kpi-sub" id="fe-change-sub">—</span>
+                </article>
+              </div>
+              <div class="fe-grid">
+                <section class="fe-card fe-wide"><h3>每天釣魚收入（線）與支出（0 以下的長條）</h3><div class="fe-chart" id="fe-flow" role="img" aria-label="每天釣魚收入與支出折線圖"></div></section>
+                <section class="fe-card"><h3>各釣點每天賣魚金額</h3><div class="fe-chart" id="fe-spots" role="img" aria-label="各釣點每天賣魚金額長條圖"></div></section>
+                <section class="fe-card"><h3>每人每天釣魚收入（依農場等級）</h3><div class="fe-chart" id="fe-box" role="img" aria-label="每人每天釣魚收入箱形圖"></div>
+                  <p class="muted small">箱子是中間一半的人，中線是中位數，兩端是最少與最多；只算當天有釣魚收入的人，等級用目前的農場等級。</p></section>
+                <section class="fe-card"><h3>每天出航、委託、保養次數</h3><div class="fe-chart" id="fe-counts" role="img" aria-label="每天出航、委託領取、保養次數長條圖"></div></section>
+              </div>
+            </div>
+          </section>
+        </div>
+
         <!-- ===== 排行榜 ===== -->
         <div class="tab-panel" data-tab-panel="leaderboard" hidden>
           <section class="panel" aria-labelledby="lb-title">
@@ -489,8 +527,8 @@
             <p class="muted small">代碼建立後不可修改。售價可自由設定，不受稀有度限制（最低不可高於最高），實際售價依重量在最低～最高售價之間換算。掙扎難度 1–5 影響魚的體力。停用後不會再被釣到，已釣到的魚仍可販售；修改不影響已釣到的魚與進行中的釣魚。</p>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>代碼</th><th>魚類</th><th>稀有度</th><th class="num">售價</th><th class="num">重量範圍</th><th class="num">掙扎難度</th><th>限定（魚餌／季節／時段）</th><th class="num">已捕獲</th><th>狀態</th><th class="admin-only" hidden></th></tr></thead>
-                <tbody id="fish-admin-rows" data-page-size="20" data-filter="篩選魚類"><tr><td colspan="10" class="empty is-loading">載入中…</td></tr></tbody>
+                <thead><tr><th>代碼</th><th>魚類</th><th>釣點</th><th>稀有度</th><th class="num">售價</th><th class="num">重量範圍</th><th class="num">掙扎難度</th><th>限定（魚餌／季節／時段）</th><th class="num">已捕獲</th><th>狀態</th><th class="admin-only" hidden></th></tr></thead>
+                <tbody id="fish-admin-rows" data-page-size="20" data-filter="篩選魚類"><tr><td colspan="11" class="empty is-loading">載入中…</td></tr></tbody>
               </table>
             </div>
             <details id="fish-form-box" class="admin-only form-box" hidden>
@@ -507,6 +545,12 @@
                 <label class="req">最大重量（公克） <input id="ftf-wmax" type="number" min="10" max="500000" step="1" value="1000" required></label>
                 <label class="req">掙扎難度（1–5） <input id="ftf-diff" type="number" min="1" max="5" step="1" value="3" required></label>
                 <label>排序 <input id="ftf-sort" type="number" min="0" max="100000" step="1" value="0"></label>
+                <label class="req">釣點 <select id="ftf-spot"><option value="0">🏞️ 小溪</option><option value="1">🌊 海岸</option><option value="2">⛵ 外海</option><option value="3">🌀 深海</option></select></label>
+                <label class="req">個性 <select id="ftf-temper"><option value="school">🐟 群游</option><option value="burrow">🪨 鑽洞</option><option value="dash">🚀 衝刺</option><option value="jump">🐬 跳躍</option><option value="roll">🦈 翻滾</option><option value="coil">🌀 纏繞</option><option value="heavy">🐋 笨重</option><option value="ink">🦑 噴墨</option></select></label>
+                <label class="req">水層 <select id="ftf-layer"><option value="top">上層</option><option value="mid">中層</option><option value="bottom">底層</option></select></label>
+                <label class="req">咬餌方式 <select id="ftf-bite"><option value="strike">猛咬</option><option value="nibble">試探</option><option value="wary">很警戒</option><option value="drag">慢慢拖走</option></select></label>
+                <label>潮汐 <select id="ftf-tide"><option value="">不挑</option><option value="rising">漲潮</option><option value="falling">退潮</option></select></label>
+                <label>掠食魚 <select id="ftf-predator"><option value="false">否</option><option value="true">是（會追路亞假餌）</option></select></label>
                 <label>說明 <input id="ftf-desc" type="text" maxlength="200"></label>
                 <fieldset id="ftf-baits" class="checks wide"><legend>指定魚餌（都不勾 = 任何魚餌都釣得到）</legend></fieldset>
                 <fieldset class="checks wide"><legend>季節限定（每 14 天輪替：冬→春→夏→秋；都不勾 = 四季都可以）</legend><label><input id="ftf-s-spring" type="checkbox"> 🌸 春</label><label><input id="ftf-s-summer" type="checkbox"> ☀️ 夏</label><label><input id="ftf-s-autumn" type="checkbox"> 🍂 秋</label><label><input id="ftf-s-winter" type="checkbox"> ❄️ 冬</label></fieldset>

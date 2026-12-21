@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"farmgm/internal/game/achievements"
 	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/checkin"
 	"farmgm/internal/game/decor"
 	eventrules "farmgm/internal/game/events"
@@ -744,7 +746,7 @@ func buildPond() map[string]any {
 	for lv := 1; lv <= pond.MaxLevel(); lv++ {
 		levels = append(levels, map[string]any{"level": lv, "price": pond.Price(lv), "capacity": pond.Capacity(lv),
 			"epic_limit": pond.EpicLimit(lv), "grow_bonus_pct": pond.GrowBonusPct(lv), "premium_pct": pond.PremiumPct(lv),
-			"feed_capacity": pond.FeedCapacity(lv)})
+			"feed_capacity": pond.FeedCapacity(lv), "rare_limit": pond.RareLimit(lv), "rare_premium_pct": pond.RarePremiumPct(lv)})
 	}
 	breed := []map[string]any{}
 	for _, r := range pond.Rarities {
@@ -754,7 +756,8 @@ func buildPond() map[string]any {
 		"grow_pct": c.GrowPct, "epic_share_pct": c.EpicSharePct, "feed_price": balance.ItemPrice(pond.FeedItem),
 		"weather_pct": map[string]int{"sunny": c.SunnyPct, "cloudy": c.CloudyPct, "rainy": c.RainyPct, "storm": c.StormPct,
 			"drought": c.DroughtPct},
-		"breed_min": c.BreedMin, "breed_weight_pct": c.BreedWeight, "breed_pct": breed, "breed_per_day": c.BreedPerDay}
+		"breed_min": c.BreedMin, "breed_weight_pct": c.BreedWeight, "breed_pct": breed, "breed_per_day": c.BreedPerDay,
+		"rare_level": pond.RareUnlockLevel()}
 }
 
 // buildNews 總覽的農場日報與傳聞挖寶規則。
@@ -836,7 +839,8 @@ func buildFishing(ctx context.Context, t *db.Tx) (map[string]any, error) {
 		fish = append(fish, map[string]any{"name": f.Name, "emoji": f.Emoji, "rarity": f.Rarity,
 			"rarity_name": fishing.RarityNames[f.Rarity], "rarity_emoji": fishing.RarityEmoji[f.Rarity],
 			"price": []int{f.MinPrice, f.MaxPrice}, "weight": []string{fishing.WeightText(f.MinWeightG), fishing.WeightText(f.MaxWeightG)},
-			"description": f.Description, "limit_text": seasons.Describe(f.Seasons, f.HourStart, f.HourEnd), "baits": baits})
+			"description": f.Description, "limit_text": seasons.Describe(f.Seasons, f.HourStart, f.HourEnd), "baits": baits,
+			"spot": f.Spot, "spot_name": fishing.SpotLabel(f.Spot)}) // 釣點（2026-12-21）
 	}
 	return map[string]any{
 		"settings_version": version, "base_success_pct": s.BaseSuccessPct,
@@ -844,7 +848,9 @@ func buildFishing(ctx context.Context, t *db.Tx) (map[string]any, error) {
 		"action_timeout_seconds": s.ActionTimeoutSeconds, "basket_capacity": s.BasketCapacity,
 		"escape_distance": fishing.EscapeDistance, // 距離達到這個值魚就逃走
 		"rarities":        rarities, "gear": gear, "fish": fish,
-		"auto_fish": autoFishGuide(), // 2026-11-15 起：自動釣魚機與魚簍升級
+		"auto_fish": autoFishGuide(),        // 2026-11-15 起：自動釣魚機與魚簍升級
+		"boat":      boatGuide(s.RarityBP),  // 2026-12-21：漁船與釣點
+		"habits":    habitsGuide(fishTypes), // 第 6 批：浮標、魚的招式、巨物
 	}, nil
 }
 
@@ -1155,7 +1161,12 @@ func autoFishGuide() map[string]any {
 	}
 	return map[string]any{"machine_price": c.MachinePrice, "interval_minutes": c.IntervalMinutes, "auto_sell": c.AutoSellFish,
 		"auto_sell_max_hours": c.AutoSellMaxHours, "basket_upgrades": upgrades, "consume_bait": c.ConsumeBait,
-		"bait_per_catch": c.BaitPerCatch, "speed": speed}
+		"bait_per_catch": c.BaitPerCatch, "speed": speed,
+		// 組件（2026-12-21 第 4 批）：依 autofish.ModuleOrder
+		"modules": autofish.ModuleOrder, "module_prices": c.ModulePrices, "module_gears": c.ModuleGears,
+		"module_motors": c.ModuleMotors, "module_cores": c.ModuleCores, "sea_price_pct": c.SeaPricePct,
+		"cold_price_pct": c.ColdPricePct, "offshore_minutes": c.OffshoreMinutes, "fuel": c.Fuel, "fuel_saver_pct": c.FuelSaverPct,
+		"bait_saver_pct": c.BaitSaverPct}
 }
 
 // buildMushroom 地下菇房（Go 版新增）：開放等級、生長時間、養分對應的作物與菇、木屑的稀有機率、菇與料理的售價。
@@ -1243,4 +1254,92 @@ func redeemNames(codes []string) []string {
 		out = append(out, balance.ItemOf(code).Name)
 	}
 	return out
+}
+
+// boatGuide 漁船與釣點（Go 版新增，2026-12-21）：各級價格、需要的農場等級與材料、各釣點的稀有度機率、連竿與品相加成（管理網站可調整）。
+func boatGuide(creek map[string]int) map[string]any {
+	c := boat.Current()
+	levels := []map[string]any{}
+	for lv := 1; lv <= boat.MaxLevel; lv++ {
+		l := map[string]any{"level": lv, "name": boat.Label(lv), "price": boat.Price(lv), "farm_level": boat.FarmLevel(lv),
+			"unlocks": boatUnlockText(lv), "material": "", "material_qty": 0}
+		if code, qty := boat.Material(lv); qty > 0 {
+			l["material"], l["material_qty"] = boat.MaterialLabel(code), qty
+		}
+		levels = append(levels, l)
+	}
+	spots := []map[string]any{}
+	for _, spot := range fishing.Spots {
+		chances := []float64{}
+		for _, r := range fishing.Rarities {
+			chances = append(chances, bpPct(boat.RarityBP(spot, creek)[r]))
+		}
+		spots = append(spots, map[string]any{"spot": spot, "name": fishing.SpotLabel(spot), "chances": chances})
+	}
+	return map[string]any{"levels": levels, "spots": spots, "streak_pct": c.StreakPct, "streak_max": c.StreakMax,
+		"streak_idle": c.StreakIdle, "star3_pct": c.Star3Pct, "star2_pct": c.Star2Pct, "star3_tension": c.Star3Tense,
+		"plank_bp": c.PlankBP, "plank_pity": c.PlankPity, "hull_bp": c.HullBP, "hull_pity": c.HullPity,
+		// 出航（第 2 批）
+		"trip_fees": c.TripFees, "trip_minutes": c.TripMinutes, "cooldown_minutes": c.CooldownMinutes,
+		"trips_per_day": c.TripsPerDay, "basket_warn": c.BasketWarn, "service_every": c.Upkeep.Every, "service_fees": c.Upkeep.Fees,
+		"novice_catches": boat.NoviceCatches, "sea_legend_bp": c.RarityBP[fishing.SpotOffshore]["legendary"],
+		"storm_legend_bp": c.StormLegendBP, "storm_strong_pct": c.StormStrongPct, "sea_legend_pulls": c.SeaLegendPulls,
+		"sea_legend_dodges": c.SeaLegendDodges, "sea_legend_stamina": c.SeaLegendStamina, "sea_legend_strong": c.SeaLegendStrong,
+		// 船上道具（第 3 批）
+		"item_prices": c.ItemPrices, "powder_casts": c.PowderCasts, "powder_pct": c.PowderPct, "lamp_minutes": c.LampMinutes,
+		"lamp_epic_bp": c.LampEpicBP, "lamp_legend_bp": c.LampLegendBP, "ice_minutes": c.IceMinutes, "ice_pct": c.IcePct,
+		"trident_casts": c.TridentCasts, "trident_pct": c.TridentPct, "bottle_coast_bp": c.BottleCoastBP,
+		"bottle_trip_bp": c.BottleTripBP, "bottle_weights": c.BottleWeights,
+		// 釣魚機零件（第 4 批）
+		"gear_coast_bp": c.GearCoastBP, "gear_trip_bp": c.GearTripBP, "gear_pity": c.GearPity, "motor_bp": c.MotorBP,
+		"motor_pity": c.MotorPity, "core_bp": c.CoreBP, "core_pity": c.CorePity,
+		"events": boatEventsGuide(c.Events)}
+}
+
+// boatEventsGuide 隨機事件（2026-12-21 釣魚深化第 5-1 批）：觸發機率、各事件的機率（海岸、出航）與效果。
+func boatEventsGuide(e boat.EventConfig) map[string]any {
+	coastTotal, tripTotal := 0, 0
+	for i, code := range boat.EventOrder {
+		tripTotal += e.Weights[i]
+		if code != boat.EvTailwind && code != boat.EvEngine {
+			coastTotal += e.Weights[i]
+		}
+	}
+	pct := func(w, total int) float64 {
+		if total <= 0 {
+			return 0
+		}
+		return math.Round(float64(w)*1000/float64(total)) / 10
+	}
+	effects := map[string]string{
+		boat.EvChest: fmt.Sprintf("撿到金幣：海岸 %s～%s、外海 %s～%s、深海 %s～%s", numfmt.Comma(e.ChestGold[0]), numfmt.Comma(e.ChestGold[1]),
+			numfmt.Comma(e.ChestGold[2]), numfmt.Comma(e.ChestGold[3]), numfmt.Comma(e.ChestGold[4]), numfmt.Comma(e.ChestGold[5])),
+		boat.EvTourist:  fmt.Sprintf("剛釣到的魚可以用售價的 %d%% 當場賣掉（下一竿前按「💰 賣給觀光客」，不賣就留在魚簍）", e.TouristPct),
+		boat.EvDolphin:  fmt.Sprintf("接下來 %d 竿上鉤等待 −%d%%", e.DolphinCasts, e.DolphinPct),
+		boat.EvSchool:   fmt.Sprintf("接下來 %d 竿稀有 +%s%%、史詩 +%s%%", e.SchoolCasts, bpPctText(e.SchoolRareBP), bpPctText(e.SchoolEpicBP)),
+		boat.EvGull:     "下一竿至少是稀有魚",
+		boat.EvDealer:   fmt.Sprintf("%d 分鐘內釣到的魚售價 +%d%%（和冰鮮箱相加）", e.DealerMinutes, e.DealerPct),
+		boat.EvNet:      "多得 1 條這個釣點的普通或稀有魚（魚簍滿了改給等值金幣；不算排行榜）",
+		boat.EvRainbow:  "下一竿釣到的話品相直接 ⭐⭐⭐",
+		boat.EvHotHand:  fmt.Sprintf("連竿 +%d（不超過加成上限）", e.HotHand),
+		boat.EvTailwind: fmt.Sprintf("出航中才有：這次出航多 %d 分鐘（每次出航最多 1 次）", e.TailwindMinutes),
+		boat.EvSeaLion:  fmt.Sprintf("剛釣到的魚被咬了一口，售價 −%d%%", e.SeaLionPct),
+		boat.EvWave:     fmt.Sprintf("裝備中的魚餌被沖走 %d 個（不夠就沖走剩下的）", e.WaveBait),
+		boat.EvJelly:    fmt.Sprintf("接下來 %d 竿上鉤等待 +%d%%", e.JellyCasts, e.JellyPct),
+		boat.EvEngine: fmt.Sprintf("出航中才有：付修理費 外海 %s、深海 %s 金幣（金幣不夠就扣到 0，不會變負數）",
+			numfmt.Comma(e.EngineFees[0]), numfmt.Comma(e.EngineFees[1])),
+	}
+	rows := []map[string]any{}
+	for i, code := range boat.EventOrder {
+		if e.Weights[i] <= 0 {
+			continue
+		}
+		coast := pct(e.Weights[i], coastTotal)
+		if code == boat.EvTailwind || code == boat.EvEngine {
+			coast = 0
+		}
+		rows = append(rows, map[string]any{"label": boat.EventLabel(code), "good": boat.GoodEvent(code), "coast_pct": coast,
+			"trip_pct": pct(e.Weights[i], tripTotal), "effect": effects[code]})
+	}
+	return map[string]any{"coast_bp": e.CoastBP, "trip_bp": e.TripBP, "rows": rows}
 }

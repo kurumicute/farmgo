@@ -20,6 +20,7 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishcup"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 )
 
@@ -40,23 +41,25 @@ const (
 	KindAcademy = "academy"  // 學院研究完成（2026-12-11）
 	KindCaravan = "caravan"  // 商隊回來（2026-12-11）
 	KindMarket  = "market"   // 玩家市集賣場有商品賣出（2026-12-18）
+	KindBoat    = "boat"     // 漁船整備好、可以出航（2026-12-21 釣魚深化）
+	KindTide    = "tide"     // 🌊 海岸漲潮了（第 7 批；有漁船的玩家）
 )
 
 // RaceNotice 動物競賽在開跑前多久提醒。
 const RaceNotice = 5 * time.Minute
 
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindMarket, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindMarket, KindBoat, KindTide, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindBoat: "⛵", KindTide: "🌊", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集賣出", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集賣出", KindBoat: "漁船可以出航", KindTide: "海岸漲潮了", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -190,6 +193,8 @@ type Snapshot struct {
 	AcademyAt []time.Time // 還沒領取的學院研究完成時間
 	CaravanAt []time.Time // 還沒領取的商隊回來時間
 	MarketAt  []time.Time // 賣場還沒看過的成交時間（玩家市集，2026-12-18）
+	BoatAt    *time.Time  // 下一次可以出航的時間（出航過才有；boat.State.NextTripAt）
+	Coast     bool        // 有漁船、可以去海岸（漲潮提醒，第 7 批）
 	LastSeen  *time.Time  // 上次打開面板的時間
 }
 
@@ -330,13 +335,21 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 	for _, x := range []struct {
 		kind string
 		at   *time.Time
-	}{{KindHoney, s.HoneyAt}, {KindOrders, s.OrdersAt}} {
+	}{{KindHoney, s.HoneyAt}, {KindOrders, s.OrdersAt}, {KindBoat, s.BoatAt}} {
 		if h := x.at; h != nil && slices.Contains(kinds, x.kind) {
 			if !h.After(now) {
 				out = append(out, Event{x.kind, key(*h), *h, 1})
 			} else {
 				soon(*h)
 			}
+		}
+	}
+	if slices.Contains(kinds, KindTide) && s.Coast { // 🌊 漲潮：每次漲潮提醒一次
+		if tide, end := fishing.TideAt(now); tide == fishing.TideRising {
+			start := end.Add(-fishing.TideHours * time.Hour)
+			out = append(out, Event{KindTide, key(start), start, 1})
+		} else {
+			soon(fishing.NextRising(now))
 		}
 	}
 	if slices.Contains(kinds, KindFishcup) && fishcup.Current().Enabled {
@@ -450,6 +463,10 @@ func Text(lang string, e Event) string {
 		return i18n.Sprintf(lang, "🐫 有 %d 支商隊回來了，可以領取獎勵", e.N)
 	case KindMarket:
 		return i18n.Sprintf(lang, "🏪 你的賣場賣出了 %d 筆商品，到「🏪 玩家市集 → 我的賣場」看看", e.N)
+	case KindBoat:
+		return i18n.Text(lang, "⛵ 漁船整備好了，可以出航到外海、深海了")
+	case KindTide:
+		return i18n.Text(lang, "🌊 海岸漲潮了！接下來 3 小時稀有、史詩魚比較多，漲潮魚也更常出現")
 	case KindFishcup:
 		return i18n.Text(lang, "🎣 週末釣魚大賽開始了！")
 	}

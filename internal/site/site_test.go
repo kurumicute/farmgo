@@ -600,6 +600,41 @@ func TestGuideHasRuinsNewsSeasonsAndFishLimits(t *testing.T) {
 	if len(baits) != 1 || baits[0] != "🐉 龍涎香餌" || !strings.Contains(frost["limit_text"].(string), "冬季限定") {
 		t.Fatal(frost)
 	}
+	// 漁船與釣點（2026-12-21）：每種魚標出釣點；漁船 5 級、4 個釣點的機率
+	if find(fish, "name", "鯽魚")["spot_name"] != "🏞️ 小溪" || find(fish, "name", "霜龍魚")["spot_name"] != "🌀 深海" {
+		t.Fatal("spot_name")
+	}
+	bt := m(m(g["fishing"])["boat"])
+	if lv := list(bt["levels"]); len(lv) != 5 || num(m(lv[0])["farm_level"]) != 8 || num(m(lv[2])["material_qty"]) != 18 {
+		t.Fatal(bt["levels"])
+	}
+	if sp := list(bt["spots"]); len(sp) != 4 || num(list(m(sp[1])["chances"])[0]) != 70 {
+		t.Fatal(bt["spots"])
+	}
+	if fees := list(bt["trip_fees"]); len(fees) != 2 || num(fees[1]) != 15_000 || num(bt["trip_minutes"]) != 30 ||
+		num(bt["trips_per_day"]) != 2 || num(bt["sea_legend_bp"]) != 100 { // 出航（第 2 批）
+		t.Fatal(bt)
+	}
+	if num(bt["gear_pity"]) != 150 || num(bt["core_bp"]) != 500 { // 釣魚機零件（第 4 批）
+		t.Fatal(bt)
+	}
+	if ev := m(bt["events"]); num(ev["coast_bp"]) != 150 || len(list(ev["rows"])) != 14 { // 隨機事件（第 5-1 批）
+		t.Fatal(ev)
+	}
+	hb := m(m(g["fishing"])["habits"])                                                                                 // 魚的習性（第 6 批）；釣法、潮汐（第 7 批）
+	if qs := m(hb["quests"]); num(qs["per_day"]) != 3 || len(list(qs["gold"])) != 3 || num(qs["deliver_pct"]) != 150 { // 漁會委託（第 8 批）
+		t.Fatal(qs)
+	}
+	if len(list(hb["methods"])) != 3 || num(hb["tide_rare_pct"]) != 3 || num(hb["net_max_kg"]) != 30 || len(list(hb["rising_fish"])) == 0 {
+		t.Fatal(hb)
+	}
+	if len(list(hb["bites"])) != 4 || len(list(hb["tempers"])) != 8 || num(hb["giant_pct"]) != 1 || num(hb["move_max"]) != 2 ||
+		len(list(m(list(hb["tempers"])[1])["fish"])) == 0 {
+		t.Fatal(hb)
+	}
+	if prices := list(bt["item_prices"]); len(prices) != 3 || num(prices[2]) != 15_000 || len(list(bt["bottle_weights"])) != 4 { // 道具（第 3 批）
+		t.Fatal(bt)
+	}
 	if find(m(g["exploration"])["areas"], "name", "古代遺跡")["needs_ruins"] != true ||
 		find(m(g["exploration"])["areas"], "name", "青青草原")["needs_ruins"] != false {
 		t.Fatal("needs_ruins")
@@ -824,7 +859,7 @@ func TestPageWiringForLazyGuide(t *testing.T) {
 		}
 	}
 	// 新增到介紹網站的玩法（2026-11-14）
-	for _, text := range []string{"試驗雜交", "發現新配方", "特殊種子怎麼來", "非當季", "取消加工訂單", "素材背包", "共同任務"} {
+	for _, text := range []string{"新手先看：釣點是什麼？", "🎐 看浮標、🐟 魚的招式、🐋 巨物", "g-habit-tempers", "🎯 釣法、🥅 收尾、🌊 潮汐", "g-habit-methods", "📜 漁會委託", "g-quest-rewards", "🪜 新手逐步開放", "g-novice-catches", "📍 每週輪流換釣點", "📍 切換釣點", "⛵ 出航：怎麼去外海、深海？", "不會扣錢", "🧰 船上道具", "出航前打開", "🤖 自動釣魚機組件", "到不了 🌀 深海", "🎲 隨機事件", "g-boat-events", "試驗雜交", "發現新配方", "特殊種子怎麼來", "非當季", "取消加工訂單", "素材背包", "共同任務"} {
 		if !strings.Contains(page, text) {
 			t.Error(text)
 		}
@@ -873,7 +908,7 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 	g := m(getJSON(t, a, "/api/guide/engage")["engage"])
 	if num(m(g["fresh"])["window_minutes"]) != 60 || len(list(m(g["comeback"])["tiers"])) != 3 ||
 		num(m(g["visit"])["likes_per_day"]) != 5 || len(list(m(g["fishcup"])["prizes"])) != 3 ||
-		len(list(m(g["reminder"])["kinds"])) != 13 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊、12-18 多了市集賣出
+		len(list(m(g["reminder"])["kinds"])) != 15 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊、12-18 多了市集賣出、12-21 多了漁船可以出航與海岸漲潮
 		num(m(g["academy"])["base_price"]) != 1_250 || len(list(m(g["caravan"])["routes"])) != 3 ||
 		num(m(g["market"])["open_gold"]) != 10_000 || num(m(g["market"])["max_slots"]) != 15 ||
 		num(m(g["race"])["racer_price"]) != 20_000 || len(list(m(g["race"])["min_mult"])) != 3 ||

@@ -70,7 +70,8 @@ func ListItems(ctx context.Context, t *db.Tx) (*Items, error) {
 			result.set(code, Entry{Item, it.Name})
 		}
 	}
-	for _, code := range exploration.MaterialOrder {
+	for _, code := range append(append(append([]string(nil), exploration.MaterialOrder...), exploration.FishingMaterialOrder...),
+		exploration.FishingItemOrder...) {
 		result.set(code, Entry{Material, exploration.Materials[code].Name})
 	}
 	return result, nil

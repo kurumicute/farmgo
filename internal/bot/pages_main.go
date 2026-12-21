@@ -112,7 +112,10 @@ func (p *Panel) registerPages() {
 		"fishing":         {p.loadFishing, p.buildFishing},
 		"fish_game":       {p.loadFishGame, p.buildFishGame},
 		"fish_basket":     {p.loadFishBasket, p.buildFishBasket},
-		"pond":            {p.loadPond, p.buildPond}, // 魚塘（2026-11-24）
+		"pond":            {p.loadPond, p.buildPond},             // 魚塘（2026-11-24）
+		"boat":            {p.loadBoat, p.buildBoat},             // 漁船（2026-12-21）
+		"fish_quests":     {p.loadFishQuests, p.buildFishQuests}, // 漁會委託（2026-12-21 第 8 批）
+		"autofisher":      {p.loadAutoFisher, p.buildAutoFisher}, // 自動釣魚機組件（2026-12-21）
 		"fish_detail":     {p.loadFishDetail, p.buildFishDetail},
 		"fish_codex":      {p.loadFishCodex, p.buildFishCodex},
 		"fish_rank":       {p.loadFishRank, p.buildFishRank},
@@ -122,6 +125,7 @@ func (p *Panel) registerPages() {
 		"reminder":        {p.loadReminder, p.buildReminder},   // 提醒設定（2026-12-04）
 		"fish_shop":       {p.loadFishShop, p.buildFishShop},
 		"help":            {p.loadHelp, p.buildHelp},
+		"fish_help":       {p.loadFishHelp, p.buildFishHelp}, // ❓ 釣魚說明（2026-12-21）
 	}
 }
 

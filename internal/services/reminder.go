@@ -16,6 +16,7 @@ import (
 	"farmgm/i18n"
 	"farmgm/internal/db"
 	"farmgm/internal/game/beehive"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/npcorder"
@@ -279,7 +280,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
-		mush, honey, orders, err := toolTimes(ctx, t, ids, now)
+		mush, honey, orders, boats, coast, err := toolTimes(ctx, t, ids, now)
 		if err != nil {
 			return out{}, err
 		}
@@ -334,7 +335,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 				st.Sent = map[string]string{}
 			}
 			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
-				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID], RaceAt: race[r.FarmID],
+				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID], RaceAt: race[r.FarmID], BoatAt: boats[r.FarmID], Coast: coast[r.FarmID],
 				AcademyAt: study[r.FarmID], CaravanAt: trips[r.FarmID], MarketAt: sales[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
@@ -421,10 +422,13 @@ type toolRow struct {
 }
 
 // toolTimes 菇床長好的時間、蜂箱存滿的時間與 NPC 新訂單的時間（狀態都在 farm_tools 的 JSON，一條 SQL 一起讀）。
-func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush map[int64][]time.Time, honey, orders map[int64]*time.Time, err error) {
+func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush map[int64][]time.Time, honey, orders, boats map[int64]*time.Time,
+	coast map[int64]bool, err error) {
 	rows, err := db.QueryStructs[toolRow](ctx, t, `SELECT farm_id, tool_code, settings FROM farm_tools
-		WHERE farm_id = ANY($1) AND tool_code IN ($2, $3, $4) ORDER BY id`, ids, mushroom.ToolCode, beehive.ToolCode, npcorder.ToolCode)
-	mush, honey, orders = map[int64][]time.Time{}, map[int64]*time.Time{}, map[int64]*time.Time{}
+		WHERE farm_id = ANY($1) AND tool_code IN ($2, $3, $4, $5) ORDER BY id`, ids, mushroom.ToolCode, beehive.ToolCode, npcorder.ToolCode,
+		boat.ToolCode)
+	mush, honey, orders, boats = map[int64][]time.Time{}, map[int64]*time.Time{}, map[int64]*time.Time{}, map[int64]*time.Time{}
+	coast = map[int64]bool{}
 	for _, r := range rows { // 同一種有多列時以最後一列為準（同 cellarTool、settingsTool）
 		switch r.Code {
 		case mushroom.ToolCode:
@@ -439,9 +443,15 @@ func toolTimes(ctx context.Context, t *db.Tx, ids []int64, now time.Time) (mush 
 		case npcorder.ToolCode:
 			at := npcorder.Parse(r.Settings).NewOrdersAt()
 			orders[r.FarmID] = &at
+		case boat.ToolCode: // 2026-12-21 釣魚深化：出航過才提醒
+			st := boat.Parse(r.Settings)
+			if at := st.NextTripAt(); !at.IsZero() {
+				boats[r.FarmID] = &at
+			}
+			coast[r.FarmID] = st.Level >= boat.LevelCoast // 🌊 漲潮提醒（第 7 批）
 		}
 	}
-	return mush, honey, orders, err
+	return mush, honey, orders, boats, coast, err
 }
 
 // raceReminderTail 賽跑提醒的第二行：有設定直播頻道時說在官方群組直播（有邀請連結就附上），沒有時說結束後在面板公布。

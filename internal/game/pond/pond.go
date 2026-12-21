@@ -11,11 +11,14 @@
 //   - 繁殖：週期跨過台灣時間 00:00 時，同種魚 BreedMin 隻以上、這個週期都有吃到飼料、重量都在區間 BreedWeightPct% 以上，
 //     依稀有度的機率生 1 隻魚苗（最小重量）；每天最多 BreedPerDay 隻，魚塘滿了或史詩魚名額滿了就不生。
 //   - 結算在打開魚塘頁或操作魚塘時進行，天氣由日期決定（weather.On），不需要背景排程；最多回推 CatchupDays 天。
+//   - 🌟 珍稀魚（2026-12-21 釣魚深化：傳說魚、外海與深海的魚、要指定魚餌的魚）：Lv.6 起可以放，名額另外算（RareSlots），
+//     不佔史詩名額、不會繁殖，極品價 = 最高價 × RarePremiumPct。賣出價不會低於捕獲時的售價（連竿、品相等加成保留）。
 //   - 魚塘的等級、飼料、上次結算時間、每隻魚放進來的時間存在 farm_tools（ToolCode）的 settings；
 //     魚的養殖重量在 farm_fish.pond_weight_g，魚苗是 farm_fish.bred（Migration 0049）。
 package pond
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -52,6 +55,8 @@ type Config struct {
 	Capacities   []int // 各級容量（隻）
 	GrowBonusPct []int // 各級成長速度加成 %
 	PremiumPct   []int // 各級池養極品倍率（最高價的 %）
+	RareSlots    []int // 各級 🌟 珍稀魚名額（2026-12-21）
+	RarePremium  []int // 各級珍稀魚的極品倍率（最高價的 %）
 	GrowPct      int   // 每週期成長佔重量區間的 %
 	EpicSharePct int   // 史詩魚最多佔容量的 %
 	SunnyPct     int
@@ -69,26 +74,29 @@ type Config struct {
 
 func defaults() featurecfg.Value {
 	return featurecfg.Value{
-		"unlock_level":    4,
-		"prices":          []int{20_000, 50_000, 100_000, 200_000, 400_000},
-		"capacities":      []int{10, 14, 18, 24, 30},
-		"grow_bonus_pct":  []int{0, 20, 40, 60, 80},
-		"premium_pct":     []int{170, 190, 220, 260, 300},
-		"grow_pct":        30,
-		"epic_share_pct":  25,
-		"sunny_pct":       100,
-		"cloudy_pct":      100,
-		"rainy_pct":       150,
-		"storm_pct":       0,
-		"drought_pct":     50,
-		"feed_slots":      4,
-		"breed_min":       2,
-		"breed_weight":    60,
-		"breed_common_bp": 2000,
-		"breed_rare_bp":   1000,
-		"breed_epic_bp":   400,
-		"breed_per_day":   1,
-		"catchup_days":    14,
+		"unlock_level": 4,
+		// Lv.6、Lv.7 是 2026-12-21 釣魚深化新增（可以放 🌟 珍稀魚）
+		"prices":           []int{20_000, 50_000, 100_000, 200_000, 400_000, 800_000, 1_600_000},
+		"capacities":       []int{10, 14, 18, 24, 30, 34, 40},
+		"grow_bonus_pct":   []int{0, 20, 40, 60, 80, 100, 120},
+		"premium_pct":      []int{170, 190, 220, 260, 300, 320, 340},
+		"rare_slots":       []int{0, 0, 0, 0, 0, 2, 4},
+		"rare_premium_pct": []int{100, 100, 100, 100, 100, 200, 230},
+		"grow_pct":         30,
+		"epic_share_pct":   25,
+		"sunny_pct":        100,
+		"cloudy_pct":       100,
+		"rainy_pct":        150,
+		"storm_pct":        0,
+		"drought_pct":      50,
+		"feed_slots":       4,
+		"breed_min":        2,
+		"breed_weight":     60,
+		"breed_common_bp":  2000,
+		"breed_rare_bp":    1000,
+		"breed_epic_bp":    400,
+		"breed_per_day":    1,
+		"catchup_days":     14,
 	}
 }
 
@@ -100,7 +108,13 @@ type intField struct {
 
 func parse(raw featurecfg.Value) (*Config, error) {
 	merged := defaults()
+	oldDefaults := !hasKey(raw, "rare_slots") && sameInts(raw["prices"], 20_000, 50_000, 100_000, 200_000, 400_000) &&
+		sameInts(raw["capacities"], 10, 14, 18, 24, 30) && sameInts(raw["grow_bonus_pct"], 0, 20, 40, 60, 80) &&
+		sameInts(raw["premium_pct"], 170, 190, 220, 260, 300)
 	for k, v := range raw { // 之後新增的設定：之前存的快照沒有時用預設值
+		if oldDefaults && slices.Contains([]string{"prices", "capacities", "grow_bonus_pct", "premium_pct"}, k) {
+			continue // 2026-12-21：存的是舊的 5 級預設值，換成新的 7 級（Lv.6、Lv.7 可以放珍稀魚）
+		}
 		merged[k] = v
 	}
 	c := &Config{BreedBP: map[string]int{}}
@@ -119,6 +133,30 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"premium_pct", "魚塘各級池養極品倍率", 100, 500, &c.PremiumPct},
 	} {
 		if *f.ptr, err = featurecfg.IntList(merged[f.key], f.label, f.low, f.high, n, n); err != nil {
+			return nil, gameerr.Validationf("%s要有 %d 個數值（和價格的級數一樣），每個 %d–%d。", f.label, n, f.low, f.high)
+		}
+	}
+	// 珍稀魚（2026-12-21 新增）：之前存的設定沒有時用預設值，級數和價格不同時補 0／100 或截掉
+	for _, f := range []struct {
+		key, label string
+		low, high  int
+		pad        int
+		ptr        *[]int
+	}{
+		{"rare_slots", "魚塘各級珍稀魚名額", 0, 100, 0, &c.RareSlots},
+		{"rare_premium_pct", "魚塘各級珍稀魚極品倍率", 100, 500, 100, &c.RarePremium},
+	} {
+		list, explicit := raw[f.key]
+		if !explicit {
+			def, _ := featurecfg.IntList(defaults()[f.key], f.label, f.low, f.high, 0, LevelLimit)
+			def = def[:min(len(def), n)]
+			for len(def) < n {
+				def = append(def, f.pad)
+			}
+			*f.ptr = def
+			continue
+		}
+		if *f.ptr, err = featurecfg.IntList(list, f.label, f.low, f.high, n, n); err != nil {
 			return nil, gameerr.Validationf("%s要有 %d 個數值（和價格的級數一樣），每個 %d–%d。", f.label, n, f.low, f.high)
 		}
 	}
@@ -154,6 +192,17 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	return c, nil
 }
 
+func hasKey(raw featurecfg.Value, key string) bool {
+	_, ok := raw[key]
+	return ok
+}
+
+// sameInts v 是不是剛好等於 want 這幾個整數。
+func sameInts(v any, want ...int) bool {
+	list, err := featurecfg.IntList(v, "", -1<<31, 1<<31, len(want), len(want))
+	return err == nil && slices.Equal(list, want)
+}
+
 // ValidateConfig 驗證並正規化設定。
 func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 	c, err := parse(raw)
@@ -166,8 +215,9 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 func encode(c *Config) featurecfg.Value {
 	return featurecfg.Value{
 		"unlock_level": c.UnlockLevel, "prices": c.Prices, "capacities": c.Capacities, "grow_bonus_pct": c.GrowBonusPct,
-		"premium_pct": c.PremiumPct, "grow_pct": c.GrowPct, "epic_share_pct": c.EpicSharePct,
-		"sunny_pct": c.SunnyPct, "cloudy_pct": c.CloudyPct, "rainy_pct": c.RainyPct, "storm_pct": c.StormPct,
+		"premium_pct": c.PremiumPct, "rare_slots": c.RareSlots, "rare_premium_pct": c.RarePremium, "grow_pct": c.GrowPct,
+		"epic_share_pct": c.EpicSharePct,
+		"sunny_pct":      c.SunnyPct, "cloudy_pct": c.CloudyPct, "rainy_pct": c.RainyPct, "storm_pct": c.StormPct,
 		"drought_pct": c.DroughtPct, "feed_slots": c.FeedSlots, "breed_min": c.BreedMin, "breed_weight": c.BreedWeight,
 		"breed_common_bp": c.BreedBP["common"], "breed_rare_bp": c.BreedBP["rare"], "breed_epic_bp": c.BreedBP["epic"],
 		"breed_per_day": c.BreedPerDay, "catchup_days": c.CatchupDays,
@@ -275,6 +325,8 @@ type Fish struct {
 	MaxPrice int
 	WeightG  int       // 養殖後的重量
 	PlacedAt time.Time // 放進魚塘（或出生）的時間；零值表示很久以前
+	Rare     bool      // 🌟 珍稀魚（傳說魚、外海與深海的魚、要指定魚餌的魚）：不會繁殖、極品倍率另外算
+	Caught   int       // 捕獲時的售價（含連竿、品相等加成）：賣出價不會比這個低
 }
 
 // Full 已經長到最大重量。
@@ -292,15 +344,19 @@ func (f Fish) NormalPrice() int {
 
 // PremiumPrice 長滿時的售價（池養極品，以 level 的倍率計算）。
 func (f Fish) PremiumPrice(level int) int {
-	return numfmt.Round(float64(f.MaxPrice) * float64(PremiumPct(level)) / 100)
+	pct := PremiumPct(level)
+	if f.Rare {
+		pct = RarePremiumPct(level)
+	}
+	return max(f.Caught, numfmt.Round(float64(f.MaxPrice)*float64(pct)/100))
 }
 
-// Price 現在賣出的價格，以及是不是池養極品。
+// Price 現在賣出的價格，以及是不是池養極品（不會比捕獲時的售價低）。
 func (f Fish) Price(level int, now time.Time) (int, bool) {
 	if f.Premium(now) {
 		return f.PremiumPrice(level), true
 	}
-	return f.NormalPrice(), false
+	return max(f.Caught, f.NormalPrice()), false
 }
 
 // Progress 成長進度（0–100）。
@@ -332,13 +388,35 @@ func PeriodsToFull(f Fish, level int) int {
 	return int(math.Ceil(float64(f.MaxG-f.WeightG) / float64(inc)))
 }
 
-// PlaceError 這隻魚不能放進魚塘的原因（可以放時回傳 ""）。
-func PlaceError(rarity string, needsBait bool) string {
+// IsRare 🌟 珍稀魚：傳說魚，或外海、深海、要用指定魚餌才釣得到的魚（seaFish）。
+func IsRare(rarity string, seaFish bool) bool { return rarity == "legendary" || seaFish }
+
+// RareLimit 這一級可以放幾隻珍稀魚。
+func RareLimit(level int) int { return levelValue(Current().RareSlots, level) }
+
+// RarePremiumPct 珍稀魚的極品倍率（最高價的 %）。
+func RarePremiumPct(level int) int { return levelValue(Current().RarePremium, level) }
+
+// RareUnlockLevel 第一個可以放珍稀魚的等級（都不能放時 0）。
+func RareUnlockLevel() int {
+	for i, n := range Current().RareSlots {
+		if n > 0 {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+// PlaceError 這隻魚不能放進魚塘的原因（可以放時回傳 ""）；seaFish：外海、深海的魚或要用指定魚餌才釣得到的魚；
+// level 是魚塘目前的等級（珍稀魚要有名額的等級）。
+func PlaceError(rarity string, seaFish bool, level int) string {
 	switch {
-	case rarity == "legendary":
-		return "傳說魚太珍貴了，不能放進魚塘。"
-	case needsBait:
-		return "🌊 深海魚（要用指定魚餌才釣得到的魚）沒辦法養在魚塘裡。"
+	case IsRare(rarity, seaFish) && RareLimit(level) > 0:
+		return ""
+	case IsRare(rarity, seaFish) && RareUnlockLevel() > 0:
+		return fmt.Sprintf("🌟 珍稀魚（傳說魚、外海與深海的魚）要魚塘 Lv.%d 才能放。", RareUnlockLevel())
+	case IsRare(rarity, seaFish):
+		return "🌟 珍稀魚（傳說魚、外海與深海的魚）不能放進魚塘。"
 	case !slices.Contains(Rarities, rarity):
 		return "這隻魚不能放進魚塘。"
 	}
@@ -505,7 +583,7 @@ func breed(s *State, fish *[]Fish, fed []bool, at time.Time, level int, rng func
 	var codes []string
 	groups := map[string][]int{}
 	for j, f := range list {
-		if j >= len(fed) || !fed[j] || f.MaxG <= f.MinG {
+		if j >= len(fed) || !fed[j] || f.MaxG <= f.MinG || f.Rare { // 珍稀魚不會繁殖
 			continue
 		}
 		if f.WeightG < f.MinG+(f.MaxG-f.MinG)*c.BreedWeight/100 {

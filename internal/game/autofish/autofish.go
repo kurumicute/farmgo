@@ -8,6 +8,9 @@
 //   - 加速（farm_tools.settings.speed_level）：各級的間隔與價格。
 //   - 魚簍升級（farms.fish_basket_level）：第 1、2…級的容量與價格；0 級用釣魚設定的 basket_capacity。
 //   - 自動釣魚機的價格由 init 以 balance.RegisterPrice 登記，商店與購買都讀 balance.ItemPrice。
+//   - 組件（2026-12-21 釣魚深化第 4 批，modules.go）：用手動釣魚掉的零件＋金幣組裝，裝上就是永久的；
+//     導航 I 可以去 🌊 海岸、導航 II 可以去 ⛵ 外海（固定 OffshoreMinutes 分鐘 1 條、每條油錢 Fuel），
+//     海上釣到的魚售價只有 SeaPricePct%（冷藏模組 ColdPricePct%），省餌模組每條 BaitSaverPct% 不消耗魚餌。
 package autofish
 
 import (
@@ -37,6 +40,17 @@ type Config struct {
 	BaitPerCatch   int
 	SpeedIntervals []int // 加速第 1、2…級的間隔（分鐘），要一級比一級短、而且比 IntervalMinutes 短
 	SpeedPrices    []int
+	// 組件（2026-12-21 第 4 批）：依 ModuleOrder 的順序
+	ModulePrices    []int
+	ModuleGears     []int // 🔩 防鏽齒輪
+	ModuleMotors    []int // ⚙️ 防水馬達
+	ModuleCores     []int // 💠 深海晶核
+	SeaPricePct     int   // 海上（海岸、外海）釣到的魚售價 %
+	ColdPricePct    int   // 裝了冷藏模組的售價 %
+	OffshoreMinutes int   // 外海：固定幾分鐘 1 條
+	Fuel            int   // 外海：每條的油錢
+	FuelSaverPct    int   // 省油模組：油錢 −%
+	BaitSaverPct    int   // 省餌模組：每條不消耗魚餌的機率 %
 }
 
 func defaults() featurecfg.Value {
@@ -53,6 +67,17 @@ func defaults() featurecfg.Value {
 		"bait_per_catch":  1,
 		"speed_intervals": []int{4, 3},
 		"speed_prices":    []int{50_000, 120_000},
+		// 組件（v3、v7）：導航 I、省餌、省油、導航 II、冷藏
+		"module_prices":    []int{300_000, 400_000, 500_000, 1_000_000, 800_000},
+		"module_gears":     []int{20, 10, 20, 10, 0},
+		"module_motors":    []int{0, 10, 8, 10, 3},
+		"module_cores":     []int{0, 0, 0, 5, 13},
+		"sea_price_pct":    60,
+		"cold_price_pct":   75,
+		"offshore_minutes": 15,
+		"fuel":             100,
+		"fuel_saver_pct":   50,
+		"bait_saver_pct":   20,
 	}
 }
 
@@ -111,6 +136,37 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		}
 		prev = m
 	}
+	n := len(ModuleOrder)
+	for _, l := range []struct {
+		key, label string
+		high       int
+		ptr        *[]int
+	}{
+		{"module_prices", "組件價格", 1_000_000_000, &c.ModulePrices},
+		{"module_gears", "組件要的防鏽齒輪", 999, &c.ModuleGears},
+		{"module_motors", "組件要的防水馬達", 999, &c.ModuleMotors},
+		{"module_cores", "組件要的深海晶核", 999, &c.ModuleCores},
+	} {
+		if *l.ptr, err = featurecfg.IntList(get(l.key), l.label, 0, l.high, n, n); err != nil {
+			return nil, err
+		}
+	}
+	for _, f := range []struct {
+		key, label string
+		low, high  int
+		ptr        *int
+	}{
+		{"sea_price_pct", "釣魚機海上售價 %", 1, 100, &c.SeaPricePct},
+		{"cold_price_pct", "冷藏模組售價 %", 1, 100, &c.ColdPricePct},
+		{"offshore_minutes", "外海幾分鐘 1 條", 1, 1440, &c.OffshoreMinutes},
+		{"fuel", "外海每條油錢", 0, 1_000_000, &c.Fuel},
+		{"fuel_saver_pct", "省油模組油錢 −%", 0, 100, &c.FuelSaverPct},
+		{"bait_saver_pct", "省餌模組不消耗魚餌的機率 %", 0, 100, &c.BaitSaverPct},
+	} {
+		if *f.ptr, err = featurecfg.IntValue(get(f.key), f.label, f.low, f.high); err != nil {
+			return nil, err
+		}
+	}
 	if c.BasketCapacities, err = featurecfg.IntList(raw["basket_capacities"], "魚簍各級容量", 5, 500, 0, MaxBasketLevel); err != nil {
 		return nil, err
 	}
@@ -140,7 +196,10 @@ func encode(c *Config) featurecfg.Value {
 	}
 	return featurecfg.Value{"machine_price": c.MachinePrice, "interval_minutes": c.IntervalMinutes, "auto_sell_fish": sell,
 		"auto_sell_max_hours": c.AutoSellMaxHours, "basket_capacities": c.BasketCapacities, "basket_prices": c.BasketPrices,
-		"consume_bait": bait, "bait_per_catch": c.BaitPerCatch, "speed_intervals": c.SpeedIntervals, "speed_prices": c.SpeedPrices}
+		"consume_bait": bait, "bait_per_catch": c.BaitPerCatch, "speed_intervals": c.SpeedIntervals, "speed_prices": c.SpeedPrices,
+		"module_prices": c.ModulePrices, "module_gears": c.ModuleGears, "module_motors": c.ModuleMotors, "module_cores": c.ModuleCores,
+		"sea_price_pct": c.SeaPricePct, "cold_price_pct": c.ColdPricePct, "offshore_minutes": c.OffshoreMinutes, "fuel": c.Fuel,
+		"fuel_saver_pct": c.FuelSaverPct, "bait_saver_pct": c.BaitSaverPct}
 }
 
 // ValidateConfig 驗證並正規化設定。

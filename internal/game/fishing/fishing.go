@@ -196,6 +196,9 @@ var DodgeText = map[string]string{
 // GuardEnabled 測試預設關閉（ManualClock 的操作間隔都是 0），防腳本測試自行開啟。
 var GuardEnabled = true
 
+// HabitsEnabled 魚的習性（巨物、浮標試探、個性招式）會不會隨機出現；測試預設關閉（避免隨機巨物、招式影響結果），習性測試自行開啟。
+var HabitsEnabled = true
+
 // GuardCheckEveryCasts 每隔這麼多次拋竿（隨機）要通過一次人機確認
 var GuardCheckEveryCasts = [2]int{25, 45}
 
@@ -361,7 +364,49 @@ const (
 	ShareCooldownSeconds = 10 // 同一隻魚連續分享的最短間隔（避免洗版）
 )
 
-// FishSpec 初始魚種：code, 名稱, emoji, 稀有度, 最低價, 最高價, 最小重量 g, 最大重量 g, 掙扎難度, 說明
+// ---------- 釣點與魚的習性（2026-12-21 釣魚深化，Migration 0063、0064） ----------
+
+// 釣點：每種魚只屬於一個釣點（fish_types.spot）。小溪人人可釣；海岸要漁船 Lv.1；外海、深海要漁船出航。
+const (
+	SpotCreek    = 0
+	SpotCoast    = 1
+	SpotOffshore = 2
+	SpotAbyss    = 3
+)
+
+var (
+	Spots     = []int{SpotCreek, SpotCoast, SpotOffshore, SpotAbyss}
+	SpotNames = map[int]string{SpotCreek: "小溪", SpotCoast: "海岸", SpotOffshore: "外海", SpotAbyss: "深海"}
+	SpotEmoji = map[int]string{SpotCreek: "🏞️", SpotCoast: "🌊", SpotOffshore: "⛵", SpotAbyss: "🌀"}
+	SpotCodes = map[int]string{SpotCreek: "creek", SpotCoast: "coast", SpotOffshore: "offshore", SpotAbyss: "abyss"}
+)
+
+// SpotLabel 釣點的表情＋名稱，例如「🌊 海岸」。
+func SpotLabel(spot int) string { return SpotEmoji[spot] + " " + SpotNames[spot] }
+
+// 魚的習性（照現實的魚設計）：個性決定拉扯招式、水層與掠食影響釣法、咬法影響浮標、潮汐只有海岸的魚有。
+var (
+	Tempers     = []string{"school", "burrow", "dash", "jump", "roll", "coil", "heavy", "ink"}
+	TemperNames = map[string]string{"school": "群游", "burrow": "鑽洞", "dash": "衝刺", "jump": "跳躍", "roll": "翻滾",
+		"coil": "纏繞", "heavy": "笨重", "ink": "噴墨"}
+	TemperEmoji = map[string]string{"school": "🐟", "burrow": "🪨", "dash": "🚀", "jump": "🐬", "roll": "🦈", "coil": "🌀",
+		"heavy": "🐢", "ink": "🦑"}
+	Layers     = []string{"top", "mid", "bottom"}
+	LayerNames = map[string]string{"top": "上層", "mid": "中層", "bottom": "底層"}
+	Bites      = []string{"strike", "nibble", "wary", "drag"}
+	BiteNames  = map[string]string{"strike": "猛咬", "nibble": "試探", "wary": "很警戒", "drag": "慢慢拖走"}
+	Tides      = []string{"rising", "falling"}
+	TideNames  = map[string]string{"rising": "漲潮", "falling": "退潮"}
+)
+
+// LureCodes 假餌（Migration 0064）：放在魚餌分類，但拋竿不會用掉，只有斷線、魚逃走時掉 1 個。
+var LureCodes = []string{"lure_minnow", "lure_jig"}
+
+// IsLure 這個魚餌代碼是不是假餌。
+func IsLure(code string) bool { return contains(LureCodes, code) }
+
+// FishSpec 初始魚種：code, 名稱, emoji, 稀有度, 最低價, 最高價, 最小重量 g, 最大重量 g, 掙扎難度, 說明,
+// 釣點（Spot*）, 個性, 水層, 掠食, 咬法, 潮汐（"" = 不受潮汐影響）
 type FishSpec struct {
 	Code       string
 	Name       string
@@ -373,79 +418,129 @@ type FishSpec struct {
 	MaxWeightG int
 	Difficulty int
 	Desc       string
+	Spot       int
+	Temper     string
+	Layer      string
+	Predator   bool
+	Bite       string
+	Tide       string
 }
 
-// InitialFish 初始魚種（與 Migration 0016、0033、0035 相同；測試用來重設目錄。正式資料以資料庫為準）
+// InitialFish 初始魚種（與 Migration 0063、0064 之後相同；測試用來重設目錄。正式資料以資料庫為準）
 var InitialFish = []FishSpec{
-	{"pale_chub", "溪哥", "🐟", "common", 3, 18, 20, 120, 1, "溪流裡成群游動的小魚。"},
-	{"loach", "泥鰍", "🐟", "common", 5, 23, 30, 200, 1, "喜歡躲在泥巴裡，滑溜溜的。"},
-	{"crucian_carp", "鯽魚", "🐟", "common", 3, 27, 100, 800, 2, "池塘裡最常見的魚。"},
-	{"tilapia", "吳郭魚", "🐟", "common", 8, 35, 300, 1500, 2, "適應力超強，到處都釣得到。"},
-	{"common_carp", "鯉魚", "🐟", "common", 18, 45, 1000, 8000, 3, "力氣不小的大型淡水魚。"},
-	{"sweetfish", "香魚", "🐠", "rare", 68, 113, 100, 400, 2, "只住在清澈溪流，帶有淡淡香氣。"},
-	{"sea_bass", "鱸魚", "🐠", "rare", 48, 90, 1000, 6000, 3, "會突然衝刺的掠食魚。"},
-	{"rainbow_trout", "虹鱒", "🐠", "rare", 57, 102, 800, 4000, 3, "身上有彩虹般的光澤。"},
-	{"catfish", "鯰魚", "🐠", "rare", 48, 86, 1500, 12000, 4, "夜行性，咬餌後會往深處鑽。"},
-	{"salmon", "鮭魚", "🐡", "epic", 116, 180, 2000, 10000, 3, "逆流而上的勇者。"},
-	{"mahi_mahi", "鬼頭刀", "🐡", "epic", 125, 203, 2000, 15000, 4, "速度飛快，會連續跳出水面。"},
-	{"grouper", "石斑魚", "🐡", "epic", 135, 215, 3000, 25000, 4, "被釣到會拚命往礁石裡躲。"},
-	{"formosan_salmon", "櫻花鉤吻鮭", "🌸", "legendary", 270, 428, 200, 1500, 3, "冰河時期留下的國寶魚。"},
-	{"golden_koi", "黃金錦鯉", "🎏", "legendary", 315, 450, 3000, 12000, 4, "傳說釣到就會好運連連。"},
-	{"oarfish", "皇帶魚", "🐉", "legendary", 228, 405, 20000, 150000, 5, "深海中的神秘巨魚。"},
-	// 以下 20 種由 Migration 0033 新增（普通 6、稀有 6、史詩 5、傳說 3；部分史詩／傳說魚要用指定的高級魚餌）
-	{"goby", "鰕虎", "🐟", "common", 5, 21, 10, 80, 1, "趴在溪底石頭上的小魚，一點也不怕人。"},
-	{"pond_smelt", "公魚", "🐟", "common", 3, 14, 10, 60, 1, "冬天湖面上最受歡迎的小魚。"},
-	{"bluegill", "藍鰓太陽魚", "🐟", "common", 5, 23, 50, 400, 1, "鰓蓋上有一抹藍色，貪吃又好釣。"},
-	{"milkfish", "虱目魚", "🐟", "common", 9, 32, 300, 2000, 2, "魚塭裡的國民魚，刺很多但很好吃。"},
-	{"mullet", "烏魚", "🐟", "common", 12, 36, 500, 3000, 2, "冬至前後成群洄游，烏魚子就是牠的。"},
-	{"snakehead", "鱧魚", "🐟", "common", 18, 45, 1000, 6000, 3, "俗稱雷魚，咬餌兇猛，力氣比外表大。"},
-	{"mackerel", "鯖魚", "🐠", "rare", 48, 80, 200, 1200, 2, "背上有波浪花紋，成群在海面附近游動。"},
-	{"flounder", "比目魚", "🐠", "rare", 48, 86, 300, 3000, 2, "兩隻眼睛長在同一邊，平貼著海底。"},
-	{"yellowfin_seabream", "黃鰭鯛", "🐠", "rare", 50, 90, 300, 2000, 2, "河口常見的鯛魚，鰭帶著亮黃色。"},
-	{"black_seabream", "黑鯛", "🐠", "rare", 54, 95, 400, 3000, 3, "警戒心很強，磯釣客的夢幻對手。"},
-	{"amberjack", "紅魽", "🐠", "rare", 57, 102, 1500, 9000, 3, "會繞著礁石狂奔的大型掠食魚。"},
-	{"eel", "鰻魚", "🐍", "rare", 68, 113, 500, 3000, 4, "滑溜又有力，咬到餌就往石縫裡鑽。"},
-	{"lionfish", "獅子魚", "🦁", "epic", 125, 192, 300, 1200, 3, "華麗的鰭條藏著毒刺，小心別被扎到。"},
-	{"napoleon_fish", "曲紋唇魚", "🐡", "epic", 135, 215, 5000, 40000, 4, "俗稱蘇眉，額頭隆起的珊瑚礁巨魚。"},
-	{"arowana", "金龍魚", "🐉", "epic", 147, 215, 1000, 6000, 4, "鱗片閃著金光，被視為招財的象徵。"},
-	{"yellowfin_tuna", "黃鰭鮪", "🐟", "epic", 270, 405, 10000, 80000, 5, "深海的速度之王，只吃深海誘餌以上的魚餌。"},
-	{"swordfish", "旗魚", "🗡️", "epic", 293, 450, 30000, 200000, 5, "用長劍般的上顎突擊獵物，只吃深海誘餌以上的魚餌。"},
-	{"moon_ray", "月光魟", "🌙", "legendary", 495, 788, 10000, 80000, 5,
-		"月圓時才浮上海面的發光魟魚，要用深海誘餌以上的魚餌。"},
-	{"coelacanth", "腔棘魚", "🦴", "legendary", 563, 900, 30000, 90000, 5, "活化石，只會被龍涎香餌吸引。"},
-	{"dragon_king_carp", "龍王鯉", "🐲", "legendary", 675, 1125, 5000, 30000, 5, "躍過龍門的鯉魚王，只吃龍涎香餌。"},
-	// 以下 10 種特殊魚由 Migration 0035 新增：都有季節或時段限定（seasons.FishLimits），部分還要指定魚餌
-	{"dawn_trout", "黎明鱒", "🌅", "rare", 80, 135, 300, 2500, 3, "只在天剛亮（04–07 點）時出現的鱒魚。"},
-	{"snow_icefish", "雪精靈冰魚", "❄️", "rare", 90, 147, 50, 300, 2, "冬天清晨才會游到淺水的透明小魚。"},
-	{"firefly_squid", "螢火魷", "✨", "epic", 225, 360, 50, 200, 3,
-		"春天夜裡發出藍光的魷魚，要用深海誘餌以上的魚餌。"},
-	{"lanternfish", "燈籠魚", "🏮", "epic", 203, 338, 100, 600, 3, "夏夜提著小燈籠浮上海面的深海魚。"},
-	{"maple_salmon", "楓紅鮭", "🍁", "epic", 248, 383, 2000, 12000, 4, "秋天黃昏逆流而上，身上像楓葉一樣紅。"},
-	{"rainbow_wrasse", "虹彩隆頭魚", "🌈", "epic", 215, 350, 200, 2000, 3,
-		"夏天正午的珊瑚礁上閃著七彩光芒。"},
-	{"midnight_angler", "午夜鮟鱇", "🌑", "legendary", 720, 1170, 5000, 40000, 5,
-		"只在午夜 0–3 點提著燈出沒，要用深海誘餌以上的魚餌。"},
-	{"spring_koi", "春神錦鯉", "🌸", "legendary", 788, 1350, 3000, 15000, 5,
-		"春天早晨才會現身的神之錦鯉，只吃龍涎香餌。"},
-	{"ghost_shark", "幽靈鯊", "👻", "legendary", 900, 1463, 20000, 150000, 5,
-		"秋天深夜的海面下有一道半透明的影子，要用深海誘餌以上的魚餌。"},
-	{"frost_dragon_fish", "霜龍魚", "🧊", "legendary", 1013, 1575, 10000, 60000, 5,
-		"冬天深夜冰海中的龍形巨魚，只吃龍涎香餌。"},
+	// 原本的 45 種（Migration 0016、0033、0035；0063 依棲地換釣點、重訂價格，0064 標上習性）
+	{"pale_chub", "溪哥", "🐟", "common", 4, 23, 20, 120, 1, "溪流裡成群游動的小魚。", 0, "school", "top", false, "nibble", ""},
+	{"loach", "泥鰍", "🐟", "common", 6, 30, 30, 200, 1, "喜歡躲在泥巴裡，滑溜溜的。", 0, "burrow", "bottom", false, "nibble", ""},
+	{"crucian_carp", "鯽魚", "🐟", "common", 4, 35, 100, 800, 2, "池塘裡最常見的魚。", 0, "school", "mid", false, "wary", ""},
+	{"tilapia", "吳郭魚", "🐟", "common", 10, 46, 300, 1500, 2, "適應力超強，到處都釣得到。", 0, "school", "mid", false, "nibble", ""},
+	{"common_carp", "鯉魚", "🐟", "common", 23, 58, 1000, 8000, 3, "力氣不小的大型淡水魚。", 0, "heavy", "bottom", false, "drag", ""},
+	{"sweetfish", "香魚", "🐠", "rare", 88, 150, 100, 400, 2, "只住在清澈溪流，帶有淡淡香氣。", 0, "jump", "top", false, "nibble", ""},
+	{"sea_bass", "鱸魚", "🐠", "rare", 210, 320, 1000, 6000, 3, "會突然衝刺的掠食魚。", 1, "jump", "mid", true, "strike", "rising"},
+	{"rainbow_trout", "虹鱒", "🐠", "rare", 74, 130, 800, 4000, 3, "身上有彩虹般的光澤。", 0, "jump", "mid", true, "strike", ""},
+	{"catfish", "鯰魚", "🐠", "rare", 62, 110, 1500, 12000, 4, "夜行性，咬餌後會往深處鑽。", 0, "burrow", "bottom", true, "drag", ""},
+	{"salmon", "鮭魚", "🐡", "epic", 150, 230, 2000, 10000, 3, "逆流而上的勇者。", 0, "jump", "mid", true, "strike", ""},
+	{"mahi_mahi", "鬼頭刀", "🐡", "epic", 2690, 4300, 2000, 15000, 4, "速度飛快，會連續跳出水面。", 2, "jump", "top", true, "strike", ""},
+	{"grouper", "石斑魚", "🐡", "epic", 520, 830, 3000, 25000, 4, "被釣到會拚命往礁石裡躲。", 1, "burrow", "bottom", true, "strike", "rising"},
+	{"formosan_salmon", "櫻花鉤吻鮭", "🌸", "legendary", 350, 560, 200, 1500, 3, "冰河時期留下的國寶魚。", 0, "jump", "mid", true, "strike", ""},
+	{"golden_koi", "黃金錦鯉", "🎏", "legendary", 410, 580, 3000, 12000, 4, "傳說釣到就會好運連連。", 0, "heavy", "mid", false, "drag", ""},
+	{"oarfish", "皇帶魚", "🐉", "legendary", 18200, 29120, 20000, 150000, 5, "深海中的神秘巨魚。", 3, "coil", "mid", false, "nibble", ""},
+	{"goby", "鰕虎", "🐟", "common", 6, 27, 10, 80, 1, "趴在溪底石頭上的小魚，一點也不怕人。", 0, "burrow", "bottom", false, "nibble", ""},
+	{"pond_smelt", "公魚", "🐟", "common", 4, 18, 10, 60, 1, "冬天湖面上最受歡迎的小魚。", 0, "school", "mid", false, "nibble", ""},
+	{"bluegill", "藍鰓太陽魚", "🐟", "common", 6, 30, 50, 400, 1, "鰓蓋上有一抹藍色，貪吃又好釣。", 0, "school", "mid", true, "strike", ""},
+	{"milkfish", "虱目魚", "🐟", "common", 72, 120, 300, 2000, 2, "魚塭裡的國民魚，刺很多但很好吃。", 1, "school", "top", false, "nibble", ""},
+	{"mullet", "烏魚", "🐟", "common", 78, 120, 500, 3000, 2, "冬至前後成群洄游，烏魚子就是牠的。", 1, "jump", "top", false, "nibble", ""},
+	{"snakehead", "鱧魚", "🐟", "common", 23, 58, 1000, 6000, 3, "俗稱雷魚，咬餌兇猛，力氣比外表大。", 0, "burrow", "top", true, "strike", ""},
+	{"mackerel", "鯖魚", "🐠", "rare", 190, 310, 200, 1200, 2, "背上有波浪花紋，成群在海面附近游動。", 1, "dash", "top", true, "strike", ""},
+	{"flounder", "比目魚", "🐠", "rare", 200, 310, 300, 3000, 2, "兩隻眼睛長在同一邊，平貼著海底。", 1, "burrow", "bottom", true, "strike", "falling"},
+	{"yellowfin_seabream", "黃鰭鯛", "🐠", "rare", 200, 310, 300, 2000, 2, "河口常見的鯛魚，鰭帶著亮黃色。", 1, "burrow", "bottom", false, "wary", "rising"},
+	{"black_seabream", "黑鯛", "🐠", "rare", 210, 340, 400, 3000, 3, "警戒心很強，磯釣客的夢幻對手。", 1, "burrow", "bottom", false, "wary", "rising"},
+	{"amberjack", "紅魽", "🐠", "rare", 220, 350, 1500, 9000, 3, "會繞著礁石狂奔的大型掠食魚。", 1, "dash", "mid", true, "strike", "rising"},
+	{"eel", "鰻魚", "🐍", "rare", 88, 150, 500, 3000, 4, "滑溜又有力，咬到餌就往石縫裡鑽。", 0, "coil", "bottom", true, "strike", ""},
+	{"lionfish", "獅子魚", "🦁", "epic", 490, 780, 300, 1200, 3, "華麗的鰭條藏著毒刺，小心別被扎到。", 1, "burrow", "mid", true, "strike", ""},
+	{"napoleon_fish", "曲紋唇魚", "🐡", "epic", 550, 870, 5000, 40000, 4, "俗稱蘇眉，額頭隆起的珊瑚礁巨魚。", 1, "heavy", "mid", false, "nibble", ""},
+	{"arowana", "金龍魚", "🐉", "epic", 190, 280, 1000, 6000, 4, "鱗片閃著金光，被視為招財的象徵。", 0, "jump", "top", true, "strike", ""},
+	{"yellowfin_tuna", "黃鰭鮪", "🐟", "epic", 2770, 4420, 10000, 80000, 5, "外海的速度之王，一上鉤就往深處狂奔。", 2, "dash", "mid", true, "strike", ""},
+	{"swordfish", "旗魚", "🗡️", "epic", 2910, 4670, 30000, 200000, 5, "用長劍般的上顎突擊獵物。", 2, "jump", "mid", true, "strike", ""},
+	{"moon_ray", "月光魟", "🌙", "legendary", 10400, 16640, 10000, 80000, 5, "月圓時才浮上海面的發光魟魚。", 2, "burrow", "bottom", false, "nibble", ""},
+	{"coelacanth", "腔棘魚", "🦴", "legendary", 19500, 31200, 30000, 90000, 5, "活化石，只會被龍涎香餌吸引。", 3, "burrow", "bottom", true, "strike", ""},
+	{"dragon_king_carp", "龍王鯉", "🐲", "legendary", 880, 1460, 5000, 30000, 5, "躍過龍門的鯉魚王，只吃龍涎香餌。", 0, "heavy", "bottom", false, "drag", ""},
+	{"dawn_trout", "黎明鱒", "🌅", "rare", 100, 180, 300, 2500, 3, "只在天剛亮（04–07 點）時出現的鱒魚。", 0, "jump", "mid", true, "strike", ""},
+	{"snow_icefish", "雪精靈冰魚", "❄️", "rare", 120, 190, 50, 300, 2, "冬天清晨才會游到淺水的透明小魚。", 0, "school", "mid", false, "nibble", ""},
+	{"firefly_squid", "螢火魷", "✨", "epic", 2830, 4550, 50, 200, 3, "春天夜裡發出藍光的魷魚。", 2, "ink", "top", false, "nibble", ""},
+	{"lanternfish", "燈籠魚", "🏮", "epic", 5240, 8370, 100, 600, 3, "夏夜提著小燈籠浮上海面的深海魚。", 3, "school", "mid", false, "nibble", ""},
+	{"maple_salmon", "楓紅鮭", "🍁", "epic", 320, 500, 2000, 12000, 4, "秋天黃昏逆流而上，身上像楓葉一樣紅。", 0, "jump", "mid", true, "strike", ""},
+	{"rainbow_wrasse", "虹彩隆頭魚", "🌈", "epic", 580, 940, 200, 2000, 3, "夏天正午的珊瑚礁上閃著七彩光芒。", 1, "burrow", "mid", false, "nibble", ""},
+	{"midnight_angler", "午夜鮟鱇", "🌑", "legendary", 20280, 32450, 5000, 40000, 5, "只在午夜 0–3 點提著燈在深海出沒。", 3, "burrow", "bottom", true, "strike", ""},
+	{"spring_koi", "春神錦鯉", "🌸", "legendary", 1020, 1760, 3000, 15000, 5, "春天早晨才會現身的神之錦鯉，只吃龍涎香餌。", 0, "heavy", "mid", false, "drag", ""},
+	{"ghost_shark", "幽靈鯊", "👻", "legendary", 19240, 30780, 20000, 150000, 5, "秋天深夜，深海裡有一道半透明的影子。", 3, "roll", "bottom", false, "nibble", ""},
+	{"frost_dragon_fish", "霜龍魚", "🧊", "legendary", 22100, 35360, 10000, 60000, 5, "冬天深夜冰海中的龍形巨魚，只吃龍涎香餌。", 3, "coil", "mid", true, "strike", ""},
+	// 以下 55 種由 Migration 0063 新增（小溪 8、海岸 15、外海 14、深海 18）
+	{"taiwan_shoveljaw_carp", "苦花", "🐟", "common", 12, 39, 50, 400, 1, "躲在急流石縫間啃食青苔。", 0, "school", "bottom", false, "nibble", ""},
+	{"hooksnout_chub", "馬口魚", "🐟", "common", 13, 42, 30, 250, 2, "雄魚身上有藍綠色的婚姻色。", 0, "school", "top", true, "strike", ""},
+	{"taiwan_barbel", "台灣石賓", "🐟", "common", 10, 36, 100, 1500, 2, "力氣很大，咬餌後會往深潭衝。", 0, "burrow", "bottom", false, "nibble", ""},
+	{"chinese_perch", "鱖魚", "🐠", "rare", 68, 120, 300, 3000, 3, "埋伏在水草間的伏擊高手。", 0, "burrow", "bottom", true, "strike", ""},
+	{"largemouth_bass", "大口黑鱸", "🐠", "rare", 72, 120, 500, 5000, 3, "大嘴一張，連青蛙都吞得下。", 0, "jump", "mid", true, "strike", ""},
+	{"sturgeon", "鱘魚", "🐡", "epic", 170, 270, 5000, 60000, 4, "身上披著骨板，活了上億年的古老魚種。", 0, "heavy", "bottom", false, "drag", ""},
+	{"redtail_catfish", "紅尾鯰", "🐡", "epic", 180, 280, 3000, 30000, 4, "尾巴紅得像火，咬住就不放。", 0, "burrow", "bottom", true, "strike", ""},
+	{"arapaima", "巨骨舌魚", "🐉", "legendary", 340, 520, 30000, 200000, 5, "會浮上水面換氣的巨大古代魚。", 0, "heavy", "top", true, "strike", ""},
+	{"sardine", "沙丁魚", "🐟", "common", 65, 100, 30, 200, 1, "成群結隊，像一片銀色的雲。", 1, "school", "top", false, "nibble", ""},
+	{"horse_mackerel", "竹筴魚", "🐟", "common", 68, 110, 50, 400, 1, "身側有一排硬硬的稜鱗。", 1, "school", "mid", true, "strike", ""},
+	{"largehead_hairtail", "白帶魚", "🐟", "common", 81, 130, 200, 2000, 2, "身體又長又亮，像一條銀色緞帶。", 1, "coil", "mid", true, "strike", ""},
+	{"sand_whiting", "沙鮻", "🐟", "common", 75, 120, 30, 250, 1, "喜歡在沙地覓食，一受驚就鑽進沙裡。", 1, "school", "bottom", false, "nibble", "falling"},
+	{"swordtip_squid", "透抽", "🦑", "common", 78, 120, 200, 1500, 2, "晚上被燈光吸引，噴墨是拿手絕活。", 1, "ink", "mid", true, "strike", ""},
+	{"red_seabream", "真鯛", "🐠", "rare", 230, 360, 500, 5000, 3, "粉紅色的身體，喜宴上的吉祥魚。", 1, "dash", "bottom", false, "wary", "rising"},
+	{"scorpionfish", "石狗公", "🐠", "rare", 180, 290, 100, 800, 2, "長得兇，背鰭有刺，煮湯很鮮。", 1, "burrow", "bottom", true, "strike", "falling"},
+	{"silver_pomfret", "白鯧", "🐠", "rare", 210, 330, 200, 2000, 2, "圓圓扁扁的，過年餐桌上的常客。", 1, "school", "mid", false, "nibble", ""},
+	{"octopus", "章魚", "🐙", "rare", 200, 310, 500, 6000, 3, "八隻腳吸住岩石，拉起來特別費力。", 1, "burrow", "bottom", true, "strike", "falling"},
+	{"narrow_barred_spanish_mackerel", "土魠魚", "🐟", "rare", 210, 340, 2000, 15000, 3, "牙齒鋒利，常被做成土魠魚羹。", 1, "dash", "mid", true, "strike", "rising"},
+	{"giant_trevally", "牛港鰺", "🐠", "rare", 230, 360, 5000, 40000, 4, "性情兇猛，會撞斷釣線的大力士。", 1, "dash", "mid", true, "strike", "rising"},
+	{"leopard_coral_grouper", "東星斑", "🐡", "epic", 550, 870, 500, 5000, 4, "紅色身體上撒滿藍色小點。", 1, "burrow", "bottom", true, "strike", ""},
+	{"giant_grouper", "龍膽石斑", "🐲", "legendary", 1500, 2390, 20000, 200000, 5, "礁岩洞穴裡的霸主，一口能吞下整條魚。", 1, "heavy", "bottom", true, "strike", ""},
+	{"chinese_bahaba", "黃唇魚", "🌟", "legendary", 1430, 2290, 5000, 60000, 5, "全身金黃，傳說中的「魚中黃金」。", 1, "heavy", "bottom", true, "strike", "rising"},
+	{"rainbow_coral_king", "七彩珊瑚王", "🌈", "legendary", 1560, 2500, 1000, 8000, 5, "只在最漂亮的珊瑚礁出沒，身上有七種顏色。", 1, "burrow", "mid", false, "nibble", ""},
+	{"pacific_saury", "秋刀魚", "🐟", "common", 520, 830, 80, 200, 1, "秋天成群南下，烤來吃最香。", 2, "school", "top", false, "nibble", ""},
+	{"flying_fish", "飛魚", "🐟", "common", 530, 870, 100, 400, 2, "張開胸鰭能在海面上滑翔好幾十公尺。", 2, "jump", "top", false, "nibble", ""},
+	{"skipjack_tuna", "正鰹", "🐟", "common", 560, 880, 1000, 8000, 2, "游得很快，柴魚就是用牠做的。", 2, "dash", "top", true, "strike", ""},
+	{"bullet_tuna", "圓花鰹", "🐟", "common", 510, 820, 300, 2000, 2, "個子小小的，衝起來卻像子彈。", 2, "dash", "top", true, "strike", ""},
+	{"albacore_tuna", "長鰭鮪", "🐟", "rare", 1200, 1910, 5000, 30000, 3, "胸鰭特別長，像一對翅膀。", 2, "dash", "mid", true, "strike", ""},
+	{"bigeye_tuna", "大眼鮪", "🐟", "rare", 1270, 2030, 10000, 80000, 4, "眼睛特別大，喜歡在比較深的水層游動。", 2, "dash", "bottom", true, "strike", ""},
+	{"blue_shark", "大青鯊", "🦈", "rare", 1130, 1820, 20000, 100000, 4, "身體修長的藍色鯊魚，會跟著船游。", 2, "roll", "top", true, "strike", ""},
+	{"rosy_seabass", "紅喉", "🐡", "epic", 2610, 4190, 200, 1500, 3, "張開嘴喉嚨是紅的，油脂豐富。", 2, "burrow", "bottom", true, "strike", ""},
+	{"indo_pacific_sailfish", "雨傘旗魚", "🗡️", "epic", 2770, 4420, 20000, 90000, 5, "背鰭張開像一把雨傘，速度驚人。", 2, "jump", "top", true, "strike", ""},
+	{"ocean_sunfish", "翻車魚", "🌞", "epic", 2540, 4070, 50000, 300000, 4, "圓滾滾的大魚，常躺在海面曬太陽。", 2, "heavy", "top", false, "drag", ""},
+	{"hammerhead_shark", "鎚頭鯊", "🦈", "epic", 2690, 4300, 50000, 200000, 5, "頭長得像一把鐵鎚。", 2, "roll", "mid", true, "strike", ""},
+	{"striped_marlin", "紅肉旗魚", "🗡️", "epic", 2830, 4550, 30000, 120000, 5, "身上有一條條紫藍色的條紋。", 2, "jump", "mid", true, "strike", ""},
+	{"pacific_bluefin_tuna", "黑鮪魚", "🐟", "legendary", 10920, 17470, 100000, 450000, 5, "海中的黑鑽石，一條可以賣出天價。", 2, "dash", "mid", true, "strike", ""},
+	{"whale_shark", "鯨鯊", "🦈", "legendary", 9880, 15810, 200000, 500000, 5, "世界上最大的魚，性情卻很溫和。", 2, "heavy", "top", false, "drag", ""},
+	{"black_marlin", "立翅旗魚", "🗡️", "legendary", 10660, 17060, 100000, 450000, 5, "釣客一生的夢想，跳出海面像一道閃電。", 2, "jump", "top", true, "strike", ""},
+	{"silver_hatchetfish", "銀斧魚", "🐟", "common", 990, 1570, 10, 80, 1, "身體薄得像一把斧頭，肚子會發光。", 3, "school", "mid", false, "nibble", ""},
+	{"blobfish", "水滴魚", "💧", "common", 1030, 1650, 500, 3000, 1, "拉上岸後會變成一團軟軟的果凍。", 3, "heavy", "bottom", false, "drag", ""},
+	{"grenadier", "鼠尾鱈", "🐟", "common", 1010, 1610, 500, 5000, 2, "尾巴又細又長，像老鼠的尾巴。", 3, "school", "bottom", false, "nibble", ""},
+	{"deep_sea_lizardfish", "深海狗母魚", "🐟", "common", 1000, 1600, 300, 2000, 2, "張開大嘴，一排細牙閃著光。", 3, "burrow", "bottom", true, "strike", ""},
+	{"viperfish", "蝰魚", "🐍", "rare", 2220, 3550, 100, 600, 3, "牙齒長到嘴巴都合不起來。", 3, "dash", "mid", true, "strike", ""},
+	{"gulper_eel", "寬咽魚", "🐍", "rare", 2180, 3510, 200, 1500, 3, "嘴巴大得像袋子，能吞下比自己大的獵物。", 3, "coil", "mid", true, "strike", ""},
+	{"orange_roughy", "橘棘鯛", "🐠", "rare", 2300, 3680, 500, 3000, 3, "可以活超過一百歲的長壽魚。", 3, "school", "bottom", false, "nibble", ""},
+	{"silver_chimaera", "銀鮫", "🐟", "rare", 2250, 3600, 1000, 8000, 3, "身上有銀色光澤，眼睛大得像玻璃珠。", 3, "roll", "bottom", false, "nibble", ""},
+	{"anglerfish", "鮟鱇魚", "🐡", "rare", 2380, 3810, 2000, 20000, 4, "頭上掛著一盞小燈，等獵物自己靠過來。", 3, "burrow", "bottom", true, "strike", ""},
+	{"frilled_shark", "皺鰓鯊", "🦈", "epic", 5070, 8120, 5000, 30000, 5, "像蛇一樣的古老鯊魚，有三百顆牙。", 3, "coil", "bottom", true, "strike", ""},
+	{"sixgill_shark", "六鰓鯊", "🦈", "epic", 4910, 7860, 50000, 300000, 5, "比恐龍還古老的深海巨鯊。", 3, "roll", "bottom", true, "strike", ""},
+	{"vampire_squid", "吸血鬼魷", "🦑", "epic", 4990, 8000, 200, 1500, 4, "披著像斗篷的黑色膜，會發出藍光。", 3, "ink", "mid", false, "nibble", ""},
+	{"fangtooth_fish", "尖牙魚", "🐟", "epic", 5150, 8240, 100, 800, 4, "個子不大，牙齒卻是身體比例最長的魚。", 3, "dash", "mid", true, "strike", ""},
+	{"giant_squid", "大王魷", "🦑", "legendary", 18720, 29950, 50000, 300000, 5, "傳說中把船拖進海底的巨大魷魚。", 3, "ink", "mid", true, "strike", ""},
+	{"greenland_shark", "格陵蘭睡鯊", "🦈", "legendary", 17940, 28700, 100000, 500000, 5, "游得很慢，卻能活四百年。", 3, "heavy", "bottom", true, "drag", ""},
+	{"abyssal_maw", "深淵巨口", "🌀", "legendary", 19760, 31620, 30000, 200000, 5, "沒有人看過牠的全身，只看過那張大嘴。", 3, "heavy", "mid", true, "strike", ""},
+	{"dragon_palace_messenger", "龍宮使者", "🐉", "legendary", 21320, 34110, 10000, 80000, 5, "據說是海底龍宮派來的信差，只吃龍涎香餌。", 3, "coil", "mid", false, "nibble", ""},
 }
 
 // FishRequiredBaits 要用指定魚餌才釣得到的魚（code → 可用的魚餌代碼）；沒列在這裡的魚任何魚餌都能釣到。
+// 2026-12-21（Migration 0063）：原本要用深海誘餌的 6 種魚改成只在外海、深海出現（出航時一定要裝深海誘餌以上），從這裡拿掉。
 // 拋竿時只從「目前裝備的魚餌釣得到」的魚種中挑；該稀有度都釣不到時往較低的稀有度找（PickFish）
 var FishRequiredBaits = map[string][]string{
-	"yellowfin_tuna":    {"deep_sea_bait", "dragon_bait"},
-	"swordfish":         {"deep_sea_bait", "dragon_bait"},
-	"moon_ray":          {"deep_sea_bait", "dragon_bait"},
-	"coelacanth":        {"dragon_bait"},
-	"dragon_king_carp":  {"dragon_bait"},
-	"firefly_squid":     {"deep_sea_bait", "dragon_bait"},
-	"midnight_angler":   {"deep_sea_bait", "dragon_bait"},
-	"spring_koi":        {"dragon_bait"},
-	"ghost_shark":       {"deep_sea_bait", "dragon_bait"},
-	"frost_dragon_fish": {"dragon_bait"},
+	"coelacanth":              {"dragon_bait"},
+	"dragon_king_carp":        {"dragon_bait"},
+	"spring_koi":              {"dragon_bait"},
+	"frost_dragon_fish":       {"dragon_bait"},
+	"dragon_palace_messenger": {"dragon_bait"},
 }
 
 // GearSpec 初始釣具：code, 類型, 名稱, emoji, 價格, 需要等級, 說明, 效果
@@ -471,21 +566,31 @@ var InitialGear = []GearSpec{
 		Effects{"reel_power": 15, "control_pct": 18, "reaction_bonus_ms": 1500}},
 	{"legend_rod", "rod", "傳說魚竿", "✨", 20000, 10, "傳說魚也拉得動的頂級魚竿。",
 		Effects{"reel_power": 18, "control_pct": 25, "reaction_bonus_ms": 2000}},
+	// Migration 0065（釣魚深化第 7 批）
+	{"deep_sea_rod", "rod", "深海魚竿", "🎣", 50000, 12, "出航專用的粗壯魚竿：收線最有力，拉竿的反應時間也最長。",
+		Effects{"reel_power": 20, "control_pct": 30, "reaction_bonus_ms": 2500}},
 	{"basic_line", "line", "普通魚線", "🪢", 50, 1, "一般的尼龍線。", Effects{"max_tension": 100}},
 	{"strong_line", "line", "強化魚線", "🪢", 800, 3, "比較不容易斷。", Effects{"max_tension": 115}},
 	{"heavy_line", "line", "高強度魚線", "🪢", 3000, 6, "大魚的衝擊也撐得住。", Effects{"max_tension": 130}},
+	{"titanium_line", "line", "鈦合金魚線", "🪢", 15000, 10, "最強韌的魚線，深海大魚的衝刺也扯不斷。", Effects{"max_tension": 160}}, // 0065
 	{"worm_bait", "bait", "普通蚯蚓", "🪱", 3, 1, "最普通的魚餌（每次拋竿用掉 1 個）。",
 		Effects{"rare_bp": 0, "epic_bp": 0, "legendary_bp": 0, "bite_speed_pct": 0}},
 	{"premium_bait", "bait", "高級魚餌", "🦐", 6, 1, "稀有魚比較愛吃，上鉤也比較快。",
 		Effects{"rare_bp": 300, "epic_bp": 100, "legendary_bp": 30, "bite_speed_pct": 20}},
 	{"special_bait", "bait", "特殊魚餌", "🌟", 12, 4, "特製香餌，吸引史詩與傳說魚。",
 		Effects{"rare_bp": 500, "epic_bp": 300, "legendary_bp": 150, "bite_speed_pct": 40}},
+	// 深海誘餌 40 → 50、龍涎香餌 120 → 150：Migration 0065（釣魚深化，金幣回收）
 	// 以下由 Migration 0033 新增：部分史詩／傳說魚只吃這些魚餌（FishRequiredBaits）。
 	// 所有魚餌的需要等級已由 Migration 0034 調低 2 級（最低 Lv.1），這裡是調整後的值
-	{"deep_sea_bait", "bait", "深海誘餌", "🦑", 40, 6, "深海魚才會咬的誘餌：黃鰭鮪、旗魚、月光魟要用它（或龍涎香餌）。",
+	{"deep_sea_bait", "bait", "深海誘餌", "🦑", 50, 6, "出航到外海、深海一定要裝的誘餌（龍涎香餌、鐵板假餌也可以）。",
 		Effects{"rare_bp": 400, "epic_bp": 500, "legendary_bp": 200, "bite_speed_pct": 30}},
-	{"dragon_bait", "bait", "龍涎香餌", "🐉", 120, 8, "傳說中的頂級香餌：腔棘魚、龍王鯉只吃它，深海魚也愛吃。",
+	{"dragon_bait", "bait", "龍涎香餌", "🐉", 150, 8, "傳說中的頂級香餌：龍王鯉、春神錦鯉、腔棘魚、霜龍魚、龍宮使者只吃它，也可以用來出航。",
 		Effects{"rare_bp": 300, "epic_bp": 600, "legendary_bp": 400, "bite_speed_pct": 20}},
+	// Migration 0064：假餌（路亞用，不會用掉，斷線或魚逃走才會掉 1 個）
+	{"lure_minnow", "bait", "路亞假餌", "🐟", 300, 10, "塗成小魚樣子的假餌：選「🎣 路亞」釣法時使用，不會用掉，斷線或魚逃走才會掉 1 個（小溪、海岸）。",
+		Effects{"rare_bp": 0, "epic_bp": 0, "legendary_bp": 0, "bite_speed_pct": 0}},
+	{"lure_jig", "bait", "鐵板假餌", "🪝", 3000, 12, "沉得很快的金屬假餌：出航到外海、深海用路亞時要裝這個，斷線或魚逃走才會掉 1 個。",
+		Effects{"rare_bp": 0, "epic_bp": 0, "legendary_bp": 0, "bite_speed_pct": 0}},
 }
 
 // intValue 對應 Python _int：訊息的範圍不加千分位。
@@ -817,6 +922,9 @@ func FishPrice(minPrice, maxPrice, minG, maxG, weightG int) int {
 }
 
 func WeightText(weightG int) string {
+	if weightG >= 1_000_000 { // 鯨鯊、格陵蘭睡鯊的巨物（第 6 批）
+		return fmt.Sprintf("%.2f 公噸", float64(weightG)/1_000_000)
+	}
 	if weightG >= 1000 {
 		return fmt.Sprintf("%.2f kg", float64(weightG)/1000)
 	}
@@ -857,6 +965,24 @@ type State struct {
 	DodgeAt       []int     `json:"dodge_at"` // 在這些進度魚會竄向一邊（壓中後移除）
 	Slack         float64   `json:"slack"`    // 放線、沒壓中方向讓魚多游遠的距離
 	Gaps          []float64 `json:"gaps,omitempty"`
+	// 品相（2026-12-21 釣魚深化）：壓錯方向的次數、張力最高到最大張力的幾 %
+	Mistakes int     `json:"mistakes,omitempty"`
+	PeakPct  float64 `json:"peak_pct,omitempty"`
+	// 魚的習性（2026-12-21 釣魚深化 v9，habits.go）：個性與招式、巨物、浮標試探
+	Temper    string    `json:"temper,omitempty"`
+	Move      string    `json:"move,omitempty"`       // 進行中的招式（鑽洞、衝刺、跳躍）
+	MoveLeft  int       `json:"move_left,omitempty"`  // 招式還剩幾回合
+	Moves     int       `json:"moves,omitempty"`      // 這場已經出招幾次
+	Inked     bool      `json:"inked,omitempty"`      // 噴墨：這一回合看不到魚的動作
+	CoilTwice bool      `json:"coil_twice,omitempty"` // 纏線：還要往同一邊再壓一次
+	Giant     bool      `json:"giant,omitempty"`
+	Bite      string    `json:"bite,omitempty"`    // 咬法
+	Nibbles   []float64 `json:"nibbles,omitempty"` // 試探發生在拋竿後的第幾秒
+	Scares    int       `json:"scares,omitempty"`  // 這一竿被嚇跑幾次
+	// 釣法與收尾（第 7 批，methods.go）
+	Method string `json:"method,omitempty"`
+	Finish string `json:"finish,omitempty"` // 最後 1 下怎麼收尾（抄網、魚鉤叉、直接拉起）
+	Novice bool   `json:"novice,omitempty"` // 新手期（第 9 批）：還不能收尾
 }
 
 // upgradeLegacy 升級時進行中的舊拉扯（沒有 need 欄位）：再成功拉 2 下就上岸，不再有強制竄動（Python _upgrade_legacy）。
@@ -909,9 +1035,23 @@ func ReactionSeconds(settings Settings, rod Effects) float64 {
 	return float64(settings.ReactionSeconds) + float64(rod["reaction_bonus_ms"])/1000
 }
 
-// NewFight 拋竿時建立拉扯初始狀態：要拉幾下（Pulls）、在哪幾個進度魚會竄向一邊；基礎成功率沒通過時記下脫鉤的回合。
-// 亂數的使用順序與 Python 相同：脫鉤 → 拉幾下 → 竄動的進度 → 第一下的竄動方向 → 魚的第一個動作。
+// FightOpts 釣點讓拉扯變難的部分（2026-12-21 釣魚深化）：多拉幾下、多幾次竄動；NoSlip：不會無故脫鉤（海上的傳說魚）。
+type FightOpts struct {
+	ExtraPulls  int
+	ExtraDodges int
+	NoSlip      bool
+	Temper      string // 魚的個性（第 6 批）：群游少 1 下、笨重多 2 下、翻滾多竄 2 次
+	Giant       bool   // 巨物（多拉、多竄由呼叫端加在 ExtraPulls、ExtraDodges）
+}
+
+// NewFight 拋竿時建立拉扯初始狀態（小溪：沒有額外難度）。
 func NewFight(settings Settings, rarity string, fishDifficulty int, line Effects, rng RNG) State {
+	return NewFightWith(settings, rarity, fishDifficulty, line, rng, FightOpts{})
+}
+
+// NewFightWith 拋竿時建立拉扯初始狀態：要拉幾下（Pulls）、在哪幾個進度魚會竄向一邊；基礎成功率沒通過時記下脫鉤的回合。
+// 亂數的使用順序與 Python 相同：脫鉤 → 拉幾下 → 竄動的進度 → 第一下的竄動方向 → 魚的第一個動作。
+func NewFightWith(settings Settings, rarity string, fishDifficulty int, line Effects, rng RNG, opts FightOpts) State {
 	diff := settings.Difficulty[rarity]
 	mul, ok := FishDifficultyStamina[fishDifficulty]
 	if !ok {
@@ -921,17 +1061,20 @@ func NewFight(settings Settings, rarity string, fishDifficulty int, line Effects
 	var slipTurn *int
 	if rng()*100 >= float64(settings.BaseSuccessPct) {
 		t := SlipTurns[min(len(SlipTurns)-1, int(rng()*float64(len(SlipTurns))))]
-		slipTurn = &t
+		if !opts.NoSlip {
+			slipTurn = &t
+		}
 	}
 	pulls := Pulls[rarity]
 	low, high := pulls[0], pulls[1]
-	need := min(high, low+int(rng()*float64(high-low+1)))
+	temperPulls, temperDodges := TemperOpts(opts.Temper)
+	need := max(1, min(high, low+int(rng()*float64(high-low+1)))+max(0, opts.ExtraPulls)+temperPulls)
 	spots := make([]int, need)
 	for i := range spots {
 		spots[i] = i
 	}
 	dodgeAt := []int{}
-	for range min(ForcedDodges[rarity], need) {
+	for range min(ForcedDodges[rarity]+max(0, opts.ExtraDodges)+temperDodges, need) {
 		i := min(len(spots)-1, int(rng()*float64(len(spots))))
 		dodgeAt = append(dodgeAt, spots[i])
 		spots = append(spots[:i], spots[i+1:]...)
@@ -942,12 +1085,12 @@ func NewFight(settings Settings, rarity string, fishDifficulty int, line Effects
 		StartDistance: float64(diff.Distance), Tension: StartTension,
 		MaxTension: float64(getOr(line, "max_tension", BaseMaxTension)), Turn: 0,
 		SlipTurn: slipTurn, Intent: "calm", Last: nil, ReelStreak: 0, Dodge: nil,
-		Need: need, Progress: 0, DodgeAt: dodgeAt, Slack: 0,
+		Need: need, Progress: 0, DodgeAt: dodgeAt, Slack: 0, Temper: opts.Temper, Giant: opts.Giant,
 	}
 	if slices.Contains(dodgeAt, 0) {
 		state.Dodge = strPtr(dodgeDirection(rng))
 	}
-	state.Intent = NextIntent(state, diff, "", rng)
+	state.Intent = NextIntent(state, temperDiff(diff, opts.Temper), "", rng)
 	return state
 }
 
@@ -1020,6 +1163,12 @@ var IntentResult = map[string]string{
 // 魚竄向一邊時只有同方向壓竿算 1 下，其他操作都是失誤（不算進度、張力與距離增加，魚繼續竄）；
 // 沒有竄動時，收線（張力撐得住）算 1 下，等待與放線用來降張力。拉滿 need 下就上岸。
 func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (State, string, error) {
+	return StepWith(state, action, diff, rod, rng, nil)
+}
+
+// StepWith 同 Step，另外處理魚的個性招式（habit 為 nil 時沒有招式，結果與 Step 相同）。
+// 招式取代一般的回合：鑽洞時等待、衝刺時等待或放線、跳躍時放線都算 1 下；纏繞的魚每次竄動要往同一邊連壓 2 次（2 次都算 1 下）。
+func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG, habit *Habit) (State, string, error) {
 	if !contains(Actions, action) {
 		return state, "", gameerr.Validationf("沒有這個操作。")
 	}
@@ -1027,10 +1176,14 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 	s.upgradeLegacy()
 	s.DodgeAt = slices.Clone(s.DodgeAt)
 	s.Turn++
+	diff = temperDiff(diff, s.Temper)
 	intent := s.Intent
 	dodge := s.DodgeDir()
 	s.Dodge = nil
 	streak := s.ReelStreak
+	move := s.Move
+	coil := s.CoilTwice
+	s.Inked = false
 	if s.SlipTurn != nil && *s.SlipTurn != 0 && s.Turn >= *s.SlipTurn {
 		s.Last = &Last{Action: action, Intent: intent, Text: "🪝 魚鉤沒有咬牢，魚掙脫逃走了！"}
 		return s, "slipped", nil
@@ -1039,11 +1192,16 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 	var text string
 	switch {
 	case dodge != "" && action == dodge: // 壓中：算 1 下
-		s.DodgeAt = slices.DeleteFunc(s.DodgeAt, func(x int) bool { return x == s.Progress })
+		if !coil { // 纏線的第二次沒有排在 DodgeAt 裡
+			if i := slices.IndexFunc(s.DodgeAt, func(x int) bool { return x <= s.Progress }); i >= 0 {
+				s.DodgeAt = slices.Delete(s.DodgeAt, i, i+1)
+			}
+		}
 		s.Progress++
 		s.ReelStreak = 0
 		s.Tension = max(0, s.Tension+DodgeHit.Tension)
 		text = "🎯 壓對方向！魚被你帶回來了。"
+		s.CoilTwice = s.Temper == "coil" && !coil
 	case dodge != "": // 沒壓中：不算進度，魚繼續竄
 		missed = true
 		extra := 0.0
@@ -1053,9 +1211,22 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 		} else {
 			s.ReelStreak = 0
 		}
-		s.Tension = max(0, s.Tension+extra+DodgeMiss.Tension)
+		miss := DodgeMiss.Tension
+		if coil { // 纏線的第二次壓錯：張力加倍
+			miss *= 2
+		}
+		s.Tension = max(0, s.Tension+extra+miss)
 		s.Slack += DodgeMiss.Distance
+		s.Mistakes++
 		text = "⚠️ 沒壓對方向，魚線被猛扯了一下！"
+	case move != "":
+		var lost bool
+		text, lost = stepMove(&s, move, action, intent, streak, rod)
+		if lost {
+			s.Last = &Last{Action: action, Intent: intent, Text: JumpPenalty}
+			s.Mistakes++
+			return s, "slipped", nil
+		}
 	default:
 		spike := FishSpike(intent, rod)
 		switch action {
@@ -1088,6 +1259,9 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 		text += "　" + IntentResult[intent]
 	}
 	s.Tension = clamp(s.Tension, 0, 999)
+	if s.MaxTension > 0 {
+		s.PeakPct = max(s.PeakPct, numfmt.RoundN(s.Tension*100/s.MaxTension, 1))
+	}
 	s.Last = &Last{Action: action, Intent: intent, Text: text}
 	if s.Tension > s.MaxTension {
 		s.Last.Text = "💥 張力太大，魚線斷了！"
@@ -1104,10 +1278,75 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 		return s, "escaped", nil
 	}
 	s.Intent = NextIntent(s, diff, intent, rng)
-	if missed || slices.Contains(s.DodgeAt, s.Progress) {
+	if s.Move == MoveDash {
+		s.Intent = "surge"
+	}
+	switch {
+	case s.CoilTwice: // 纏線：同一個方向再竄一次
+		s.Dodge = strPtr(dodge)
+	case s.Move != "": // 招式進行中：竄動等招式結束再出現
+	case missed || pendingDodge(s):
 		s.Dodge = strPtr(dodgeDirection(rng))
 	}
+	rollMove(&s, habit)
 	return s, "", nil
+}
+
+// progressMove 招式中照提示做算 1 下；拉到該竄動的進度時招式提早結束（竄動不能被招式跳過，連點腳本才過不了）。
+func (s *State) progressMove() {
+	s.Progress++
+	if pendingDodge(*s) {
+		s.Move, s.MoveLeft = "", 0
+	}
+}
+
+// stepMove 招式進行中的一回合；lost 表示魚跳出水面時沒有放線，魚鉤被甩掉。
+func stepMove(s *State, move, action, intent string, streak float64, rod Effects) (text string, lost bool) {
+	spike := FishSpike(intent, rod)
+	s.MoveLeft--
+	if s.MoveLeft <= 0 {
+		s.Move, s.MoveLeft = "", 0
+	}
+	switch {
+	case move == MoveJump && action != "release":
+		return "", true
+	case move == MoveJump:
+		s.Tension = max(0, s.Tension+PlayerActions["release"].Tension)
+		s.ReelStreak = 0
+		s.progressMove()
+		return "↩️ 你及時放線，魚落回水裡，還掛在鉤上！", false
+	case action == "wait":
+		s.Tension = max(0, s.Tension+WaitTension)
+		s.ReelStreak = max(0, streak-ReelStreakWaitDecay)
+		s.progressMove()
+		if move == MoveBurrow {
+			return "⏳ 你耐心等待，魚慢慢從礁石裡出來了。", false
+		}
+		return "⏳ 你穩住魚竿，讓魚自己衝累。", false
+	case action == "release":
+		s.Tension = max(0, s.Tension+PlayerActions["release"].Tension+max(spike, 0)*0.5)
+		s.Slack += ReleaseSlack
+		s.ReelStreak = 0
+		if move == MoveBurrow {
+			return "↩️ 你放出一些線，魚還卡在礁石裡。", false
+		}
+		s.progressMove()
+		return "↩️ 你放線讓魚衝，魚慢慢沒力了。", false
+	case action == "reel":
+		mul := 1.0
+		if move == MoveBurrow {
+			mul = 2
+		}
+		s.Tension = max(0, s.Tension+ReelTension(*s)*mul+max(spike, 0))
+		s.ReelStreak = streak + 1
+		if move == MoveBurrow {
+			return "⚠️ 魚還卡在礁石裡，硬拉張力暴增！", false
+		}
+		return "⚠️ 魚正在衝刺，硬收線張力暴增！", false
+	}
+	s.Tension = max(0, s.Tension+SteerIdleTension+max(spike, 0))
+	s.ReelStreak = 0
+	return SteerMissText, false
 }
 
 // GuardChallenge 人機確認題目（JSON 欄位名稱與 Python 相同）。
@@ -1171,7 +1410,22 @@ func SmartActionMargin(state State, diff Difficulty, rod Effects, margin float64
 		return d
 	}
 	t, mt := state.Tension, state.MaxTension
-	spike := FishSpike(state.Intent, rod)
+	switch state.Move { // 招式：照提示做
+	case MoveBurrow:
+		return "wait"
+	case MoveJump:
+		return "release"
+	case MoveDash:
+		if t+WaitTension <= mt-margin {
+			return "wait"
+		}
+		return "release"
+	}
+	intent := state.Intent
+	if state.Inked { // 看不到提示：當作最壞的強力衝刺
+		intent = "strong"
+	}
+	spike := FishSpike(intent, rod)
 	hit := spike
 	if spike > 0 {
 		hit = spike * ReelSpikeMul
@@ -1206,10 +1460,16 @@ func AlternateAction(state State, diff Difficulty, rod Effects) string {
 
 // Simulate 模擬一次拉扯（假設玩家及時拉竿），回傳 (結果, 操作次數)。fishDifficulty 預設 3、maxTurns 預設 200。
 func Simulate(settings Settings, rarity string, rod, line Effects, policy Policy, rng RNG, fishDifficulty, maxTurns int) (string, int) {
+	return SimulateWith(settings, rarity, rod, line, policy, rng, fishDifficulty, maxTurns, FightOpts{}, nil)
+}
+
+// SimulateWith 同 Simulate，可以指定個性、巨物等選項與招式（第 6 批）。
+func SimulateWith(settings Settings, rarity string, rod, line Effects, policy Policy, rng RNG, fishDifficulty, maxTurns int,
+	opts FightOpts, habit *Habit) (string, int) {
 	diff := settings.Difficulty[rarity]
-	state := NewFight(settings, rarity, fishDifficulty, line, rng)
+	state := NewFightWith(settings, rarity, fishDifficulty, line, rng, opts)
 	for i := 0; i < maxTurns; i++ {
-		next, result, err := Step(state, policy(state, diff, rod), diff, rod, rng)
+		next, result, err := StepWith(state, policy(state, diff, rod), diff, rod, rng, habit)
 		if err != nil {
 			panic(err)
 		}

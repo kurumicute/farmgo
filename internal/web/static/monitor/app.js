@@ -268,6 +268,7 @@ if (typeof document !== "undefined") {
     animals: ["動物種類", "動物價格、生產週期、飼料與產品設定"],
     ranch: ["養殖與加工", "玩家飼養的動物、生產狀態與加工訂單"],
     fishing: ["釣魚管理", "釣魚數據、玩家釣魚紀錄、魚類與釣具管理、釣魚機率設定"],
+    fisheco: ["釣魚經濟", "每天的釣魚收入與支出、各釣點賣魚金額、每人收入分布（需管理員）"], // 2026-12-21 釣魚深化第 10 批
     features: ["新功能設定", "每日簽到、寵物、特賣與升級、成就、探險與地下菇房的數值（需管理員；儲存後 Bot 最晚 10 秒內套用）"],
     events: ["限時活動", "加成活動的效果、排程與啟用狀態"],
     community: ["任務與競賽", "群組任務進度、群組競賽排名與結算"],
@@ -1031,6 +1032,7 @@ if (typeof document !== "undefined") {
     document.body.classList.remove("stale");
     // 伺服器沿用上一份快照（這段期間沒有任何遊戲操作）：只更新時間，不重繪也不重新載入分頁資料
     const unchanged = state.snapshot && data.generated_at && data.generated_at === state.snapshot.generated_at;
+    const first = !state.snapshot; // 第一份快照：init 已經載入過分頁資料，不再重複要一次（2026-12-21）
     state.snapshot = data;
     state.serverOffsetMs = new Date(data.server_time).getTime() - Date.now();
     state.lastSync = new Date();
@@ -1044,7 +1046,7 @@ if (typeof document !== "undefined") {
     renderGoldChart(data.charts.activity, data.charts.has_history);
     if (state.search) loadSearch(); else renderFarms();
     loadDetail();
-    refreshExtras();
+    if (!first) refreshExtras();
   }
 
   // ---------- 群組、排行榜、偷菜紀錄、背包 ----------
@@ -1522,6 +1524,7 @@ if (typeof document !== "undefined") {
     renderAdmin();
     // 需要管理員的分頁（例如新功能設定）在確認登入狀態後才能載入；快照沒變時不會再觸發分頁載入
     if (extra.admin.loggedIn && state.tab === "features") loadFeatureSettings(false);
+    if (state.tab === "fisheco") loadFishEconomy(); // 登入／登出後重新載入釣魚經濟（2026-12-21）
   }
 
   async function adminLogin() {
@@ -3494,7 +3497,7 @@ if (typeof document !== "undefined") {
     const admin = extra.admin.loggedIn;
     const rows = c.fish.map((f) => {
       const cells = [
-        td(f.code), td(`${f.emoji} ${f.name}`), td(fishRarity(c, f.rarity)), td(`${f.min_price}–${f.max_price}`, "num"),
+        td(f.code), td(`${f.emoji} ${f.name}`), td(f.spot_name || ""), td(fishRarity(c, f.rarity)), td(`${f.min_price}–${f.max_price}`, "num"),
         td(`${fishWeight(f.min_weight_g)}–${fishWeight(f.max_weight_g)}`, "num"), td(f.difficulty, "num"),
         td(fishLimitText(c, f), "wrap"), td(fmtNum(f.caught), "num"), el("td", {}, [f.active ? badge("啟用", "good") : badge("已停用", "muted")]),
       ];
@@ -3510,7 +3513,7 @@ if (typeof document !== "undefined") {
       }
       return el("tr", {}, cells);
     });
-    replaceRows($("fish-admin-rows"), rows, "目前沒有魚類", 10);
+    replaceRows($("fish-admin-rows"), rows, "目前沒有魚類", 11);
     renderBaitChecks(c);
   }
 
@@ -3558,11 +3561,14 @@ if (typeof document !== "undefined") {
     ["ftf-name", "name"], ["ftf-emoji", "emoji"], ["ftf-rarity", "rarity"], ["ftf-pmin", "min_price"],
     ["ftf-pmax", "max_price"], ["ftf-wmin", "min_weight_g"], ["ftf-wmax", "max_weight_g"], ["ftf-diff", "difficulty"],
     ["ftf-desc", "description"], ["ftf-sort", "sort_order"],
+    // 釣點與習性（2026-12-21）
+    ["ftf-spot", "spot"], ["ftf-temper", "temper"], ["ftf-layer", "layer"], ["ftf-bite", "bite"], ["ftf-tide", "tide"],
   ];
-  const FISH_TEXT = new Set(["name", "emoji", "rarity", "description"]);
+  const FISH_TEXT = new Set(["name", "emoji", "rarity", "description", "temper", "layer", "bite", "tide"]);
   const FISH_LABELS = {
     name: "名稱", emoji: "圖示", rarity: "稀有度", min_price: "最低售價", max_price: "最高售價", min_weight_g: "最小重量（g）",
     max_weight_g: "最大重量（g）", difficulty: "掙扎難度", description: "說明", sort_order: "排序",
+    spot: "釣點", temper: "個性", layer: "水層", bite: "咬餌方式", tide: "潮汐", predator: "掠食魚",
   };
 
   function resetFishForm() {
@@ -3573,6 +3579,9 @@ if (typeof document !== "undefined") {
     $("ftf-code").disabled = false;
     resetLimits("ftf");
     fillBaits([]);
+    // 釣點與習性回到資料庫預設值（Migration 0063、0064）
+    for (const [id, value] of [["ftf-spot", "0"], ["ftf-temper", "school"], ["ftf-layer", "mid"], ["ftf-bite", "nibble"],
+      ["ftf-tide", ""], ["ftf-predator", "false"]]) $(id).value = value;
   }
 
   function fillFishForm(f) {
@@ -3582,7 +3591,8 @@ if (typeof document !== "undefined") {
     $("ftf-submit").textContent = "儲存變更";
     $("ftf-code").value = f.code;
     $("ftf-code").disabled = true;
-    for (const [id, key] of FISH_FIELDS) $(id).value = String(f[key]);
+    for (const [id, key] of FISH_FIELDS) $(id).value = String(f[key] ?? "");
+    $("ftf-predator").value = String(!!f.predator);
     fillLimits("ftf", f);
     fillBaits(f.required_baits);
     $("ftf-note").textContent = "";
@@ -3593,6 +3603,7 @@ if (typeof document !== "undefined") {
     if (!validateForm($("fish-form-box"))) return;
     const body = {};
     for (const [id, key] of FISH_FIELDS) body[key] = FISH_TEXT.has(key) ? $(id).value.trim() : Number($(id).value);
+    body.predator = $("ftf-predator").value === "true";
     if (body.min_price > body.max_price) {
       setNote("ftf-note", "失敗：最低售價不可高於最高售價。", "bad");
       return;
@@ -3608,7 +3619,7 @@ if (typeof document !== "undefined") {
       res = await fishAction("ftf-note", "POST", "/api/admin/fish-types", body, `已新增魚類 ${body.name}。`);
     } else {
       const before = fish.catalog.fish.find((x) => x.code === code);
-      const diff = before ? changedFields(FISH_FIELDS, FISH_LABELS, before, body) : [];
+      const diff = before ? changedFields([...FISH_FIELDS, ["ftf-predator", "predator"]], FISH_LABELS, before, body) : [];
       if (before) {
         const baitsBefore = baitNames(fish.catalog, before.required_baits).join("、") || "任何魚餌";
         const baitsAfter = baitNames(fish.catalog, body.required_baits).join("、") || "任何魚餌";
@@ -5085,6 +5096,16 @@ if (typeof document !== "undefined") {
       ])]));
     };
     render();
+    // 組件（2026-12-21 釣魚深化第 4 批）：依 導航 I、省餌、省油、導航 II、冷藏 的順序
+    const modLists = [["module_prices", "各組件金幣", 0, 1000000000, "例如 300000, 400000, 500000, 1000000, 800000"],
+      ["module_gears", "各組件 🔩 防鏽齒輪", 0, 999, "例如 20, 10, 20, 10, 0"], ["module_motors", "各組件 ⚙️ 防水馬達", 0, 999, "例如 0, 10, 8, 10, 3"],
+      ["module_cores", "各組件 💠 深海晶核", 0, 999, "例如 0, 0, 0, 5, 13"]]
+      .map(([key, label, min, max, hint]) => ({ key, label, min, max, input: textInput((c[key] || []).join(", "), 200, hint) }));
+    modLists.forEach((l) => l.input.classList.add("reason-input"));
+    const modFields = [["sea_price_pct", "海上售價 %", 1, 100], ["cold_price_pct", "冷藏模組售價 %", 1, 100],
+      ["offshore_minutes", "外海幾分鐘 1 條", 1, 1440], ["fuel", "外海每條油錢", 0, 1000000], ["fuel_saver_pct", "省油模組油錢 −%", 0, 100],
+      ["bait_saver_pct", "省餌模組不耗餌機率 %", 0, 100]];
+    const modInputs = modFields.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
     const add = smallButton("新增一級", () => {
       tiers = loose();
       if (tiers.length >= maxLevels) { featureError(`魚簍最多 ${maxLevels} 級。`); return; }
@@ -5114,6 +5135,10 @@ if (typeof document !== "undefined") {
       box,
       el("div", { className: "controls" }, [add]),
       el("p", { className: "muted small", text: "沒有升級的玩家用釣魚設定的魚簍容量。減少等級時，已超過的玩家以新的最高等級計算。" }),
+      el("h4", { text: "🔧 組件（導航 I、省餌、省油、導航 II、冷藏，各 5 個數字）" }),
+      ...modLists.map((l) => el("div", { className: "controls" }, [labeled(l.label, l.input)])),
+      el("div", { className: "controls" }, modFields.map(([, label], i) => labeled(label, modInputs[i]))),
+      el("p", { className: "muted small", text: "零件的掉落機率在「釣魚深化（漁船）」卡片。導航 I 可以去海岸、導航 II 可以去外海；釣魚機到不了深海。" }),
     ]);
     return featureCard("autofish", "自動釣魚機（商店的工具）與魚簍升級（魚簍頁的「升級魚簍」）", body, () => {
       const list = readTiers();
@@ -5125,6 +5150,8 @@ if (typeof document !== "undefined") {
         speed_intervals: speedIntervals.value.trim() ? parseIntList(speedIntervals.value) : [],
         speed_prices: speedPrices.value.trim() ? parseIntList(speedPrices.value) : [],
       };
+      modLists.forEach((l) => { value[l.key] = listIn(l.input, `${l.label}（要 5 個）`, l.min, l.max, 5, 5); });
+      modFields.forEach(([k, label, lo, hi], i) => { value[k] = intIn(modInputs[i], label, lo, hi); });
       if (!value.speed_intervals || !value.speed_prices) throw new Error("加速的間隔與價格請用逗號分隔的整數。");
       if (value.speed_intervals.length !== value.speed_prices.length) throw new Error("加速的間隔與價格數量要一樣。");
       const tierText = (caps, prices) => caps.map((cap, i) => `${cap} 格 ${fmtNum(prices[i])}`).join("、") || "（無）";
@@ -5137,6 +5164,8 @@ if (typeof document !== "undefined") {
         diffRow("消耗魚餌", c.consume_bait ? `是（每條 ${c.bait_per_catch} 個）` : "否", value.consume_bait ? `是（每條 ${value.bait_per_catch} 個）` : "否"),
         diffRow("加速", (c.speed_intervals || []).map((m, i) => `${m} 分 ${fmtNum(c.speed_prices[i])}`).join("、") || "（無）",
           value.speed_intervals.map((m, i) => `${m} 分 ${fmtNum(value.speed_prices[i])}`).join("、") || "（無）"),
+        ...modLists.map((l) => diffRow(l.label, listText(c[l.key]), listText(value[l.key]))),
+        ...modFields.map(([k, label]) => diffRow(label, fmtNum(c[k]), fmtNum(value[k]))),
       ].filter(Boolean)];
     });
   }
@@ -5470,6 +5499,8 @@ if (typeof document !== "undefined") {
       ["capacities", "各級容量（隻）", 1, 100, "例如 10, 14"],
       ["grow_bonus_pct", "各級成長加成 %", 0, 1000, "例如 0, 20"],
       ["premium_pct", "各級池養極品倍率（最高價的 %）", 100, 500, "例如 170, 190"],
+      ["rare_slots", "各級 🌟 珍稀魚名額（傳說、外海、深海的魚；0 = 不能放）", 0, 100, "例如 0, 0, 0, 0, 0, 2, 4"],
+      ["rare_premium_pct", "各級 🌟 珍稀魚極品倍率（最高價的 %）", 100, 500, "例如 100, 100, 100, 100, 100, 200, 230"],
     ].map(([key, label, min, max, hint]) => ({ key, label, min, max, input: textInput((c[key] || []).join(", "), 200, hint) }));
     lists.forEach((l) => l.input.classList.add("reason-input"));
     const inputs = POND_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
@@ -5487,6 +5518,116 @@ if (typeof document !== "undefined") {
       return [value, [
         ...lists.map((l) => diffRow(l.label, listText(c[l.key]), listText(value[l.key]))),
         ...POND_FIELDS.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))),
+      ].filter(Boolean)];
+    });
+  }
+
+  // 釣魚深化（2026-12-21）：漁船各級、各釣點機率與拉扯加難、連竿品相、出航與海上傳說魚
+  const BOAT_LISTS = [
+    ["prices", "漁船各級價格（Lv.1–5）", 1, 1000000000, 5, "例如 150000, 200000, 450000, 800000, 1700000"],
+    ["farm_levels", "各級需要的農場等級", 1, 100, 5, "例如 10, 11, 12, 13, 14"],
+    ["coast_bp", "🌊 海岸稀有度（普通、稀有、史詩、傳說，萬分比，合計 10000）", 0, 10000, 4, "例如 7000, 2000, 800, 200"],
+    ["offshore_bp", "⛵ 外海稀有度（傳說那一格是海上傳說魚的固定機率）", 0, 10000, 4, "例如 5700, 2800, 1400, 100"],
+    ["abyss_bp", "🌀 深海稀有度", 0, 10000, 4, "例如 5200, 3100, 1600, 100"],
+    ["extra_pulls", "各釣點多拉幾下（小溪、海岸、外海、深海）", 0, 10, 4, "例如 0, 1, 1, 2"],
+    ["extra_dodges", "各釣點多幾次竄動", 0, 5, 4, "例如 0, 0, 1, 1"],
+    ["trip_fees", "出航費（外海、深海）", 0, 1000000000, 2, "例如 5000, 15000"],
+    ["item_prices", "道具價格（🍤 誘魚粉、🔦 集魚燈、🧊 冰鮮箱）", 1, 1000000000, 3, "例如 3000, 10000, 15000"],
+    ["bottle_weights", "漂流瓶開出的權重（🛟 保險扣、🪝 三叉鉤、🌟 幸運浮標、🗺️ 海圖）", 0, 10000, 4, "例如 45, 35, 19, 1"],
+    ["event_weights", "🎲 隨機事件權重（💰寶箱、🛥️觀光客、🐬海豚、🐟魚群、🐦海鷗、🧑‍🍳大盤商、🕸️網子、🌈彩虹、🔥手感、⛵順風、🦭海獅、🌊大浪、🪼水母、🔧引擎；0 = 關掉）", 0, 10000, 14, "例如 12, 10, 12, 10, 8, 8, 10, 8, 8, 6, 8, 8, 6, 6"],
+    ["event_chest_gold", "💰 漂流寶箱金幣（海岸最少、最多、外海最少、最多、深海最少、最多）", 0, 1000000000, 6, "例如 1300, 3900, 5200, 13000, 7800, 19500"],
+    ["event_engine_fees", "🔧 引擎故障修理費（外海、深海）", 0, 1000000000, 2, "例如 1500, 4000"],
+    ["habit_move_pct", "🐟 魚的個性招式機率（🪨鑽洞、🚀衝刺、🐬跳躍、🖤噴墨，每回合 %）", 0, 100, 4, "例如 20, 20, 15, 20"],
+    ["giant_weight_pct", "🐋 巨物重量（最大重量的 %，最少、最多）", 100, 1000, 2, "例如 120, 150"],
+    ["scare_seconds", "🎐 拉太早被嚇跑：重新等幾秒（最少、最多）", 1, 60, 2, "例如 3, 5"],
+    ["quest_gold_creek", "📜 委託金幣：只到 🏞️ 小溪的玩家（最少、最多）", 0, 1000000, 2, "例如 300, 800"],
+    ["quest_gold_coast", "📜 委託金幣：到 🌊 海岸的玩家（最少、最多）", 0, 1000000, 2, "例如 3000, 6000"],
+    ["quest_gold_sea", "📜 委託金幣：到 ⛵ 外海以上的玩家（最少、最多）", 0, 1000000, 2, "例如 6000, 12000"],
+    ["quest_item_pct", "📜 委託另外給漂流瓶或材料的機率 %（小溪、海岸、外海以上）", 0, 100, 3, "例如 10, 20, 30"],
+    ["quest_reroll_cost", "📜 每天第 1～5 次換委託的費用（之後照第 5 次）", 0, 10000000, 5, "例如 0, 1000, 2000, 4000, 8000"],
+    ["service_fees", "🔧 漁船保養費（最後一次去外海、深海）", 0, 1000000000, 2, "例如 25000, 75000"],
+  ];
+  const BOAT_FIELDS = [
+    "🪵 造船材料",
+    ["plank_qty", "專業漁船要的防水船板", 0, 999], ["plank_bp", "防水船板掉落（萬分比）", 0, 10000], ["plank_pity", "防水船板保底（條）", 1, 10000],
+    ["hull_qty", "深海探測要的耐壓艙板", 0, 999], ["hull_bp", "耐壓艙板掉落（萬分比）", 0, 10000], ["hull_pity", "耐壓艙板保底（條）", 1, 10000],
+    "🚤 漁船效果",
+    ["speed_pct", "快艇上鉤縮短 %", 0, 80], ["cold_pct", "冷藏艙售價 +%", 0, 100],
+    "🔥 連竿與 ⭐ 品相",
+    ["streak_pct", "每 1 連竿售價 +%", 0, 20], ["streak_max", "連竿加成上限 %", 0, 200], ["streak_idle", "幾分鐘沒拋竿連竿歸零", 1, 1440],
+    ["star3_pct", "⭐⭐⭐ 售價 +%", 0, 100], ["star2_pct", "⭐⭐ 售價 +%", 0, 100], ["star3_tension", "⭐⭐⭐ 張力上限（%）", 1, 100],
+    "⛵ 出航",
+    ["trip_minutes", "每次出航幾分鐘", 1, 1440], ["cooldown_minutes", "冷卻（分鐘，從出發算）", 1, 10080],
+    ["trips_per_day", "每天最多幾次", 1, 100], ["basket_warn", "魚簍空位提醒（格）", 0, 1000],
+    ["storm_legend_bp", "暴風天傳說魚（萬分比）", 0, 10000], ["storm_strong_pct", "暴風天強力衝刺 +%", 0, 100],
+    "🟡 海上傳說魚",
+    ["sea_legend_pulls", "多拉幾下", 0, 10], ["sea_legend_dodges", "多幾次竄動", 0, 5],
+    ["sea_legend_stamina", "體力 +%", 0, 500], ["sea_legend_strong", "強力衝刺 +%", 0, 100],
+    "🧰 船上道具（海岸以上有效）",
+    ["powder_casts", "🍤 誘魚粉有效幾竿", 1, 1000], ["powder_pct", "🍤 誘魚粉上鉤等待 −%", 0, 80],
+    ["lamp_minutes", "🔦 集魚燈幾分鐘", 1, 1440], ["lamp_epic_bp", "🔦 史詩 +（萬分比）", 0, 10000],
+    ["lamp_legend_bp", "🔦 傳說 +（萬分比，海上改加到史詩）", 0, 10000],
+    ["ice_minutes", "🧊 冰鮮箱幾分鐘", 1, 1440], ["ice_pct", "🧊 售價 +%", 0, 200],
+    ["trident_casts", "🪝 三叉鉤有效幾竿", 1, 1000], ["trident_pct", "🪝 多 1 條的機率 %", 0, 100],
+    ["bottle_coast_bp", "🍾 海岸撿到漂流瓶（萬分比）", 0, 10000], ["bottle_trip_bp", "🍾 出航撿到漂流瓶（萬分比）", 0, 10000],
+    "🔩 釣魚機零件（只有手動釣魚掉）",
+    ["gear_coast_bp", "🔩 防鏽齒輪：海岸（萬分比）", 0, 10000], ["gear_trip_bp", "🔩 防鏽齒輪：出航（萬分比）", 0, 10000],
+    ["gear_pity", "🔩 保底（條）", 1, 10000], ["motor_bp", "⚙️ 防水馬達：出航（萬分比）", 0, 10000], ["motor_pity", "⚙️ 保底（條）", 1, 10000],
+    ["core_bp", "💠 深海晶核：深海（萬分比）", 0, 10000], ["core_pity", "💠 保底（條）", 1, 10000],
+    "🎲 隨機事件（海岸以上手動釣到魚時；小溪、釣魚機不會）",
+    ["event_coast_bp", "海岸每條魚觸發（萬分比）", 0, 10000], ["event_trip_bp", "出航每條魚觸發（萬分比）", 0, 10000],
+    ["event_tourist_pct", "🛥️ 觀光客出價（售價 %）", 100, 1000], ["event_dolphin_casts", "🐬 海豚幾竿", 1, 100],
+    ["event_dolphin_pct", "🐬 上鉤等待 −%", 0, 80], ["event_school_casts", "🐟 魚群幾竿", 1, 100],
+    ["event_school_rare_bp", "🐟 稀有 +（萬分比）", 0, 10000], ["event_school_epic_bp", "🐟 史詩 +（萬分比）", 0, 10000],
+    ["event_dealer_minutes", "🧑‍🍳 大盤商幾分鐘", 1, 1440], ["event_dealer_pct", "🧑‍🍳 售價 +%", 0, 200],
+    ["event_hot_hand", "🔥 連竿 +", 0, 50], ["event_tailwind_minutes", "⛵ 順風 +分鐘", 0, 120],
+    ["event_sea_lion_pct", "🦭 海獅售價 −%", 0, 100], ["event_wave_bait", "🌊 大浪沖走魚餌", 0, 100],
+    ["event_jelly_casts", "🪼 水母幾竿", 1, 100], ["event_jelly_pct", "🪼 上鉤等待 +%", 0, 500],
+    "🐟 魚的習性（浮標判讀、個性招式、巨物；所有釣點、只有手動釣魚）",
+    ["habit_move_max", "🐟 一場最多出招幾次", 0, 10], ["drag_react_ms", "🐢 慢慢拖走的魚反應時間 +毫秒", 0, 10000],
+    ["giant_bp", "🐋 巨物機率（萬分比）", 0, 10000], ["giant_bottom_bp", "🐋 底釣巨物機率（萬分比）", 0, 10000],
+    ["giant_price_pct", "🐋 巨物售價（正常售價 %）", 100, 1000], ["giant_pulls", "🐋 巨物多拉幾下", 0, 20],
+    ["giant_dodges", "🐋 巨物多竄幾次", 0, 10],
+    "📜 漁會委託",
+    ["quest_deliver_pct", "交魚委託的收購價 %（150 = 賣價的 1.5 倍）", 100, 500],
+    "🔧 漁船保養",
+    ["service_every", "每出航幾次要保養一次（外海、深海一起算；0 = 不用保養）", 0, 1000],
+    "🎯 釣法與 🌊 潮汐（潮汐只有海岸）",
+    ["method_layer_weight", "🎈 浮釣上層魚／⚓ 底釣底層魚權重 ×", 1, 20], ["method_predator_weight", "🎣 路亞掠食魚權重 ×", 1, 20],
+    ["lure_other_pct", "🎣 路亞非掠食魚權重 %", 0, 100], ["lure_pulls", "🎣 路亞多拉幾下", 0, 10],
+    ["bottom_wait_pct", "⚓ 底釣上鉤等待 +%", 0, 200], ["lure_wait_pct", "🎣 路亞上鉤等待 −%", 0, 80],
+    ["tide_weight", "🌊 漲潮魚／退潮魚權重 ×", 1, 20], ["tide_rare_bp", "🌊 漲潮稀有 +（萬分比）", 0, 5000],
+    ["tide_epic_bp", "🌊 漲潮史詩 +（萬分比）", 0, 5000], ["tide_wait_pct", "🏖️ 退潮上鉤等待 −%", 0, 80],
+  ];
+
+  function boatCard() {
+    const c = featureKey("fishing_boat").current;
+    const lists = BOAT_LISTS.map(([key, label, min, max, count, hint]) => {
+      const input = textInput((c[key] || []).join(", "), 200, hint);
+      input.classList.add("reason-input");
+      return { key, label, min, max, count, input };
+    });
+    const fields = BOAT_FIELDS.filter((f) => typeof f !== "string");
+    const inputs = fields.map(([key, , low, high]) => numInput(null, c[key], low, high));
+    const groups = [];
+    let n = 0;
+    for (const f of BOAT_FIELDS) {
+      if (typeof f === "string") { groups.push([f, []]); continue; }
+      groups[groups.length - 1][1].push(labeled(f[1], inputs[n]));
+      n += 1;
+    }
+    const body = el("div", {}, [
+      el("p", { className: "muted small", text: "小溪的稀有度用「釣魚設定」。稀有度每一列合計要是 10000。改設定不影響進行中的釣魚與已經出發的出航（暴風天、海上傳說魚的難度在拋竿時決定）。道具的次數、時間在玩家按「使用」時決定；冰鮮箱、三叉鉤在拋竿時決定。" }),
+      ...lists.map((l) => el("div", { className: "controls" }, [labeled(l.label, l.input)])),
+      ...groups.flatMap(([head, items]) => [el("h4", { text: head }), el("div", { className: "controls" }, items)]),
+    ]);
+    return featureCard("fishing_boat", "釣魚中心的「🚤 漁船」：海岸、出航到外海與深海、連竿與品相", body, () => {
+      const value = {};
+      lists.forEach((l) => { value[l.key] = listIn(l.input, `${l.label}（要 ${l.count} 個）`, l.min, l.max, l.count, l.count); });
+      fields.forEach(([key, label, low, high], i) => { value[key] = intIn(inputs[i], label, low, high); });
+      return [value, [
+        ...lists.map((l) => diffRow(l.label, listText(c[l.key]), listText(value[l.key]))),
+        ...fields.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))),
       ].filter(Boolean)];
     });
   }
@@ -6297,14 +6438,14 @@ if (typeof document !== "undefined") {
     ["seedlab", seedlabCard], ["autofish", autofishCard], ["hourglass", hourglassCard], ["aid", aidCard],
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
-    ["fish_pond", pondCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
+    ["fish_pond", pondCard], ["fishing_boat", boatCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
     ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
 
   // 新功能設定依分類排列，上方有搜尋、「只看已自訂」與全部展開／收合（2026-12-18：二十幾張卡片排成一長串不好找）
   const FEATURE_GROUPS = [
     ["🌱 種植與培育", ["seedlab", "mushroom", "hourglass", "freshness", "academy"]],
     ["💰 經濟、商店與交易", ["daily_price", "special_shop", "upgrades", "expansion", "cosmetics", "auction", "market", "caravan"]],
-    ["🎣 探險與釣魚", ["exploration", "autofish", "fish_pond", "fishcup"]],
+    ["🎣 探險與釣魚", ["exploration", "autofish", "fish_pond", "fishing_boat", "fishcup"]],
     ["👥 群組與互動", ["town", "aid", "reputation", "visit"]],
     ["🎁 獎勵與回流", ["checkin", "achievements", "pets", "comeback", "reminder"]],
   ];
@@ -6567,6 +6708,119 @@ if (typeof document !== "undefined") {
   // ---------- 自動更新：只更新目前分頁；使用者操作中暫停，避免下拉選單、輸入與按鈕被重建 ----------
   const EDIT_PAUSE_MS = 20000;
   let lastInteraction = 0;
+  // ---------- 📊 釣魚經濟（2026-12-21 釣魚深化第 10 批）：ECharts，第一次打開這頁才載入程式庫 ----------
+  const fishEco = { days: 14, charts: {}, lib: null, at: 0 };
+
+  function loadEcharts() {
+    if (window.echarts) return Promise.resolve(window.echarts);
+    if (!fishEco.lib) {
+      fishEco.lib = new Promise((resolve, reject) => {
+        const s = document.createElement("script");
+        s.src = "/static/vendor/echarts.min.js"; // 放在自己的網站（CSP 只允許同網域的程式）
+        s.onload = () => resolve(window.echarts);
+        s.onerror = () => { fishEco.lib = null; reject(new Error("圖表程式庫載入失敗")); };
+        document.head.appendChild(s);
+      });
+    }
+    return fishEco.lib;
+  }
+
+  function fishEcoNote(text) {
+    $("fisheco-note").textContent = text;
+    $("fisheco-note").hidden = !text;
+    $("fisheco-body").hidden = Boolean(text);
+  }
+
+  async function loadFishEconomy(force = true) {
+    if (!extra.admin.loggedIn) {
+      fishEcoNote("請先從右上角登入管理員帳號");
+      fishEco.at = 0;
+      return;
+    }
+    // 自動更新（資料有變就會觸發）最多 1 分鐘查一次：這個查詢會掃好幾天的交易紀錄
+    if (!force && Date.now() - fishEco.at < 60_000) return;
+    fishEco.at = Date.now();
+    let d, echarts;
+    try {
+      [d, echarts] = await Promise.all([sendAdminRequest("GET", `/api/admin/fishing-economy?days=${fishEco.days}`), loadEcharts()]);
+    } catch (err) {
+      fishEcoNote(`釣魚經濟載入失敗：${err.message}`);
+      return;
+    }
+    fishEcoNote("");
+    renderFishEconomy(d, echarts);
+  }
+
+  function renderFishEconomy(d, echarts) {
+    $("fe-today").textContent = fmtNum(d.today_sales);
+    $("fe-today-sub").textContent = `上週同一天 ${fmtNum(d.last_week_sales)}`;
+    const pct = d.change_pct;
+    $("fe-change").textContent = pct == null ? "—" : `${pct >= 0 ? "+" : ""}${pct.toFixed(1)}%`;
+    $("fe-change-sub").textContent = pct == null ? "上週同一天沒有賣魚紀錄" : pct >= 0 ? "比上週多" : "比上週少";
+    const css = getComputedStyle(document.documentElement);
+    const v = (name) => css.getPropertyValue(name).trim();
+    const text = v("--text-secondary"), grid = v("--grid");
+    const palette = [v("--series-1"), v("--series-2"), v("--info"), v("--gold"), v("--critical"), v("--soil"), v("--text-muted")];
+    const days = d.days.map((s) => s.slice(5)); // MM-DD
+    const money = (n) => (Math.abs(n) >= 10000 ? `${+(n / 10000).toFixed(1)}萬` : fmtNum(n));
+    const base = {
+      color: palette,
+      textStyle: { color: text },
+      grid: { left: 56, right: 16, top: 40, bottom: 28 },
+      // richText：提示框畫在畫布上，不插入 HTML（符合 CSP、不會有 XSS）
+      tooltip: { trigger: "axis", renderMode: "richText", valueFormatter: (n) => fmtNum(Math.round(n)) },
+      legend: { top: 0, type: "scroll", textStyle: { color: text } },
+      xAxis: { type: "category", data: days, axisLabel: { color: text }, axisLine: { lineStyle: { color: grid } } },
+      yAxis: { type: "value", axisLabel: { color: text, formatter: money }, splitLine: { lineStyle: { color: grid } } },
+    };
+    const chart = (id, option) => {
+      let c = fishEco.charts[id];
+      if (!c || c.isDisposed()) c = fishEco.charts[id] = echarts.init($(id), null, { renderer: "canvas" });
+      c.setOption({ ...base, ...option }, true);
+      c.resize();
+    };
+    // 收入是折線（0 以上），支出是堆疊長條畫在 0 以下（顏色和收入分開，一眼看出賺多少、花多少）
+    const spend = d.expense.filter((s) => s.values.some((x) => x));
+    const spendColors = [v("--critical"), v("--soil"), v("--gold"), v("--text-muted"), v("--bad-text"), v("--warn-text"), v("--border-strong")];
+    chart("fe-flow", {
+      color: [palette[0], palette[1], palette[2], ...spendColors],
+      tooltip: { ...base.tooltip, valueFormatter: (n) => fmtNum(Math.abs(Math.round(n))) },
+      series: [
+        ...d.income.map((s) => ({ name: `收入・${s.label}`, type: "line", smooth: true, symbolSize: 5, z: 3, data: s.values })),
+        ...spend.map((s) => ({ name: `支出・${s.label}`, type: "bar", stack: "spend", barMaxWidth: 18, data: s.values.map((x) => -x) })),
+      ],
+    });
+    chart("fe-spots", { series: d.spot_sales.map((s) => ({ name: s.label, type: "bar", stack: "spot", data: s.values })) });
+    chart("fe-counts", {
+      yAxis: { ...base.yAxis, minInterval: 1, axisLabel: { color: text } },
+      tooltip: { ...base.tooltip, valueFormatter: (n) => `${fmtNum(n)} 次` },
+      series: d.counts.map((s) => ({ name: s.label, type: "bar", data: s.values })),
+    });
+    chart("fe-box", {
+      legend: { show: false },
+      tooltip: {
+        trigger: "item", renderMode: "richText",
+        formatter: (p) => {
+          const b = d.boxes[p.dataIndex];
+          if (!b.samples) return `${b.label}：沒有資料`;
+          const [lo, q1, mid, q3, hi] = b.box;
+          return `${b.label}（${fmtNum(b.samples)} 筆）\n最少 ${fmtNum(lo)}\n中間一半 ${fmtNum(q1)}～${fmtNum(q3)}\n中位數 ${fmtNum(mid)}\n最多 ${fmtNum(hi)}`;
+        },
+      },
+      xAxis: { ...base.xAxis, data: d.boxes.map((b) => b.label), axisLabel: { color: text, interval: 0 } },
+      series: [{ name: "每人每天釣魚收入", type: "boxplot", data: d.boxes.map((b) => b.box), itemStyle: { color: v("--primary-soft"), borderColor: palette[0] } }],
+    });
+  }
+
+  function initFishEconomy() {
+    document.querySelectorAll("[data-fe-days]").forEach((b) => b.addEventListener("click", () => {
+      fishEco.days = Number(b.dataset.feDays);
+      document.querySelectorAll("[data-fe-days]").forEach((x) => x.classList.toggle("on", x === b));
+      loadFishEconomy();
+    }));
+    window.addEventListener("resize", () => Object.values(fishEco.charts).forEach((c) => c.isDisposed() || c.resize()));
+  }
+
   const TAB_LOADERS = {
     overview: [loadOverview],
     groups: [loadGroupDetail],
@@ -6576,6 +6830,7 @@ if (typeof document !== "undefined") {
     steals: [loadSteals, loadDefenses],
     ranch: [loadRanch],
     fishing: [loadFishing],
+    fisheco: [(force) => loadFishEconomy(force)], // 釣魚經濟儀表板（2026-12-21）
     community: [loadCommunity, loadCatalog],
     worldboss: [loadWorldBoss],  // 目錄提供任務表單的動物產品選項
     race: [loadRace], // 動物競賽（2026-12-10）
@@ -6628,6 +6883,7 @@ if (typeof document !== "undefined") {
     initManage();
     initRankingRewards();
     initFishing();
+    initFishEconomy();
     initWorldBoss();
     loadAuth();
     $("admin-login-btn").addEventListener("click", adminLogin);

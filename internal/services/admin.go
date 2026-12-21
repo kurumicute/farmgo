@@ -184,7 +184,8 @@ func fishSnapshot(f *models.FishType) map[string]any {
 	return map[string]any{"name": f.Name, "emoji": f.Emoji, "rarity": f.Rarity, "min_price": f.MinPrice,
 		"max_price": f.MaxPrice, "min_weight_g": f.MinWeightG, "max_weight_g": f.MaxWeightG, "difficulty": f.Difficulty,
 		"description": f.Description, "sort_order": f.SortOrder, "active": f.Active, "required_baits": f.RequiredBaits,
-		"seasons": f.Seasons, "hour_start": f.HourStart, "hour_end": f.HourEnd}
+		"seasons": f.Seasons, "hour_start": f.HourStart, "hour_end": f.HourEnd,
+		"spot": f.Spot, "temper": f.Temper, "layer": f.Layer, "predator": f.Predator, "bite": f.Bite, "tide": f.Tide}
 }
 
 func gearSnapshot(g *models.FishingGear) map[string]any {
@@ -692,6 +693,52 @@ type fishValues struct {
 	BaitsSet                 bool     // 有送 required_baits（沒送時不變更）
 	Baits                    []string // nil = 任何魚餌都可以
 	Limits                   *limitValues
+	Habits                   *fishHabits // 釣點與習性（2026-12-21）；nil = 沒送，不變更
+}
+
+// fishHabits 釣點與習性（Migration 0063、0064）：管理網站一次送全部欄位。tide 空字串 = 不挑潮汐。
+type fishHabits struct {
+	Spot          int
+	Temper, Layer string
+	Predator      bool
+	Bite, Tide    string
+}
+
+func parseFishHabits(data map[string]any) (*fishHabits, error) {
+	if data["spot"] == nil {
+		return nil, nil
+	}
+	spot, err := adminInt(data["spot"], "釣點", fishing.SpotCreek, fishing.SpotAbyss)
+	if err != nil {
+		return nil, err
+	}
+	h := &fishHabits{Spot: spot}
+	for _, f := range []struct {
+		key, label string
+		allowed    []string
+		ptr        *string
+		optional   bool
+	}{
+		{"temper", "個性", fishing.Tempers, &h.Temper, false},
+		{"layer", "水層", fishing.Layers, &h.Layer, false},
+		{"bite", "咬餌方式", fishing.Bites, &h.Bite, false},
+		{"tide", "潮汐", fishing.Tides, &h.Tide, true},
+	} {
+		text, _ := data[f.key].(string)
+		if text == "" && f.optional {
+			continue
+		}
+		if !slices.Contains(f.allowed, text) {
+			return nil, gameerr.Validationf("%s必須是 %s 其中之一。", f.label, strings.Join(f.allowed, "、"))
+		}
+		*f.ptr = text
+	}
+	predator, ok := data["predator"].(bool)
+	if !ok {
+		return nil, gameerr.Validationf("掠食魚必須是 true 或 false。")
+	}
+	h.Predator = predator
+	return h, nil
 }
 
 func parseFishValues(data map[string]any) (fishValues, error) {
@@ -729,6 +776,9 @@ func parseFishValues(data map[string]any) (fishValues, error) {
 		}
 		v.BaitsSet = true
 	}
+	if v.Habits, err = parseFishHabits(data); err != nil {
+		return v, err
+	}
 	v.Limits, err = parseLimits(data)
 	return v, err
 }
@@ -739,6 +789,14 @@ func (v fishValues) cols() []db.Col {
 		db.C("name", v.Name), db.C("emoji", v.Emoji), db.C("description", v.Description), db.C("sort_order", v.SortOrder)}
 	if v.BaitsSet {
 		cols = append(cols, db.C("required_baits", v.Baits))
+	}
+	if h := v.Habits; h != nil {
+		var tide *string
+		if h.Tide != "" {
+			tide = &h.Tide
+		}
+		cols = append(cols, db.C("spot", h.Spot), db.C("temper", h.Temper), db.C("layer", h.Layer),
+			db.C("predator", h.Predator), db.C("bite", h.Bite), db.C("tide", tide))
 	}
 	return append(cols, v.Limits.cols()...)
 }
@@ -751,6 +809,13 @@ func (v fishValues) apply(f *models.FishType) {
 	}
 	if v.Limits != nil {
 		f.Seasons, f.HourStart, f.HourEnd = v.Limits.Seasons, v.Limits.HourStart, v.Limits.HourEnd
+	}
+	if h := v.Habits; h != nil {
+		f.Spot, f.Temper, f.Layer, f.Predator, f.Bite, f.Tide = h.Spot, h.Temper, h.Layer, h.Predator, h.Bite, nil
+		if h.Tide != "" {
+			tide := h.Tide
+			f.Tide = &tide
+		}
 	}
 }
 

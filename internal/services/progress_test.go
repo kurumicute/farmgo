@@ -320,7 +320,7 @@ func TestEmptyCodexListsEverythingHidden(t *testing.T) {
 	for _, x := range e.codexCategory(pid, "crop").Entries {
 		codes[x.Code] = true
 	}
-	if !codes["wheat"] || !codes["amber_wheat"] || e.codexCategory(pid, "material").Total != len(exploration.Materials) {
+	if !codes["wheat"] || !codes["amber_wheat"] || e.codexCategory(pid, "material").Total != len(exploration.Materials)-len(exploration.FishingItemOrder) { // 船上道具不進圖鑑
 		t.Fatal("作物與珍稀變種各一項、素材全部列出")
 	}
 }

@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/game/auction"
 	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/checkin"
 	"farmgm/internal/game/comeback"
@@ -60,6 +61,7 @@ var FeatureKeys = []string{checkin.ConfigKey, pets.ConfigKey, specialshop.Config
 	exploration.ConfigKey, mushroom.ConfigKey, seedlab.ConfigKey, autofish.ConfigKey,
 	hourglass.ConfigKey, aid.ConfigKey, expansion.ConfigKey, upgrades.ConfigKey, cosmetics.ConfigKey, reputation.ConfigKey, auction.ConfigKey,
 	pond.ConfigKey, dailyprice.ConfigKey, // 2026-11-24：魚塘、消耗品每日加價
+	boat.ConfigKey,                          // 2026-12-21：釣魚深化（漁船與釣點）
 	town.ConfigKey,                          // 2026-11-29：群組小鎮
 	freshness.ConfigKey, comeback.ConfigKey, // 2026-12-04：新鮮收成、回歸禮包
 	fishcup.ConfigKey, visit.ConfigKey, reminder.ConfigKey, // 2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊

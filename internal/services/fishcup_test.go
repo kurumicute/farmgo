@@ -9,6 +9,7 @@ import (
 
 	"farmgm/internal/clock"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/fishing"
 )
 
@@ -26,7 +27,7 @@ func TestFishingCup(t *testing.T) {
 	}
 	target := cup.Fish.Code
 	old := pickFish
-	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG) (models.FishType, bool) {
+	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG, _ func(models.FishType) float64) (models.FishType, bool) {
 		for _, list := range pools {
 			for _, f := range list {
 				if f.Code == target {
@@ -130,5 +131,29 @@ func TestFishingCupNeedsThree(t *testing.T) {
 	must[int](t)(e.wb.SettleFishingCups(e.ctx))
 	if e.gold(a)-ga != 100 || e.gold(b)-gb != 100 {
 		t.Fatal("不到 3 人只發參加獎", e.gold(a)-ga, e.gold(b)-gb)
+	}
+}
+
+// 輪流換釣點（第 9 批）：海岸週的指定魚是海岸的魚，獎勵 2 倍。
+func TestFishingCupCoastWeekDoubles(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a, b := e.farmer("阿明", g), e.farmer("小美", g)
+	week := fishcup.RotationStart.AddDate(0, 0, 7) // 海岸週
+	if fishcup.WeekSpot(week) != fishing.SpotCoast {
+		t.Fatal("rotation")
+	}
+	e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
+		SELECT $2::date, $1, id, 100 + id, $3 FROM farms`, g, fishcup.WeekKey(week), week.Add(10*time.Hour))
+	e.clock.Set(week.AddDate(0, 0, 3))
+	ga, gb := e.gold(a), e.gold(b)
+	must[int](t)(e.wb.SettleFishingCups(e.ctx))
+	join := fishcup.Current().ParticipationGold * 2
+	if e.gold(a)-ga != join || e.gold(b)-gb != join {
+		t.Fatal(e.gold(a)-ga, e.gold(b)-gb)
+	}
+	code := e.text(`SELECT fish_code FROM fishing_cups WHERE week_start = $1::date`, fishcup.WeekKey(week))
+	if spot := e.scalar(`SELECT spot FROM fish_types WHERE code = $1`, code); spot != fishing.SpotCoast {
+		t.Fatal(code, spot)
 	}
 }

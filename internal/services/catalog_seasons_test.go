@@ -63,7 +63,7 @@ func (e *env) fisherWith(pid int64, bait string, qty int) {
 
 // capturePools 攔截挑魚：記錄可以釣的魚，固定回傳第一條普通魚（Python monkeypatch fishing.pick_fish）。
 func capturePools(t *testing.T, seen map[string]bool) {
-	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG) (models.FishType, bool) {
+	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG, _ func(models.FishType) float64) (models.FishType, bool) {
 		for _, pool := range pools {
 			for _, f := range pool {
 				seen[f.Code] = true
@@ -71,7 +71,7 @@ func capturePools(t *testing.T, seen map[string]bool) {
 		}
 		return pools["common"][0], true
 	}
-	t.Cleanup(func() { pickFish = fishing.PickFish[models.FishType] })
+	t.Cleanup(func() { pickFish = fishing.PickFishWeighted[models.FishType] })
 }
 
 func TestMigrationInsertedCatalog(t *testing.T) {
@@ -97,7 +97,7 @@ func TestMigrationInsertedCatalog(t *testing.T) {
 	for _, f := range newFish {
 		rarities[f.Rarity]++
 	}
-	if len(newFish) != 20 || len(fishing.InitialFish) != 45 ||
+	if len(newFish) != 20 || len(fishing.InitialFish) != 100 ||
 		!maps.Equal(rarities, map[string]int{"common": 6, "rare": 6, "epic": 5, "legendary": 3}) {
 		t.Fatal(rarities)
 	}
@@ -114,7 +114,7 @@ func TestMigrationInsertedCatalog(t *testing.T) {
 		}
 		fish[r[0].(string)] = fishRow{r[1].(string), req, int(r[3].(int32)), int(r[4].(int32))}
 	}
-	if len(fish) != 45 {
+	if len(fish) != 100 { // Migration 0063 起 100 種
 		t.Fatal(len(fish))
 	}
 	// Migration 0037、0038 各把魚價調高 1.5 倍：資料庫的售價要等於 InitialFish（Go 版的初始值）
@@ -183,6 +183,9 @@ func TestBaitDecidesWhichLockedFishCanAppear(t *testing.T) {
 	deepSea := map[string]bool{}
 	all := map[string]bool{}
 	for c, b := range fishing.FishRequiredBaits {
+		if spotOf(c) != fishing.SpotCreek { // 在小溪拋竿：只看得到小溪的魚（2026-12-21 起每種魚只屬於一個釣點）
+			continue
+		}
 		all[c] = true
 		if slices.Contains(b, "deep_sea_bait") {
 			deepSea[c] = true
@@ -209,7 +212,7 @@ func TestBaitDecidesWhichLockedFishCanAppear(t *testing.T) {
 			if !maps.Equal(got, c.allowed) {
 				t.Fatalf("%v，應為 %v", got, c.allowed)
 			}
-			for _, code := range []string{"formosan_salmon", "golden_koi", "oarfish", "salmon"} { // 原本的魚任何魚餌都釣得到
+			for _, code := range []string{"formosan_salmon", "golden_koi", "arapaima", "salmon"} { // 一般的小溪魚任何魚餌都釣得到
 				if !seen[code] {
 					t.Fatal(code)
 				}
@@ -308,10 +311,10 @@ func TestFishOnlyInSeasonAndHours(t *testing.T) {
 		}
 	}
 	e.clock.Set(seasonAt("winter", 9, 9)) // 冬天早上 9 點
-	check(e.fishable(pid), []string{"pond_smelt", "mullet", "bluegill"},
-		[]string{"eel", "snakehead", "moon_ray", "mackerel", "swordfish", "yellowfin_tuna", "dragon_king_carp"})
+	// 2026-12-21 起每種魚只屬於一個釣點：這裡在小溪拋竿，只看小溪的魚（烏魚、月光魟等海魚另外在海上）
+	check(e.fishable(pid), []string{"pond_smelt", "bluegill"}, []string{"eel", "snakehead", "dragon_king_carp", "mullet"})
 	e.clock.Set(seasonAt("spring", 9, 21)) // 春天晚上 9 點
-	check(e.fishable(pid), []string{"eel", "snakehead", "moon_ray", "dragon_king_carp"}, []string{"bluegill", "pond_smelt", "mullet"})
+	check(e.fishable(pid), []string{"eel", "snakehead", "dragon_king_carp"}, []string{"bluegill", "pond_smelt", "moon_ray"})
 	codex := map[string]FishCodexEntry{}
 	for _, x := range must[FishCodex](t)(e.a.FishCodex(e.ctx, pid)).Entries {
 		codex[x.Code] = x

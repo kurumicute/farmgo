@@ -11,6 +11,7 @@ package fishcup
 import (
 	"crypto/sha256"
 	"encoding/binary"
+	"math"
 	"slices"
 	"sort"
 	"sync"
@@ -18,6 +19,7 @@ import (
 
 	"farmgm/internal/clock"
 	"farmgm/internal/game/featurecfg"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/seasons"
 )
@@ -166,6 +168,34 @@ func LastFinished(now time.Time) time.Time {
 		return w.AddDate(0, 0, -7)
 	}
 	return w
+}
+
+// ---------- 輪流換釣點（2026-12-21 釣魚深化 v10，第 9 批） ----------
+
+// RotationStart 開始輪流換釣點的那一場（之前的比賽都是小溪，結算舊比賽時指定魚不會變）。
+var RotationStart = time.Date(2026, 12, 26, 0, 0, 0, 0, clock.TaipeiTZ)
+
+// spotRotation 4 週一輪：小溪週 → 海岸週 → 小溪週 → 外海週（深海不排：每天出航有上限）。
+var spotRotation = []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotCreek, fishing.SpotOffshore}
+
+// WeekSpot week 這一場的釣點。
+func WeekSpot(week time.Time) int {
+	if week.Before(RotationStart) {
+		return fishing.SpotCreek
+	}
+	n := int(math.Round(week.Sub(RotationStart).Hours()/24/7)) % len(spotRotation)
+	return spotRotation[n]
+}
+
+// SpotMultiplier 獎勵倍數：海岸週 2 倍、外海週 4 倍（前三名獎金與參加獎金幣）。
+func SpotMultiplier(spot int) int {
+	switch spot {
+	case fishing.SpotCoast:
+		return 2
+	case fishing.SpotOffshore:
+		return 4
+	}
+	return 1
 }
 
 // ---------- 指定魚種 ----------

@@ -18,7 +18,7 @@ import (
 
 const (
 	fishTypeCols = "id, code, name, emoji, rarity, min_price, max_price, min_weight_g, max_weight_g, difficulty, " +
-		"description, sort_order, active, required_baits, seasons, hour_start, hour_end"
+		"description, sort_order, active, required_baits, seasons, hour_start, hour_end, spot, temper, layer, predator, bite, tide"
 	gearCols    = "id, code, kind, name, emoji, description, price, required_level, stock, effects, sort_order, active"
 	ownedCols   = "id, farm_id, gear_code, kind, quantity, equipped, acquired_at"
 	sessionCols = "id, farm_id, status, settings_version, settings, gear, fish_code, rarity, weight_g, price, state, turns, " +
@@ -282,7 +282,7 @@ func scanFishWithType(ctx context.Context, t *db.Tx, where string, args ...any) 
 			&f.SoldAt, &f.SoldPrice, &f.DonatedAt, &f.Auto, &f.PondWeightG, &f.Bred,
 			&ft.ID, &ft.Code, &ft.Name, &ft.Emoji, &ft.Rarity, &ft.MinPrice, &ft.MaxPrice, &ft.MinWeightG, &ft.MaxWeightG,
 			&ft.Difficulty, &ft.Description, &ft.SortOrder, &ft.Active, &ft.RequiredBaits, &ft.Seasons, &ft.HourStart,
-			&ft.HourEnd); err != nil {
+			&ft.HourEnd, &ft.Spot, &ft.Temper, &ft.Layer, &ft.Predator, &ft.Bite, &ft.Tide); err != nil {
 			return nil, err
 		}
 		out = append(out, x)
@@ -421,17 +421,19 @@ type Leaderboard struct {
 }
 
 // LeaderboardOf 依捕獲數與最高價值的魚排名；groupID 有值時只列該群組成員。limit 預設 10。（Python 名稱 leaderboard）
-func LeaderboardOf(ctx context.Context, t *db.Tx, groupID *int64, limit int) (Leaderboard, error) {
+// spot ≥ 0 時只算這個釣點的魚（2026-12-21 釣魚深化：排行榜依釣點分頁），< 0 時全部。
+func LeaderboardOf(ctx context.Context, t *db.Tx, groupID *int64, limit, spot int) (Leaderboard, error) {
 	out := Leaderboard{Catches: []CatchRow{}, Best: []BestRow{}}
-	scope, args := "", []any{limit}
+	scope, args := "", []any{limit, spot}
 	if groupID != nil {
-		scope = " JOIN group_members gm ON gm.player_id = fa.player_id AND gm.group_id = $2"
+		scope = " JOIN group_members gm ON gm.player_id = fa.player_id AND gm.group_id = $3"
 		args = append(args, *groupID)
 	}
+	spotOf := " AND ($2 < 0 OR EXISTS (SELECT 1 FROM fish_types st WHERE st.code = f.fish_code AND st.spot = $2))"
 	// 排行榜顯示農場名稱（players.display_name 是註冊時的名稱，不會跟著改名更新）
 	rows, err := t.Query(ctx, "SELECT fa.name, count(f.id), count(f.id) FILTER (WHERE f.rarity = 'legendary') "+
 		"FROM farm_fish f JOIN farms fa ON fa.id = f.farm_id"+scope+
-		" WHERE NOT f.auto AND NOT f.bred GROUP BY fa.player_id, fa.name ORDER BY count(f.id) DESC, fa.player_id LIMIT $1", args...)
+		" WHERE NOT f.auto AND NOT f.bred"+spotOf+" GROUP BY fa.player_id, fa.name ORDER BY count(f.id) DESC, fa.player_id LIMIT $1", args...)
 	if err != nil {
 		return out, err
 	}
@@ -449,7 +451,7 @@ func LeaderboardOf(ctx context.Context, t *db.Tx, groupID *int64, limit int) (Le
 	}
 	rows, err = t.Query(ctx, "SELECT fa.name, ft.name, ft.emoji, r.rarity, r.weight_g, r.price FROM ("+
 		"SELECT farm_id, fish_code, weight_g, price, rarity, row_number() OVER (PARTITION BY farm_id "+
-		"ORDER BY price DESC, weight_g DESC, id) AS rn FROM farm_fish WHERE NOT auto AND NOT bred) r "+
+		"ORDER BY price DESC, weight_g DESC, id) AS rn FROM farm_fish f WHERE NOT auto AND NOT bred"+spotOf+") r "+
 		"JOIN farms fa ON fa.id = r.farm_id "+
 		"JOIN fish_types ft ON ft.code = r.fish_code"+scope+
 		" WHERE r.rn = 1 ORDER BY r.price DESC, r.weight_g DESC LIMIT $1", args...)

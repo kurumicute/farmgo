@@ -12,8 +12,10 @@ import (
 	"farmgm/internal/game/exploration"
 )
 
-// MaterialCodes 山洞素材與假幣（放在獨立的素材背包，不計入倉庫空間）。
-func MaterialCodes() []string { return slices.Clone(exploration.MaterialOrder) }
+// MaterialCodes 山洞素材、假幣、釣魚素材與船上道具（放在獨立的素材背包，不計入倉庫空間）。
+func MaterialCodes() []string {
+	return append(append(slices.Clone(exploration.MaterialOrder), exploration.FishingMaterialOrder...), exploration.FishingItemOrder...)
+}
 
 // SeedPrefix 種子的物品代碼前綴：所有種子（含商店種子，2026-11-12 起）都放素材背包，不佔倉庫。
 const SeedPrefix = "seed_"

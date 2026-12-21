@@ -33,13 +33,16 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/autofish"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/treasure"
+	"farmgm/internal/game/weather"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/groups"
+	"farmgm/internal/repositories/inventory"
 	"farmgm/internal/repositories/players"
 
 	"farmgm/internal/repositories/farms"
@@ -66,7 +69,8 @@ func (f *FishingService) InGroupContext(groupID *int64) *FishingService {
 }
 
 // pickFish 拋竿時挑魚（測試替換點，對應 Python 測試 monkeypatch fishing.pick_fish）。
-var pickFish = fishing.PickFish[models.FishType]
+// 第 7 批起多一個 weigh（釣法、潮汐的權重；nil = 平均抽，亂數用法和以前一樣）。
+var pickFish = fishing.PickFishWeighted[models.FishType]
 
 // 防腳本的題目與確認間隔：不可預測，也不影響 FishingRng 的序列
 func guardSample(list []string, n int) []string {
@@ -226,13 +230,22 @@ type FishTypeView struct {
 	HourStart     *int     `json:"hour_start"`
 	HourEnd       *int     `json:"hour_end"`
 	LimitText     string   `json:"limit_text"`
+	// 釣點與習性（2026-12-21）
+	Spot     int    `json:"spot"`
+	SpotName string `json:"spot_name"`
+	Temper   string `json:"temper"`
+	Layer    string `json:"layer"`
+	Predator bool   `json:"predator"`
+	Bite     string `json:"bite"`
+	Tide     string `json:"tide"` // "" = 不挑潮汐
 }
 
 func NewFishTypeView(f models.FishType) FishTypeView {
 	return FishTypeView{f.ID, f.Code, f.Name, f.Emoji, f.Rarity, fishing.RarityNames[f.Rarity], fishing.RarityEmoji[f.Rarity],
 		f.MinPrice, f.MaxPrice, f.MinWeightG, f.MaxWeightG, f.Difficulty, f.Description, f.SortOrder, f.Active,
 		append([]string{}, f.RequiredBaits...), append([]string{}, f.Seasons...), f.HourStart, f.HourEnd,
-		seasons.Describe(f.Seasons, f.HourStart, f.HourEnd)}
+		seasons.Describe(f.Seasons, f.HourStart, f.HourEnd), f.Spot, fishing.SpotLabel(f.Spot), f.Temper, f.Layer, f.Predator, f.Bite,
+		deref(f.Tide)}
 }
 
 type FishView struct {
@@ -249,12 +262,13 @@ type FishView struct {
 	CaughtAt    time.Time
 	SoldAt      *time.Time
 	DonatedAt   *time.Time
+	Giant       bool // 🐋 巨物：重量超過這種魚的最大重量（第 6 批）
 }
 
 func NewFishView(fish models.FarmFish, t models.FishType) FishView {
 	return FishView{fish.ID, fish.FishCode, t.Name, t.Emoji, fish.Rarity, fishing.RarityNames[fish.Rarity],
 		fishing.RarityEmoji[fish.Rarity], fish.WeightG, fishing.WeightText(fish.WeightG), fish.Price, fish.CaughtAt,
-		fish.SoldAt, fish.DonatedAt}
+		fish.SoldAt, fish.DonatedAt, t.MaxWeightG > 0 && fish.WeightG > t.MaxWeightG}
 }
 
 // RecordFlags 這隻魚是不是同種魚／全部魚中最重的。
@@ -313,6 +327,23 @@ type FishingView struct {
 	Fragment       string // 這次釣到魚時撿到的藏寶圖碎片（"" = 沒有，2026-11-20）
 	CupNote        string // 這次釣到的魚算進週末釣魚大賽的成績行（"" = 不算，2026-12-04）
 	Academy        string // 學院特效的說明：拋竿時（惜餌、大漁汛）或釣到時（雙魚上鉤）（2026-12-11）
+	Spot           int    // 這一竿的釣點（fishing.Spot*，2026-12-21）
+	Boat           string // 釣到時的連竿、品相與撿到的造船材料（"" = 小溪或沒有，2026-12-21）
+	Tourist        int    // 🛥️ 觀光客的出價（隨機事件；0 = 沒有）
+	Trip           string // 剛出航的說明（出航費、暴風）；只有出發那一竿有（2026-12-21）
+	Items          string // 這一竿用到的船上道具（第 3 批；"" = 沒有）
+	// 魚的習性（第 6 批）：等上鉤時浮標試探了幾次、下一次畫面變化的時間；咬住時的畫面；拉扯的招式提示；巨物
+	Method        string   // 這一竿的釣法（第 7 批）
+	FinishOptions []string // 最後 1 下可以怎麼收尾（抄網／魚鉤叉、直接拉起；不能收尾時是空的）
+	Nibbles       int
+	NibbleText    string
+	NextChange    *time.Time
+	BiteText      string
+	MoveText      string
+	Move          string
+	Inked         bool
+	Giant         bool
+	Scares        int
 
 	// 人機確認
 	Note        string
@@ -326,7 +357,7 @@ type FishingView struct {
 // PolicyState 畫面上的拉扯狀態（Python {k: view[k] for k in POLICY_KEYS}），供策略函式使用。
 func (v FishingView) PolicyState() fishing.State {
 	s := fishing.State{Intent: v.Intent, Tension: v.Tension, Distance: v.Distance, Stamina: v.Stamina,
-		MaxStamina: v.MaxStamina, MaxTension: v.MaxTension, ReelStreak: v.ReelStreak, Turn: v.Turn}
+		MaxStamina: v.MaxStamina, MaxTension: v.MaxTension, ReelStreak: v.ReelStreak, Turn: v.Turn, Move: v.Move, Inked: v.Inked}
 	if v.Dodge != "" {
 		d := v.Dodge
 		s.Dodge = &d
@@ -350,6 +381,37 @@ type FishingOverview struct {
 	BaseSuccessPct  int
 	Chances         map[string]float64
 	Cup             *CupStatus // 週末釣魚大賽（2026-12-04）；關閉時 nil
+	// 漁船與釣點（2026-12-21 釣魚深化）
+	BoatLevel int
+	BoatLabel string
+	Spot      int
+	SpotLabel string
+	Streak    int // 目前的連竿（閒置太久為 0）
+	StreakPct int
+	// 釣法與潮汐（第 7 批）
+	Method        string     // 選的釣法（fishing.Method*）
+	MethodLabel   string     // 例如「🎈 浮釣」
+	Tide          string     // 海岸的潮汐（只有在海岸時才有）
+	TideEnds      *time.Time // 這次潮汐結束的時間
+	CoastUnlocked bool       // 已經有漁船，可以切換到海岸
+	BoatFarmLevel int        // 買漁船（Lv.1）要的農場等級
+	// 出航（第 2 批）
+	OnTrip      bool           // 出航中（Spot 是外海或深海）
+	TripEndsAt  time.Time      // 出航結束的時間（OnTrip 時才有）
+	TripStorm   bool           // 這次出航是暴風天
+	NextTripAt  *time.Time     // 冷卻中：下次可以出航的時間
+	TripsLeft   int            // 今天還能出航幾次
+	TripsPerDay int            // 每天最多幾次
+	BasketWarn  int            // 魚簍空位少於這個數字時，出航前先提醒
+	StormToday  bool           // 今天是暴風天（出航傳說魚機率提高）
+	Trips       []TripOption   // 漁船解鎖的出航釣點（沒有專業漁船時是空的）
+	Items       BoatItemsState // 開著的船上道具（第 3 批）
+	ServiceFee  int            // 🔧 要保養才能出航時的保養費（第 9 批；0 = 不用保養）
+	ServiceLeft int            // 再出航幾次要保養（0 = 不用保養）
+	// 📜 漁會委託（第 8 批）
+	QuestsDone      int // 今天已領取
+	QuestsClaimable int // 完成了還沒領
+	QuestsTotal     int
 }
 
 type FishingShop struct {
@@ -494,7 +556,13 @@ func (f *FishingService) sessionView(ctx context.Context, t *db.Tx, row *models.
 		Stamina: state.Stamina, MaxStamina: state.MaxStamina, Distance: state.Distance, EscapeDistance: fishing.EscapeDistance,
 		Tension: state.Tension, MaxTension: fishing.BaseMaxTension, Intent: state.Intent,
 		IntentText: fishing.IntentText[state.Intent], Dodge: state.DodgeDir(), DodgeText: fishing.DodgeText[state.DodgeDir()],
-		ReelStreak: state.ReelStreak, Need: state.Need, Progress: state.Progress, PullsLeft: fishing.PullsLeft(state)}
+		ReelStreak: state.ReelStreak, Need: state.Need, Progress: state.Progress, PullsLeft: fishing.PullsLeft(state),
+		Spot: readBoatInfo(row.State).Spot, Move: state.Move, MoveText: state.MoveHint(), Inked: state.Inked,
+		Giant: state.Giant, Scares: state.Scares, Method: state.Method}
+	if row.Status == "fighting" && fishing.CanFinish(state) && !state.Novice { // 新手期還不能收尾（第 9 批）
+		v.FinishOptions = fishing.FinishOptions(row.WeightG)
+	}
+	habitView(&v, state, row, now)
 	if _, ok := keys["max_tension"]; ok {
 		v.MaxTension = state.MaxTension
 		v.NextReelTension = numfmt.Round(fishing.ReelTension(state))
@@ -631,7 +699,68 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		if err != nil {
 			return FishingOverview{}, err
 		}
-		ov.Chances = fishing.RarityChances(settings.RarityBP, academyFishEffects(effects, perksOf(farm)))
+		boatTool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
+		if err != nil {
+			return FishingOverview{}, err
+		}
+		bst := boat.Parse(toolSettings(boatTool))
+		spot := bst.SpotAt(now)
+		ov.BoatLevel, ov.BoatLabel, ov.Spot, ov.SpotLabel = bst.Level, boat.Label(bst.Level), spot, fishing.SpotLabel(spot)
+		ov.CoastUnlocked, ov.BoatFarmLevel = bst.Level >= boat.LevelCoast, boat.FarmLevel(1)
+		if ov.Streak, err = castStreak(ctx, t, farm.ID, bst, spot, now); err != nil {
+			return FishingOverview{}, err
+		}
+		ov.StreakPct = boat.StreakBonusPct(ov.Streak)
+		if ov.QuestsDone, ov.QuestsClaimable, ov.QuestsTotal, err = questSummary(ctx, t, farm.ID, now); err != nil {
+			return FishingOverview{}, err
+		}
+		if !dailyQuestsOpen(bst.Level) { // 每天的委託要有漁船（第 9 批），之前只有教學委託
+			ov.QuestsDone, ov.QuestsTotal = 0, 0
+		}
+		ov.Method = fishing.MethodOrDefault(bst.Method)
+		ov.MethodLabel = fishing.MethodNames[ov.Method]
+		if spot == fishing.SpotCoast {
+			tide, ends := fishing.TideAt(now)
+			ov.Tide, ov.TideEnds = tide, &ends
+		}
+		// 出航（第 2 批）
+		ov.OnTrip, ov.TripStorm, ov.TripsLeft = bst.OnTrip(now), bst.TripStorm, bst.TripsLeft(now)
+		ov.TripsPerDay, ov.BasketWarn = boat.Current().TripsPerDay, boat.Current().BasketWarn
+		ov.StormToday = weather.Today(now).Code == weather.Storm
+		if ov.OnTrip {
+			ov.TripEndsAt = bst.TripEnd()
+		}
+		if end := bst.CooldownEnd(); !end.IsZero() && now.Before(end) {
+			ov.NextTripAt = &end
+		}
+		baitCode := ""
+		if b, ok := equipped["bait"]; ok && b.Owned.Quantity > 0 {
+			baitCode = b.Gear.Code
+		}
+		ov.Trips = tripOptions(bst, baitCode, farm.Gold, now)
+		if bst.Level >= boat.LevelOffshore { // 🔧 保養（第 9 批）
+			if bst.NeedsService() {
+				ov.ServiceFee = bst.ServiceFee()
+			}
+			ov.ServiceLeft = bst.TripsBeforeService()
+		}
+		if bst.Level >= boat.LevelCoast { // 船上道具（第 3 批）
+			clips, err := inventory.GetQuantity(ctx, t, farm.ID, boat.ItemClip, "normal", "none")
+			if err != nil {
+				return FishingOverview{}, err
+			}
+			ov.Items = boatItemsState(bst, clips, now)
+		}
+		chanceFx := academyFishEffects(effects, perksOf(farm))
+		if spot != fishing.SpotCreek && now.Before(bst.LampUntil) { // 集魚燈開著時，機率表也算進去
+			c := boat.Current()
+			chanceFx = boat.CastItems{EpicBP: c.LampEpicBP, LegendBP: c.LampLegendBP}.Effects(chanceFx)
+		}
+		if boat.IsSea(spot) {
+			ov.Chances = seaChances(boat.RarityBP(spot, settings.RarityBP), chanceFx, bst.SeaLegendBP(spot))
+		} else {
+			ov.Chances = fishing.RarityChances(boat.RarityBP(spot, settings.RarityBP), chanceFx)
+		}
 		if ov.Basket, err = fishrepo.BasketCount(ctx, t, farm.ID); err != nil {
 			return FishingOverview{}, err
 		}
@@ -865,6 +994,17 @@ func (f *FishingService) StartFishing(ctx context.Context, playerID int64) (Fish
 		if _, err := f.settleAutoFish(ctx, t, farm); err != nil { // 先補算自動釣魚機，魚簍空間才是最新的
 			return FishingView{}, err
 		}
+		// 出航（第 2 批）：按了出航、還沒答人機確認就改按「開始釣魚」時，取消那次出航；出航中只看操作節奏抽查
+		boatTool, bst, err := lockedBoat(ctx, t, farm.ID)
+		if err != nil {
+			return FishingView{}, err
+		}
+		if bst.PendingTrip != 0 {
+			bst.PendingTrip = 0
+			if err := saveBoat(ctx, t, farm.ID, boatTool, bst, now); err != nil {
+				return FishingView{}, err
+			}
+		}
 		if fishing.GuardEnabled {
 			guard, err := f.guardRow(ctx, t, farm)
 			if err != nil {
@@ -874,7 +1014,11 @@ func (f *FishingService) StartFishing(ctx context.Context, playerID int64) (Fish
 				left := max(1, int(math.Floor(guard.LockedUntil.Sub(now).Seconds()/60))+1)
 				return FishingView{}, gameerr.Validationf("人機確認沒有通過，釣魚暫停中，約 %d 分鐘後才能再拋竿。", left)
 			}
-			if guardNeedsCheck(guard) {
+			needs := guardNeedsCheck(guard)
+			if bst.OnTrip(now) { // 出發時已經確認過：出航中不定期抽查，只有節奏異常才抽查
+				needs = guardChallenge(guard) != nil || guard.Suspicion >= fishing.GuardSuspicionLimit
+			}
+			if needs {
 				return guardCheckView(ctx, t, guard, now, "")
 			}
 			guard.CastsSinceCheck++
@@ -931,13 +1075,46 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if n >= capacity {
 		return FishingView{}, gameerr.Validationf("魚簍已滿（%d 隻），請先賣掉一些魚再來釣。", capacity)
 	}
+	// 漁船與釣點（2026-12-21 釣魚深化）：只從目前釣點的魚抽，稀有度與拉扯難度依釣點
+	boatTool, bst, err := lockedBoat(ctx, t, farm.ID)
+	if err != nil {
+		return FishingView{}, err
+	}
+	spot := bst.SpotAt(now) // 出航中是外海、深海（第 2 批）
+	sea := boat.IsSea(spot)
+	if sea && !boat.SeaBait(bait.Gear.Code) {
+		return FishingView{}, gameerr.Validationf("出航中要裝 🦑 深海誘餌、🐉 龍涎香餌或鐵板假餌才釣得到魚。")
+	}
+	// 🎯 釣法（第 7 批）：浮釣、底釣、路亞；路亞要裝假餌、不消耗魚餌。
+	// 新手逐步開放（第 9 批）：買漁船之前不能選釣法，裝假餌就是路亞、其他都是浮釣
+	method := fishing.MethodOrDefault(bst.Method)
+	if boat.NoviceEnabled && bst.Level < boat.LevelCoast {
+		method = fishing.MethodFloat
+		if fishing.IsLure(bait.Gear.Code) {
+			method = fishing.MethodLure
+		}
+	}
+	catches, err := manualCatches(ctx, t, farm.ID)
+	if err != nil {
+		return FishingView{}, err
+	}
+	if msg := fishing.MethodError(method, spot, bait.Gear.Code); msg != "" {
+		return FishingView{}, gameerr.Validationf("%s", msg)
+	}
+	mc := boat.Current().Habits.Method
+	coastTide := ""
+	if spot == fishing.SpotCoast { // 🌊 潮汐只有海岸
+		coastTide, _ = fishing.TideAt(now)
+	}
 	types, err := fishrepo.ListFishTypes(ctx, t, true)
 	if err != nil {
 		return FishingView{}, err
 	}
 	pools := map[string][]models.FishType{}
-	for _, ft := range types { // 只放目前魚餌、季節與時段釣得到的魚
-		if fishing.BaitAllows(ft.RequiredBaits, bait.Gear.Code) && seasons.Available(ft.Seasons, ft.HourStart, ft.HourEnd, now) {
+	for _, ft := range types { // 只放這個釣點、目前魚餌、季節與時段釣得到的魚
+		if ft.Spot == spot && (fishing.BaitAllows(ft.RequiredBaits, bait.Gear.Code) ||
+			bait.Gear.Code == "lure_jig" && fishing.BaitAllows(ft.RequiredBaits, "deep_sea_bait")) && // 鐵板假餌等於深海誘餌
+			seasons.Available(ft.Seasons, ft.HourStart, ft.HourEnd, now) {
 			pools[ft.Rarity] = append(pools[ft.Rarity], ft)
 		}
 	}
@@ -948,7 +1125,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	// 農業學院・釣魚（2026-12-11，只有手動釣魚）：稀有度加成、快速上鉤、惜餌；大漁汛期間不出現普通魚
 	perks := perksOf(farm)
 	effects = academyFishEffects(effects, perks)
-	rarityBP := settings.RarityBP
+	rarityBP := boat.RarityBP(spot, settings.RarityBP)
 	tide, err := f.tideCovers(ctx, t, farm, now)
 	if err != nil {
 		return FishingView{}, err
@@ -958,19 +1135,97 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 		rarityBP = maps.Clone(rarityBP)
 		rarityBP["common"] = 0
 	}
-	rarity := fishing.RollRarity(rarityBP, effects, rng)
-	ftype, ok := pickFish(pools, rarity, rng)
+	if coastTide == fishing.TideRising { // 🌊 漲潮：稀有、史詩比較多
+		effects = maps.Clone(effects)
+		if effects == nil {
+			effects = fishing.Effects{}
+		}
+		effects["rare_bp"] += mc.RisingRareBP
+		effects["epic_bp"] += mc.RisingEpicBP
+	}
+	items := bst.Cast(spot, now) // 船上道具（第 3 批，海岸以上）：誘魚粉、集魚燈、冰鮮箱、三叉鉤、幸運浮標
+	effects = items.Effects(effects)
+	var rarity string
+	if sea { // 海上的傳說魚固定機率，魚餌、天氣、學院、集魚燈的傳說加成改加到史詩
+		rarity = boat.RollSeaRarity(rarityBP, effects, bst.SeaLegendBP(spot), len(pools["legendary"]) > 0, rng)
+	} else {
+		rarity = fishing.RollRarity(rarityBP, effects, rng)
+	}
+	if items.Float {
+		rarity = boat.FloatRarity(rarity)
+	}
+	if items.Gull { // 🐦 海鷗指路（隨機事件）：至少稀有
+		rarity = boat.GullRarity(rarity)
+	}
+	ftype, ok := pickFish(pools, rarity, rng, func(ft models.FishType) float64 { // 釣法、潮汐只改同一個稀有度裡抽到哪種魚
+		return fishing.FishWeight(mc, method, coastTide, ft.Layer, ft.Predator, ft.Tide)
+	})
 	if !ok {
 		return FishingView{}, gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
 	}
 	weight := fishing.RollWeight(ftype.MinWeightG, ftype.MaxWeightG, rng)
 	price := fishing.FishPrice(ftype.MinPrice, ftype.MaxPrice, ftype.MinWeightG, ftype.MaxWeightG, weight)
-	state := fishing.NewFight(settings, ftype.Rarity, ftype.Difficulty, equipped["line"].Gear.Effects, rng)
-	biteAt := now.Add(secondsDur(fishing.BiteWaitSeconds(settings, biteEffects(bait.Gear.Effects, perks), rng)))
+	extraPulls, extraDodges := boat.ExtraPulls(spot)
+	// 新手期只有群游、鑽洞會出招（第 9 批）
+	opts := fishing.FightOpts{ExtraPulls: extraPulls, ExtraDodges: extraDodges, Temper: boat.NoviceTemper(ftype.Temper, catches)}
+	if fishing.HabitsEnabled { // 🐋 巨物（第 6 批）：重量超過最大重量，售價 ×2，多拉、多竄；習性亂數不影響原本的亂數順序
+		h := boat.Current().Habits
+		giantBP := h.GiantBP
+		if method == fishing.MethodBottom { // 底釣：大魚多在底層
+			giantBP = h.GiantBottomBP
+		}
+		if habitRng()*10000 < float64(giantBP) {
+			weight = fishing.GiantWeight(ftype.MaxWeightG, h.GiantWeightPct[0], h.GiantWeightPct[1], habitRng)
+			price = numfmt.Round(float64(fishing.FishPrice(ftype.MinPrice, ftype.MaxPrice, ftype.MinWeightG, ftype.MaxWeightG, weight)) *
+				float64(h.GiantPricePct) / 100)
+			opts.Giant = true
+			opts.ExtraPulls += h.GiantPulls
+			opts.ExtraDodges += h.GiantDodges
+		}
+	}
+	fightSettings := settings
+	if sea { // 暴風天出航、海上傳說魚：拉扯更難，傳說魚不會無故脫鉤；加成寫進這一竿保存的設定
+		c := boat.Current()
+		staminaPct, strongPct := 0, 0
+		if bst.TripStorm {
+			strongPct += c.StormStrongPct
+		}
+		if ftype.Rarity == "legendary" {
+			opts.ExtraPulls += c.SeaLegendPulls
+			opts.ExtraDodges += c.SeaLegendDodges
+			opts.NoSlip = true
+			staminaPct += c.SeaLegendStamina
+			strongPct += c.SeaLegendStrong
+		}
+		if rawSettings, err = seaFightSettings(rawSettings, ftype.Rarity, staminaPct, strongPct); err != nil {
+			return FishingView{}, err
+		}
+		if fightSettings, err = decodeSettings(rawSettings); err != nil {
+			return FishingView{}, err
+		}
+	}
+	if method == fishing.MethodLure { // 路亞：拉扯多 1 下
+		opts.ExtraPulls += mc.LurePulls
+	}
+	state := fishing.NewFightWith(fightSettings, ftype.Rarity, ftype.Difficulty, equipped["line"].Gear.Effects, rng, opts)
+	state.Method, state.Novice = method, boat.Novice(catches)
+	biteFx := withBiteSpeed(biteEffects(bait.Gear.Effects, perks), boat.BiteSpeedPct(bst.Level, spot)+items.BitePct+
+		methodBiteSpeed(mc, method, coastTide))
+	wait := fishing.BiteWaitSeconds(settings, biteFx, rng)
+	biteAt := now.Add(secondsDur(wait))
 	reactDeadline := biteAt.Add(secondsDur(fishing.ReactionSeconds(settings, equipped["rod"].Gear.Effects)))
+	// 🎐 浮標判讀（第 6 批）：真咬之前的試探都在原本的等待時間裡；慢慢拖走的魚反應時間比較長
+	state.Bite = ftype.Bite
+	if fishing.HabitsEnabled && method != fishing.MethodLure { // 路亞沒有試探（直接猛咬）
+		state.Nibbles = fishing.NibbleTimes(ftype.Bite, wait, habitRng)
+	}
+	if ftype.Bite == "drag" {
+		reactDeadline = reactDeadline.Add(time.Duration(boat.Current().Habits.DragReactMs) * time.Millisecond)
+	}
 	// 扣魚餌與建立 Session 在同一筆交易
-	baitSaved := f.academyHit(perks.BaitPct)
-	if !baitSaved {
+	lure := method == fishing.MethodLure // 假餌不會用掉（斷線、魚逃走才會掉 1 個）
+	baitSaved := !lure && f.academyHit(perks.BaitPct)
+	if !baitSaved && !lure {
 		if _, err := db.UpdateByID(ctx, t, "farm_fishing_gear", bait.Owned.ID, db.C("quantity", bait.Owned.Quantity-1)); err != nil {
 			return FishingView{}, err
 		}
@@ -985,6 +1240,19 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	}
 	stateJSON, err := json.Marshal(state)
 	if err != nil {
+		return FishingView{}, err
+	}
+	// 連竿：上一次釣魚沒有釣到、或太久沒拋竿就歸零；釣點與連竿記在這一竿的 state，釣到時計算售價加成
+	streak, err := castStreak(ctx, t, farm.ID, bst, spot, now)
+	if err != nil {
+		return FishingView{}, err
+	}
+	if stateJSON, err = withBoatInfo(stateJSON, boatInfo{Spot: spot, Level: bst.Level, Streak: streak, IcePct: items.IcePct,
+		Trident: items.Trident, Rainbow: items.Rainbow}); err != nil {
+		return FishingView{}, err
+	}
+	bst.Streak, bst.StreakSpot, bst.LastCast = streak, spot, now
+	if err := saveBoat(ctx, t, farm.ID, boatTool, bst, now); err != nil {
 		return FishingView{}, err
 	}
 	groupID, err := f.contextGroup(ctx, t, farm)
@@ -1010,6 +1278,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if tide {
 		v.Academy = strings.TrimSpace(v.Academy + "\n" + txt(ctx, "🌊 大漁汛中：不會出現普通魚"))
 	}
+	v.Items = castItemsNote(ctx, items, bst)
 	return v, err
 }
 
@@ -1109,6 +1378,17 @@ func (f *FishingService) AnswerFishingCheck(ctx context.Context, playerID int64,
 		}
 		passed := code == c.Answer
 		g.Challenge, g.ChallengeExpiresAt = nil, nil
+		boatTool, bst, err := lockedBoat(ctx, t, farm.ID)
+		if err != nil {
+			return FishingView{}, err
+		}
+		trip := bst.PendingTrip // 出航前的人機確認：答對才出發；答錯不出發、不扣出航費
+		if trip != 0 {
+			bst.PendingTrip = 0
+			if err := saveBoat(ctx, t, farm.ID, boatTool, bst, now); err != nil {
+				return FishingView{}, err
+			}
+		}
 		if !passed {
 			g.ConsecutiveFailures++
 			g.FailedTotal++
@@ -1130,6 +1410,9 @@ func (f *FishingService) AnswerFishingCheck(ctx context.Context, playerID int64,
 		g.LockedUntil = nil
 		if err := saveGuard(ctx, t, g); err != nil {
 			return FishingView{}, err
+		}
+		if trip != 0 {
+			return f.departAndCast(ctx, t, farm, boatTool, bst, trip, now)
 		}
 		return f.cast(ctx, t, farm, now)
 	})
@@ -1196,8 +1479,11 @@ func (f *FishingService) HookFish(ctx context.Context, playerID, sessionID int64
 				return FishingView{}, err
 			}
 			if active != nil && row.Status == "casting" { // 已經在拉扯中（重複點擊拉竿）時不做任何事
-				if now.Before(row.BiteAt) {
-					return FishingView{}, gameerr.Validationf("魚還沒上鉤，再等一下！")
+				if now.Before(row.BiteAt) { // 🎐 還沒真的咬住就拉竿：魚被嚇跑（第 6 批）
+					if err := scareFish(ctx, t, row, now); err != nil {
+						return FishingView{}, err
+					}
+					return f.target(ctx, t, farm, row, now)
 				}
 				if fishing.GuardEnabled && now.Sub(row.BiteAt).Seconds() < fishing.GuardFastHookSeconds {
 					if err := f.guardFlag(ctx, t, farm, "fast_hook"); err != nil {
@@ -1211,7 +1497,14 @@ func (f *FishingService) HookFish(ctx context.Context, playerID, sessionID int64
 				row.Status = "fighting"
 				deadline := now.Add(time.Duration(settings.ActionTimeoutSeconds) * time.Second)
 				row.ActionDeadline = &deadline
-				if row.State, err = withLast(row.State, "‼️ 拉竿成功，魚上鉤了！開始拉扯！"); err != nil {
+				hooked := "‼️ 拉竿成功，魚上鉤了！開始拉扯！"
+				if st, _, err := decodeState(row.State); err == nil && st.Giant {
+					hooked += "\n" + fishing.GiantText
+				}
+				if row.Rarity == "legendary" && boat.IsSea(readBoatInfo(row.State).Spot) { // 海上傳說魚不會無故脫鉤
+					hooked += "\n🟡 傳說魚！不會脫鉤，穩穩拉"
+				}
+				if row.State, err = withLast(row.State, hooked); err != nil {
 					return FishingView{}, err
 				}
 				if err := saveSession(ctx, t, row); err != nil {
@@ -1225,7 +1518,7 @@ func (f *FishingService) HookFish(ctx context.Context, playerID, sessionID int64
 
 // FishingAction 拉扯操作（收線／放線／等待／左壓／右壓）。turn 必須等於畫面上的回合數，避免重複點擊或過期畫面重複執行。
 func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID int64, action string, turn int) (FishingView, error) {
-	if !slices.Contains(fishing.Actions, action) {
+	if !slices.Contains(fishing.Actions, action) && !slices.Contains(fishing.FinishActions, action) { // 收尾（第 7 批）
 		return FishingView{}, gameerr.Validationf("沒有這個操作。")
 	}
 	now := f.now()
@@ -1238,7 +1531,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 		if err != nil {
 			return FishingView{}, err
 		}
-		stale, fragment, cup, twin := false, "", "", ""
+		stale, fragment, cup, twin, boatNote := false, "", "", "", ""
 		if row != nil {
 			active, err := expire(ctx, t, row, now)
 			if err != nil {
@@ -1254,7 +1547,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 				}
 				if state.Turn != turn {
 					stale = true // 畫面已經更新過（重複點擊），不重複執行
-				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup); err != nil {
+				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup, &boatNote); err != nil {
 					return FishingView{}, err
 				} else if row.Status == "landed" { // 學院「雙魚上鉤」（2026-12-11）
 					if twin, err = f.twinFish(ctx, t, farm, row, now); err != nil {
@@ -1264,14 +1557,23 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 			}
 		}
 		v, err := f.target(ctx, t, farm, row, now)
-		v.Stale, v.Fragment, v.CupNote, v.Academy = stale, fragment, cup, twin
+		v.Stale, v.Fragment, v.CupNote, v.Academy, v.Boat = stale, fragment, cup, twin, boatNote
+		if err == nil && row != nil && row.Status == "landed" && boatNote != "" { // 🛥️ 觀光客（隨機事件）
+			_, st, err := lockedBoat(ctx, t, farm.ID)
+			if err != nil {
+				return v, err
+			}
+			if st.TouristFish != 0 {
+				v.Tourist = st.TouristPrice
+			}
+		}
 		return v, err
 	})
 }
 
 // applyAction 回傳釣到魚時撿到的藏寶圖碎片文字（"" = 沒有）；cup 填入釣魚大賽的成績行。
 func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession,
-	state fishing.State, action string, now time.Time, cup *string) (string, error) {
+	state fishing.State, action string, now time.Time, cup, boatNote *string) (string, error) {
 	settings, err := decodeSettings(row.Settings)
 	if err != nil {
 		return "", err
@@ -1281,7 +1583,16 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 	if rod == nil {
 		rod = fishing.Effects{}
 	}
-	next, res, err := fishing.Step(state, action, diff, rod, fishing.RNG(f.FishingRng))
+	var next fishing.State
+	var res string
+	if slices.Contains(fishing.FinishActions, action) { // 🥅 收尾（第 7 批）：抄網、魚鉤叉、直接拉起
+		if state.Novice {
+			return "", gameerr.Validationf("累計釣到 %d 條魚之後才會開放收尾。", boat.NoviceCatches)
+		}
+		next, res, err = fishing.Finish(state, action, row.WeightG, habitRng)
+	} else {
+		next, res, err = fishing.StepWith(state, action, diff, rod, fishing.RNG(f.FishingRng), fightHabit())
+	}
 	if err != nil {
 		return "", err
 	}
@@ -1309,11 +1620,43 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		return "", err
 	}
 	row.Turns = next.Turn
+	info := readBoatInfo(row.State)
+	if res == "line_broken" || res == "escaped" { // 🎣 路亞：斷線、魚逃走時假餌掉 1 個（保險扣救回魚也一樣）
+		if err := f.loseLure(ctx, t, farm.ID, row); err != nil {
+			return "", err
+		}
+	}
+	if next.Finish == fishing.FinishHaul { // 💪 直接拉起：連竿 +2（一般 +1）；下面的售價與漁船狀態都用 info.Streak+1
+		info.Streak++
+	}
+	rescued, err := rescueWithClip(ctx, t, farm.ID, info.Spot, res) // 🛟 保險扣（第 3 批）：斷線、逃走、脫鉤改成釣到
+	if err != nil {
+		return "", err
+	}
+	if rescued {
+		res = "landed"
+	}
 	if res == "" {
 		deadline := now.Add(timeout)
 		row.ActionDeadline = &deadline
 	} else {
 		finish(row, res, now)
+	}
+	stars, event := 0, ""
+	if res == "landed" && info.Spot != fishing.SpotCreek { // 海岸以上：連竿、品相、冷藏艙、冰鮮箱的售價加成
+		stars = fishing.FinishStars(boat.Stars(next.Mistakes, next.PeakPct), next.Finish) // 抄網 +1、魚鉤叉 −1
+		if info.Rainbow {                                                                 // 🌈 彩虹（隨機事件）
+			stars = 3
+		}
+		row.Price = boat.ApplyBonus(row.Price, boat.Bonus(info.Level, info.Spot, info.Streak+1, stars)+info.IcePct)
+		// 🎲 隨機事件（第 5-1 批，只有手動釣魚）：海獅搶魚要在寫入魚之前改售價
+		_, bst, err := lockedBoat(ctx, t, farm.ID)
+		if err != nil {
+			return "", err
+		}
+		if event = bst.RollEvent(info.Spot, f.FishingRng); event == boat.EvSeaLion {
+			row.Price = boat.SeaLionPrice(row.Price)
+		}
 	}
 	if err := saveSession(ctx, t, row); err != nil {
 		return "", err
@@ -1329,6 +1672,35 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		if *cup, err = f.cupCatch(ctx, t, farm, row, fishID, now); err != nil { // 週末釣魚大賽（2026-12-04）
 			return "", err
 		}
+		if *boatNote, err = f.boatLanded(ctx, t, farm, info, stars, landedFish{fishID, row}, event, now); err != nil {
+			return "", err
+		}
+		var notes []string
+		if rescued {
+			notes = append(notes, txt(ctx, "🛟 保險扣把魚救回來了！（用掉 1 個）"))
+		}
+		if info.Trident { // 🪝 三叉鉤
+			note, err := f.tridentFish(ctx, t, farm, row, now)
+			if err != nil {
+				return "", err
+			}
+			notes = append(notes, note)
+		}
+		if note, err := f.boatBottle(ctx, t, farm.ID, info.Spot); err != nil { // 🍾 漂流瓶
+			return "", err
+		} else {
+			notes = append(notes, note)
+		}
+		if note, err := f.questCatch(ctx, t, farm, row, info, next.Method, next.Finish, stars, now); err != nil { // 📜 漁會委託（第 8 批）
+			return "", err
+		} else {
+			notes = append(notes, note)
+		}
+		for _, n := range notes {
+			if n != "" {
+				*boatNote = strings.TrimSpace(*boatNote + "\n" + n)
+			}
+		}
 		return f.grantFragment(ctx, t, farm, treasure.SourceFish) // 藏寶圖碎片（2026-11-20；自動釣魚機不掉）
 	}
 	return "", nil
@@ -1340,18 +1712,25 @@ func (f *FishingService) twinFish(ctx context.Context, t *db.Tx, farm *models.Fa
 	if !f.academyHit(perksOf(farm).TwinPct) {
 		return "", nil
 	}
-	capacity, err := f.fishBasketCapacity(ctx, t, farm)
-	if err != nil {
-		return "", err
-	}
-	if n, err := fishrepo.BasketCount(ctx, t, farm.ID); err != nil || n >= capacity {
-		return "", err
-	}
-	if err := db.Insert(ctx, t, "farm_fish", db.C("farm_id", farm.ID), db.C("fish_code", row.FishCode), db.C("rarity", row.Rarity),
-		db.C("weight_g", row.WeightG), db.C("price", row.Price), db.C("caught_at", now), db.C("auto", true)); err != nil {
+	ok, err := f.extraFish(ctx, t, farm, row, now)
+	if err != nil || !ok {
 		return "", err
 	}
 	return txt(ctx, "🐟 雙魚上鉤！多得 1 條一樣的魚。"), nil
+}
+
+// extraFish 多給 1 條和這一竿一樣的魚（雙魚上鉤、三叉鉤）；魚簍滿了不給（回傳 false）。
+func (f *FishingService) extraFish(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession, now time.Time) (bool, error) {
+	capacity, err := f.fishBasketCapacity(ctx, t, farm)
+	if err != nil {
+		return false, err
+	}
+	if n, err := fishrepo.BasketCount(ctx, t, farm.ID); err != nil || n >= capacity {
+		return false, err
+	}
+	err = db.Insert(ctx, t, "farm_fish", db.C("farm_id", farm.ID), db.C("fish_code", row.FishCode), db.C("rarity", row.Rarity),
+		db.C("weight_g", row.WeightG), db.C("price", row.Price), db.C("caught_at", now), db.C("auto", true))
+	return err == nil, err
 }
 
 // academyFishEffects 學院・釣魚每級的稀有度加成（回傳新的 map，不改動傳入的效果）。
@@ -1667,9 +2046,32 @@ func (f *FishingService) FishCodex(ctx context.Context, playerID int64) (FishCod
 	})
 }
 
-// FishingLeaderboard groupID 為 nil 時是全服排行。
+// FishingLeaderboard groupID 為 nil 時是全服排行（所有釣點一起算）。
 func (f *FishingService) FishingLeaderboard(ctx context.Context, groupID *int64) (fishrepo.Leaderboard, error) {
 	return inTx(ctx, f.GameService, func(t *db.Tx) (fishrepo.Leaderboard, error) {
-		return fishrepo.LeaderboardOf(ctx, t, groupID, 10)
+		return fishrepo.LeaderboardOf(ctx, t, groupID, 10, -1)
 	})
+}
+
+// SpotLeaderboard 依釣點分頁的排行榜（2026-12-21 釣魚深化）。spot < 0 時用玩家目前所在的釣點；回傳實際用的釣點。
+func (f *FishingService) SpotLeaderboard(ctx context.Context, playerID int64, groupID *int64, spot int) (fishrepo.Leaderboard, int, error) {
+	type res struct {
+		b    fishrepo.Leaderboard
+		spot int
+	}
+	r, err := inTx(ctx, f.GameService, func(t *db.Tx) (res, error) {
+		if spot < 0 || spot > fishing.SpotAbyss {
+			spot = fishing.SpotCreek
+			if farm, err := f.farmOf(ctx, t, playerID); err == nil {
+				tool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
+				if err != nil {
+					return res{}, err
+				}
+				spot = boat.Parse(toolSettings(tool)).SpotAt(f.now())
+			}
+		}
+		b, err := fishrepo.LeaderboardOf(ctx, t, groupID, 10, spot)
+		return res{b, spot}, err
+	})
+	return r.b, r.spot, err
 }

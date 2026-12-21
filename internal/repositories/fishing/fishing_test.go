@@ -159,12 +159,12 @@ func TestCatalogGearAndSessions(t *testing.T) {
 		if at, _ := LastShareAt(ctx, tx, fishID); at == nil || !at.Equal(t0) {
 			t.Fatal(at)
 		}
-		lb, err := LeaderboardOf(ctx, tx, nil, 10)
+		lb, err := LeaderboardOf(ctx, tx, nil, 10, -1)
 		if err != nil || len(lb.Catches) != 1 || lb.Catches[0].Legendary != 1 || len(lb.Best) != 1 || lb.Best[0].Price != 500 {
 			t.Fatal(lb, err)
 		}
 		gid := mkGroup(t, tx, "群組")
-		if lb, _ := LeaderboardOf(ctx, tx, &gid, 10); len(lb.Catches) != 0 || len(lb.Best) != 0 {
+		if lb, _ := LeaderboardOf(ctx, tx, &gid, 10, -1); len(lb.Catches) != 0 || len(lb.Best) != 0 {
 			t.Fatal(lb)
 		}
 		ov, err := OverviewOf(ctx, tx, t0)

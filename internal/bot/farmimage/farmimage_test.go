@@ -474,7 +474,7 @@ func TestQuantizedColorsMatchPillow(t *testing.T) {
 		}
 		return c
 	}
-	boss, err := img("scenes/world_boss.png") // 256 色的例子（原本用賭場圖，2026-12-18 移除；雜湊值用 Pillow 13 重算）
+	boss, err := img("scenes/world_boss.png") // 256 色的例子（原本用賭場圖，2026-12-18 移除；2026-12-21 換成深淵魔龍＋遠古泰坦的拼接圖，同日縮成一半 1024×288，雜湊值用 Pillow 13 重算）
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +487,7 @@ func TestQuantizedColorsMatchPillow(t *testing.T) {
 		{"mixed", field(nil), 64, "6133a92a4a020d534240a8a78d152fd601fd9a4b1ad7ef66168476c7c6d50bf5"},
 		{"yard", yard, 64, "865255ded122d17cdc4fe5dc1c702eb1c4754ad6314f35fa32e55f30e2c5048b"},
 		{"pets", field(map[string]int{"dog": 1, "cat": 3}), 64, "cc491905d4b2e5546b7d9aa66c0decefddaa3b4777bbbaa62e3c2013a486ce8a"},
-		{"world_boss", boss, 256, "fcc4d061e9076c19625f71854da84ddc4efb109f66e1d289fdf6567041e59320"},
+		{"world_boss", boss, 256, "a32a8fe268ff05a2fc8c6d9808f6ac9e0ea103117a6fcddbf9ad37b1305d4e76"},
 	}
 	for _, c := range cases {
 		sum := sha256.Sum256(toNRGBA(quantize(c.src, c.n)).Pix)

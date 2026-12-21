@@ -197,8 +197,10 @@ func TestCastRequiresGearAndDeductsOneBait(t *testing.T) {
 	if e.fov(pid).BaitQuantity != 2 { // 失敗的拋竿不扣餌
 		t.Fatal(e.fov(pid).BaitQuantity)
 	}
-	_, err = e.f.HookFish(e.ctx, pid, v.ID)
-	wantMsg(t, err, gameerr.Validation, "還沒上鉤")
+	// 還沒上鉤就拉竿：魚被嚇跑、重新等（第 6 批浮標判讀；以前是「還沒上鉤」的錯誤），魚餌不會再扣
+	if s := e.view(e.f.HookFish(e.ctx, pid, v.ID)); s.Phase != "waiting" || s.Scares != 1 || e.fov(pid).BaitQuantity != 2 {
+		t.Fatalf("%+v", s)
+	}
 }
 
 func TestReactionTimeoutMeansFishEscapes(t *testing.T) {
@@ -285,6 +287,7 @@ func TestStaleTurnIsNotAppliedTwice(t *testing.T) {
 func TestFightNoTimeoutAndGiveUp(t *testing.T) {
 	e := setup(t)
 	pid := e.player()
+	e.setFishingSettings(successPct(100)) // 基礎成功率 90% 時有 10% 會在拉竿時脫鉤，測試偶爾失敗（2026-12-21）
 	e.equipStarter(pid, 10)
 	v := e.castAndHook(pid)
 	e.clock.Advance(float64(fishing.DefaultSettings().ActionTimeoutSeconds) * 10)
@@ -467,6 +470,22 @@ func TestFishingLeaderboardAndCodex(t *testing.T) {
 	empty := e.group("空群組")
 	if b := must[fishrepo.Leaderboard](t)(e.f.FishingLeaderboard(e.ctx, &empty)); len(b.Catches) != 0 {
 		t.Fatalf("%+v", b)
+	}
+	// 2026-12-21 釣魚深化：依釣點分頁，預設是目前所在的釣點（沒有漁船 = 小溪）
+	e.addFish(pid, "swordfish", "epic", 50000, 9999) // 外海的魚，價格最高
+	b, spot, err := e.f.SpotLeaderboard(e.ctx, pid, &home, -1)
+	if err != nil || spot != fishing.SpotCreek || b.Catches[0].Count != 1 || b.Best[0].Price == 9999 {
+		t.Fatalf("小溪：%d %+v %v", spot, b, err)
+	}
+	b, spot, _ = e.f.SpotLeaderboard(e.ctx, pid, &home, fishing.SpotOffshore)
+	if spot != fishing.SpotOffshore || len(b.Catches) != 1 || b.Catches[0].Count != 1 || b.Best[0].Price != 9999 {
+		t.Fatalf("外海：%+v", b)
+	}
+	if b, _, _ := e.f.SpotLeaderboard(e.ctx, pid, &home, fishing.SpotAbyss); len(b.Catches) != 0 || len(b.Best) != 0 {
+		t.Fatalf("深海沒有人：%+v", b)
+	}
+	if b := must[fishrepo.Leaderboard](t)(e.f.FishingLeaderboard(e.ctx, &home)); b.Catches[0].Count != 2 {
+		t.Fatalf("全部釣點：%+v", b)
 	}
 }
 

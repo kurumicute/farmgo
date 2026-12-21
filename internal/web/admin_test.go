@@ -690,3 +690,26 @@ func TestAdminDatetimeIsTaipeiWhenNaive(t *testing.T) {
 		}
 	}
 }
+
+// 📊 釣魚經濟儀表板（2026-12-21 釣魚深化第 10 批）：只有登入的管理員看得到；天數要在 1～31；ECharts 放在自己的網站。
+func TestAdminFishingEconomyRequiresLogin(t *testing.T) {
+	e := setupWeb(t, 0.2)
+	if e.status("GET", "/api/admin/fishing-economy", nil) != 401 {
+		t.Fatal("未登入")
+	}
+	e.login()
+	if e.status("GET", "/api/admin/fishing-economy?days=99", nil) != 422 {
+		t.Fatal("天數超過範圍")
+	}
+	var v struct {
+		Days  []string `json:"days"`
+		Boxes []any    `json:"boxes"`
+	}
+	_, raw := e.callRaw("GET", "/api/admin/fishing-economy?days=7", nil)
+	if err := json.Unmarshal(raw, &v); err != nil || len(v.Days) != 7 || len(v.Boxes) != 4 {
+		t.Fatal(err, string(raw))
+	}
+	if _, err := staticFS.ReadFile("static/monitor/vendor/echarts.min.js"); err != nil {
+		t.Fatal(err)
+	}
+}

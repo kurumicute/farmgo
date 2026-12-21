@@ -43,6 +43,13 @@ type FishType struct {
 	Seasons   []string `db:"seasons"`
 	HourStart *int     `db:"hour_start"`
 	HourEnd   *int     `db:"hour_end"`
+	// 釣點（fishing.Spot*，Migration 0063）與習性（Migration 0064；值見 fishing.Tempers 等）
+	Spot     int     `db:"spot"`
+	Temper   string  `db:"temper"`
+	Layer    string  `db:"layer"`
+	Predator bool    `db:"predator"`
+	Bite     string  `db:"bite"`
+	Tide     *string `db:"tide"` // NULL = 不受潮汐影響
 }
 
 func (FishType) TableName() string { return TableFishType }

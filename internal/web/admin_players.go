@@ -22,6 +22,16 @@ var (
 
 func (a *App) adminPlayerRoutes() {
 	ar := a.adminRoute
+	// 📊 釣魚經濟儀表板（2026-12-21 釣魚深化第 10 批）：只有登入的管理員看得到；days 1～31
+	ar("GET /api/admin/fishing-economy", func(w http.ResponseWriter, r *http.Request, _ string) {
+		p := newParams(w, r)
+		days := p.queryInt("days", 14, 1, 31)
+		if !p.ok() {
+			return
+		}
+		v, err := a.monitor.FishingEconomy(ctxOf(r), int(days))
+		respondValue(w, r, v, err)
+	})
 	// 新功能：規則設定
 	ar("GET /api/admin/feature-settings", func(w http.ResponseWriter, r *http.Request, _ string) {
 		v, err := a.admin.FeatureSettings(ctxOf(r))

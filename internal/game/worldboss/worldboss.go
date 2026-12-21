@@ -645,6 +645,21 @@ func PricePoints(unitPrice, goldPerPoint int) int {
 	return max(1, int(math.Ceil(float64(max(0, unitPrice))/float64(goldPerPoint))))
 }
 
+// FishSpotFactor 捐魚的釣點係數（2026-12-21 釣魚深化）：小溪、海岸、外海、深海。海上的魚原價高很多，依釣點打折。
+var FishSpotFactor = []float64{1, 3, 12, 24}
+
+// FishPriceFactor 魚價 +30%（Migration 0063）後捐魚積分多除的倍率，Boss 難度不變。
+const FishPriceFactor = 1.3
+
+// FishPoints 一條魚的捐獻積分：原價（魚種價格區間與重量，不含連竿、品相等加成）÷（每點金幣 × 釣點係數 × 1.3），至少 1 分。
+func FishPoints(basePrice, goldPerPoint, spot int) int {
+	factor := FishSpotFactor[0]
+	if spot >= 0 && spot < len(FishSpotFactor) {
+		factor = FishSpotFactor[spot]
+	}
+	return max(1, int(math.Ceil(float64(max(0, basePrice))/(float64(goldPerPoint)*factor*FishPriceFactor)-1e-9)))
+}
+
 // ---------- 戰鬥模擬 ----------
 
 // CombatStats 前線狀態。

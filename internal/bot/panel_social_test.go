@@ -20,7 +20,7 @@ const carol = "900000000000000003"
 var allPages = []string{"main", "plots", "backpack", "shop", "prices", "genetics", "sell", "animals", "craft", "build",
 	"cave", "cave_area", "cave_log", "machines", "defense", "steal",
 	"board", "rewards", "quests", "history", "group", "log", "help",
-	"fishing", "fish_shop", "fish_basket", "fish_codex", "fish_rank",
+	"fishing", "fish_shop", "fish_basket", "fish_codex", "fish_rank", "boat", "autofisher",
 	"progress", "codex", "achievements", "titles", "shop_special", "pets", "ruins", "aid"}
 
 func TestEveryPageRenders(t *testing.T) {

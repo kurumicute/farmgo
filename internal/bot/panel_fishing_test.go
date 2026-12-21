@@ -81,7 +81,12 @@ func (e *botEnv) fightUntilDone(p *player) services.FishingView {
 		if v.Phase != "fighting" {
 			return v
 		}
-		p.click(fishing.ActionNames[fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bambooRod)])
+		action := fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bambooRod)
+		if action == "reel" && len(v.FinishOptions) > 0 { // 最後 1 下：收線按鈕換成收尾（第 7 批），用一定上岸的抄網／魚鉤叉
+			p.click(fishing.FinishNames[v.FinishOptions[0]])
+		} else {
+			p.click(fishing.ActionNames[action])
+		}
 		e.clock.Advance(1)
 	}
 	e.t.Fatal("沒有結束")
@@ -113,7 +118,11 @@ func TestFishShopHasTwoTabsAndGearAffectsOverview(t *testing.T) {
 	contains(t, p.Text, "種子") // 原本的商品仍在
 	p.click("釣具商店")
 	contains(t, p.Text, "竹製魚竿", "傳說魚竿")
-	notContains(t, p.Text, "🔒") // Lv.10 全部解鎖
+	for _, line := range strings.Split(p.Text, "\n") { // Lv.10：只有 Lv.12 的深海魚竿、鐵板假餌還鎖著（2026-12-21 第 7 批）
+		if strings.Contains(line, "🔒") && !strings.Contains(line, "12") {
+			t.Fatalf("Lv.10 不應鎖住：%s\n%s", line, p.Text)
+		}
+	}
 	p.readyToFish()
 	p.goPage("fishing")
 	contains(t, p.Text, "竹製魚竿", "普通魚線", "**10** 個", "準備釣魚")
@@ -138,9 +147,9 @@ func TestFullFishingFlowSellAndShare(t *testing.T) {
 	p.readyToFish()
 	p.goPage("fishing")
 	p.click("開始釣魚")
-	contains(t, p.Text, "你已經拋出魚竿", "水面很平靜")
-	if !p.button("拉竿").Disabled {
-		t.Fatal("等魚上鉤時拉竿應停用")
+	contains(t, p.Text, "你已經拋出魚竿", "水面很平靜", "沉下去")
+	if p.button("拉竿").Disabled { // 第 6 批：等上鉤時也能拉竿（拉太早會嚇跑魚）
+		t.Fatal("等魚上鉤時拉竿可以按")
 	}
 	v := e.fishState(pid)
 	e.clock.Set(v.BiteAt)
@@ -151,22 +160,31 @@ func TestFullFishingFlowSellAndShare(t *testing.T) {
 		t.Fatal("拉竿應可按")
 	}
 	p.click("拉竿")
-	contains(t, p.Text, "正在與魚搏鬥", "魚的體力", "魚線張力")
-	for _, l := range []string{"收線", "放線", "等待"} {
+	contains(t, p.Text, "正在與魚搏鬥", "級的魚", "🪢", "📏") // 面板精簡（2026-12-21）：拿掉魚的體力、回合數
+	if strings.Contains(p.Text, "魚的體力") || strings.Contains(p.Text, "回合") {
+		t.Fatal("拉扯畫面應該精簡", p.Text)
+	}
+	reel := "收線"
+	if v := e.fishState(pid); len(v.FinishOptions) > 0 { // 只要拉 1 下的魚：一開始就是收尾按鈕（第 7 批）
+		reel = fishing.FinishNames[v.FinishOptions[0]]
+	}
+	for _, l := range []string{reel, "直接拉起", "放線", "等待"}[:4] {
+		if l == "直接拉起" && reel == "收線" {
+			continue
+		}
 		p.button(l)
 	}
 	result := e.fightUntilDone(p)
 	if result.Status != "landed" {
 		t.Fatal(result.Status)
 	}
-	contains(t, p.Text, "釣到了", "已放進魚簍")
+	contains(t, p.Text, "釣到了", "⚖️", "💰")
 	// 結算畫面：剩餘魚餌與魚簍容量（這隻魚已算進魚簍）
 	o := must[services.FishingOverview](t)(e.admin.FishingOverview(e.ctx, pid))
 	if o.Basket != 1 {
 		t.Fatal(o.Basket)
 	}
-	contains(t, p.Text, fmt.Sprintf("剩 **%d** 個", o.BaitQuantity), fmt.Sprintf("**1 / %d** 隻", o.BasketCapacity),
-		fmt.Sprintf("還能放 **%d** 隻", o.BasketCapacity-1))
+	contains(t, p.Text, fmt.Sprintf("剩 **%d**", o.BaitQuantity), fmt.Sprintf("🧺 魚簍 **1 / %d**", o.BasketCapacity))
 	// 分享到頻道：公開訊息，魚不會消失
 	share := p.click("分享到頻道")
 	var card *uiEntryText
@@ -254,7 +272,7 @@ func TestMissedBiteShowsFailure(t *testing.T) {
 	e.clock.Set(v.ReactDeadline)
 	e.clock.Advance(10)
 	p.goPage("fish_game")
-	contains(t, p.Text, "沒有及時拉竿", "魚餌", "魚簍") // 沒釣到也顯示剩餘資源
+	contains(t, p.Text, "沒有及時拉竿", "🪱", "剩", "魚簍") // 沒釣到也顯示剩餘資源
 	p.button("再釣一次")
 	p.click("釣具商店") // 2026-11-19：結算畫面可以直接去釣具商店
 	contains(t, p.Text, "釣具商店")
@@ -502,8 +520,12 @@ func TestPanelBossFishMultiSelectDonatesAll(t *testing.T) {
 	e.cmds.Registry.DispatchComponent(e.ctx, second, confirm.CustomID(), nil) // 舊畫面上的同一個按鈕再按一次
 	p.update(first)
 	expected := 0
-	for _, c := range caught {
-		expected += wb.PricePoints(c.Fish.Price, 10)
+	for _, c := range caught { // 2026-12-21 釣魚深化：原價 ÷（10 × 釣點係數 × 1.3）
+		q := func(col string) int {
+			return int(e.scalar("SELECT "+col+"::bigint FROM fish_types WHERE code = $1", c.Fish.Code).(int64))
+		}
+		base := fishing.FishPrice(q("min_price"), q("max_price"), q("min_weight_g"), q("max_weight_g"), c.Fish.WeightG)
+		expected += wb.FishPoints(base, 10, q("spot"))
 	}
 	if n := e.scalar("SELECT count(*) FROM farm_fish WHERE donated_at IS NOT NULL"); n != int64(4) {
 		t.Fatal(n)

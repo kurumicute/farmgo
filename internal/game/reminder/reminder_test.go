@@ -198,3 +198,37 @@ func TestWorldBossReminder(t *testing.T) {
 		t.Fatal("還沒開始", d)
 	}
 }
+
+// ⛵ 漁船可以出航（2026-12-21 釣魚深化）：整備結束才提醒，同一次只提醒一次。
+func TestBoatReminder(t *testing.T) {
+	c := cfg(t)
+	past, later := noon.Add(-time.Minute), noon.Add(time.Hour)
+	d := Decide(c, st(KindBoat), Snapshot{BoatAt: &past}, noon)
+	if len(d.Send) != 1 || d.Send[0].Kind != KindBoat || !strings.Contains(Text("zh-TW", d.Send[0]), "出航") {
+		t.Fatal(d)
+	}
+	sent := st(KindBoat)
+	sent.Sent = d.Sent
+	if d := Decide(c, sent, Snapshot{BoatAt: &past}, noon.Add(2*time.Hour)); len(d.Send) != 0 {
+		t.Fatal("同一次只提醒一次", d)
+	}
+	if d := Decide(c, st(KindBoat), Snapshot{BoatAt: &later}, noon); len(d.Send) != 0 || d.Next.After(later) {
+		t.Fatal("還在整備", d)
+	}
+}
+
+func TestTideReminder(t *testing.T) {
+	c := cfg(t)
+	rising := time.Date(2026, 12, 21, 7, 0, 0, 0, clock.TaipeiTZ) // 6–9 點漲潮
+	if d := Decide(c, st(KindTide), Snapshot{Coast: true}, rising); len(d.Send) != 1 || d.Send[0].Kind != KindTide ||
+		Text("zh-TW", d.Send[0]) == "" {
+		t.Fatal(d)
+	}
+	if d := Decide(c, st(KindTide), Snapshot{}, rising); len(d.Send) != 0 { // 沒有漁船不提醒
+		t.Fatal(d)
+	}
+	falling := time.Date(2026, 12, 21, 10, 0, 0, 0, clock.TaipeiTZ)
+	if d := Decide(c, st(KindTide), Snapshot{Coast: true}, falling); len(d.Send) != 0 || d.Next.After(time.Date(2026, 12, 21, 12, 0, 0, 0, clock.TaipeiTZ)) {
+		t.Fatal(d)
+	}
+}

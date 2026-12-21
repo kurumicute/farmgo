@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/genetics"
 
@@ -190,7 +191,12 @@ func TestDonateFish(t *testing.T) {
 		t.Fatalf("%+v", opts)
 	}
 	r := e.mustDonate(&home, pid, eid, "fish", landed.Fish.Code, 1)
-	if r.Points != wb.PricePoints(landed.Fish.Price, 10) || supplyRow(e.bossView(&home, pid, nil), "combat").Progress != r.Points ||
+	// 2026-12-21 釣魚深化：原價 ÷（10 × 釣點係數 × 1.3），小溪係數 1
+	q := func(col string) int {
+		return e.scalar("SELECT "+col+" FROM fish_types WHERE code = $1", landed.Fish.Code)
+	}
+	base := fishing.FishPrice(q("min_price"), q("max_price"), q("min_weight_g"), q("max_weight_g"), landed.Fish.WeightG)
+	if q("spot") != 0 || r.Points != wb.FishPoints(base, 10, 0) || r.Points != max(1, (base+12)/13) || supplyRow(e.bossView(&home, pid, nil), "combat").Progress != r.Points ||
 		e.scalar("SELECT count(*) FROM farm_fish WHERE donated_at IS NOT NULL") != 1 {
 		t.Fatalf("%+v", r)
 	}

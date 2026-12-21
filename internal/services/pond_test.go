@@ -42,7 +42,7 @@ func TestPond(t *testing.T) {
 	_, err = e.f.BuildPond(e.ctx, pid)
 	wantKind(t, err, gameerr.AlreadyExists)
 
-	// 香魚：100–400 g、68–113 金（稀有）
+	// 香魚：100–400 g、88–150 金（稀有；Migration 0063 魚價 ×1.3）
 	a := e.addFish(pid, "sweetfish", "rare", 250, 91)
 	b := e.addFish(pid, "sweetfish", "rare", 250, 91)
 	koi := e.addFish(pid, "golden_koi", "legendary", 5000, 350)
@@ -50,9 +50,9 @@ func TestPond(t *testing.T) {
 	s1, s2, s3 := e.addFish(pid, "salmon", "epic", 3000, 124), e.addFish(pid, "salmon", "epic", 3000, 124), e.addFish(pid, "salmon", "epic", 3000, 124)
 
 	_, err = e.f.PutFishInPond(e.ctx, pid, []int64{koi})
-	wantMsg(t, err, gameerr.Validation, "傳說魚")
+	wantMsg(t, err, gameerr.Validation, "Lv.6") // 🌟 珍稀魚要魚塘 Lv.6
 	_, err = e.f.PutFishInPond(e.ctx, pid, []int64{sword})
-	wantMsg(t, err, gameerr.Validation, "深海魚")
+	wantMsg(t, err, gameerr.Validation, "Lv.6")
 	_, err = e.f.PutFishInPond(e.ctx, pid, []int64{s1, s2, s3}) // Lv.1 史詩魚最多 2 隻
 	wantMsg(t, err, gameerr.Validation, "史詩魚")
 	r := e.ok(e.f.PutFishInPond(e.ctx, pid, []int64{a, b}))
@@ -90,7 +90,7 @@ func TestPond(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "還沒有長滿")
 	e.clock.Advance(float64(pond.PeriodHours * 3600))
 	v = must[PondView](t)(e.f.Pond(e.ctx, pid))
-	premium := 192 // 113 × 1.7
+	premium := 255 // 150 × 1.7
 	if v.Premiums != 2 || v.PremiumSum != 2*premium || !v.Fish[0].Premium || v.Fish[0].Price != premium {
 		t.Fatalf("%+v", v)
 	}
@@ -128,6 +128,21 @@ func TestPond(t *testing.T) {
 		t.Fatal(r.Message)
 	}
 	e.ok(e.f.PutFishInPond(e.ctx, pid, []int64{s1, s2, s3})) // Lv.2 史詩魚最多 3 隻
+
+	// 🌟 珍稀魚（2026-12-21）：Lv.6 有 2 個名額，不佔史詩名額
+	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{level}', '6')::json FROM farms f WHERE f.id = farm_tools.farm_id AND f.player_id = $1 AND tool_code = $2", pid, pond.ToolCode)
+	v = must[PondView](t)(e.f.Pond(e.ctx, pid))
+	if v.RareLimit != 2 || v.RareCount != 0 {
+		t.Fatalf("%+v", v)
+	}
+	koi2 := e.addFish(pid, "golden_koi", "legendary", 5000, 350)
+	e.ok(e.f.PutFishInPond(e.ctx, pid, []int64{koi, sword}))
+	_, err = e.f.PutFishInPond(e.ctx, pid, []int64{koi2})
+	wantMsg(t, err, gameerr.Validation, "最多養 2 隻")
+	v = must[PondView](t)(e.f.Pond(e.ctx, pid))
+	if v.RareCount != 2 || v.EpicCount != 3 {
+		t.Fatalf("珍稀魚另外算：%+v", v)
+	}
 }
 
 // 消耗品當天逐次加價（2026-11-24）：沙漏前 5 個原價，之後每個 +10%，台灣時間 00:00 歸零。

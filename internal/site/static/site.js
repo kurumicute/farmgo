@@ -111,6 +111,17 @@
     }));
   }
 
+  // fillList 換掉清單的每一項（純文字）。
+  function fillList(id, items) {
+    const list = $(id);
+    if (!list) return;
+    list.replaceChildren(...items.map((text) => {
+      const li = document.createElement("li");
+      li.textContent = text;
+      return li;
+    }));
+  }
+
   function statusTag(active) {
     const span = document.createElement("span");
     span.className = active ? "tag tag-on" : "tag";
@@ -633,7 +644,9 @@
     const chances = p.breed_pct.map((b) => `${b.rarity} ${b.pct}%`).join("、");
     setText("g-pond-breed", `同種魚 ${p.breed_min} 隻以上、這個週期都吃到飼料、重量都在區間的 ${p.breed_weight_pct}% 以上，每天有機率生魚苗（${chances}），每天最多 ${p.breed_per_day} 隻`);
     fillRows("g-pond-levels", p.levels.map((l) => [`Lv.${l.level}`, num.format(l.price), `${l.capacity} 隻`, `${l.epic_limit} 隻`,
+      l.rare_limit ? `${l.rare_limit} 隻（×${l.rare_premium_pct / 100}）` : "—",
       `+${l.grow_bonus_pct}%`, mult(l.premium_pct), `${num.format(l.feed_capacity)} 份`]));
+    if (p.rare_level) setText("g-pond-rare-level", `Lv.${p.rare_level}`);
   }
 
   // 農場日報與傳聞寶藏（固定規則）
@@ -747,6 +760,19 @@
         setText("g-autofish-speed", a.speed.length
           ? a.speed.map((x) => `每 ${x.minutes} 分鐘 ${num.format(x.price)}`).join("、") + " 金幣" : "目前沒有開放");
       }
+      if (a.modules) { // 組件（2026-12-21 第 4 批）
+        const names = { nav1: "🧭 導航模組 I", bait_saver: "🪱 省餌模組", fuel_saver: "🛢️ 省油模組", nav2: "🧭 導航模組 II", cold: "❄️ 冷藏模組" };
+        const effect = {
+          nav1: "釣魚機可以去 🌊 海岸", bait_saver: `每條 ${a.bait_saver_pct}% 不消耗魚餌`, fuel_saver: `外海的油錢 −${a.fuel_saver_pct}%`,
+          nav2: "釣魚機可以去 ⛵ 外海（要先有導航 I）", cold: `海上的魚售價 ${a.sea_price_pct}% → ${a.cold_price_pct}%`,
+        };
+        fillRows("g-fish-modules", a.modules.map((code, i) => [names[code] || code,
+          [["🔩", a.module_gears[i]], ["⚙️", a.module_motors[i]], ["💠", a.module_cores[i]]].filter(([, n]) => n > 0)
+            .map(([e, n]) => `${e} ×${n}`).join("、") || "—",
+          num.format(a.module_prices[i]), effect[code] || ""]));
+        setText("g-fish-sea-rules", `海岸照加速等級的速度釣；外海固定 ${a.offshore_minutes} 分鐘 1 條、每條付 ${num.format(a.fuel)} 金幣油錢，要裝 🦑 深海誘餌以上，不受出航冷卻限制。`);
+        setText("g-fish-sea-price", `釣魚機在海上釣的魚沒有人處理，售價只有 ${a.sea_price_pct}%（裝冷藏模組變 ${a.cold_price_pct}%）；小溪照舊 100%。`);
+      }
       setText("g-autofish-sell", a.auto_sell
         ? `同時啟用自動販售機時，釣到的魚直接賣掉（最多補算 ${a.auto_sell_max_hours} 小時）。` : "自動販售機不會賣自動釣到的魚。");
     }
@@ -763,11 +789,103 @@
         `Lv.${g.required_level}`, g.effects_text])
       : [["目前沒有販售中的釣具", "", "", "", ""]]);
     fillRows("g-fish-list", f.fish.length
-      ? f.fish.map((x) => [`${x.emoji} ${x.name}`, `${x.rarity_emoji} ${x.rarity_name}`, `${x.price[0]}–${x.price[1]}`,
+      ? f.fish.map((x) => [`${x.emoji} ${x.name}`, x.spot_name || "", `${x.rarity_emoji} ${x.rarity_name}`, `${x.price[0]}–${x.price[1]}`,
         `${x.weight[0]}–${x.weight[1]}`,
         [x.baits && x.baits.length ? `需要${x.baits.join("或")}` : "", x.limit_text || ""].filter(Boolean).join("；") || "隨時",
         x.description])
-      : [["目前沒有開放的魚", "", "", "", "", ""]]);
+      : [["目前沒有開放的魚", "", "", "", "", "", ""]]);
+    if (f.boat) renderBoat(f.boat);
+    if (f.habits) renderHabits(f.habits);
+  }
+
+  // 漁船與釣點（2026-12-21）：各級條件、造船材料、各釣點機率、連竿與品相
+  // 魚的習性（第 6 批）：看浮標、魚的招式、巨物
+  function renderHabits(h) {
+    const names = (list) => (list.length ? list.join("、") : "—");
+    setText("g-habit-scare", `要再等 ${h.scare_seconds[0]}～${h.scare_seconds[1]} 秒`);
+    setText("g-habit-move-max", `一場最多出招 ${h.move_max} 次`);
+    setText("g-habit-giant", `每條魚有 ${pct(h.giant_pct)} 機率是巨物：重量是最大重量的 ${h.giant_weight_pct[0]}%～${h.giant_weight_pct[1]}%，售價 ×${h.giant_price_pct / 100}，拉扯多拉 ${h.giant_pulls} 下、多竄 ${h.giant_dodges} 次。`);
+    fillRows("g-habit-bites", h.bites.map((r) => [r.label, r.nibbles, r.note, names(r.fish)]));
+    fillRows("g-habit-tempers", h.tempers.map((r) => [r.label, r.move + r.chance, r.counter, names(r.fish)]));
+    if (h.quests) { // 漁會委託（第 8 批）
+      const q = h.quests;
+      setText("g-quest-per-day", q.per_day);
+      setText("g-quest-giant-days", q.giant_days);
+      setText("g-quest-deliver", q.deliver_pct / 100);
+      const spots = ["🏞️ 小溪", "🌊 海岸", "⛵ 外海、🌀 深海"];
+      const extra = [
+        (p) => `${p}% 機率 🍾 漂流瓶`,
+        (p) => `${p}% 機率 🍾 漂流瓶或 🪵 防水船板`,
+        (p) => `${p}% 機率 🍾 漂流瓶或 1 個零件（🛡️ 耐壓艙板、⚙️ 防水馬達；到深海再加 💠 深海晶核）`,
+      ];
+      fillRows("g-quest-rewards", q.gold.map((g, i) => [spots[i], `${num.format(g[0])}～${num.format(g[1])}`, extra[i](q.item_pct[i])]));
+      const costs = q.reroll_cost.map((c) => (c ? num.format(c) : "免費"));
+      setText("g-quest-reroll", `第 1～${costs.length} 次：${costs.join(" → ")}（之後照最後一個）`);
+    }
+    if (h.methods) { // 釣法、收尾、潮汐（第 7 批）
+      fillRows("g-habit-methods", h.methods.map((r) => [r.label, r.effect, r.where]));
+      setText("g-habit-net", `${h.net_max_kg} kg 以下`);
+      setText("g-habit-rising", `🌊 漲潮：稀有 +${pct(h.tide_rare_pct)}、史詩 +${pct(h.tide_epic_pct)}；「漲潮魚」出現機會 ×${h.tide_weight}（${names(h.rising_fish)}）。`);
+      setText("g-habit-falling", `🏖️ 退潮：上鉤等待 −${h.tide_wait_pct}%；「退潮魚」出現機會 ×${h.tide_weight}（${names(h.falling_fish)}）。`);
+    }
+  }
+
+  function renderBoat(b) {
+    if (b.levels.length) setText("g-boat-lv1", `Lv.${b.levels[0].farm_level}`);
+    fillRows("g-boat-levels", b.levels.map((l) => [`Lv.${l.level} ${l.name}`, `Lv.${l.farm_level}`, num.format(l.price),
+      l.material_qty ? `${l.material} ×${l.material_qty}` : "—", l.unlocks]));
+    fillRows("g-boat-spots", b.spots.map((s) => [s.name, ...s.chances.map((c) => pct(c))]));
+    const guaranteed = (bp, pity) => `${pct(bp / 100)} 機率撿到 1 個，連續 ${pity} 條沒撿到時下一條一定撿到`;
+    setText("g-boat-plank", guaranteed(b.plank_bp, b.plank_pity));
+    setText("g-boat-hull", `每條${guaranteed(b.hull_bp, b.hull_pity)}`);
+    setText("g-boat-streak", `在海岸連續釣到魚，每 1 連竿售價 +${b.streak_pct}%，最多 +${b.streak_max}%`);
+    setText("g-boat-idle", String(b.streak_idle));
+    setText("g-boat-idle-short", String(b.streak_idle));
+    setText("g-boat-stars", `⭐⭐⭐ 沒按錯方向、張力沒超過 ${b.star3_tension}%：售價 +${b.star3_pct}%；⭐⭐ 失誤 1 次：+${b.star2_pct}%；⭐ 失誤 2 次以上：沒有加成`);
+    if (!b.trip_fees) return;
+    // 出航（第 2 批）
+    const hours = (m) => (m % 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m / 60} 小時`);
+    setText("g-trip-short", `${b.trip_minutes} 分鐘，${hours(b.cooldown_minutes)}一次、每天最多 ${b.trips_per_day} 次`);
+    setText("g-trip-minutes", `${b.trip_minutes} 分鐘`);
+    fillRows("g-trip-rules", [
+      ["出航費（每次）", `⛵ 外海 ${num.format(b.trip_fees[0])}、🌀 深海 ${num.format(b.trip_fees[1])} 金幣`],
+      ["每次多久", `${b.trip_minutes} 分鐘`],
+      ["多久可以再出航", `從出發算 ${hours(b.cooldown_minutes)}（外海、深海共用同一艘船）`],
+      ["每天最多", `${b.trips_per_day} 次（台灣時間 00:00 重置，外海、深海合計）`],
+      ["魚簍提醒", `魚簍空位少於 ${b.basket_warn} 格時，按鈕會先問「⚠️ 魚簍只剩 N 格，確定出航？」，再按一次才出發`],
+      ["🔧 保養", `每出航 ${b.service_every} 次（外海、深海一起算）要保養一次才能再出航：最後一次去外海付 ${num.format(b.service_fees[0])}、去深海付 ${num.format(b.service_fees[1])} 金幣`],
+    ]);
+    setText("g-novice-catches", `${b.novice_catches} 條`);
+    setText("g-sea-legend", pct(b.sea_legend_bp / 100));
+    setText("g-sea-legend-fight", `多拉 ${b.sea_legend_pulls} 下、多 ${b.sea_legend_dodges} 次竄動、體力 +${b.sea_legend_stamina}%、強力衝刺 +${b.sea_legend_strong}%`);
+    if (b.item_prices) { // 船上道具（第 3 批）
+      const total = b.bottle_weights.reduce((a, w) => a + w, 0) || 1;
+      const bottle = (i) => `🍾 漂流瓶（${pct((b.bottle_weights[i] * 100) / total)}）`;
+      const shop = (i) => `商店 ${num.format(b.item_prices[i])} 金`;
+      fillRows("g-boat-items", [
+        ["🍤 誘魚粉", shop(0), `接下來 ${b.powder_casts} 竿上鉤等待 −${b.powder_pct}%`],
+        ["🔦 集魚燈", shop(1), `${b.lamp_minutes} 分鐘內史詩 +${pct(b.lamp_epic_bp / 100)}、傳說 +${pct(b.lamp_legend_bp / 100)}（海上改加到史詩）`],
+        ["🧊 冰鮮箱", shop(2), `${b.ice_minutes} 分鐘內釣到的魚售價 +${b.ice_pct}%`],
+        ["🛟 保險扣", bottle(0), "自動使用：斷線、逃走、脫鉤時把魚救回來，算釣到、連竿不斷"],
+        ["🪝 三叉鉤", bottle(1), `接下來 ${b.trident_casts} 竿，釣到時 ${b.trident_pct}% 多 1 條一樣的魚`],
+        ["🌟 幸運浮標", bottle(2), "下一竿至少是史詩魚"],
+        ["🗺️ 海圖", bottle(3), "出航冷卻立刻結束（還是算在每天的出航次數裡）"],
+      ]);
+      if (b.events) { // 隨機事件（第 5-1 批）
+        const ev = b.events;
+        setText("g-boat-event-rate", `在 🌊 海岸以上自己手動釣到魚時，每條有 ${pct(ev.coast_bp / 100)} 機率遇到一件事（出航中 ${pct(ev.trip_bp / 100)}）；🏞️ 小溪和自動釣魚機不會遇到。遇到時，釣到魚的畫面會多一行說明。大部分是好事（約 8 成），偶爾會倒楣。`);
+        fillRows("g-boat-events", ev.rows.map((r) => [r.label, r.coast_pct ? pct(r.coast_pct) : "—", pct(r.trip_pct), r.effect]));
+      }
+      if (b.gear_pity) { // 釣魚機零件（第 4 批）
+        fillList("g-fish-parts", [
+          `🔩 防鏽齒輪：🌊 海岸每條 ${pct(b.gear_coast_bp / 100)}、出航每條 ${pct(b.gear_trip_bp / 100)}（連續 ${b.gear_pity} 條沒撿到，下一條一定撿到）`,
+          `⚙️ 防水馬達：只有出航，每條 ${pct(b.motor_bp / 100)}（保底 ${b.motor_pity} 條）`,
+          `💠 深海晶核：只有 🌀 深海，每條 ${pct(b.core_bp / 100)}（保底 ${b.core_pity} 條）`,
+        ]);
+      }
+      setText("g-boat-bottle", `在 🌊 海岸每釣到 1 條魚有 ${pct(b.bottle_coast_bp / 100)}、出航時每條 ${pct(b.bottle_trip_bp / 100)} 撿到`);
+    }
+    setText("g-trip-storm", `出發那天是 ⛈️ 暴風天時，這次出航的傳說魚機率變成 ${pct(b.storm_legend_bp / 100)}，但所有魚的強力衝刺 +${b.storm_strong_pct}%（高風險高報酬）。釣魚中心會提醒「⛈️ 今天暴風」。`);
   }
 
   // ---------- 分段讀取（2026-11-14）：首頁只讀 summary，手冊欄位第一次打開時才讀對應的部分 ----------
@@ -1267,7 +1385,7 @@
             a: rand(L.alpha[0], L.alpha[1]),
             tw: rand(0.6, 2.2),        // 閃爍速度
             ph: Math.random() * Math.PI * 2,
-            tint: TINTS[Math.floor(Math.random() * TINTS.length)],
+            fill: `rgb(${TINTS[Math.floor(Math.random() * TINTS.length)]})`, // 顏色字串只建一次（2026-12-21）
           });
         }
         return { ...L, stars };
@@ -1313,7 +1431,7 @@
             ctx.drawImage(glow, x - gs / 2, y - gs / 2, gs, gs);
           }
           ctx.globalAlpha = a;
-          ctx.fillStyle = `rgb(${s.tint})`;
+          ctx.fillStyle = s.fill;
           if (s.r < 1) {
             ctx.fillRect(x, y, s.r * 1.4, s.r * 1.4);
           } else {
@@ -1376,11 +1494,22 @@
       moon.style.transform = `translate3d(${mouseX * -8}px, ${-y * 0.35}px, 0)`;
     }
 
+    // 沒有捲動、滑鼠沒動、沒有流星時只要畫星星閃爍，降到約每秒 30 張省電；捲動或移動滑鼠時每張都畫（2026-12-21）
+    let lastDraw = 0;
+    let lastScroll = -1;
+    let lastMouse = "";
     function frame(t) {
       if (!running) return;
+      requestAnimationFrame(frame);
+      const scroll = window.scrollY;
+      const mouse = `${mouseX},${mouseY}`;
+      const moving = scroll !== lastScroll || mouse !== lastMouse || shooting !== null; // 流星每張移動固定距離，飛過時也每張都畫
+      if (!moving && t - lastDraw < 30) return;
+      lastDraw = t;
+      lastScroll = scroll;
+      lastMouse = mouse;
       draw(t);
       parallaxDom();
-      requestAnimationFrame(frame);
     }
 
     function start() {

@@ -27,16 +27,50 @@ func always() float64 { return 0 }
 func TestDefaults(t *testing.T) {
 	featurecfg.Reset()
 	defer featurecfg.Reset()
-	if UnlockLevel() != 4 || MaxLevel() != 5 || Price(1) != 20_000 || Price(5) != 400_000 || Price(6) != 0 {
+	if UnlockLevel() != 4 || MaxLevel() != 7 || Price(1) != 20_000 || Price(5) != 400_000 || Price(7) != 1_600_000 || Price(8) != 0 {
 		t.Fatal("價格")
 	}
-	for _, x := range []struct{ level, cap, epic, premium int }{{1, 10, 2, 170}, {2, 14, 3, 190}, {3, 18, 4, 220}, {4, 24, 6, 260}, {5, 30, 7, 300}, {9, 30, 7, 300}} {
+	for _, x := range []struct{ level, cap, epic, premium int }{{1, 10, 2, 170}, {2, 14, 3, 190}, {3, 18, 4, 220}, {4, 24, 6, 260}, {5, 30, 7, 300}, {6, 34, 8, 320}, {9, 40, 10, 340}} {
 		if Capacity(x.level) != x.cap || EpicLimit(x.level) != x.epic || PremiumPct(x.level) != x.premium {
 			t.Errorf("Lv.%d：容量 %d、史詩 %d、極品 %d", x.level, Capacity(x.level), EpicLimit(x.level), PremiumPct(x.level))
 		}
 	}
 	if FeedCapacity(1) != 40 {
 		t.Fatal(FeedCapacity(1))
+	}
+	// 🌟 珍稀魚（2026-12-21）：Lv.6 起 2 隻 ×2、Lv.7 4 隻 ×2.3
+	if RareUnlockLevel() != 6 || RareLimit(5) != 0 || RareLimit(6) != 2 || RareLimit(7) != 4 || RarePremiumPct(7) != 230 {
+		t.Fatal(RareUnlockLevel(), RareLimit(6), RareLimit(7))
+	}
+}
+
+// 之前存的設定只有 5 級、沒有珍稀魚欄位：補 0 名額，不會壞掉
+func TestRareSlotsOldConfig(t *testing.T) {
+	// 管理網站存過舊的預設值（5 級、沒有珍稀魚欄位）：自動換成新的 7 級預設值
+	old := featurecfg.Value{"prices": []any{20_000, 50_000, 100_000, 200_000, 400_000}, "capacities": []any{10, 14, 18, 24, 30},
+		"grow_bonus_pct": []any{0, 20, 40, 60, 80}, "premium_pct": []any{170, 190, 220, 260, 300}, "grow_pct": 35}
+	v, err := ValidateConfig(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v["prices"].([]int); len(got) != 7 || v["grow_pct"] != 35 {
+		t.Fatal("舊預設值升級成 7 級、其他設定保留", v)
+	}
+	v, err = ValidateConfig(featurecfg.Value{"prices": []int{1, 2, 3, 4, 5}, "capacities": []int{1, 2, 3, 4, 5},
+		"grow_bonus_pct": []int{0, 0, 0, 0, 0}, "premium_pct": []int{100, 100, 100, 100, 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v["rare_slots"].([]int); len(got) != 5 || got[4] != 0 {
+		t.Fatal(got)
+	}
+	v, err = ValidateConfig(featurecfg.Value{"prices": []int{1, 2, 3, 4, 5, 6, 7, 8}, "capacities": []int{1, 2, 3, 4, 5, 6, 7, 8},
+		"grow_bonus_pct": []int{0, 0, 0, 0, 0, 0, 0, 0}, "premium_pct": []int{100, 100, 100, 100, 100, 100, 100, 100}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := v["rare_premium_pct"].([]int); len(got) != 8 || got[7] != 100 || got[6] != 230 {
+		t.Fatal(got)
 	}
 }
 
@@ -66,11 +100,38 @@ func TestPrices(t *testing.T) {
 }
 
 func TestPlaceError(t *testing.T) {
-	if PlaceError("rare", false) != "" || PlaceError("epic", false) != "" || PlaceError("common", false) != "" {
+	featurecfg.Reset()
+	defer featurecfg.Reset()
+	if PlaceError("rare", false, 1) != "" || PlaceError("epic", false, 1) != "" || PlaceError("common", false, 1) != "" {
 		t.Fatal("普通、稀有、史詩可以放")
 	}
-	if PlaceError("legendary", false) == "" || PlaceError("epic", true) == "" {
-		t.Fatal("傳說魚、深海魚不能放")
+	if PlaceError("legendary", false, 5) == "" || PlaceError("epic", true, 5) == "" {
+		t.Fatal("Lv.5：傳說魚、深海魚不能放")
+	}
+	if PlaceError("legendary", false, 6) != "" || PlaceError("common", true, 7) != "" {
+		t.Fatal("Lv.6 起珍稀魚可以放")
+	}
+}
+
+func TestRareFishPriceAndNoBreed(t *testing.T) {
+	featurecfg.Reset()
+	defer featurecfg.Reset()
+	now := time.Date(2026, 11, 24, 12, 0, 0, 0, time.UTC)
+	f := sweetfish(1, 400)
+	f.Rare, f.PlacedAt = true, now.Add(-Period)
+	if p, premium := f.Price(7, now); !premium || p != 260 { // 113 × 2.3 = 259.9
+		t.Fatal("珍稀魚極品", p)
+	}
+	f.Caught = 500 // 捕獲時有連竿、品相加成：不會賣得比較便宜
+	if p, _ := f.Price(7, now); p != 500 {
+		t.Fatal("不低於捕獲價", p)
+	}
+	s := State{Level: 7, Feed: 100, Last: now, Placed: map[int64]time.Time{}}
+	a, b := sweetfish(1, 400), sweetfish(2, 400)
+	a.Rare, b.Rare = true, true
+	fish := []Fish{a, b}
+	if res := Settle(&s, &fish, now.Add(4*Period), always); res.Born != 0 || len(fish) != 2 {
+		t.Fatal("珍稀魚不會繁殖", res)
 	}
 }
 
@@ -232,6 +293,7 @@ func TestValidate(t *testing.T) {
 		t.Fatal("各級數值的數量要和價格一樣")
 	}
 	raw["capacities"], raw["grow_bonus_pct"], raw["premium_pct"] = []any{5, 8}, []any{0, 10}, []any{150, 200}
+	raw["rare_slots"], raw["rare_premium_pct"] = []any{0, 1}, []any{100, 150}
 	v, err := featurecfg.Validate(ConfigKey, raw)
 	if err != nil {
 		t.Fatal(err)

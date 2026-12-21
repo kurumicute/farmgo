@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -477,7 +478,7 @@ func codexCategories(ctx context.Context, t *db.Tx, farmID int64) ([]CodexCatego
 		}
 	}
 	var materials []CodexEntry
-	for _, code := range exploration.MaterialOrder {
+	for _, code := range append(slices.Clone(exploration.MaterialOrder), exploration.FishingMaterialOrder...) {
 		materials = append(materials, entry(code, exploration.Materials[code].Name, false))
 	}
 	caught, err := fishrepo.Codex(ctx, t, farmID)
@@ -647,6 +648,7 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		"best_streak":        bestStreak,
 		"codex_crop_pct":     pct(cats["crop"].Discovered, cats["crop"].Total),
 		"codex_fish_pct":     pct(cats["fish"].Discovered, cats["fish"].Total),
+		"codex_fish_count":   cats["fish"].Discovered,
 		"codex_pct":          pct(allFound, allTotal),
 	}, nil
 }

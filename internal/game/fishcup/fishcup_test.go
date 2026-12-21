@@ -7,6 +7,7 @@ import (
 
 	"farmgm/internal/clock"
 	"farmgm/internal/game/featurecfg"
+	"farmgm/internal/game/fishing"
 )
 
 func at(y int, m time.Month, d, h int) time.Time {
@@ -87,5 +88,25 @@ func TestRankAndPrize(t *testing.T) {
 	}
 	if _, err := ValidateConfig(featurecfg.Value{"prize_1": 100, "prize_2": 200}); err == nil {
 		t.Fatal("獎金要遞減")
+	}
+}
+
+func TestWeekSpotRotation(t *testing.T) {
+	sat := func(m, d int) time.Time { return time.Date(2026, time.Month(m), d, 0, 0, 0, 0, clock.TaipeiTZ) }
+	if WeekSpot(sat(12, 19)) != fishing.SpotCreek { // 開始輪流前都是小溪
+		t.Fatal("before")
+	}
+	want := []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotCreek, fishing.SpotOffshore, fishing.SpotCreek, fishing.SpotCoast}
+	for i, w := range want {
+		week := RotationStart.AddDate(0, 0, 7*i)
+		if got := WeekSpot(week); got != w {
+			t.Fatalf("第 %d 週 %d", i, got)
+		}
+		if WeekSpot(WeekStart(week.Add(30*time.Hour))) != w {
+			t.Fatal("週日")
+		}
+	}
+	if SpotMultiplier(fishing.SpotCreek) != 1 || SpotMultiplier(fishing.SpotCoast) != 2 || SpotMultiplier(fishing.SpotOffshore) != 4 {
+		t.Fatal("multiplier")
 	}
 }

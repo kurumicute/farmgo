@@ -50,6 +50,8 @@ type CupStatus struct {
 	Top          []CupRow
 	Mine         *CupRow // 這個伺服器還沒釣到指定魚時 nil
 	HasGroup     bool    // 在伺服器裡開的面板才算成績
+	Spot         int     // 這一場的釣點（第 9 批輪流換釣點）
+	Multiplier   int     // 獎勵倍數（小溪 1、海岸 2、外海 4）
 }
 
 // CupBoard 完整排名（分頁）。
@@ -65,10 +67,13 @@ func cupFish(ctx context.Context, t *db.Tx, week time.Time) (CupFish, bool, erro
 	if err != nil {
 		return CupFish{}, false, err
 	}
-	list := make([]fishcup.Fish, len(types))
-	for i, ft := range types {
-		list[i] = fishcup.Fish{Code: ft.Code, Rarity: ft.Rarity, RequiredBaits: ft.RequiredBaits, Seasons: ft.Seasons,
-			HourStart: ft.HourStart, HourEnd: ft.HourEnd}
+	var list []fishcup.Fish
+	spot := fishcup.WeekSpot(week) // 輪流換釣點（第 9 批）：小溪週 → 海岸週 → 小溪週 → 外海週
+	for _, ft := range types {
+		if ft.Spot == spot {
+			list = append(list, fishcup.Fish{Code: ft.Code, Rarity: ft.Rarity, RequiredBaits: ft.RequiredBaits,
+				Seasons: ft.Seasons, HourStart: ft.HourStart, HourEnd: ft.HourEnd})
+		}
 	}
 	code := fishcup.Pick(list, week)
 	for _, ft := range types {
@@ -209,7 +214,8 @@ func (f *FishingService) cupStatus(ctx context.Context, t *db.Tx, farm *models.F
 	if err != nil || !ok {
 		return nil, err
 	}
-	st := &CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration)}
+	st := &CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration),
+		Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start))}
 	groupID, err := f.contextGroup(ctx, t, farm)
 	if err != nil || groupID == nil || !st.Running {
 		return st, err
@@ -252,7 +258,8 @@ func (f *FishingService) FishingCupBoard(ctx context.Context, playerID int64, pa
 		if err != nil {
 			return CupBoard{}, err
 		}
-		b := CupBoard{CupStatus: CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration)}, Page: 1, Pages: 1}
+		b := CupBoard{CupStatus: CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration),
+			Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start))}, Page: 1, Pages: 1}
 		groupID, err := f.contextGroup(ctx, t, farm)
 		if err != nil || groupID == nil {
 			return b, err
@@ -359,23 +366,25 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 		}
 	}
 	results := make([]CupResult, 0, len(rows))
+	mult := fishcup.SpotMultiplier(fishcup.WeekSpot(start)) // 海岸週 2 倍、外海週 4 倍
 	for _, r := range rows {
 		f := locked[r.FarmID]
-		prize := cfg.Prize(r.Rank, len(rows))
+		prize := cfg.Prize(r.Rank, len(rows)) * mult
+		join := cfg.ParticipationGold * mult
 		results = append(results, CupResult{r.Rank, r.FarmID, r.Name, r.WeightG, prize})
 		if f == nil {
 			continue
 		}
-		gold := prize + cfg.ParticipationGold
+		gold := prize + join
 		if gold > 0 {
 			f.Gold += gold
 			if err := s.saveFarm(ctx, t, f, db.C("gold", f.Gold)); err != nil {
 				return false, err
 			}
-			desc := fmt.Sprintf("週末釣魚大賽參加獎：金幣 +%d", cfg.ParticipationGold)
+			desc := fmt.Sprintf("週末釣魚大賽參加獎：金幣 +%d", join)
 			if prize > 0 {
 				desc = fmt.Sprintf("週末釣魚大賽第 %d 名（%s %s）：金幣 +%d（含參加獎 %d）", r.Rank, fish.Name,
-					fishing.WeightText(r.WeightG), gold, cfg.ParticipationGold)
+					fishing.WeightText(r.WeightG), gold, join)
 			}
 			rc := ctxGroup(groupID)
 			rc.GoldDelta = gold
@@ -416,7 +425,13 @@ func cupNews(ctx context.Context, t *db.Tx, groupID int64, day time.Time) ([]str
 		if err != nil || !ok {
 			return nil, err
 		}
-		return []string{fmt.Sprintf("🎣 明天起（週六、週日）是釣魚大賽！指定魚種：%s %s，手動釣到最重的一條就是冠軍。", fish.Emoji, fish.Name)}, nil
+		spot := fishcup.WeekSpot(fishcup.NextStart(day))
+		line := fmt.Sprintf("🎣 明天起（週六、週日）是釣魚大賽！指定魚種：%s %s，手動釣到最重的一條就是冠軍。", fish.Emoji, fish.Name)
+		if spot != fishing.SpotCreek {
+			line = fmt.Sprintf("🎣 明天起（週六、週日）是%s週釣魚大賽，獎勵 %d 倍！指定魚種：%s %s，手動釣到最重的一條就是冠軍。",
+				fishing.SpotLabel(spot), fishcup.SpotMultiplier(spot), fish.Emoji, fish.Name)
+		}
+		return []string{line}, nil
 	case time.Sunday:
 		week := fishcup.WeekStart(day)
 		top, err := cupRows(ctx, t, groupID, fishcup.WeekKey(week), 0, 3)

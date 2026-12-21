@@ -9,6 +9,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
@@ -142,16 +143,20 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 			}
 			if _, err := tx.Exec(ctx, `UPDATE fish_types SET name = $2, emoji = $3, rarity = $4, min_price = $5, max_price = $6,
 				min_weight_g = $7, max_weight_g = $8, difficulty = $9, description = $10, sort_order = $11, active = true,
-				required_baits = $12::json, seasons = NULL, hour_start = NULL, hour_end = NULL WHERE code = $1`,
+				required_baits = $12::json, seasons = NULL, hour_start = NULL, hour_end = NULL, spot = $13, temper = $14,
+				layer = $15, predator = $16, bite = $17, tide = NULLIF($18, '') WHERE code = $1`,
 				f.Code, f.Name, f.Emoji, f.Rarity, f.MinPrice, f.MaxPrice, f.MinWeightG, f.MaxWeightG, f.Difficulty, f.Desc,
-				(i+1)*10, baits); err != nil {
+				(i+1)*10, baits, f.Spot, f.Temper, f.Layer, f.Predator, f.Bite, f.Tide); err != nil {
 				return err
 			}
 		}
 		for i, g := range fishing.InitialGear {
 			data, _ := json.Marshal(g.Effects)
-			if _, err := tx.Exec(ctx, `UPDATE fishing_gear SET kind = $2, name = $3, emoji = $4, price = $5, required_level = $6,
-				description = $7, effects = $8::json, stock = NULL, sort_order = $9, active = true WHERE code = $1`,
+			// 沒有的就新增（例如之前的測試刪掉了 Migration 新增的假餌；2026-12-21）
+			if _, err := tx.Exec(ctx, `INSERT INTO fishing_gear (code, kind, name, emoji, price, required_level, description, effects,
+				stock, sort_order, active) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::json, NULL, $9, true)
+				ON CONFLICT (code) DO UPDATE SET kind = $2, name = $3, emoji = $4, price = $5, required_level = $6,
+				description = $7, effects = $8::json, stock = NULL, sort_order = $9, active = true`,
 				g.Code, g.Kind, g.Name, g.Emoji, g.Price, g.Level, g.Desc, string(data), (i+1)*10); err != nil {
 				return err
 			}
@@ -162,5 +167,11 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 	oldGuard := fishing.GuardEnabled
 	fishing.GuardEnabled = false
 	t.Cleanup(func() { fishing.GuardEnabled = oldGuard })
+	oldHabits := fishing.HabitsEnabled // 魚的習性（第 6 批）同樣預設關閉
+	fishing.HabitsEnabled = false
+	t.Cleanup(func() { fishing.HabitsEnabled = oldHabits })
+	oldNovice := boat.NoviceEnabled // 新手逐步開放（第 9 批）同樣預設關閉
+	boat.NoviceEnabled = false
+	t.Cleanup(func() { boat.NoviceEnabled = oldNovice })
 	return d
 }

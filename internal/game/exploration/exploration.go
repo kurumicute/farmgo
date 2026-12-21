@@ -45,7 +45,52 @@ var Materials = map[string]Material{
 	"machine_core": {"機械核心", "極稀有", "高級機器製作"},
 	Sawdust:        {"木屑", "普通", "地下菇房"}, // Go 版新增（2026-11-12）
 	"fake_coin":    {"假幣", "特殊", "兌換金幣"},
+	// 釣魚素材（2026-12-21 釣魚深化）：只能靠釣魚拿到，不在 MaterialOrder（探險、商隊、市集都不會出現）
+	FishPlank: {"防水船板", "稀有", "漁船升級（專業漁船）"},
+	FishHull:  {"耐壓艙板", "極稀有", "漁船升級（深海探測）"},
+	// 釣魚機零件（第 4 批）：只有手動釣魚掉，組裝自動釣魚機的組件
+	FishGearPart: {"防鏽齒輪", "稀有", "自動釣魚機組件"},
+	FishMotor:    {"防水馬達", "稀有", "自動釣魚機組件"},
+	FishCore:     {"深海晶核", "極稀有", "自動釣魚機組件"},
+	// 船上道具（第 3 批）：商店買或從漂流瓶開到，在漁船頁使用；不在 MaterialOrder、FishingMaterialOrder（不進圖鑑、市集）
+	FishPowder:  {"誘魚粉", "釣魚道具", "接下來 60 竿上鉤更快（海岸以上）"},
+	FishLamp:    {"集魚燈", "釣魚道具", "30 分鐘史詩、傳說魚變多（海岸以上）"},
+	FishIceBox:  {"冰鮮箱", "釣魚道具", "30 分鐘釣到的魚售價提高（海岸以上）"},
+	FishClip:    {"保險扣", "釣魚道具", "斷線、逃走、脫鉤時自動救回來（海岸以上）"},
+	FishTrident: {"三叉鉤", "釣魚道具", "接下來 10 竿有機會多釣 1 條（海岸以上）"},
+	FishFloat:   {"幸運浮標", "釣魚道具", "下一竿至少是史詩（海岸以上）"},
+	FishChart:   {"海圖", "釣魚道具", "出航冷卻立刻結束"},
 }
+
+// 釣魚素材的代碼（放素材背包；掉落規則在 game/boat）。
+const (
+	FishPlank = "waterproof_plank" // 🪵 防水船板：海岸釣到魚時掉落
+	FishHull  = "pressure_hull"    // 🛡️ 耐壓艙板：外海出航釣到魚時掉落
+)
+
+// 釣魚機零件的代碼（第 4 批；掉落規則在 game/boat，組件在 game/autofish）。
+const (
+	FishGearPart = "rustproof_gear"   // 🔩 防鏽齒輪：海岸、出航
+	FishMotor    = "waterproof_motor" // ⚙️ 防水馬達：只有出航
+	FishCore     = "abyss_core"       // 💠 深海晶核：只有深海
+)
+
+// FishingMaterialOrder 釣魚素材的顯示順序。
+var FishingMaterialOrder = []string{FishPlank, FishHull, FishGearPart, FishMotor, FishCore}
+
+// 船上道具的代碼（第 3 批；規則在 game/boat/items.go）。
+const (
+	FishPowder  = "fish_powder"  // 🍤 誘魚粉
+	FishLamp    = "fish_lamp"    // 🔦 集魚燈
+	FishIceBox  = "ice_box"      // 🧊 冰鮮箱
+	FishClip    = "safety_clip"  // 🛟 保險扣
+	FishTrident = "trident_hook" // 🪝 三叉鉤
+	FishFloat   = "lucky_float"  // 🌟 幸運浮標
+	FishChart   = "sea_chart"    // 🗺️ 海圖
+)
+
+// FishingItemOrder 船上道具的顯示順序（放素材背包）。
+var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishClip, FishTrident, FishFloat, FishChart}
 
 // Sawdust 木屑：每次探險（含古代遺跡）在原本的掉落之外固定再帶回 SawdustDrop 個，投入地下菇房提高稀有菇機率（Go 版新增）。
 const Sawdust = "sawdust"

@@ -26,6 +26,7 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/featurecfg"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/genetics"
 	"farmgm/internal/game/rules"
@@ -941,11 +942,19 @@ func (w *WorldBossService) BossDonationOptions(ctx context.Context, groupID *int
 				Name  string `db:"name"`
 				Emoji string `db:"emoji"`
 				Count int    `db:"count"`
-				Low   int    `db:"low"`
-				High  int    `db:"high"`
+				Low   int    `db:"low"`  // 最輕的重量
+				High  int    `db:"high"` // 最重的重量
+			}
+			types, err := fishrepo.ListFishTypes(ctx, t, false)
+			if err != nil {
+				return nil, err
+			}
+			typeOf := map[string]models.FishType{}
+			for _, ft := range types {
+				typeOf[ft.Code] = ft
 			}
 			rows, err := db.QueryStructs[fishRow](ctx, t, `SELECT f.fish_code, ft.name, ft.emoji, count(*) AS count,
-				min(f.price) AS low, max(f.price) AS high FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code
+				min(f.weight_g) AS low, max(f.weight_g) AS high FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code
 				WHERE f.farm_id = $1 AND `+fishrepo.InBasket("f")+`
 				GROUP BY f.fish_code, ft.name, ft.emoji, ft.sort_order ORDER BY ft.sort_order, f.fish_code`, farm.ID)
 			if err != nil {
@@ -956,7 +965,8 @@ func (w *WorldBossService) BossDonationOptions(ctx context.Context, groupID *int
 				if isFixed && fixed.Points <= 0 {
 					continue
 				}
-				lo, hi := wb.PricePoints(r.Low, s.GoldPerPoint), wb.PricePoints(r.High, s.GoldPerPoint)
+				ft := typeOf[r.Code]
+				lo, hi := bossFishPoints(ft, r.Low, s.GoldPerPoint), bossFishPoints(ft, r.High, s.GoldPerPoint)
 				if isFixed {
 					lo, hi = fixed.Points, fixed.Points
 				}
@@ -1195,22 +1205,28 @@ func takeFish(ctx context.Context, t *db.Tx, farmID int64, code string, quantity
 	if len(fish) < quantity {
 		return 0, "", gameerr.New(gameerr.InsufficientItems, "魚簍裡這種魚只有 %d 隻，不能捐獻 %d 隻。", len(fish), quantity)
 	}
+	ft, err := fishrepo.GetFishType(ctx, t, code, false)
+	if err != nil {
+		return 0, "", err
+	}
 	points := 0
 	ids := make([]int64, len(fish))
 	for i, f := range fish {
 		ids[i] = f.ID
-		if isFixed {
+		switch {
+		case isFixed:
 			points += fixed.Points
-		} else {
+		case ft != nil: // 2026-12-21 釣魚深化：用原價與釣點係數算
+			points += bossFishPoints(*ft, f.WeightG, s.GoldPerPoint)
+		default:
 			points += wb.PricePoints(f.Price, s.GoldPerPoint)
 		}
 	}
 	if _, err := t.Exec(ctx, "UPDATE farm_fish SET donated_at = $2 WHERE id = ANY($1)", ids, now); err != nil {
 		return 0, "", err
 	}
-	ft, err := fishrepo.GetFishType(ctx, t, code, false)
-	if err != nil || ft == nil {
-		return points, code, err
+	if ft == nil {
+		return points, code, nil
 	}
 	return points, ft.Emoji + " " + ft.Name, nil
 }
@@ -2173,4 +2189,10 @@ func (w *WorldBossService) DeleteWorldBossSchedule(ctx context.Context, actor st
 		_, err = t.Exec(ctx, "DELETE FROM world_boss_schedules WHERE id = $1", s.ID)
 		return scheduleID, err
 	})
+}
+
+// bossFishPoints 一條魚捐給世界 Boss 的積分（2026-12-21 釣魚深化）：魚種原價（不含連竿、品相等加成）÷（每點金幣 × 釣點係數 × 1.3）。
+func bossFishPoints(ft models.FishType, weightG, goldPerPoint int) int {
+	base := fishing.FishPrice(ft.MinPrice, ft.MaxPrice, ft.MinWeightG, ft.MaxWeightG, weightG)
+	return wb.FishPoints(base, goldPerPoint, ft.Spot)
 }

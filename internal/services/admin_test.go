@@ -612,6 +612,25 @@ func TestAdminFishTypeLifecycle(t *testing.T) {
 	if e.text("SELECT details->'after'->>'name' FROM admin_actions WHERE action = 'update_fish_type'") != "改名魚" {
 		t.Fatal("管理紀錄的 details 不對")
 	}
+	// 釣點與習性（2026-12-21）：沒送 spot 時不變更；送了要整組驗證
+	if f := must[FishTypeView](t)(e.a.UpdateFishType(e.ctx, actor, "test_fish", upd)); f.Spot != 0 || f.Temper != "school" || f.Tide != "" {
+		t.Fatalf("%+v", f)
+	}
+	sea := with(upd, "spot", 2, "temper", "dash", "layer", "top", "bite", "strike", "tide", "rising", "predator", true)
+	if f := must[FishTypeView](t)(e.a.UpdateFishType(e.ctx, actor, "test_fish", sea)); f.Spot != 2 || f.SpotName != "⛵ 外海" ||
+		f.Temper != "dash" || f.Layer != "top" || f.Bite != "strike" || f.Tide != "rising" || !f.Predator {
+		t.Fatalf("%+v", f)
+	}
+	if e.text("SELECT tide FROM fish_types WHERE code = 'test_fish'") != "rising" {
+		t.Fatal("潮汐沒有存進資料庫")
+	}
+	for _, bad := range []map[string]any{with(sea, "spot", 4), with(sea, "temper", "fly"), with(sea, "tide", "high"), with(sea, "predator", "yes")} {
+		_, err = e.a.UpdateFishType(e.ctx, actor, "test_fish", bad)
+		e.adminErr(err, gameerr.Validation)
+	}
+	if f := must[FishTypeView](t)(e.a.UpdateFishType(e.ctx, actor, "test_fish", with(sea, "tide", ""))); f.Tide != "" || f.Spot != 2 {
+		t.Fatalf("%+v", f)
+	}
 }
 
 func TestAdminGearAndSettings(t *testing.T) {

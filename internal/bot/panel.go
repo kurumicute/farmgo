@@ -135,6 +135,9 @@ type Panel struct {
 	uprootPage        int
 	hivePage          int // 蜂箱頁放置選單的頁碼（2026-12-06，空地可能超過 25 格）
 	fishRankGlobal    bool
+	fishRankSpot      *int   // 排行榜看的釣點（nil = 玩家目前所在的釣點；2026-12-21）
+	fishHelpTopic     string // ❓ 釣魚說明選的主題（2026-12-21 面板精簡；"" = 📊 我的紀錄）
+	codexSpot         int    // 魚類圖鑑看的釣點（2026-12-21 第 8 批：100 種魚一頁放不下，分釣點看）
 	cupPage           int    // 釣魚大賽排名的頁碼（0 起算）
 	visitPage         int    // 參觀清單的頁碼（0 起算，2026-12-04）
 	visitQuery        string // 參觀清單的搜尋字

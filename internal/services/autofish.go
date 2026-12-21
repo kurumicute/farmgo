@@ -20,6 +20,7 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	petrules "farmgm/internal/game/pets"
@@ -48,6 +49,16 @@ type AutoFishStatus struct {
 	Kept                             int    // 自動販售時依保留條件放進魚簍的（Caught 的一部分）
 	SoldGold                         int
 	BaitUsed                         int // 這次結算用掉的魚餌
+	// 組件與釣點（2026-12-21 第 4 批）
+	Spot        int      // 釣魚機目前的釣點（小溪、海岸、外海）
+	SpotLabel   string   //
+	Modules     []string // 裝了哪些組件
+	PricePct    int      // 釣到的魚售價 %（小溪 100）
+	Fuel        int      // 每條油錢（只有外海）
+	FuelUsed    int      // 這次結算付的油錢
+	BaitSaved   int      // 這次結算省下的魚餌（省餌模組）
+	NeedSeaBait bool     // 在外海但沒有裝深海誘餌以上，暫停中
+	NoFuel      bool     // 金幣不夠付下一條的油錢，暫停中
 }
 
 // Note 這次結算的提示（沒有新的魚時為 ""）。
@@ -55,6 +66,9 @@ func (a AutoFishStatus) Note() string {
 	bait := ""
 	if a.BaitUsed > 0 {
 		bait = fmt.Sprintf("（用掉 %d 個魚餌）", a.BaitUsed)
+	}
+	if a.FuelUsed > 0 { // 外海的油錢（2026-12-21）
+		bait += fmt.Sprintf("（油錢 %s 金幣）", numfmt.Comma(a.FuelUsed))
 	}
 	switch {
 	case a.Sold > 0 && a.Kept > 0:
@@ -143,7 +157,12 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	now := s.now()
 	cfg := autofish.Current()
 	st.SpeedLevel = autoFishSpeed(tool)
-	interval := autofish.Interval(st.SpeedLevel)
+	// 組件與釣點（2026-12-21 第 4 批）：外海固定間隔、要付油錢；海上的魚售價打折
+	st.Modules = autoFishModules(tool)
+	st.Spot = autoFishSpot(tool, st.Modules)
+	st.SpotLabel, st.PricePct = fishing.SpotLabel(st.Spot), autofish.PricePct(st.Modules, st.Spot)
+	st.Fuel = autofish.FuelPerFish(st.Modules, st.Spot)
+	interval := autofish.SpotInterval(st.Spot, st.SpeedLevel)
 	st.Owned, st.Enabled, st.Interval = true, tool.Enabled, interval
 	st.NextSpeedMinutes, st.NextSpeedPrice, _ = autofish.NextSpeed(st.SpeedLevel)
 	equipped, err := fishrepo.EquippedGear(ctx, t, farm.ID)
@@ -154,6 +173,9 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	st.BaitLeft = -1
 	if hasBait {
 		st.BaitName = bait.Gear.Name
+	}
+	if hasBait && fishing.IsLure(bait.Gear.Code) { // 假餌只能手動用路亞釣（第 7 批）：釣魚機當作沒有魚餌，不會把假餌用掉
+		hasBait = false
 	}
 	if cfg.ConsumeBait {
 		st.BaitLeft = 0
@@ -195,6 +217,13 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	if st.BaitLeft >= 0 && catches > st.BaitLeft {
 		catches, nextLast = st.BaitLeft, now // 魚餌不夠：用完就暫停（沒有魚餌的期間不累積）
 	}
+	if st.Spot == fishing.SpotOffshore && !(hasBait && boat.SeaBait(bait.Gear.Code)) {
+		st.NeedSeaBait = true // 外海要深海誘餌以上：暫停（不累積）
+		catches, nextLast = 0, now
+	}
+	if st.Fuel > 0 && catches > farm.Gold/st.Fuel {
+		catches, nextLast = farm.Gold/st.Fuel, now // 油錢不夠：付得起的釣完就暫停
+	}
 	if catches > 0 {
 		baitCode, effects := "", fishing.Effects{}
 		if hasBait {
@@ -210,8 +239,19 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 		if err := s.autoCatch(ctx, t, farm, last, interval, catches, baitCode, effects, st.AutoSell, keep, space, now, &st); err != nil {
 			return st, err
 		}
-		if cfg.ConsumeBait && hasBait && st.Caught > 0 {
-			st.BaitUsed = st.Caught * cfg.BaitPerCatch
+		if st.Fuel > 0 && st.Caught > 0 { // 外海油錢
+			st.FuelUsed = st.Caught * st.Fuel
+			farm.Gold -= st.FuelUsed
+			if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
+				return st, err
+			}
+			if err := s.record(ctx, t, farm, rules.EvFishingBuy, fmt.Sprintf("自動釣魚機在外海釣了 %d 條，油錢 -%d", st.Caught, st.FuelUsed),
+				rec{GoldDelta: -st.FuelUsed}); err != nil {
+				return st, err
+			}
+		}
+		if cfg.ConsumeBait && hasBait && st.Caught-st.BaitSaved > 0 {
+			st.BaitUsed = (st.Caught - st.BaitSaved) * cfg.BaitPerCatch
 			if _, err := db.UpdateByID(ctx, t, "farm_fishing_gear", bait.Owned.ID,
 				db.C("quantity", bait.Owned.Quantity-st.BaitUsed)); err != nil {
 				return st, err
@@ -226,7 +266,8 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	}
 	st.Paused = !st.AutoSell && inBasket+st.Caught >= capacity
 	st.NoBait = st.BaitLeft == 0
-	if !st.Paused && !st.NoBait {
+	st.NoFuel = st.Fuel > 0 && farm.Gold < st.Fuel
+	if !st.Paused && !st.NoBait && !st.NeedSeaBait && !st.NoFuel {
 		next := nextLast.Add(interval)
 		st.NextAt = &next
 	}
@@ -263,18 +304,32 @@ func (s *GameService) autoCatch(ctx context.Context, t *db.Tx, farm *models.Farm
 			at = now
 		}
 		pools := map[string][]models.FishType{}
-		for _, ft := range types {
-			if fishing.BaitAllows(ft.RequiredBaits, baitCode) && seasons.Available(ft.Seasons, ft.HourStart, ft.HourEnd, at) {
+		for _, ft := range types { // 只從釣魚機所在釣點的魚抽（2026-12-21 起每種魚只屬於一個釣點）
+			if ft.Spot == st.Spot && fishing.BaitAllows(ft.RequiredBaits, baitCode) &&
+				seasons.Available(ft.Seasons, ft.HourStart, ft.HourEnd, at) {
 				pools[ft.Rarity] = append(pools[ft.Rarity], ft)
 			}
 		}
-		rarity := fishing.RollRarity(settings.RarityBP, withBird(weather.Today(at).FishEffects(effects), bird), rng) // 雨天、小鳥：稀有魚機率提高
-		ftype, ok := pickFish(pools, rarity, rng)
+		fx := withBird(weather.Today(at).FishEffects(effects), bird) // 雨天、小鳥：稀有魚機率提高
+		rarityBP := boat.RarityBP(st.Spot, settings.RarityBP)
+		var rarity string
+		if boat.IsSea(st.Spot) { // 外海：傳說魚固定機率（和手動出航一樣）
+			rarity = boat.RollSeaRarity(rarityBP, fx, boat.Current().RarityBP[st.Spot]["legendary"], len(pools["legendary"]) > 0, rng)
+		} else {
+			rarity = fishing.RollRarity(rarityBP, fx, rng)
+		}
+		ftype, ok := pickFish(pools, rarity, rng, nil)
 		if !ok {
 			continue // 這個時段沒有魚可以釣（不扣魚餌）
 		}
 		weight := fishing.RollWeight(ftype.MinWeightG, ftype.MaxWeightG, rng)
 		price := fishing.FishPrice(ftype.MinPrice, ftype.MaxPrice, ftype.MinWeightG, ftype.MaxWeightG, weight)
+		if st.PricePct < 100 { // 海上：沒有人在船上處理，售價打折（冷藏模組好一點）
+			price = numfmt.Round(float64(price) * float64(st.PricePct) / 100)
+		}
+		if pct := autofish.BaitSaverPct(st.Modules); pct > 0 && rng()*100 < float64(pct) {
+			st.BaitSaved++ // 省餌模組：這條不消耗魚餌
+		}
 		cols := []db.Col{db.C("farm_id", farm.ID), db.C("fish_code", ftype.Code), db.C("rarity", ftype.Rarity),
 			db.C("weight_g", weight), db.C("price", price), db.C("caught_at", at), db.C("auto", true)}
 		if sell && keep[ftype.Rarity] && st.Kept < space {

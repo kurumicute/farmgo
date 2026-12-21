@@ -207,7 +207,7 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 			}
 		}
 	}
-	for _, code := range exploration.MaterialOrder {
+	for _, code := range inventory.MaterialCodes() { // 山洞素材、釣魚素材與船上道具
 		if n := quantities[code]; n != 0 {
 			m := exploration.Materials[code]
 			price := 0

@@ -67,6 +67,8 @@ type PondView struct {
 	Capacity   int
 	EpicLimit  int
 	EpicCount  int
+	RareLimit  int // 🌟 珍稀魚名額（2026-12-21；0 = 這一級還不能放）
+	RareCount  int
 	Feed       int
 	FeedCap    int
 	FeedInBag  int
@@ -99,7 +101,8 @@ func pondFishOf(ctx context.Context, t *db.Tx, farmID int64, st pond.State) ([]p
 			w = *r.Fish.PondWeightG
 		}
 		list[i] = pond.Fish{ID: r.Fish.ID, Code: r.Fish.FishCode, Rarity: r.Fish.Rarity, MinG: r.Type.MinWeightG,
-			MaxG: r.Type.MaxWeightG, MinPrice: r.Type.MinPrice, MaxPrice: r.Type.MaxPrice, WeightG: w}
+			MaxG: r.Type.MaxWeightG, MinPrice: r.Type.MinPrice, MaxPrice: r.Type.MaxPrice, WeightG: w,
+			Rare: pond.IsRare(r.Fish.Rarity, seaFish(r.Type)), Caught: r.Fish.Price}
 		byID[r.Fish.ID] = r
 	}
 	st.Attach(list)
@@ -221,7 +224,15 @@ func (f *FishingService) Pond(ctx context.Context, playerID int64) (PondView, er
 		level := st.Effective()
 		v.Level, v.Capacity, v.EpicLimit, v.Feed, v.FeedCap, v.Settled = st.Level, pond.Capacity(level), pond.EpicLimit(level),
 			st.Feed, pond.FeedCapacity(level), res
-		v.EpicCount = pond.CountRarity(list, "epic")
+		v.EpicCount, v.RareLimit = 0, pond.RareLimit(level)
+		for _, x := range list {
+			switch {
+			case x.Rare:
+				v.RareCount++
+			case x.Rarity == "epic":
+				v.EpicCount++
+			}
+		}
 		v.FeedHours = pond.FeedHours(st.Feed, len(list))
 		if st.Level < pond.MaxLevel() {
 			v.NextPrice = pond.Price(st.Level + 1)
@@ -254,7 +265,7 @@ func (f *FishingService) Pond(ctx context.Context, playerID int64) (PondView, er
 		}
 		for _, r := range basket {
 			v.Candidates = append(v.Candidates, PondCandidate{BasketFish{NewFishView(r.Fish, r.Type), false},
-				pond.PlaceError(r.Fish.Rarity, len(r.Type.RequiredBaits) > 0)})
+				pond.PlaceError(r.Fish.Rarity, seaFish(r.Type), st.Effective())})
 		}
 		return v, nil
 	})
@@ -360,9 +371,12 @@ func (f *FishingService) UpgradePond(ctx context.Context, playerID int64) (Actio
 			return ActionResult{}, err
 		}
 		level := st.Effective()
-		return result(txf(ctx, "🐟 魚塘升級到 Lv.%d（花費 %d 金幣）：容量 %d 隻（史詩魚最多 %d 隻）、成長 +%d%%、池養極品 ×%s。",
-			st.Level, price, pond.Capacity(level), pond.EpicLimit(level), pond.GrowBonusPct(level), pctFactorText(pond.PremiumPct(level))),
-			farm.Gold, -price, "", 0), nil
+		msg := txf(ctx, "🐟 魚塘升級到 Lv.%d（花費 %d 金幣）：容量 %d 隻（史詩魚最多 %d 隻）、成長 +%d%%、池養極品 ×%s。",
+			st.Level, price, pond.Capacity(level), pond.EpicLimit(level), pond.GrowBonusPct(level), pctFactorText(pond.PremiumPct(level)))
+		if n := pond.RareLimit(level); n > 0 {
+			msg += txf(ctx, "🌟 珍稀魚（傳說魚、外海與深海的魚）最多 %d 隻，極品 ×%s。", n, pctFactorText(pond.RarePremiumPct(level)))
+		}
+		return result(msg, farm.Gold, -price, "", 0), nil
 	})
 }
 
@@ -421,14 +435,27 @@ func (f *FishingService) PutFishInPond(ctx context.Context, playerID int64, fish
 		if free := pond.Capacity(level) - len(list); len(rows) > free {
 			return ActionResult{}, gameerr.Validationf("魚塘只剩 %d 個位子（%d/%d），升級魚塘可以放更多。", max(0, free), len(list), pond.Capacity(level))
 		}
-		epics := pond.CountRarity(list, "epic")
+		epics, rares := 0, 0
+		for _, x := range list {
+			switch {
+			case x.Rare:
+				rares++
+			case x.Rarity == "epic":
+				epics++
+			}
+		}
 		var names []string
 		for _, r := range rows {
 			ft := typeOf[r.FishCode]
-			if reason := pond.PlaceError(r.Rarity, len(ft.RequiredBaits) > 0); reason != "" {
+			if reason := pond.PlaceError(r.Rarity, seaFish(ft), level); reason != "" {
 				return ActionResult{}, gameerr.Validationf("%s：%s", ft.Name, reason)
 			}
-			if r.Rarity == "epic" {
+			if pond.IsRare(r.Rarity, seaFish(ft)) { // 🌟 珍稀魚另外算名額，不佔史詩名額
+				if rares >= pond.RareLimit(level) {
+					return ActionResult{}, gameerr.Validationf("🌟 珍稀魚這個魚塘最多養 %d 隻（升級後可以多放）。", pond.RareLimit(level))
+				}
+				rares++
+			} else if r.Rarity == "epic" {
 				if epics >= pond.EpicLimit(level) {
 					return ActionResult{}, gameerr.Validationf("🐡 史詩魚太大了，這個魚塘最多養 %d 隻（升級後可以多放）。", pond.EpicLimit(level))
 				}
@@ -623,4 +650,9 @@ func (f *FishingService) SellPondFish(ctx context.Context, playerID int64, fishI
 		}
 		return result(msg, farm.Gold, total, "", len(chosen)), nil
 	})
+}
+
+// seaFish 外海、深海的魚（2026-12-21 釣魚深化起看釣點；指定魚餌的魚也算，和原本的規則相同）。
+func seaFish(ft models.FishType) bool {
+	return ft.Spot >= fishing.SpotOffshore || len(ft.RequiredBaits) > 0
 }
