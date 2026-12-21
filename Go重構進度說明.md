@@ -594,6 +594,7 @@
   - **畫面**：小鎮頁的費用基準改成兩行（建造費基準 B、維護費基準 S）；管理網站小鎮列表與詳細多「建造費基準 B」，設定的建造費率標籤與說明改成 B；介紹網站手冊的「費用基準」、建造費公式與費率改寫（`/api/guide` 的 `town.build_days`、`town.min_total`），中英文同步。
   - **已經捐的錢依新價格重算**（使用者決定「蓋好的也按新價算」，`AdminService.RepriceTownBuilds`，`services/town_reprice.go`；新工具 `cmd/farmgm-tool town-reprice [-apply]`，不加 `-apply` 只試算）：每棟建築「所有升級捐款 − 目前募集進度」和新價格 Lv.1～最高曾到達的等級（看 `town_logs` 的 built／upgrade，停工降級前付的不算多付）合計比較，多付的依每人捐款比例退回（`town.Split`，交易 `town_donate` 金幣為正），付太少的不補收、不降級；募集中的進度保留，目標改成新價格重新鎖定，進度夠就直接升級（剩下的留給下一級）。整個調整一筆交易，寫 `admin_actions`（`town_reprice`），已經執行過就拒絕。
   - 測試：`TestCosts`、`TestLifecycle`、`TestTargetRelock`、`TestBuildCostCap` 改成 B 的數值；新增 `TestTownBuildBaseFromMemberIncome`、`TestRepriceTownBuilds`。
+  - **2026-12-21 正式環境已執行**（部署前備份 `/opt/backup/pre_town_reprice_20261221_1410.dump`，報表存在 `/opt/backup/town_reprice_applied_20261221.json`）：先試算給使用者確認（使用者選「每棟分開算」，不和同群組少付的建築互抵），再 `-apply`。共退回 1,071,854 金給 16 座農場；募集中的目標改成新價格，收入是 0 的群組 4911 用募集進度把市集、風車升到 Lv.6，5514 市集升到 Lv.4。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
 
