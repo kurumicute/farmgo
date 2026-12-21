@@ -71,19 +71,19 @@ func TestCosts(t *testing.T) {
 		t.Fatal(got)
 	}
 	const s = 3_000_000
-	for lv, w := range map[int]int{1: 18_090, 2: 30_150, 3: 42_210, 4: 48_240, 10: 84_420} { // 維護費倍率 67%（2026-12-19）
+	for lv, w := range map[int]int{1: 10_800, 2: 18_000, 3: 25_200, 4: 28_800, 10: 50_400} { // 維護費倍率 40%（2026-12-21）
 		if got := Upkeep(Market, lv, s); got != w {
 			t.Fatalf("維護 Lv.%d %d", lv, got)
 		}
 	}
-	if got := Upkeep(Windmill, 1, s); got != 16_080 { // 3,000,000 × 20% × 4% × 67%
+	if got := Upkeep(Windmill, 1, s); got != 9_600 { // 3,000,000 × 20% × 4% × 40%
 		t.Fatal(got)
 	}
 	if got := BuildCost(Windmill, 1, b); got != 94_410 { // 每棟的建造費率相同
 		t.Fatal(got)
 	}
 	// 最低金額：B、S 很小時
-	if BuildCost(Market, 1, 5_000) != 5_000 || Upkeep(Market, 1, 55_166) != 503 || BuildCost(Market, 3, 0) != 11_250 {
+	if BuildCost(Market, 1, 5_000) != 5_000 || Upkeep(Market, 1, 55_166) != 300 || BuildCost(Market, 3, 0) != 11_250 {
 		t.Fatal(BuildCost(Market, 1, 5_000), Upkeep(Market, 1, 55_166), BuildCost(Market, 3, 0))
 	}
 	if MinBuild(10) != 192_217 || Upkeep(Market, 0, s) != 0 {
@@ -160,15 +160,15 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(took)
 	}
 	took, _ = AddFund(list, &fund, 200_000, at(2*day))
-	if took != 36_180 || fund != 36_180 || FundCap(list) != 36_180 {
+	if took != 21_600 || fund != 21_600 || FundCap(list) != 21_600 {
 		t.Fatal(took, fund)
 	}
 	// 剩超過 24 小時不續約
-	if logs := Settle(b, &fund, at(5*day)); len(logs) != 0 || fund != 36_180 {
+	if logs := Settle(b, &fund, at(5*day)); len(logs) != 0 || fund != 21_600 {
 		t.Fatal(logs, fund)
 	}
 	// 剩不到 24 小時：扣一週，從原本的到期時間接下去
-	if logs := Settle(b, &fund, at(6*day+2*time.Hour)); len(logs) != 0 || fund != 18_090 || !b.ActiveUntil.Equal(at(time.Hour+14*day)) {
+	if logs := Settle(b, &fund, at(6*day+2*time.Hour)); len(logs) != 0 || fund != 10_800 || !b.ActiveUntil.Equal(at(time.Hour+14*day)) {
 		t.Fatal(logs, fund, b.ActiveUntil)
 	}
 	Settle(b, &fund, at(13*day+2*time.Hour))
@@ -186,15 +186,15 @@ func TestLifecycle(t *testing.T) {
 	}
 	// 停工中補滿一週：從現在起運轉 7 天（不補停工的時間）
 	now := end.Add(5 * day)
-	took, logs = AddFund(list, &fund, 30_000, now)
-	if took != 30_000 || len(logs) != 1 || logs[0].Kind != LogRestart || fund != 11_910 || !b.ActiveUntil.Equal(now.Add(7*day)) || b.StallFrom != nil {
+	took, logs = AddFund(list, &fund, 15_000, now)
+	if took != 15_000 || len(logs) != 1 || logs[0].Kind != LogRestart || fund != 4_200 || !b.ActiveUntil.Equal(now.Add(7*day)) || b.StallFrom != nil {
 		t.Fatalf("%d %v %+v", took, logs, b)
 	}
 	// 再停工滿 14 天降一級，降到 Lv.0
 	stop := now.Add(7 * day)
 	logs = Settle(b, &fund, stop.Add(14*day))
 	if b.Level != 0 || len(logs) != 2 || logs[1].Kind != LogDowngrade || logs[1].Level != 0 || !logs[1].At.Equal(stop.Add(14*day)) ||
-		b.ActiveUntil != nil || b.StallFrom != nil || fund != 11_910 {
+		b.ActiveUntil != nil || b.StallFrom != nil || fund != 4_200 {
 		t.Fatalf("%v %+v", logs, b)
 	}
 }

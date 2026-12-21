@@ -30,7 +30,7 @@ type Config struct {
 	GrowthPct    int // 建造費每級的倍率（%）
 	MinBuild     int // Lv.1 的最低建造費
 	MinUpkeepPct int // 最低維護費 = 最低建造費 × 這個 %
-	UpkeepScale  int // 維護費倍率（%）：算好的維護費（含最低維護費）再乘上這個（2026-12-18 使用者要求再降 25%，預設 75；2026-12-19 再少 10%，預設 67）
+	UpkeepScale  int // 維護費倍率（%）：算好的維護費（含最低維護費）再乘上這個（2026-12-18 使用者要求再降 25%，預設 75；2026-12-19 再少 10%，預設 67；2026-12-21 再降 40%，預設 40）
 	RunDays      int // 每次續約運轉幾天
 	FundWeeks    int // 維護基金最多存幾次的維護費
 	StallDays    int // 連續停工幾天降一級
@@ -89,7 +89,7 @@ func defaultEffects(code string) []int {
 
 func defaults() featurecfg.Value {
 	v := featurecfg.Value{"enabled": 1, "min_level": 2, "min_donation": 1_000, "daily_cap": 1_000_000,
-		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "upkeep_scale_pct": 67, "run_days": 7, "fund_weeks": 2,
+		"growth_pct": 150, "min_build": 5_000, "min_upkeep_pct": 15, "upkeep_scale_pct": 40, "run_days": 7, "fund_weeks": 2,
 		"stall_days": 14, "lock_days": 14, "gold_per_point": 10_000, "point_value": 1_000,
 		"rank_bonus_1": 20, "rank_bonus_2": 10, "rank_bonus_3": 5, "anonymous": 0,
 		"seedlab_cross_pct": 25, "seedlab_time_per_level": 2,

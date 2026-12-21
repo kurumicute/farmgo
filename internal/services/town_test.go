@@ -129,9 +129,9 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 	pid := e.townFarmer("阿明", home, 1_000_000)
 	pid2 := e.townFarmer("阿華", home, 1_000_000)
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 5_000))
-	// S = 0：維護費是最低的 503（750 × 維護費倍率 67%），基金最多 2 次
+	// S = 0：維護費是最低的 300（750 × 維護費倍率 40%），基金最多 2 次
 	r := e.ok(e.s.DonateTown(e.ctx, pid, town.FundCode, town.KindUpkeep, 5_000))
-	if r.GoldDelta != -1_006 || !strings.Contains(r.Message, "共用維護基金") {
+	if r.GoldDelta != -600 || !strings.Contains(r.Message, "共用維護基金") {
 		t.Fatal(r.Message)
 	}
 	_, err := e.s.DonateTown(e.ctx, pid, town.FundCode, town.KindUpkeep, 1_000)
@@ -141,18 +141,18 @@ func TestTownUpkeepAutopayStall(t *testing.T) {
 	if n := must[int](t)(e.s.SettleTowns(e.ctx)); n != 1 {
 		t.Fatal(n)
 	}
-	if v := e.town(pid); v.Fund != 503 || !e.townBuilding(pid, town.Market).ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
+	if v := e.town(pid); v.Fund != 300 || !e.townBuilding(pid, town.Market).ActiveUntil.Equal(first.Add(7*24*time.Hour)) {
 		t.Fatalf("%+v", v)
 	}
 	// 兩個人設定自動捐款，基金用完後依比例分攤
 	e.ok(e.s.SetTownAutopay(e.ctx, pid, 3_000))
 	e.ok(e.s.SetTownAutopay(e.ctx, pid2, 1_000))
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 503
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 用掉基金的 300
 	e.clock.Advance(7 * day)
-	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 503 = 377 + 126
+	must[int](t)(e.s.SettleTowns(e.ctx)) // 基金 0：自動捐 300 = 225 + 75
 	if a, b := e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND code = 'fund' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid),
-		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND code = 'fund' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 377 || b != 126 {
+		e.scalar("SELECT coalesce(sum(amount), 0) FROM town_donations WHERE auto AND code = 'fund' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)", pid2); a != 225 || b != 75 {
 		t.Fatal(a, b)
 	}
 	if v := e.town(pid); e.townBuilding(pid, town.Market).State != "active" || v.Fund != 0 || v.Autopay != 3_000 {
@@ -267,11 +267,11 @@ func TestTownSharedFund(t *testing.T) {
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Market, town.KindUpgrade, 5_000))
 	e.ok(e.s.DonateTown(e.ctx, pid, town.Windmill, town.KindUpgrade, 5_000))
 	v := e.town(pid)
-	if v.TotalUpkeep != 1_006 || v.FundRoom != 2_012 || v.Fund != 0 {
+	if v.TotalUpkeep != 600 || v.FundRoom != 1_200 || v.Fund != 0 {
 		t.Fatalf("%+v", v)
 	}
 	r := e.ok(e.s.DonateTown(e.ctx, pid, town.FundCode, town.KindUpkeep, 10_000))
-	if r.GoldDelta != -2_012 || e.town(pid).FundRoom != 0 {
+	if r.GoldDelta != -1_200 || e.town(pid).FundRoom != 0 {
 		t.Fatal(r.Message)
 	}
 	// 兩棟都續約兩次後基金用完，同時停工
@@ -283,11 +283,11 @@ func TestTownSharedFund(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	// 捐一次：兩棟一起恢復運轉
-	r = e.ok(e.s.DonateTown(e.ctx, pid, town.FundCode, town.KindUpkeep, 1_006))
+	r = e.ok(e.s.DonateTown(e.ctx, pid, town.FundCode, town.KindUpkeep, 1_000)) // 最少 1,000：兩棟各扣 300 恢復，剩 400 留在基金
 	if strings.Count(r.Message, "恢復運轉") != 2 {
 		t.Fatal(r.Message)
 	}
-	if v := e.town(pid); v.Fund != 0 || v.Buildings[0].State != "active" || v.Buildings[1].State != "active" {
+	if v := e.town(pid); v.Fund != 400 || v.Buildings[0].State != "active" || v.Buildings[1].State != "active" {
 		t.Fatalf("%+v", v)
 	}
 	if n := e.scalar("SELECT count(*) FROM town_donations WHERE code = 'fund' AND kind = 'upkeep'"); n != 2 {
@@ -355,7 +355,7 @@ func TestTownVotePause(t *testing.T) {
 	}
 	v := e.town(a)
 	w := e.townBuilding(a, town.Windmill)
-	if !w.Paused || w.State != "active" || w.VoteAction != town.VoteResume || len(w.Voters) != 0 || v.TotalUpkeep != 503 {
+	if !w.Paused || w.State != "active" || w.VoteAction != town.VoteResume || len(w.Voters) != 0 || v.TotalUpkeep != 300 {
 		t.Fatalf("%+v %d", w, v.TotalUpkeep)
 	}
 	// 三週後：市集照常續約，風車沒有扣維護費、沒有停工
@@ -365,7 +365,7 @@ func TestTownVotePause(t *testing.T) {
 		must[int](t)(e.s.SettleTowns(e.ctx))
 	}
 	v = e.town(a)
-	if w := e.townBuilding(a, town.Windmill); w.State != "paused" || w.Level != 1 || w.DowngradeAt != nil || v.Fund != fund-3*503 {
+	if w := e.townBuilding(a, town.Windmill); w.State != "paused" || w.Level != 1 || w.DowngradeAt != nil || v.Fund != fund-3*300 {
 		t.Fatalf("%+v %d → %d", w, fund, v.Fund)
 	}
 	if n := e.scalar("SELECT count(*)::int FROM town_logs WHERE kind = 'pause' AND code = 'windmill'"); n != 1 {
@@ -378,7 +378,7 @@ func TestTownVotePause(t *testing.T) {
 	if !strings.Contains(r.Message, "恢復") || !strings.Contains(r.Message, "恢復運轉") {
 		t.Fatal(r.Message)
 	}
-	if w := e.townBuilding(a, town.Windmill); w.Paused || w.State != "active" || e.town(a).Fund != fund-3*503-503 {
+	if w := e.townBuilding(a, town.Windmill); w.Paused || w.State != "active" || e.town(a).Fund != fund-3*300-300 {
 		t.Fatalf("%+v", w)
 	}
 	// 過期的票不算
