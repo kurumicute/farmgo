@@ -530,7 +530,11 @@
     setText("g-town-bonus", t.rank_bonus.map((b) => `${b}%`).join("／"));
     fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, `+${l.lab}%`, `+${l.shrine}%`, `+${l.seedlab}%`, num.format(l.min_build)]));
     const m = t.market, w = t.windmill, l = t.lab, s = t.shrine, sl = t.seedlab, g = t.growth;
-    setText("g-town-rates", `建造費 = max(最低建造費, S × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%、🔬 研究所 ${l.build_pct}%、⛩️ 豐收祭壇 ${s.build_pct}%、🧪 種子實驗室 ${sl.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）、${l.upkeep_pct}%（研究所）、${s.upkeep_pct}%（豐收祭壇）、${sl.upkeep_pct}%（種子實驗室），所有建築共用一份維護基金。🧪 種子實驗室的育苗加成是 2 顆以上的機率，3 顆以上 ×${t.seedlab_three_pct}%、4 顆 ×${t.seedlab_four_pct}%；另外讓雜交成功率提高（育苗加成的 ${t.seedlab_cross_pct}%），育苗、雜交、突變研究時間每級 -${t.seedlab_time_per_level}%。`);
+    if (t.build_days != null) { // 2026-12-21：建造費改看成員昨天的平均收入 B
+      setText("g-town-build-days", t.build_days);
+      setText("g-town-min-total", num.format(t.min_total));
+    }
+    setText("g-town-rates", `建造費 = max(最低建造費, B × 費率 × ${g}^(等級−1))，費率：🏪 市集 ${m.build_pct}%、🌬️ 風車 ${w.build_pct}%、🔬 研究所 ${l.build_pct}%、⛩️ 豐收祭壇 ${s.build_pct}%、🧪 種子實驗室 ${sl.build_pct}%。維護費約是加成多賺的錢的 ${m.upkeep_pct}%（市集）、${w.upkeep_pct}%（風車）、${l.upkeep_pct}%（研究所）、${s.upkeep_pct}%（豐收祭壇）、${sl.upkeep_pct}%（種子實驗室），所有建築共用一份維護基金。🧪 種子實驗室的育苗加成是 2 顆以上的機率，3 顆以上 ×${t.seedlab_three_pct}%、4 顆 ×${t.seedlab_four_pct}%；另外讓雜交成功率提高（育苗加成的 ${t.seedlab_cross_pct}%），育苗、雜交、突變研究時間每級 -${t.seedlab_time_per_level}%。`);
   }
 
   // 上線動機五項（Go 版新增，2026-12-04）：新鮮收成、回歸禮包、參觀按讚、週末釣魚大賽、提醒私訊（管理網站可調整）

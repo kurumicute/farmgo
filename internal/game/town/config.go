@@ -16,9 +16,9 @@ const ConfigKey = "town"
 type BuildingConfig struct {
 	Open      bool
 	Effects   []int // 每級的加成（MaxLevel 個，不遞減）
-	BuildBP   int   // 建造費率（S 的萬分比）
+	BuildBP   int   // 建造費率（B＝成員昨天平均收入的萬分比；2026-12-21 前是 S 的萬分比）
 	UpkeepPct int   // 維護比例（加成帶來的收入的 %）
-	MaxTotal  int   // Lv.1～10 建造費合計的上限（0 = 不限）：依 S 算出的合計超過時各級按比例壓低（2026-12-19）
+	MaxTotal  int   // Lv.1～10 建造費合計的上限（0 = 不限）：依 B 算出的合計超過時各級按比例壓低（2026-12-19）
 }
 
 // Config 目前生效的設定（唯讀）。
@@ -60,7 +60,9 @@ var (
 	// DefaultSeedLabEffects 種子實驗室：育苗得到 2 顆以上的機率 +（萬分比；2026-12-19 使用者要求最高級 40%）。
 	// 3 顆以上、4 顆的機率是這個值的 seedlab_three_pct%、seedlab_four_pct%（使用者要求 Lv.10 分別 +30%、+20%）
 	DefaultSeedLabEffects = []int{800, 1200, 1600, 2000, 2400, 2700, 3000, 3300, 3600, 4000}
-	defaultBuildBP        = map[string]int{Market: 400, Windmill: 300, Lab: 300, Shrine: 300, SeedLab: 300}
+	// defaultBuildBP 建造費率（B 的萬分比）。2026-12-21 使用者要求改看成員昨天的平均收入、Lv.1～10 合計約 B × 107 天
+	// （9441 × (1.5^10 − 1) / 0.5 / 10000 ≈ 107；以正式環境 2026-12-20 收入最高的群組約 1,000 萬）。原本看 S：市集 400、其他 300。
+	defaultBuildBP = map[string]int{Market: 9441, Windmill: 9441, Lab: 9441, Shrine: 9441, SeedLab: 9441}
 	// defaultMaxTotal 建造費合計上限（2026-12-19 使用者要求種子實驗室最多 1,000 萬；其他建築不限）
 	defaultMaxTotal  = map[string]int{SeedLab: 10_000_000}
 	defaultUpkeepPct = map[string]int{Market: 30, Windmill: 20, Lab: 15, Shrine: 15, SeedLab: 15} // 2026-12-18 使用者要求維護費少 50%（原本 60／40／30／30）
@@ -208,7 +210,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 				return nil, gameerr.Validationf("%s每級加成不能比前一級低（Lv.%d）", d.Name, i+1)
 			}
 		}
-		if b.BuildBP, err = featurecfg.IntValue(raw[d.Code+"_build_bp"], d.Name+"建造費率（萬分比）", 1, 1_000_000); err != nil {
+		if b.BuildBP, err = featurecfg.IntValue(raw[d.Code+"_build_bp"], d.Name+"建造費率（成員昨天平均收入的萬分比）", 1, 1_000_000); err != nil {
 			return nil, err
 		}
 		if b.UpkeepPct, err = featurecfg.IntValue(raw[d.Code+"_upkeep_pct"], d.Name+"維護比例（%）", 0, 1000); err != nil {

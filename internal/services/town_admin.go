@@ -117,7 +117,8 @@ type TownGroupJSON struct {
 	GroupID      int64              `json:"group_id"`
 	Name         string             `json:"name"`
 	BaseSales    int                `json:"base_sales"`
-	Levels       int                `json:"levels"` // 繁榮度：所有建築的等級總和
+	BuildBase    int                `json:"build_base"` // 建造費基準 B：成員昨天的平均收入（2026-12-21）
+	Levels       int                `json:"levels"`     // 繁榮度：所有建築的等級總和
 	WeekDonated  int                `json:"week_donated"`
 	WeekRank     int                `json:"week_rank"`      // 本週目前名次（0 = 本週沒有捐款）
 	LastWeekRank int                `json:"last_week_rank"` // 上週繁榮榜名次（0 = 沒有上榜）
@@ -137,7 +138,7 @@ func townBuildingJSON(b *town.Building, now time.Time) TownBuildingJSON {
 }
 
 // townGroupsJSON 依群組整理建築（每個群組列出所有建築，沒有建立的視為 Lv.0）。
-func townGroupsJSON(list []*town.Building, names map[int64]string, funds map[int64]int, totals []townrepo.GroupTotal,
+func townGroupsJSON(list []*town.Building, names map[int64]string, funds, builds map[int64]int, totals []townrepo.GroupTotal,
 	last []townrepo.GroupTotal, now time.Time) []TownGroupJSON {
 	byGroup := map[int64]map[string]*town.Building{}
 	var order []int64
@@ -150,13 +151,14 @@ func townGroupsJSON(list []*town.Building, names map[int64]string, funds map[int
 	}
 	out := make([]TownGroupJSON, 0, len(order))
 	for _, gid := range order {
-		g := TownGroupJSON{GroupID: gid, Name: names[gid], Fund: funds[gid]}
+		g := TownGroupJSON{GroupID: gid, Name: names[gid], Fund: funds[gid], BuildBase: builds[gid]}
 		all := make([]*town.Building, 0, len(town.Defs))
 		for _, d := range town.Defs {
 			b := byGroup[gid][d.Code]
 			if b == nil {
 				b = &town.Building{GroupID: gid, Code: d.Code}
 			}
+			b.BuildBase = builds[gid]
 			if b.BaseSales > g.BaseSales {
 				g.BaseSales = b.BaseSales
 			}
@@ -201,7 +203,11 @@ func (m *MonitorService) Towns(ctx context.Context) ([]TownGroupJSON, error) {
 		if err != nil {
 			return nil, err
 		}
-		return townGroupsJSON(list, names, funds, totals, last, now), nil
+		builds, err := townrepo.AllMemberIncome(ctx, t, newTownBase(0, now).day.AddDate(0, 0, -1))
+		if err != nil {
+			return nil, err
+		}
+		return townGroupsJSON(list, names, funds, builds, totals, last, now), nil
 	})
 }
 
@@ -274,8 +280,12 @@ func (m *MonitorService) TownDetail(ctx context.Context, groupID int64) (*TownDe
 		if err != nil {
 			return nil, err
 		}
+		build, err := newTownBase(groupID, now).buildBase(ctx, t)
+		if err != nil {
+			return nil, err
+		}
 		out := &TownDetailJSON{TownGroupJSON: townGroupsJSON(all, map[int64]string{groupID: g.Name}, map[int64]int{groupID: fund},
-			totals, last, now)[0],
+			map[int64]int{groupID: build}, totals, last, now)[0],
 			Records: []TownRecordJSON{}, Logs: []TownLogJSON{}, Autopay: []TownAutopayJSON{}}
 		records, total, err := townrepo.Records(ctx, t, groupID, 0, 100, 0)
 		if err != nil {

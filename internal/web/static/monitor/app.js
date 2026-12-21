@@ -1692,7 +1692,7 @@ if (typeof document !== "undefined") {
       const tr = el("tr", { className: "clickable" }, [
         td(g.group_id, "num"), td(g.name), cell("market"), cell("windmill"), cell("lab"), cell("shrine"), cell("seedlab"),
         td(g.fund_cap ? `${fmtNum(g.fund)}／${fmtNum(g.fund_cap)}` : "—", "num"), td(g.levels, "num"), td(fmtNum(g.week_donated), "num"), td(g.week_rank || "—", "num"),
-        td(g.last_week_rank || "—", "num"), td(fmtNum(g.base_sales), "num"),
+        td(g.last_week_rank || "—", "num"), td(fmtNum(g.base_sales), "num"), td(fmtNum(g.build_base), "num"),
       ]);
       if (g.group_id === town.selected) tr.classList.add("selected");
       tr.tabIndex = 0;
@@ -1739,7 +1739,7 @@ if (typeof document !== "undefined") {
     ])), "還沒有動態");
     $("town-detail-body").replaceChildren(
       infoLine([["繁榮度", String(d.levels)], ["本週捐款", fmtNum(d.week_donated)], ["本週名次", d.week_rank ? `第 ${d.week_rank} 名` : "—"],
-        ["上週名次", d.last_week_rank ? `第 ${d.last_week_rank} 名` : "—"], ["基準銷售額 S", fmtNum(d.base_sales)],
+        ["上週名次", d.last_week_rank ? `第 ${d.last_week_rank} 名` : "—"], ["基準銷售額 S（維護費）", fmtNum(d.base_sales)], ["建造費基準 B（成員昨天平均收入）", fmtNum(d.build_base)],
         ["共用維護基金", `${fmtNum(d.fund)}／${fmtNum(d.fund_cap)}`], ["每 7 天維護費合計", fmtNum(d.total_upkeep)]]),
       buildings,
       townAdjustForm(d),
@@ -5715,11 +5715,11 @@ if (typeof document !== "undefined") {
         el("b", { text: r.name + " " }),
         ...(r.open ? [labeled("開放", r.open)] : []),
         labeled(`每級加成（${r.unit}，10 級）`, r.effects),
-        labeled("建造費率（S 的萬分比）", r.bp),
+        labeled("建造費率（B 的萬分比）", r.bp),
         labeled("維護比例（加成收入的 %）", r.upkeep),
         labeled("建造費合計上限（0 = 不限）", r.maxTotal),
       ])),
-      el("p", { className: "muted small", text: "S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。所有建築共用一份維護基金（上限＝所有蓋好的建築維護費合計 × 最多存幾次），每棟到期時各自扣自己的維護費。建造費合計上限：依 S 算出的 Lv.1～10 建造費合計超過時，各級按比例壓低（種子實驗室預設 1,000 萬）。種子實驗室的加成是育苗得到 2 顆以上的機率（3 顆以上、4 顆依設定的 %），另外附帶雜交成功率（育苗加成 × 設定的 %）與研究時間（每級 −設定的 %）。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所、豐收祭壇、種子實驗室可以個別關閉。" }),
+      el("p", { className: "muted small", text: "B＝群組成員昨天的平均收入（淨賺金幣，負的算 0；每天更新，2026-12-21 起建造費看 B）；S＝群組上週作物銷售額與最近 28 天週平均取大的（每週一結算，維護費看 S）。建造費（升到 Lv.n）＝max(最低建造費 × 倍率^(n−1), B × 建造費率 × 倍率^(n−1))，預設費率 9441 時 Lv.1～10 合計約 B × 107；維護費（每次續約）＝max(最低建造費 × 倍率^(n−1) × 最低維護費 %, S × 維護比例 × 該級加成) × 維護費倍率。所有建築共用一份維護基金（上限＝所有蓋好的建築維護費合計 × 最多存幾次），每棟到期時各自扣自己的維護費。建造費合計上限：依 B 算出的 Lv.1～10 建造費合計超過時，各級按比例壓低（種子實驗室預設 1,000 萬）。種子實驗室的加成是育苗得到 2 顆以上的機率（3 顆以上、4 顆依設定的 %），另外附帶雜交成功率（育苗加成 × 設定的 %）與研究時間（每級 −設定的 %）。關閉時加成消失、背景結算（續約、自動捐款、降級）也暫停。研究所、豐收祭壇、種子實驗室可以個別關閉。" }),
     ]);
     return featureCard("town", "🏘️ 群組小鎮", body, () => {
       const value = { enabled: enabled.checked ? 1 : 0, anonymous: anonymous.checked ? 1 : 0 };

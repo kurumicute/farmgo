@@ -51,18 +51,26 @@ func TestDefaultsValid(t *testing.T) {
 	}
 }
 
-// 設計稿第 2 節的數值（S = 300 萬）。
+// 建造費看 B（成員昨天的平均收入，2026-12-21）：B = 10 萬時 Lv.1 = 94,410，每級 ×1.5，Lv.1～10 合計約 B × 107；
+// 維護費照舊看 S（設計稿第 2 節的數值，S = 300 萬）。
 func TestCosts(t *testing.T) {
-	const s = 3_000_000
-	want := []int{120_000, 180_000, 270_000, 405_000, 607_500}
+	const b = 100_000
+	want := []int{94_410, 141_615, 212_423, 318_634, 477_951}
 	for i, w := range want {
-		if got := BuildCost(Market, i+1, s); got != w {
+		if got := BuildCost(Market, i+1, b); got != w {
 			t.Fatalf("Lv.%d %d", i+1, got)
 		}
 	}
-	if got := BuildCost(Market, 10, s); got != 4_613_203 {
+	if got := BuildCost(Market, 10, b); got != 3_629_438 {
 		t.Fatal(got)
 	}
+	if got := TotalBuildCost(Market, b); got < 10_600_000 || got > 10_800_000 {
+		t.Fatal("合計約 B × 107", got)
+	}
+	if got := TotalBuildCost(Market, 0); got < 566_000 || got > 567_000 { // 沒有收入：全部用最低建造費
+		t.Fatal(got)
+	}
+	const s = 3_000_000
 	for lv, w := range map[int]int{1: 18_090, 2: 30_150, 3: 42_210, 4: 48_240, 10: 84_420} { // 維護費倍率 67%（2026-12-19）
 		if got := Upkeep(Market, lv, s); got != w {
 			t.Fatalf("維護 Lv.%d %d", lv, got)
@@ -71,12 +79,12 @@ func TestCosts(t *testing.T) {
 	if got := Upkeep(Windmill, 1, s); got != 16_080 { // 3,000,000 × 20% × 4% × 67%
 		t.Fatal(got)
 	}
-	if got := BuildCost(Windmill, 1, s); got != 90_000 {
+	if got := BuildCost(Windmill, 1, b); got != 94_410 { // 每棟的建造費率相同
 		t.Fatal(got)
 	}
-	// 最低金額：S 很小時
-	if BuildCost(Market, 1, 55_166) != 5_000 || Upkeep(Market, 1, 55_166) != 503 || BuildCost(Market, 3, 0) != 11_250 {
-		t.Fatal(BuildCost(Market, 1, 55_166), Upkeep(Market, 1, 55_166), BuildCost(Market, 3, 0))
+	// 最低金額：B、S 很小時
+	if BuildCost(Market, 1, 5_000) != 5_000 || Upkeep(Market, 1, 55_166) != 503 || BuildCost(Market, 3, 0) != 11_250 {
+		t.Fatal(BuildCost(Market, 1, 5_000), Upkeep(Market, 1, 55_166), BuildCost(Market, 3, 0))
 	}
 	if MinBuild(10) != 192_217 || Upkeep(Market, 0, s) != 0 {
 		t.Fatal(MinBuild(10))
@@ -130,17 +138,17 @@ const day = 24 * time.Hour
 
 // 募集、蓋好、續約、停工、恢復、降級的完整流程（一棟建築用共用基金）。
 func TestLifecycle(t *testing.T) {
-	b := &Building{Code: Market, BaseSales: 3_000_000}
+	b := &Building{Code: Market, BaseSales: 3_000_000, BuildBase: 100_000}
 	list := []*Building{b}
 	fund := 0
-	// 第一筆升級捐款鎖定目標 12 萬
+	// 第一筆升級捐款鎖定目標 94,410（B = 10 萬）
 	took, logs := ApplyUpgrade(b, &fund, 50_000, t0)
-	if took != 50_000 || len(logs) != 0 || b.Target != 120_000 || b.Level != 0 || !b.TargetUntil.Equal(at(14*day)) {
+	if took != 50_000 || len(logs) != 0 || b.Target != 94_410 || b.Level != 0 || !b.TargetUntil.Equal(at(14*day)) {
 		t.Fatalf("%+v %v", b, logs)
 	}
 	// 超過剩餘目標的部分不收
 	took, logs = ApplyUpgrade(b, &fund, 100_000, at(time.Hour))
-	if took != 70_000 || b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || !b.ActiveUntil.Equal(at(time.Hour+7*day)) {
+	if took != 44_410 || b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || !b.ActiveUntil.Equal(at(time.Hour+7*day)) {
 		t.Fatalf("%d %+v %v", took, b, logs)
 	}
 	if b.Progress != 0 || b.Target != 0 || !b.Active(at(2*day)) {
@@ -243,22 +251,22 @@ func TestDowngradeSteps(t *testing.T) {
 	}
 }
 
-// 鎖定期限到了還沒蓋完：依新的 S 重算，進度保留；新目標比進度低時直接蓋完。
+// 鎖定期限到了還沒蓋完：依新的 B 重算，進度保留；新目標比進度低時直接蓋完。
 func TestTargetRelock(t *testing.T) {
-	b := &Building{Code: Market, BaseSales: 3_000_000}
+	b := &Building{Code: Market, BaseSales: 3_000_000, BuildBase: 200_000}
 	fund := 0
 	ApplyUpgrade(b, &fund, 100_000, t0)
-	b.BaseSales = 1_000_000 // 銷售額下降
-	if logs := Settle(b, &fund, at(13*day)); len(logs) != 0 || b.Target != 120_000 {
+	b.BuildBase = 50_000 // 收入下降
+	if logs := Settle(b, &fund, at(13*day)); len(logs) != 0 || b.Target != 188_820 {
 		t.Fatal(b.Target)
 	}
 	logs := Settle(b, &fund, at(14*day))
-	if b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || b.Progress != 60_000 {
+	if b.Level != 1 || len(logs) != 1 || logs[0].Kind != LogBuilt || b.Progress != 52_795 {
 		t.Fatalf("%+v %v", b, logs)
 	}
-	b.BaseSales = 10_000_000
+	b.BuildBase = 500_000
 	ApplyUpgrade(b, &fund, 1_000, at(15*day))
-	if b.Target != 600_000 || b.Progress != 61_000 {
+	if b.Target != 708_075 || b.Progress != 53_795 {
 		t.Fatalf("%+v", b)
 	}
 	full := &Building{Code: Market, Level: MaxLevel}
@@ -412,20 +420,20 @@ func TestPause(t *testing.T) {
 
 // TestBuildCostCap 種子實驗室建造費合計最多 1,000 萬（2026-12-19）：合計超過時各級按比例壓低，沒超過的不變；其他建築不限。
 func TestBuildCostCap(t *testing.T) {
-	if got := TotalBuildCost(SeedLab, 12_850_000); got < 9_999_990 || got > 10_000_010 {
+	if got := TotalBuildCost(SeedLab, 200_000); got < 9_999_990 || got > 10_000_010 {
 		t.Fatal(got)
 	}
-	// 銷售額 112 萬：合計約 381 萬，沒超過上限，照原本的算法
-	if BuildCost(SeedLab, 3, 1_120_000) != 75_600 || TotalBuildCost(SeedLab, 1_120_000) >= 10_000_000 {
-		t.Fatal(BuildCost(SeedLab, 3, 1_120_000))
+	// B = 5 萬：合計約 535 萬，沒超過上限，照原本的算法
+	if BuildCost(SeedLab, 3, 50_000) != 106_211 || TotalBuildCost(SeedLab, 50_000) >= 10_000_000 {
+		t.Fatal(BuildCost(SeedLab, 3, 50_000))
 	}
-	if TotalBuildCost(Market, 12_850_000) < 50_000_000 {
+	if TotalBuildCost(Market, 200_000) < 20_000_000 {
 		t.Fatal("市集不限")
 	}
 	if BuildCost(SeedLab, 1, 0) != 5_000 {
 		t.Fatal(BuildCost(SeedLab, 1, 0))
 	}
 	for l := 1; l <= MaxLevel; l++ {
-		t.Logf("Lv.%d %d", l, BuildCost(SeedLab, l, 12_850_000))
+		t.Logf("Lv.%d %d", l, BuildCost(SeedLab, l, 200_000))
 	}
 }

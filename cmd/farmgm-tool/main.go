@@ -1,0 +1,62 @@
+// 一次性的維運指令（Go 版新增，2026-12-21）。和網站讀同一份設定（工作目錄的 .env 與系統環境變數），啟動時檢查 Migration 版本。
+//
+//	farmgm-tool town-reprice          # 試算群組小鎮建造費改價的調整（不寫入）
+//	farmgm-tool town-reprice -apply   # 實際調整（同一個資料庫只能執行一次，寫 admin_actions）
+//
+// 正式環境：在 /opt/farmgm 用四個 -f 執行 `docker compose … run --rm -T web farmgm-tool town-reprice`。
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"os/signal"
+	"syscall"
+
+	"farmgm/internal/config"
+	"farmgm/internal/db"
+	"farmgm/internal/services"
+)
+
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintf(os.Stderr, "[失敗] %s\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(ctx context.Context, args []string) error {
+	if len(args) == 0 || args[0] != "town-reprice" {
+		return fmt.Errorf("用法：farmgm-tool town-reprice [-apply]")
+	}
+	fs := flag.NewFlagSet("town-reprice", flag.ContinueOnError)
+	apply := fs.Bool("apply", false, "實際寫入（沒有加時只試算）")
+	actor := fs.String("actor", "farmgm-tool", "寫進 admin_actions 的操作者")
+	if err := fs.Parse(args[1:]); err != nil {
+		return err
+	}
+	settings, err := config.Load(".env")
+	if err != nil {
+		return err
+	}
+	d, err := db.Open(ctx, settings.PgxDatabaseURL(), db.PoolOptions{MaxConns: 2})
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	if err := d.CheckDatabase(ctx); err != nil {
+		return err
+	}
+	svc := services.NewAdminService(d, services.Options{})
+	report, err := svc.RepriceTownBuilds(ctx, *actor, *apply)
+	if err != nil {
+		return err
+	}
+	out := json.NewEncoder(os.Stdout)
+	out.SetIndent("", "  ")
+	return out.Encode(report)
+}

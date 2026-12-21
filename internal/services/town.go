@@ -86,7 +86,8 @@ type TownView struct {
 	GroupID      int64
 	GroupName    string
 	Medal        int // 上週繁榮榜名次（1～3；0 = 沒有獎牌）
-	BaseSales    int // 這週的基準銷售額 S
+	BaseSales    int // 這週的基準銷售額 S（維護費）
+	BuildBase    int // 建造費基準 B：成員昨天的平均收入（2026-12-21）
 	Buildings    []TownBuildingView
 	Fund         int // 共用維護基金（2026-12-19 起所有建築共用）
 	TotalUpkeep  int // 所有蓋好的建築每 7 天的維護費合計
@@ -116,15 +117,45 @@ func errNoHomeGroup() error {
 	return gameerr.Validationf("你的農場沒有主群組，不能參加群組小鎮。到 Discord 伺服器中開啟面板就會設定。")
 }
 
-// townBase 群組這週的基準銷售額 S：建築列上已經是這週的就直接用，否則查一次（同一個 townBase 只查一次）。
+// townBase 群組這週的基準銷售額 S（維護費）：建築列上已經是這週的就直接用，否則查一次（同一個 townBase 只查一次）；
+// 以及建造費基準 B（成員昨天的平均收入，2026-12-21；同一個 townBase 只查一次）。
 type townBase struct {
 	groupID int64
 	week    time.Time
+	day     time.Time // 今天（台灣日期，台灣時區的 00:00；db.DateParam 取它的年月日）：B 看前一天
 	sales   *int
+	build   *int
 }
 
 func newTownBase(groupID int64, now time.Time) *townBase {
-	return &townBase{groupID: groupID, week: town.WeekStart(now)}
+	l := now.In(clock.TaipeiTZ)
+	return &townBase{groupID: groupID, week: town.WeekStart(now), day: time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, clock.TaipeiTZ)}
+}
+
+// buildBase 建造費基準 B：成員昨天的平均淨賺金幣。
+func (tb *townBase) buildBase(ctx context.Context, t *db.Tx) (int, error) {
+	if tb.build == nil {
+		v, err := townrepo.MemberIncome(ctx, t, tb.groupID, tb.day.AddDate(0, 0, -1))
+		if err != nil {
+			return 0, err
+		}
+		tb.build = &v
+	}
+	return *tb.build, nil
+}
+
+// setBuild 填入建築的建造費基準 B（不存資料庫）。
+func (tb *townBase) setBuild(ctx context.Context, t *db.Tx, list ...*town.Building) error {
+	v, err := tb.buildBase(ctx, t)
+	if err != nil {
+		return err
+	}
+	for _, b := range list {
+		if b != nil {
+			b.BuildBase = v
+		}
+	}
+	return nil
 }
 
 func (tb *townBase) get(ctx context.Context, t *db.Tx, known map[string]*town.Building) (int, error) {
@@ -146,8 +177,11 @@ func (tb *townBase) get(ctx context.Context, t *db.Tx, known map[string]*town.Bu
 	return *tb.sales, nil
 }
 
-// refresh 這週還沒算過 S 時更新（每週一換一次，同一週內固定）。
+// refresh 填入建造費基準 B；這週還沒算過 S 時更新（每週一換一次，同一週內固定）。
 func (tb *townBase) refresh(ctx context.Context, t *db.Tx, b *town.Building) error {
+	if err := tb.setBuild(ctx, t, b); err != nil {
+		return err
+	}
 	if b.BaseWeek != nil && b.BaseWeek.Equal(tb.week) {
 		return nil
 	}
@@ -201,6 +235,9 @@ func (s *GameService) settleTown(ctx context.Context, t *db.Tx, base *townBase, 
 		}
 	}
 	if !dirty {
+		if err := base.setBuild(ctx, t, town.Ordered(list)...); err != nil {
+			return nil, 0, err
+		}
 		return list, fund, nil
 	}
 	if fund, err = townrepo.LockFund(ctx, t, groupID, now); err != nil {
@@ -286,6 +323,9 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 		if v.BaseSales, err = base.get(ctx, t, list); err != nil {
 			return TownView{}, err
 		}
+		if v.BuildBase, err = base.buildBase(ctx, t); err != nil {
+			return TownView{}, err
+		}
 		gains, err := townrepo.Gains(ctx, t, gid, farm.ID, week, week.AddDate(0, 0, -7))
 		if err != nil {
 			return TownView{}, err
@@ -305,7 +345,7 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 		for _, d := range town.Open() {
 			b := list[d.Code]
 			if b == nil {
-				b = &town.Building{GroupID: gid, Code: d.Code, BaseSales: v.BaseSales}
+				b = &town.Building{GroupID: gid, Code: d.Code, BaseSales: v.BaseSales, BuildBase: v.BuildBase}
 			}
 			bv := TownBuildingView{Code: d.Code, Name: d.Name, Emoji: d.Emoji, Plot: d.Plot, Level: b.Level, State: townState(b, now),
 				Effect: town.EffectOf(d.Code, b.Level), ActiveUntil: b.ActiveUntil, DowngradeAt: b.DowngradeAt(now),
@@ -437,6 +477,9 @@ func (s *GameService) VoteTown(ctx context.Context, playerID int64, code string)
 		}
 		b, err := townrepo.Lock(ctx, t, gid, code, now)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := base.setBuild(ctx, t, b); err != nil {
 			return ActionResult{}, err
 		}
 		if b == nil || b.Level == 0 {

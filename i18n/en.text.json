@@ -5646,5 +5646,6 @@
  "確認賣掉（+%s 金）": "Confirm Sale (+%s Gold)",
  "賣掉%s：%s ×%d": "Sell %s: %s ×%d",
  "拿回 %s 金幣（商店價格的 %d%%）": "Get back %s Gold (%d%% of the shop price)",
- "💰 賣掉不要的釣具…": "💰 Sell unwanted gear…"
+ "💰 賣掉不要的釣具…": "💰 Sell unwanted gear…",
+ "📊 建造費基準：成員昨天平均收入 %s 金（每天更新）\n📊 維護費基準：本週群組作物銷售額 %s 金": "📊 Build cost basis: members' average income yesterday, %s Gold (updated daily)\n📊 Upkeep basis: group crop sales this week, %s Gold"
 }

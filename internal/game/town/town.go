@@ -4,10 +4,14 @@
 // 和委託板、天氣相同，共用活動的加成上限）。建築靠「維護基金」每次扣一週維持運轉：剩不到 24 小時、基金夠就續一週；
 // 到期時基金不夠就停工（加成消失），連續停工滿 StallDays 天降一級。捐出的金幣直接消失。
 //
-// 費用依群組的基準銷售額 S（最近 7 天作物銷售額與最近 28 天週平均取大的，每週一結算）計算：
+// 建造費依群組成員昨天的平均收入 B（2026-12-21 使用者要求，原本也看 S）、維護費依群組的基準銷售額 S
+// （最近 7 天作物銷售額與最近 28 天週平均取大的，每週一結算）計算：
 //
-//	建造費（升到 Lv.n）= max(最低建造費 × 倍率^(n−1), S × 建造費率 × 倍率^(n−1))
+//	建造費（升到 Lv.n）= max(最低建造費 × 倍率^(n−1), B × 建造費率 × 倍率^(n−1))
 //	維護費（每 7 天）  = max(最低建造費 × 倍率^(n−1) × 最低維護比例, S × 維護比例 × 該等級的加成) × 維護費倍率
+//
+// B = 主群組是這個群組的農場，昨天（台灣日期）「淨賺金幣」（farm_daily_stats.net_gold，負的算 0）的平均。
+// 預設建造費率 9441（萬分比）：Lv.1～10 合計約 B × 107（使用者要求：讓收入最高的群組合計約 1,000 萬）。
 //
 // 維護基金從 2026-12-19（Migration 0059）起是整個小鎮共用一份（town_funds）：捐一次就給所有建築用，
 // 每棟建築到期時各自從共用基金扣自己的維護費；上限是 FundWeeks 次「所有蓋好的建築維護費合計」。
@@ -211,11 +215,11 @@ func round(x float64) int { return int(math.Round(x)) }
 // MinBuild 升到 level 級的最低建造費。
 func MinBuild(level int) int { return round(float64(Current().MinBuild) * growth(level)) }
 
-// BuildCost 升到 level 級的建造費（sales：基準銷售額 S）。有設定建造費合計上限（MaxTotal）、
-// 依 S 算出的 Lv.1～10 合計超過上限時，各級按比例壓低（不低於最低建造費）。
-func BuildCost(code string, level int, sales int) int {
+// BuildCost 升到 level 級的建造費（base：建造費基準 B，成員昨天的平均收入）。有設定建造費合計上限（MaxTotal）、
+// 依 B 算出的 Lv.1～10 合計超過上限時，各級按比例壓低（不低於最低建造費）。
+func BuildCost(code string, level int, base int) int {
 	b := Current().Buildings[code]
-	raw := func(l int) int { return max(MinBuild(l), round(float64(sales)*float64(b.BuildBP)/10000*growth(l))) }
+	raw := func(l int) int { return max(MinBuild(l), round(float64(base)*float64(b.BuildBP)/10000*growth(l))) }
 	cost := raw(level)
 	if b.MaxTotal <= 0 {
 		return cost
@@ -230,11 +234,14 @@ func BuildCost(code string, level int, sales int) int {
 	return max(MinBuild(level), round(float64(cost)*float64(b.MaxTotal)/float64(total)))
 }
 
-// TotalBuildCost Lv.1～10 的建造費合計（依 S；含合計上限）。
-func TotalBuildCost(code string, sales int) int {
+// TotalBuildCost Lv.1～10 的建造費合計（依 B；含合計上限）。
+func TotalBuildCost(code string, base int) int { return BuildCostUpTo(code, MaxLevel, base) }
+
+// BuildCostUpTo Lv.1～level 的建造費合計（依 B；含合計上限）。
+func BuildCostUpTo(code string, level, base int) int {
 	total := 0
-	for l := 1; l <= MaxLevel; l++ {
-		total += BuildCost(code, l, sales)
+	for l := 1; l <= min(level, MaxLevel); l++ {
+		total += BuildCost(code, l, base)
 	}
 	return total
 }
@@ -273,6 +280,8 @@ type Building struct {
 	BaseSales   int
 	BaseWeek    *time.Time
 	PausedAt    *time.Time // 投票暫停的時間（nil = 沒有暫停；2026-12-19）
+	// BuildBase 建造費基準 B：成員昨天的平均淨賺金幣（2026-12-21）。不存資料庫，服務層讀取建築時填入。
+	BuildBase int
 }
 
 // Log 結算或捐款時發生的動態（寫進 town_logs）。
@@ -368,7 +377,7 @@ func AddFund(list []*Building, fund *int, amount int, now time.Time) (int, []Log
 	return took, SettleAll(list, fund, now)
 }
 
-// NextTarget 下一級的募集目標：已鎖定就用鎖定的，否則依目前的 S 計算（已是最高等級時回傳 0）。
+// NextTarget 下一級的募集目標：已鎖定就用鎖定的，否則依目前的 B 計算（已是最高等級時回傳 0）。
 func (b *Building) NextTarget() int {
 	if b.Level >= MaxLevel {
 		return 0
@@ -376,7 +385,7 @@ func (b *Building) NextTarget() int {
 	if b.Target > 0 {
 		return b.Target
 	}
-	return BuildCost(b.Code, b.Level+1, b.BaseSales)
+	return BuildCost(b.Code, b.Level+1, b.BuildBase)
 }
 
 // UpgradeRoom 升級募集還差多少。
@@ -418,9 +427,9 @@ func (b *Building) complete(now time.Time) Log {
 	return Log{b.Code, kind, b.Level, now}
 }
 
-// lockTarget 依目前的 S 鎖定下一級的目標 LockDays 天。
+// lockTarget 依目前的 B 鎖定下一級的目標 LockDays 天。
 func (b *Building) lockTarget(now time.Time) {
-	b.Target = BuildCost(b.Code, b.Level+1, b.BaseSales)
+	b.Target = BuildCost(b.Code, b.Level+1, b.BuildBase)
 	b.TargetUntil = ptrTime(now.Add(time.Duration(Current().LockDays) * 24 * time.Hour))
 }
 
@@ -467,7 +476,7 @@ func Settle(b *Building, fund *int, now time.Time) []Log {
 			}
 		}
 		if b.Target > 0 && b.TargetUntil != nil && !b.TargetUntil.After(now) {
-			b.lockTarget(now) // 鎖定期限到了還沒蓋完：依新的 S 重算（進度保留）
+			b.lockTarget(now) // 鎖定期限到了還沒蓋完：依新的 B 重算（進度保留）
 			if b.Progress >= b.Target {
 				logs = append(logs, b.complete(now))
 			}
@@ -586,3 +595,9 @@ func WeekStart(now time.Time) time.Time {
 	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, clock.TaipeiTZ)
 	return day.AddDate(0, 0, -((int(day.Weekday()) + 6) % 7))
 }
+
+// Complete 募集達標升一級（2026-12-21 建造費改價的一次性調整用；一般捐款經 ApplyUpgrade）。
+func (b *Building) Complete(now time.Time) Log { return b.complete(now) }
+
+// LockTarget 依目前的 B 鎖定下一級的目標 LockDays 天（2026-12-21 建造費改價的一次性調整用）。
+func (b *Building) LockTarget(now time.Time) { b.lockTarget(now) }

@@ -1238,7 +1238,15 @@ func buildTown() map[string]any {
 		return map[string]any{"build_pct": float64(b.BuildBP) / 100, "upkeep_pct": float64(b.UpkeepPct*c.UpkeepScale) / 100, // 含維護費倍率
 			"max_total": b.MaxTotal} // 建造費合計上限（0 = 不限；2026-12-19）
 	}
+	// 2026-12-21：建造費看成員昨天的平均收入 B；每棟 Lv.1～10 合計約 B × build_days（以市集的費率），最少 min_total（全部用最低建造費）
+	minTotal, growthSum := 0, 0.0
+	for lv := 1; lv <= town.MaxLevel; lv++ {
+		minTotal += town.MinBuild(lv)
+		growthSum += math.Pow(float64(c.GrowthPct)/100, float64(lv-1))
+	}
+	buildDays := int(math.Round(float64(c.Buildings[town.Market].BuildBP) / 10000 * growthSum))
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_donation": c.MinDonation, "daily_cap": c.DailyCap,
+		"build_days": buildDays, "min_total": minTotal,
 		"growth": float64(c.GrowthPct) / 100, "min_upkeep_pct": float64(c.MinUpkeepPct*c.UpkeepScale) / 100, "run_days": c.RunDays, "fund_weeks": c.FundWeeks,
 		"stall_days": c.StallDays, "vote_needed": c.VoteNeeded, "vote_hours": c.VoteHours, "lock_days": c.LockDays, "gold_per_point": c.GoldPerPoint, "point_value": c.PointValue,
 		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "lab": rate(town.Lab), "shrine": rate(town.Shrine), "levels": levels,

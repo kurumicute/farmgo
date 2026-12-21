@@ -213,6 +213,36 @@ func Sales(ctx context.Context, t *db.Tx, groupID int64, week time.Time) (last7,
 	return last7, last28, err
 }
 
+// MemberIncome 建造費基準 B（2026-12-21）：主群組是這個群組的農場在 day（台灣日期，通常是昨天）的平均淨賺金幣
+// （farm_daily_stats.net_gold；沒有紀錄或負的算 0），無條件捨去。沒有成員時 0。
+func MemberIncome(ctx context.Context, t *db.Tx, groupID int64, day time.Time) (int, error) {
+	v, _, err := db.QueryValue[int](ctx, t, `SELECT coalesce(floor(avg(greatest(coalesce(d.net_gold, 0), 0))), 0)::bigint
+		FROM farms f LEFT JOIN farm_daily_stats d ON d.farm_id = f.id AND d.day = $2 WHERE f.home_group_id = $1`,
+		groupID, db.DateParam(day))
+	return v, err
+}
+
+// AllMemberIncome 所有群組的建造費基準 B（MemberIncome，管理網站列表用）：群組 → B。
+func AllMemberIncome(ctx context.Context, t *db.Tx, day time.Time) (map[int64]int, error) {
+	rows, err := t.Query(ctx, `SELECT f.home_group_id, coalesce(floor(avg(greatest(coalesce(d.net_gold, 0), 0))), 0)::bigint
+		FROM farms f LEFT JOIN farm_daily_stats d ON d.farm_id = f.id AND d.day = $1
+		WHERE f.home_group_id IS NOT NULL GROUP BY f.home_group_id`, db.DateParam(day))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]int{}
+	for rows.Next() {
+		var gid int64
+		var v int
+		if err := rows.Scan(&gid, &v); err != nil {
+			return nil, err
+		}
+		out[gid] = v
+	}
+	return out, rows.Err()
+}
+
 // ---------- 動態 ----------
 
 // AddLogs 寫入動態。

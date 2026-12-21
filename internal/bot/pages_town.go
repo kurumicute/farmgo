@@ -167,7 +167,8 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e.Description = runes(sections(
 		p.s("群組的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。所有建築共用一份維護基金，每棟每 7 天扣一次；基金不夠就停工，停工太久會降級。用不到的建築可以投票暫停（不扣維護費、不會降級）。捐出的金幣不會退還。"),
-		p.f("📊 本週費用基準：群組作物銷售額 %s 金", money(v.BaseSales)),
+		// 2026-12-21：建造費改看成員昨天的平均收入（每天更新），維護費照舊看本週的作物銷售額
+		p.f("📊 建造費基準：成員昨天平均收入 %s 金（每天更新）\n📊 維護費基準：本週群組作物銷售額 %s 金", money(v.BuildBase), money(v.BaseSales)),
 		Section{Title: p.s("🔧 共用維護基金"), Lines: p.townFundLines(v)},
 		Section{Title: p.s("🏆 小鎮繁榮榜（跨群組）"), Lines: []string{rank}},
 		Section{Title: p.s("本週捐款排行"), Lines: donors},
