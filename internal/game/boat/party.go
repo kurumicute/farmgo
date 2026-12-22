@@ -127,7 +127,7 @@ func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Ti
 	}
 	if farmLevel < need {
 		if captain {
-			return gameerr.Validationf("當船長去%s要農場 Lv.%d（目前 Lv.%d）。", fishing.SpotLabel(spot), need, farmLevel)
+			return gameerr.Validationf("當船長要農場 Lv.%d 才能去%s（目前 Lv.%d）。", need, fishing.SpotLabel(spot), farmLevel)
 		}
 		return gameerr.Validationf("去%s要農場 Lv.%d（目前 Lv.%d）。", fishing.SpotLabel(spot), need, farmLevel)
 	}

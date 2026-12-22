@@ -6067,7 +6067,7 @@
  "📦 魚艙滿了（%d 格），這趟不能再拋竿，回航後就會結算。": "📦 The hold is full (%d slots), no more casts this trip; it settles after you return.",
  "當船長去%s要漁船 %s，或 1 張%s。": "To captain a trip to %s you need the %s boat, or 1 %s.",
  "去%s要農場 Lv.%d（目前 Lv.%d）。": "Going to %s needs farm Lv.%d (now Lv.%d).",
- "當船長去%s要農場 Lv.%d（目前 Lv.%d）。": "Captaining a trip to %s needs farm Lv.%d (now Lv.%d).",
+ "當船長要農場 Lv.%d 才能去%s（目前 Lv.%d）。": "Captaining needs farm Lv.%d to go to %s (now Lv.%d).",
  "出航券（外海）": "Trip Ticket (Offshore)",
  "出航券（深海）": "Trip Ticket (Deep Sea)",
  "🎫 出航券（外海）": "🎫 Trip Ticket (Offshore)",

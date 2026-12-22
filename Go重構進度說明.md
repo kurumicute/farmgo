@@ -1089,7 +1089,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `38e90426597bc8268589a831a997eaf2c9c65e6f606d8d2f267bb99cd1a0367c` |
-| `i18n/en.text.json` | `7fe9e4009084ff8236b0633cf541c523f791997f0e17670c8a50d6bc066f39d4` |
+| `i18n/en.text.json` | `e65031fde88afd4745a1718173cbd1c9c3567b8bca7b04fe0aa149f1f1f83155` |
 | `i18n/i18n.go` | `108316fa4af9e0cb138f5ae19bd9407d154470092f4e35fcdb657be6ed683375` |
 | `i18n/i18n_test.go` | `ecc46f29399efafd305ab35c804a7ce3a79f20a86d60fb83adaca800faa2b4e2` |
 | `i18n/site/en.json` | `e496b25fd3b2f8ab4ce9e0b8334ef5d15e8fb391dce1997e4789ba6997281eaa` |
@@ -1198,7 +1198,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_progress_test.go` | `2bdef6a6ed301c97b79666b0e79b91e14e30005628338e3d480aced9f83ec396` |
 | `internal/bot/panel_quests_test.go` | `fffd1261f4d06be974b8c3589a5e11b8878eca480495bbd20e05f71f0884da96` |
 | `internal/bot/panel_ranch_test.go` | `293c02fc952fbc31ce9509caa07d4d97fd0706c822e93b5313e69c56fb849a01` |
-| `internal/bot/panel_sail_test.go` | `9bae559963e08f4edc497f3f71da404627ee13a15ce295a19a40aeecf950925f` |
+| `internal/bot/panel_sail_test.go` | `98fc6a39b93e6cf9cd8c17b23aa8901fbbd4617a14ffef26252abfb85315e2e6` |
 | `internal/bot/panel_shop_test.go` | `2b5c71a00c062d6c82b065ceff4416717a284d9f566aaca800f89f71085b32fd` |
 | `internal/bot/panel_social_test.go` | `9900761e482554f74a3b2750ea6762c526aa86f72eafb11f1aa164f1a62cb634` |
 | `internal/bot/panel_stewpot_test.go` | `e2e9b673c9e8382c517b52f63515bdf2f063e416f866e73be9305065f82a7dbc` |
@@ -1267,7 +1267,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/boat/events.go` | `ee337f98fa703343b312790815fa61fe5cd9e8781f5a4ec5755a1ec039e545ef` |
 | `internal/game/boat/habits.go` | `70e41da48201bb923ee052561230b87d027acb9c18caa81ab57bd0fb4a94b474` |
 | `internal/game/boat/items.go` | `9af159362fed856a8be479afa22fbc00f91da31595aaccb7c08059bdc09f6ddb` |
-| `internal/game/boat/party.go` | `dd07f774734b4805794829a70a4989ef11b281495d975084cb90684e6880f4f4` |
+| `internal/game/boat/party.go` | `7426b92934fbbc551823be2638bea03a20e461b313ebf040bb476fceccebe4db` |
 | `internal/game/boat/party_test.go` | `b224520f2f0a3ba59790fc21e09ad2196a95377811bd7f9aac71152229010119` |
 | `internal/game/boat/quests.go` | `13ab8d913ebf031cf8bd6872a1fbb5e6f6bc588da5e87d87007fc2cb81f0ae22` |
 | `internal/game/boat/quests_test.go` | `f4552cd3245400032daa852dc936522a2bb85ee182c976444fbb7a6a529eeaa1` |
