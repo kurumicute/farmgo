@@ -68,6 +68,7 @@ type BoatView struct {
 	Items      []BoatItemView
 	Active     BoatItemsState
 	TimedSlots int // 集魚燈、冰鮮箱同時可以開幾個
+	HoldLevel  int // 📦 共用魚艙等級（組隊出航；2026-12-22 從釣具商店搬到漁船頁）
 }
 
 // boatUnlocks 各級漁船解鎖的功能（說明文字）。
@@ -120,7 +121,7 @@ func saveBoat(ctx context.Context, t *db.Tx, farmID int64, tool *models.FarmTool
 
 func boatView(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, now time.Time) (BoatView, error) {
 	v := BoatView{Level: st.Level, Label: boat.Label(st.Level), Spot: st.Spot, SpotLabel: fishing.SpotLabel(st.Spot),
-		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold}
+		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold, HoldLevel: st.HoldLevel}
 	v.StreakPct = boat.StreakBonusPct(v.Streak)
 	v.Levels = BoatLevelInfos(st.Level)
 	for _, spot := range []int{fishing.SpotCreek, fishing.SpotCoast} {

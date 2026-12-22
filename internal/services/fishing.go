@@ -434,9 +434,6 @@ type FishingShop struct {
 	Gold  int
 	Level int
 	Items []GearView
-	// 組隊出航的共用魚艙（2026-12-22）：農場等級夠了才開放升級（不用有船）
-	HoldOpen  bool
-	HoldLevel int
 }
 
 type BasketFish struct {
@@ -853,14 +850,7 @@ func (f *FishingService) FishingShop(ctx context.Context, playerID int64) (Fishi
 		if err != nil {
 			return FishingShop{}, err
 		}
-		shop := FishingShop{Gold: farm.Gold, Level: farm.Level, Items: []GearView{}, HoldOpen: farm.Level >= boat.HoldFarmLevel()}
-		if shop.HoldOpen {
-			tool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
-			if err != nil {
-				return FishingShop{}, err
-			}
-			shop.HoldLevel = boat.Parse(toolSettings(tool)).HoldLevel
-		}
+		shop := FishingShop{Gold: farm.Gold, Level: farm.Level, Items: []GearView{}}
 		for _, g := range gear {
 			if o := owned[g.Code]; g.Active || o != nil {
 				shop.Items = append(shop.Items, NewGearView(g, o, &farm.Level))

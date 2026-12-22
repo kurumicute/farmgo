@@ -2231,7 +2231,7 @@
  "單人和組隊出航合計算每天的出航次數，出航後一樣要等漁船整備。": "Solo and crew trips share the daily trip limit, and the same cooldown applies afterwards.",
  "📦 魚艙用船長的：一開始": "📦 The captain's hold is used: it starts at ",
  "200 格": "200 slots",
- "，在「🛒 釣具商店」升級，沒有船也可以先升。魚艙滿了就不能再拋竿。": " and can be upgraded in the “🛒 Tackle Shop”, even without a boat. Once the hold is full, no one can cast again.",
+ "，在「🚤 漁船」頁升級，沒有船也可以先升。魚艙滿了就不能再拋竿。": " and can be upgraded on the “🚤 Boat” page, even without a boat. Once the hold is full, no one can cast again.",
  "魚艙等級": "Hold level",
  "250 格": "250 slots",
  "300 格": "300 slots",

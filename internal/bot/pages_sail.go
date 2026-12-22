@@ -226,7 +226,7 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 		lines = append(lines, p.f("🎫 出發時會用掉 1 張%s", p.s(boat.ItemLabel(boat.Ticket(r.Spot)))))
 	}
 	if r.Enough > r.Capacity {
-		lines = append(lines, p.f("⚠️ %d 人出航大約需要 %d 格，可以到釣具商店升級魚艙", len(r.Members), r.Enough))
+		lines = append(lines, p.f("⚠️ %d 人出航大約需要 %d 格，可以到漁船頁升級魚艙", len(r.Members), r.Enough))
 	}
 	if v.Active {
 		lines = append(lines, p.s("🎣 你還在釣魚，先釣完這一竿"))
@@ -622,11 +622,8 @@ func (p *Panel) sailButton(o services.FishingOverview, row int) {
 	p.nav(label, page, btn{emoji: emoji, row: row, style: style, fold: 4})
 }
 
-// holdShop 釣具商店的共用魚艙升級：說明一段、按鈕按兩次確認。
-func (p *Panel) holdShop(d services.FishingShop, row int) string {
-	if !d.HoldOpen {
-		return ""
-	}
+// holdSection 漁船頁的共用魚艙升級：說明一段、按鈕按兩次確認（2026-12-22 從釣具商店搬過來；農場等級不夠時照樣顯示，按鈕停用）。
+func (p *Panel) holdSection(d services.BoatView, row int) string {
 	text := p.f("**📦 共用魚艙**\n📦 Lv.%d **%d 格**　組隊出航時大家的魚先放這裡，用船長的魚艙", d.HoldLevel, boat.HoldCapacity(d.HoldLevel))
 	if d.HoldLevel >= boat.HoldMax() {
 		return text + p.s("　✅ 最高級")
@@ -636,6 +633,7 @@ func (p *Panel) holdShop(d services.FishingShop, row int) string {
 	if p.confirm == "hold_upgrade" {
 		label, style = p.s("確認升級魚艙"), ui.Danger
 	}
+	need := boat.HoldFarmLevel()
 	p.button(label, func(ctx context.Context, it ui.Interaction) error {
 		if p.confirm != "hold_upgrade" {
 			p.confirm = "hold_upgrade"
@@ -646,6 +644,10 @@ func (p *Panel) holdShop(d services.FishingShop, row int) string {
 			return p.svc().UpgradeHold(ctx, p.playerID)
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "📦", row: row, style: style, disabled: d.Gold < price})
-	return text + p.f("\n　下一級 %d 格　💰 **%s** 金", next, money(price))
+	}, btn{emoji: "📦", row: row, style: style, disabled: d.Gold < price || d.FarmLevel < need})
+	text += p.f("\n　下一級 %d 格　💰 **%s** 金", next, money(price))
+	if d.FarmLevel < need {
+		text += p.f("　🔒 農場 Lv.%d（目前 Lv.%d）", need, d.FarmLevel)
+	}
+	return text
 }

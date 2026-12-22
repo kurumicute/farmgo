@@ -112,7 +112,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		c := boat.Current()
 		return p.f("🚢 1～%d 人一起出航，限同一個伺服器，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
 			"・船長要有到得了的漁船，或 1 張 🎫 出航券；船員不用有船（外海農場 Lv.%d、深海 Lv.%d）\n"+
-			"・大家釣的魚先放 📦 共用魚艙（用船長的，到釣具商店升級，最多 %d 格）\n"+
+			"・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n"+
 			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n"+
 			"・單人、組隊合計每天 %d 次",
 			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss),

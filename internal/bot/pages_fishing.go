@@ -1161,9 +1161,6 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 			parts = append(parts, fmt.Sprintf("**%s %s**\n", fishing.GearKindEmoji[kind], fishing.GearKindNames[kind])+strings.Join(blocks[kind], "\n"))
 		}
 	}
-	if hold := p.holdShop(d, 4); hold != "" { // 組隊出航的共用魚艙（2026-12-22）
-		parts = append(parts, hold)
-	}
 	parts = append(parts, p.f("💰 你的金幣：**%s**", money(d.Gold)))
 	e := &ui.Embed{Title: p.s("🎣 ✦ 釣具商店 ✦"), Color: Sea, Description: runes(strings.Join(parts, "\n\n"), 4000)}
 	// makePicker 依目前資料建立選取的商品（2026-11-16：保留選取的商品每次重繪都重建，金幣不足、可買數量才會跟著購買後的金幣更新）

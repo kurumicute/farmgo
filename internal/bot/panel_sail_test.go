@@ -40,8 +40,12 @@ func TestCrewTripPanel(t *testing.T) {
 	if !a.button("組隊・外海").Disabled {
 		t.Fatal("沒有船和券不能當船長")
 	}
-	// 釣具商店升級魚艙：按兩次才扣錢
+	// 漁船頁升級魚艙：按兩次才扣錢（2026-12-22 從釣具商店搬過來）
 	a.goPage("fish_shop")
+	if strings.Contains(a.Text, "共用魚艙") {
+		t.Fatal("釣具商店不再放魚艙")
+	}
+	a.goPage("boat")
 	contains(t, a.Text, "共用魚艙", "200 格")
 	a.click("魚艙升到 250 格")
 	contains(t, a.Text, "再按一次")
@@ -299,7 +303,7 @@ func TestSailPagesTranslated(t *testing.T) {
 			for _, confirm := range []string{"", "hold_upgrade"} {
 				p := offlinePanel(lang)
 				p.confirm = confirm
-				checkEnglish(t, lang, "魚艙升級", pageText(t, p, &ui.Embed{Description: p.holdShop(services.FishingShop{Gold: 1, HoldOpen: true, HoldLevel: lv}, 4)}))
+				checkEnglish(t, lang, "魚艙升級", pageText(t, p, &ui.Embed{Description: p.holdSection(services.BoatView{Gold: 1, FarmLevel: 1, HoldLevel: lv}, 4)}))
 			}
 		}
 		for _, n := range notes {

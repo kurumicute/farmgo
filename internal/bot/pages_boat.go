@@ -49,6 +49,7 @@ func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 		parts = append(parts, p.f("目前：**%s**　📍 %s　🔥 連竿 %d（+%d%%）", p.s(v.Label), p.s(v.SpotLabel), v.Streak, v.StreakPct)+
 			p.itemsLine(v.Active))
 	}
+	parts = append(parts, p.holdSection(v, 4)) // 組隊出航的共用魚艙（2026-12-22 從釣具商店搬過來）
 	// 下一級缺什麼放最後，貼近按鈕
 	if n := v.Next; n != nil {
 		need := p.f("⬆️ 下一級 **%s**：💰 %s（你有 %s）", p.s(n.Label), money(n.Price), money(v.Gold))

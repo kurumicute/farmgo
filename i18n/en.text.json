@@ -5960,7 +5960,7 @@
  "組隊・%s": "Crew · %s",
  "📦 魚艙 %d 格｜💰 每人出航費 %s（出發才扣）": "📦 Hold %d slots | 💰 Fee %s each (charged at departure)",
  "🎫 出發時會用掉 1 張%s": "🎫 Departure uses 1 %s",
- "⚠️ %d 人出航大約需要 %d 格，可以到釣具商店升級魚艙": "⚠️ %d crew need about %d slots; upgrade the hold in the Tackle Shop",
+ "⚠️ %d 人出航大約需要 %d 格，可以到漁船頁升級魚艙": "⚠️ %d crew need about %d slots; upgrade the hold on the Boat page",
  "🎣 你還在釣魚，先釣完這一竿": "🎣 You're still fishing — finish this cast first",
  "👇 按「發招募卡」找人，或直接「出發」": "👇 Press \"Post Invite\" to find crew, or just \"Depart\"",
  "👇 還有 %d 人沒準備好，現在出發他們會留在岸上": "👇 %d not ready yet; if you depart now they stay ashore",
@@ -6075,6 +6075,6 @@
  "當船長組隊出航到深海 1 次": "Captain one crew trip to the Deep Sea",
  "出航分帳": "Crew share",
  "👥 組隊出航": "👥 Crew Trips",
- "🚢 1～%d 人一起出航，限同一個伺服器，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n・船長要有到得了的漁船，或 1 張 🎫 出航券；船員不用有船（外海農場 Lv.%d、深海 Lv.%d）\n・大家釣的魚先放 📦 共用魚艙（用船長的，到釣具商店升級，最多 %d 格）\n・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n・單人、組隊合計每天 %d 次": "🚢 Sail with 1–%d players from the same server; everyone pays the fee. No departure within %d minutes = disbanded, no charge\n・The captain needs a boat that can get there, or 1 🎫 Trip Ticket; crew need no boat (Offshore farm Lv.%d, Deep Sea Lv.%d)\n・All fish go into the 📦 shared hold (the captain's; upgrade it in the Tackle Shop, up to %d slots)\n・After the trip fish are sold and split: you keep money from your own fish, crew give the captain %d%%; the top catch goes to whoever caught it, no cut\n・Solo and crew trips together: %d per day",
+ "🚢 1～%d 人一起出航，限同一個伺服器，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n・船長要有到得了的漁船，或 1 張 🎫 出航券；船員不用有船（外海農場 Lv.%d、深海 Lv.%d）\n・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n・單人、組隊合計每天 %d 次": "🚢 Sail with 1–%d players from the same server; everyone pays the fee. No departure within %d minutes = disbanded, no charge\n・The captain needs a boat that can get there, or 1 🎫 Trip Ticket; crew need no boat (Offshore farm Lv.%d, Deep Sea Lv.%d)\n・All fish go into the 📦 shared hold (the captain's; upgrade it on the Boat page, up to %d slots)\n・After the trip fish are sold and split: you keep money from your own fish, crew give the captain %d%%; the top catch goes to whoever caught it, no cut\n・Solo and crew trips together: %d per day",
  "👉 你身上沒有釣魚機能用的魚餌，先到「🛒 釣具商店」買，再回來選。": "👉 You have no bait the Auto-Fisher can use. Buy some in the \"🛒 Tackle Shop\", then come back and pick it."
 }
