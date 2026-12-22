@@ -49,3 +49,34 @@ func TestFarmPNGForVisitCache(t *testing.T) {
 		t.Fatal("內容要和沒有快取時相同", err)
 	}
 }
+
+// 建築畫面快取：內容和沒有快取時相同；動物狀態、機器狀態改變時重畫，只有編號順序不同時共用。
+func TestYardPNGCached(t *testing.T) {
+	ResetCache()
+	ws := services.WorkshopStatus{Counts: map[string]int{"barn": 1, "mill": 1}, Busy: map[string]*services.OrderView{}}
+	animals := []services.AnimalView{{AnimalNo: 1, Code: "chicken", State: "hungry"}, {AnimalNo: 2, Code: "cow", State: "ready", ProductCode: "milk"}}
+	png := func(ws services.WorkshopStatus, animals []services.AnimalView) []byte {
+		t.Helper()
+		got, err := YardPNGCached(ws, animals)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want, err := YardPNG(ws, animals)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatal("內容要和沒有快取時相同", err)
+		}
+		return got
+	}
+	first := png(ws, animals)
+	if again := png(ws, []services.AnimalView{animals[1], animals[0]}); !bytes.Equal(first, again) || len(visitCache) != 1 {
+		t.Fatal("同一個畫面只畫一次", len(visitCache))
+	}
+	fed := []services.AnimalView{{AnimalNo: 1, Code: "chicken", State: "producing"}, animals[1]}
+	if bytes.Equal(first, png(ws, fed)) {
+		t.Fatal("動物狀態改變要重畫")
+	}
+	ws.Busy = map[string]*services.OrderView{"mill": {State: "in_progress", OutputCode: "flour"}}
+	if bytes.Equal(first, png(ws, animals)) {
+		t.Fatal("機器狀態改變要重畫")
+	}
+}

@@ -317,7 +317,53 @@ func pendingListing(l *models.MarketListing, now time.Time) bool {
 	return l.QtyLeft > 0 && (l.Status == models.ListingCancelled || (l.Status == models.ListingOpen && !now.Before(l.ExpiresAt)))
 }
 
-func (s *GameService) itemView(ctx context.Context, t *db.Tx, l *models.MarketListing, cat *marketCatalog, now time.Time) (MarketItemView, error) {
+// itemViews 上架商品的顯示資料；特殊種子與培育者名稱整批讀一次（2026-12-22，原本每件種子商品各查 2 次）。
+func (s *GameService) itemViews(ctx context.Context, t *db.Tx, list []models.MarketListing, cat *marketCatalog, now time.Time) ([]MarketItemView, error) {
+	var ids []int64
+	for i := range list {
+		if list[i].Kind == models.MarketKindSeed {
+			ids = append(ids, list[i].ID)
+		}
+	}
+	seeds := map[int64]*LabSeedView{} // 商品 → 第一顆種子（同一件商品的種子都一樣）
+	if len(ids) > 0 {
+		type pair struct {
+			Listing int64 `db:"listing_id"`
+			Seed    int64 `db:"seed_id"`
+		}
+		pairs, err := db.QueryStructs[pair](ctx, t, `SELECT m.listing_id, min(s.id) AS seed_id FROM market_listing_seeds m
+			JOIN lab_seeds s ON s.id = m.seed_id WHERE m.listing_id = ANY($1) GROUP BY m.listing_id`, ids)
+		if err != nil {
+			return nil, err
+		}
+		seedIDs := make([]int64, len(pairs))
+		for i, p := range pairs {
+			seedIDs[i] = p.Seed
+		}
+		rows, err := db.QueryStructs[models.LabSeed](ctx, t, "SELECT * FROM lab_seeds WHERE id = ANY($1)", seedIDs)
+		if err != nil {
+			return nil, err
+		}
+		views := make([]*LabSeedView, 0, len(pairs))
+		for _, p := range pairs {
+			if i := slices.IndexFunc(rows, func(r models.LabSeed) bool { return r.ID == p.Seed }); i >= 0 {
+				sv := seedView(&rows[i], cat.crops)
+				seeds[p.Listing] = &sv
+				views = append(views, &sv)
+			}
+		}
+		if err := s.fillSeedNames(ctx, t, views); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]MarketItemView, len(list))
+	for i := range list {
+		out[i] = itemView(&list[i], seeds[list[i].ID], cat, now)
+	}
+	return out, nil
+}
+
+func itemView(l *models.MarketListing, seed *LabSeedView, cat *marketCatalog, now time.Time) MarketItemView {
 	name, _, _ := cat.item(l.Kind, l.ItemCode, l.Quality, l.Mutation)
 	if name == "" {
 		name = l.ItemCode
@@ -328,20 +374,12 @@ func (s *GameService) itemView(ctx context.Context, t *db.Tx, l *models.MarketLi
 		Cancelled: l.Status == models.ListingCancelled}
 	if l.Kind == models.MarketKindSeed {
 		v.Hybrid = seedlab.IsHybrid(l.ItemCode)
-		seeds, err := listingSeeds(ctx, t, l.ID, false)
-		if err != nil {
-			return v, err
-		}
-		if len(seeds) > 0 {
-			sv := seedView(&seeds[0], cat.crops)
-			if err := s.fillSeedNames(ctx, t, []*LabSeedView{&sv}); err != nil {
-				return v, err
-			}
-			v.Seed = &sv
-			v.Name = sv.Label()
+		if seed != nil {
+			v.Seed = seed
+			v.Name = seed.Label()
 		}
 	}
-	return v, nil
+	return v
 }
 
 // ---------- 賣場 ----------
@@ -564,6 +602,7 @@ func (s *GameService) MarketSellables(ctx context.Context, playerID int64, kind 
 				}
 				groups[sig] = append(groups[sig], x)
 			}
+			var views []*LabSeedView
 			for _, sig := range order {
 				g := groups[sig]
 				ok, locked := 0, 0
@@ -583,12 +622,10 @@ func (s *GameService) MarketSellables(ctx context.Context, playerID int64, kind 
 				}
 				_, ref, _ := cat.item(kind, first.CropCode, "", "")
 				sv := seedView(first, cat.crops)
-				if err := s.fillSeedNames(ctx, t, []*LabSeedView{&sv}); err != nil {
-					return nil, err
-				}
+				views = append(views, &sv)
 				add(kind, "seed|"+strconv.FormatInt(first.ID, 10), sv.Label(), ok, locked, ref, &sv)
 			}
-			return out, nil
+			return out, s.fillSeedNames(ctx, t, views) // 一次查完所有種子的培育者
 		}
 		stacks, err := inventory.ListItems(ctx, t, farm.ID)
 		if err != nil {
@@ -1251,14 +1288,10 @@ func (s *GameService) MarketShopDetail(ctx context.Context, playerID, shopFarmID
 		if err != nil {
 			return v, err
 		}
-		for i := range list {
-			iv, err := s.itemView(ctx, t, &list[i], cat, now)
-			if err != nil {
-				return v, err
-			}
-			v.Items = append(v.Items, iv)
+		if len(list) > 0 {
+			v.Items, err = s.itemViews(ctx, t, list, cat, now)
 		}
-		return v, nil
+		return v, err
 	})
 }
 
@@ -1294,17 +1327,16 @@ func (s *GameService) MyMarketShop(ctx context.Context, playerID int64) (MyMarke
 		if err != nil {
 			return v, err
 		}
+		views, err := s.itemViews(ctx, t, list, cat, now)
+		if err != nil {
+			return v, err
+		}
 		for i := range list {
-			l := &list[i]
-			iv, err := s.itemView(ctx, t, l, cat, now)
-			if err != nil {
-				return v, err
-			}
-			switch {
+			switch l := &list[i]; {
 			case activeListing(l, now):
-				v.Active = append(v.Active, iv)
+				v.Active = append(v.Active, views[i])
 			case pendingListing(l, now):
-				v.Pending = append(v.Pending, iv)
+				v.Pending = append(v.Pending, views[i])
 			}
 		}
 		type sum struct {

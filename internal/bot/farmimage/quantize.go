@@ -48,15 +48,6 @@ func (c *octCube) bucketOf(p [4]uint8) *octBucket {
 	return &c.buckets[c.offsetPos(uint(p[0])>>(8-c.rBits), uint(p[1])>>(8-c.gBits), uint(p[2])>>(8-c.bBits), uint(p[3])>>(8-c.aBits))]
 }
 
-func (c *octCube) add(p [4]uint8) {
-	b := c.bucketOf(p)
-	b.count++
-	b.r += uint64(p[0])
-	b.g += uint64(p[1])
-	b.b += uint64(p[2])
-	b.a += uint64(p[3])
-}
-
 func (c *octCube) used() int {
 	n := 0
 	for i := range c.buckets {
@@ -161,8 +152,17 @@ func quantizeOctree(pixels [][4]uint8, n int, withAlpha bool) ([][4]uint8, []uin
 		bits = cubeLevelsAlpha
 	}
 	fine := newCube(bits[0], bits[1], bits[2], bits[3])
-	for _, p := range pixels {
-		fine.add(p)
+	pos := make([]uint16, len(pixels)) // 每個像素在細分立方體的格子（最多 13 位元）：最後查編號時直接用，不必再算一次
+	rs, gs, bs, as := 8-fine.rBits, 8-fine.gBits, 8-fine.bBits, 8-fine.aBits
+	for i, p := range pixels {
+		at := fine.offsetPos(uint(p[0])>>rs, uint(p[1])>>gs, uint(p[2])>>bs, uint(p[3])>>as)
+		pos[i] = uint16(at)
+		b := &fine.buckets[at]
+		b.count++
+		b.r += uint64(p[0])
+		b.g += uint64(p[1])
+		b.b += uint64(p[2])
+		b.a += uint64(p[3])
 	}
 	coarse := copyCube(fine, bits[4], bits[5], bits[6], bits[7])
 	nCoarse := min(coarse.used(), n)
@@ -180,9 +180,13 @@ func quantizeOctree(pixels [][4]uint8, n int, withAlpha bool) ([][4]uint8, []uin
 	coarseLookup.addLookup(palette, nCoarse, 0)
 	lookup := copyCube(coarseLookup, bits[0], bits[1], bits[2], bits[3])
 	lookup.addLookup(palette, nFine, nCoarse)
+	table := make([]uint8, len(lookup.buckets))
+	for i := range lookup.buckets {
+		table[i] = uint8(lookup.buckets[i].count)
+	}
 	idx := make([]uint8, len(pixels))
-	for i, p := range pixels {
-		idx[i] = uint8(lookup.bucketOf(p).count)
+	for i, at := range pos {
+		idx[i] = table[at]
 	}
 	pal := make([][4]uint8, n)
 	for i := range pal {
@@ -196,13 +200,13 @@ func quantizeOctree(pixels [][4]uint8, n int, withAlpha bool) ([][4]uint8, []uin
 // quantize 減到 n 色（n ≤ 256）的調色盤影像（Python image.quantize(n, FASTOCTREE)；RGBA 影像，含透明度）。
 func quantize(img *image.NRGBA, n int) *image.Paletted {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
-	pixels := make([][4]uint8, 0, w*h)
+	pixels := make([][4]uint8, w*h)
 	transparency := false
 	var tr, tg, tb uint8
 	for y := 0; y < h; y++ {
+		row := img.Pix[y*img.Stride:][:w*4]
 		for x := 0; x < w; x++ {
-			i := img.PixOffset(x, y)
-			p := [4]uint8{img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3]}
+			p := [4]uint8(row[x*4 : x*4+4])
 			if p[3] == 0 {
 				if !transparency {
 					transparency, tr, tg, tb = true, p[0], p[1], p[2]
@@ -210,7 +214,7 @@ func quantize(img *image.NRGBA, n int) *image.Paletted {
 					p[0], p[1], p[2] = tr, tg, tb
 				}
 			}
-			pixels = append(pixels, p)
+			pixels[y*w+x] = p
 		}
 	}
 	pal, idx := quantizeOctree(pixels, n, true)

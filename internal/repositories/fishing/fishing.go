@@ -5,6 +5,7 @@ package fishing
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -40,10 +41,18 @@ func prefixed(alias, cols string) string {
 
 // ---------- 設定 ----------
 
+type (
+	settingsKey    struct{}
+	equippedKey    struct{ farmID int64 }
+	basketCountKey struct{ farmID int64 }
+)
+
 // CurrentSettings 回傳 (版本, 設定 JSON)；資料庫沒有設定時使用預設值（版本 0）。設定由呼叫端以 fishing.ValidateSettings 解析。
 func CurrentSettings(ctx context.Context, t *db.Tx) (int, json.RawMessage, error) {
-	row, err := db.QueryStruct[models.FishingSetting](ctx, t,
-		"SELECT version, settings, created_by, created_at FROM fishing_settings ORDER BY version DESC LIMIT 1")
+	row, err := db.ReadMemo(t, settingsKey{}, func() (*models.FishingSetting, error) { // 釣魚頁一次會用到好幾次
+		return db.QueryStruct[models.FishingSetting](ctx, t,
+			"SELECT version, settings, created_by, created_at FROM fishing_settings ORDER BY version DESC LIMIT 1")
+	})
 	if err != nil {
 		return 0, nil, err
 	}
@@ -166,8 +175,13 @@ type Equipped struct {
 	Gear  models.FishingGear
 }
 
-// EquippedGear 種類 → (玩家釣具, 釣具目錄)。
+// EquippedGear 種類 → (玩家釣具, 釣具目錄)。讀取範圍中共用（db.ReadMemo），回傳的是複本，呼叫端可以修改。
 func EquippedGear(ctx context.Context, t *db.Tx, farmID int64) (map[string]Equipped, error) {
+	out, err := db.ReadMemo(t, equippedKey{farmID}, func() (map[string]Equipped, error) { return equippedGear(ctx, t, farmID) })
+	return maps.Clone(out), err
+}
+
+func equippedGear(ctx context.Context, t *db.Tx, farmID int64) (map[string]Equipped, error) {
 	rows, err := t.Query(ctx, "SELECT "+prefixed("o", ownedCols)+", "+prefixed("g", gearCols)+
 		" FROM farm_fishing_gear o JOIN fishing_gear g ON g.code = o.gear_code WHERE o.farm_id = $1 AND o.equipped", farmID)
 	if err != nil {
@@ -296,8 +310,10 @@ func Basket(ctx context.Context, t *db.Tx, farmID int64) ([]FishWithType, error)
 }
 
 func BasketCount(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
-	v, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM farm_fish WHERE farm_id = $1 AND "+InBasket(""), farmID)
-	return v, err
+	return db.ReadMemo(t, basketCountKey{farmID}, func() (int, error) {
+		v, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM farm_fish WHERE farm_id = $1 AND "+InBasket(""), farmID)
+		return v, err
+	})
 }
 
 // PondFish 魚塘裡還沒賣掉的魚（2026-11-24），依 ID 排序。呼叫端要先鎖定農場（魚塘的操作都以農場鎖定排序）。

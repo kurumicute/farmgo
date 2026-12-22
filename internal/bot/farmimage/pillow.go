@@ -6,7 +6,6 @@ package farmimage
 import (
 	"image"
 	"image/color"
-	"image/draw"
 	"math"
 )
 
@@ -54,24 +53,30 @@ func shiftForDiv255(a uint32) uint32 { return ((a >> 8) + a) >> 8 }
 func alphaComposite(dst, src *image.NRGBA, x0, y0 int) {
 	const precisionBits = 7
 	r := image.Rect(x0, y0, x0+src.Rect.Dx(), y0+src.Rect.Dy()).Intersect(dst.Rect)
-	for y := r.Min.Y; y < r.Max.Y; y++ {
-		for x := r.Min.X; x < r.Max.X; x++ {
-			s := src.PixOffset(x-x0, y-y0)
-			d := dst.PixOffset(x, y)
-			sa := uint32(src.Pix[s+3])
+	n := r.Dx() * 4
+	for y := r.Min.Y; y < r.Max.Y && n > 0; y++ {
+		sp := src.Pix[src.PixOffset(r.Min.X-x0, y-y0):][:n]
+		dp := dst.Pix[dst.PixOffset(r.Min.X, y):][:n]
+		for i := 0; i < n; i += 4 {
+			s, d := sp[i:i+4:i+4], dp[i:i+4:i+4]
+			sa := uint32(s[3])
 			if sa == 0 {
 				continue // Pillow：來源完全透明時保留原像素
 			}
-			da := uint32(dst.Pix[d+3])
+			if sa == 255 { // 來源不透明：下面的公式算出來就是來源像素（大部分像素走這裡）
+				copy(d, s)
+				continue
+			}
+			da := uint32(d[3])
 			blend := da * (255 - sa)
 			outa255 := sa*255 + blend
 			coef1 := sa * 255 * 255 * (1 << precisionBits) / outa255
 			coef2 := 255*(1<<precisionBits) - coef1
 			for c := 0; c < 3; c++ {
-				tmp := uint32(src.Pix[s+c])*coef1 + uint32(dst.Pix[d+c])*coef2
-				dst.Pix[d+c] = uint8(shiftForDiv255(tmp+(0x80<<precisionBits)) >> precisionBits)
+				tmp := uint32(s[c])*coef1 + uint32(d[c])*coef2
+				d[c] = uint8(shiftForDiv255(tmp+(0x80<<precisionBits)) >> precisionBits)
 			}
-			dst.Pix[d+3] = uint8(shiftForDiv255(outa255 + 0x80))
+			d[3] = uint8(shiftForDiv255(outa255 + 0x80))
 		}
 	}
 }
@@ -284,7 +289,5 @@ func resize(src *image.NRGBA, w, h int, f filter) *image.NRGBA {
 
 // newCanvas Pillow Image.new("RGBA", size)：全透明。
 func newCanvas(w, h int) *image.NRGBA {
-	c := image.NewNRGBA(image.Rect(0, 0, w, h))
-	draw.Draw(c, c.Rect, image.Transparent, image.Point{}, draw.Src)
-	return c
+	return image.NewNRGBA(image.Rect(0, 0, w, h)) // 新影像本來就全是 0（透明），不用再填一次
 }

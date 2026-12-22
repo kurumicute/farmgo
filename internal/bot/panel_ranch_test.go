@@ -7,9 +7,12 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/bot/ui/uitest"
+	"farmgm/internal/game/rules"
 	"farmgm/internal/services"
 )
 
@@ -234,4 +237,84 @@ func followupText(t *testing.T, it *uitest.Interaction) string {
 		t.Fatal("沒有 followup")
 	}
 	return text
+}
+
+// 總覽：動物待餵食時直接餵（不用先換到動物頁）；兩種以上可以收時「一鍵收齊」也包含長好的菇床（2026-12-22）。
+func TestOverviewFeedAndCollectEverything(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	e.setGold(pid, 50_000)
+	e.exec("UPDATE farms SET level = 20")
+	p.goPage("cellar") // 建立菇床
+	p.goPage("animals")
+	p.click("建造畜舍")
+	p.choose("購買動物", "chicken")
+	p.click("買 2")
+	p.goPage("main")
+	p.click("全部餵食（40 金）")
+	contains(t, p.Text+p.Footer, "餵食")
+	if slices.ContainsFunc(p.labels(), func(l string) bool { return strings.Contains(l, "全部餵食") }) {
+		t.Fatal("沒有待餵食的動物時不顯示餵食按鈕", p.labels())
+	}
+	e.clock.Advance(7 * 24 * 3600)
+	p.goPage("main")
+	p.click("一鍵收齊")
+	contains(t, p.Text+p.Footer, "收集 2 隻動物的產品。", "收成 4 個菇床")
+	e.checkLedger()
+}
+
+// 連續 3 格以上內容相同時合成一行；不同、不連號或跨到第二塊農田時分開。
+func TestPlotLinesMergeSameRuns(t *testing.T) {
+	wheat, ready := "wheat", time.Unix(1_800_000_000, 0)
+	plot := func(n int, crop *string) services.PlotInfo {
+		if crop == nil {
+			return services.PlotInfo{PlotNumber: n, State: rules.PlotEmpty}
+		}
+		return services.PlotInfo{PlotNumber: n, State: rules.PlotGrowing, CropCode: crop, CropName: crop, ReadyAt: &ready}
+	}
+	var plots []services.PlotInfo
+	for n := 1; n <= 18; n++ {
+		plots = append(plots, plot(n, &wheat))
+	}
+	plots[4] = plot(5, nil)
+	got := plotLines(i18n.Default, plots, true)
+	want := []string{"`#1–4`", "`# 5`", "`#6–16`", "第二塊農田", "`#17`", "`#18`"}
+	if len(got) != len(want) {
+		t.Fatal(got)
+	}
+	for i, w := range want {
+		if !strings.Contains(got[i], w) {
+			t.Fatalf("第 %d 行要有 %s：%s", i+1, w, got[i])
+		}
+	}
+}
+
+// 加工頁把最划算的配方排在最前面，選單也寫出賺賠（2026-12-22）。
+func TestCraftListsBestProfitFirst(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	e.setGold(pid, 50_000)
+	p.goPage("build")
+	p.choose("選擇要建造的設施", "mill")
+	p.choose("選擇要建造的設施", "jam_workshop")
+	for _, c := range []string{"wheat", "strawberry", "tomato", "grape"} {
+		e.setInventory(pid, c, 6)
+	}
+	p.goPage("craft")
+	list := must[[]services.RecipeView](t)(e.admin.Recipes(e.ctx, &pid))
+	gain := map[string]int{}
+	for _, r := range list {
+		gain[r.Code], _ = craftGain(r)
+	}
+	order := p.options("開始加工")
+	if len(order) < 4 || !slices.IsSortedFunc(order, func(a, b string) int { return gain[b] - gain[a] }) {
+		t.Fatal(order, gain)
+	}
+	for _, o := range p.selectMenu("開始加工").Options {
+		if !strings.Contains(o.Description, "%") {
+			t.Fatal("選單要寫賺賠：", o.Description)
+		}
+	}
 }

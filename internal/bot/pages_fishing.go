@@ -823,7 +823,7 @@ func (p *Panel) shareFish(ctx context.Context, it ui.Interaction, fishID int64, 
 	if p.shareWait(ctx, it) {
 		return
 	}
-	_ = it.DeferUpdateIfPending(ctx)
+	p.deferFirst(ctx, it)
 	var card services.SharedFish
 	err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
 		var err error

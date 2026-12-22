@@ -1074,11 +1074,11 @@
   // 網址 #篇章 id（例如 #seedlab）直接打開那一篇；首頁功能卡片也依同樣的分類切換。
   const GUIDE_GROUPS = [
     ["🚀 新手入門", ["guide-quick", "guide-overview", "guide-plots", "guide-shop", "guide-sell", "progress", "reminder"]],
-    ["🌱 作物與培育", ["guide-genetics", "fresh", "seedlab", "cellar", "machines", "academy"]],
-    ["🏭 養殖、加工與交易", ["guide-ranch", "guide-craft", "pets", "special-shop", "market", "caravan"]],
-    ["🎣 釣魚與冒險", ["fishing", "pond", "fish-cup", "cave", "ruins", "news"]],
-    ["👥 群組與互動", ["guide-groups", "town", "guide-steal", "visit", "world-boss"]],
-    ["🏆 活動與排行", ["guide-activities", "ranking", "race", "comeback"]],
+    ["🌱 作物與培育", ["guide-genetics", "fresh", "seedlab", "cellar", "machines", "academy", "weather", "beehive"]],
+    ["🏭 養殖、加工與交易", ["guide-ranch", "guide-craft", "pets", "special-shop", "market", "orders", "caravan"]],
+    ["🎣 釣魚與冒險", ["fishing", "boat", "pond", "fish-cup", "cave", "treasure", "ruins", "news"]],
+    ["👥 群組與互動", ["guide-groups", "town", "guide-steal", "visit", "aid", "world-boss"]],
+    ["🏆 活動與排行", ["guide-activities", "ranking", "race", "guild", "comeback"]],
   ];
   const OTHER_GROUP = "📚 其他";
 

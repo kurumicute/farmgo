@@ -73,6 +73,37 @@ func GetQuantity(ctx context.Context, t *db.Tx, farmID int64, itemCode, quality,
 	return n, err
 }
 
+// Stack 一疊庫存（同一物品、品質、突變）。
+type Stack struct {
+	ItemCode string `db:"item_code"`
+	Quality  string `db:"quality"`
+	Mutation string `db:"mutation"`
+	Quantity int    `db:"quantity"`
+}
+
+// Stacks 一次讀出多種物品的全部庫存（數量大於 0，所有品質與突變；順序由呼叫端決定）。
+// 要看很多種物品時用這個，不要逐一 GetQuantity（2026-12-22：加工頁原本一次要查 336 次）。
+func Stacks(ctx context.Context, t *db.Tx, farmID int64, itemCodes []string) ([]Stack, error) {
+	return db.QueryStructs[Stack](ctx, t, `
+		SELECT item_code, quality, mutation, quantity FROM inventory_items
+		WHERE farm_id = $1 AND item_code = ANY($2) AND quantity > 0`, farmID, itemCodes)
+}
+
+// Quantities 一次讀出多種物品的普通品質、無突變數量（素材、道具、種子用）；沒有的物品不在表中（讀出來是 0）。
+func Quantities(ctx context.Context, t *db.Tx, farmID int64, itemCodes []string) (map[string]int, error) {
+	list, err := Stacks(ctx, t, farmID, itemCodes)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(list))
+	for _, s := range list {
+		if s.Quality == "normal" && s.Mutation == "none" {
+			out[s.ItemCode] = s.Quantity
+		}
+	}
+	return out, nil
+}
+
 // TotalQuantity 倉庫已使用空間：一般庫存加上賭場獎品（素材背包的物品不計入）。
 func TotalQuantity(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
 	n, _, err := db.QueryValue[int](ctx, t, `

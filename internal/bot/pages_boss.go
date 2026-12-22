@@ -523,7 +523,7 @@ func (p *Panel) bossEachButtons(pd *bossPending, perAction int) {
 		return nil
 	}, btn{row: 2, disabled: pd.each == 0})
 	p.button(p.s("自訂每項數量…"), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, quantityModal(p.s("每項捐獻數量"), p.s("數量"), maximum, set))
+		return it.SendModal(ctx, p.quantityModal(p.s("每項捐獻數量"), p.s("數量"), maximum, set))
 	}, btn{emoji: "✏️", row: 2})
 }
 
@@ -608,7 +608,7 @@ func (p *Panel) bossQuantityButtons(item services.BossDonationOption, perAction 
 		return nil
 	}, btn{style: ui.Primary, row: 2})
 	p.button(p.s("自訂數量…"), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, quantityModal(p.s("捐獻數量"), p.s("數量"), maximum, choose))
+		return it.SendModal(ctx, p.quantityModal(p.s("捐獻數量"), p.s("數量"), maximum, choose))
 	}, btn{emoji: "✏️", row: 2})
 }
 

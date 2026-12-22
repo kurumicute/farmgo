@@ -212,6 +212,22 @@ func LocaleOf(it Interaction) string {
 	return ""
 }
 
+// EarlyDeferrer 可以在背景先回「處理中」的互動（選用介面；Discord 轉接層實作，測試的模擬互動不實作）。
+type EarlyDeferrer interface {
+	// DeferEarly 尚未回應時立刻在背景送出 defer，不等它完成就返回；之後的回應與編輯會等它送完。
+	DeferEarly(ctx context.Context)
+}
+
+// DeferEarly 確定會更新畫面（不開對話框、不送新訊息）時呼叫：和資料庫工作同時進行，畫面早一次往返送達，
+// 處理時間也不會用掉 Discord 的 3 秒期限（2026-12-22）。互動不支援時回傳 false。
+func DeferEarly(ctx context.Context, it Interaction) bool {
+	e, ok := it.(EarlyDeferrer)
+	if ok {
+		e.DeferEarly(ctx)
+	}
+	return ok
+}
+
 type Interaction interface {
 	UserID() string
 	UserName() string // 顯示名稱（伺服器暱稱優先）

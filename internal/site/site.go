@@ -30,6 +30,7 @@ import (
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/services"
+	"farmgm/internal/staticgz"
 )
 
 //go:embed static
@@ -386,8 +387,7 @@ func (a *App) serveStatic(w http.ResponseWriter, r *http.Request, name string) {
 	if ct, ok := contentTypes[path.Ext(name)]; ok {
 		w.Header().Set("Content-Type", ct)
 	}
-	w.Header().Set("ETag", etag)
-	http.ServeContent(w, r, name, time.Time{}, bytes.NewReader(data))
+	staticgz.Serve(w, r, name, etag, data)
 }
 
 func marshal(v any) ([]byte, error) {

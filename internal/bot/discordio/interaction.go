@@ -366,6 +366,21 @@ func (it *Interaction) DeferUpdateIfPending(ctx context.Context) error {
 	return it.respond(ctx, respDeferUpdate, nil)
 }
 
+// DeferEarly 元件與對話框：在背景先 defer（ui.EarlyDeferrer）。返回前就取得鎖，之後的 Show、Followup 一定等它送完；
+// 失敗時（10062 除外）由 Show 再試一次首次回應。
+func (it *Interaction) DeferEarly(ctx context.Context) {
+	it.mu.Lock()
+	if it.responded || it.expired || it.isCommand() {
+		it.mu.Unlock()
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	go func() {
+		defer it.mu.Unlock()
+		_ = it.respond(ctx, respDeferUpdate, nil) // 失敗已由 call 記錄
+	}()
+}
+
 // EditMessage 元件互動：直接以新內容更新原訊息。
 func (it *Interaction) EditMessage(ctx context.Context, m ui.Message) error {
 	it.mu.Lock()

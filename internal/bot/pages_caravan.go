@@ -312,7 +312,7 @@ func (p *Panel) buildCaravanLoad(_ context.Context, data any) (*ui.Embed, error)
 		if most < 1 {
 			return it.SendMessage(ctx, ui.Message{Content: ptr(p.f("馬車已經滿了（%d 件），先清空或升級馬車。", v.Capacity)), Ephemeral: true})
 		}
-		return it.SendModal(ctx, quantityModal(p.s(goods[i].Name), p.f("數量（最多 %d）", most), most, func(ctx context.Context, mit ui.Interaction, n int) {
+		return it.SendModal(ctx, p.quantityModal(p.s(goods[i].Name), p.f("數量（最多 %d）", most), most, func(ctx context.Context, mit ui.Interaction, n int) {
 			next := slices.DeleteFunc(slices.Clone(p.caravanCargo), func(x services.CaravanCargo) bool { return x.Code == code })
 			p.caravanCargo = append(next, services.CaravanCargo{Code: code, Qty: n})
 			p.refresh(ctx, mit, "", nil, p.s("重繪"), time.Time{})

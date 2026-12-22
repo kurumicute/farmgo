@@ -277,6 +277,48 @@ func TestComponentShowDeferEditAndFollowup(t *testing.T) {
 	}
 }
 
+// 提早 defer（ui.DeferEarly）：不等 Discord 回應就返回，之後的畫面更新一定排在 defer 完成之後，而且只 defer 一次。
+func TestDeferEarlyRunsInBackground(t *testing.T) {
+	f := newFake(t)
+	entered, release := make(chan struct{}), make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/callback") {
+			close(entered) // 第二次 defer 會 panic，測試失敗
+			<-release
+		}
+		f.handle(w, r)
+	}))
+	defer slow.Close()
+	API = slow.URL + "/api/v10/"
+	it := NewInteraction(session(t), component("7", "c1"), ui.NewRegistry())
+	if !ui.DeferEarly(context.Background(), it) { // 會等到 release 才完成；這裡能往下走表示沒有卡住
+		t.Fatal("轉接層應支援提早 defer")
+	}
+	<-entered
+	shown := make(chan error, 1)
+	go func() { shown <- it.Show(context.Background(), ui.Message{Embed: &ui.Embed{Title: "A"}}) }()
+	select {
+	case <-shown:
+		t.Fatal("defer 還沒完成就更新畫面")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	if err := <-shown; err != nil {
+		t.Fatal(err)
+	}
+	ui.DeferEarly(context.Background(), it) // 已回應：不做任何事
+	reqs := f.requests()
+	if len(reqs) != 2 || typeOf(reqs[0]) != 6 || reqs[1].Method != "PATCH" || !it.Responded() {
+		t.Fatalf("%+v", reqs)
+	}
+	// 指令互動（/farm）不能用元件的 defer
+	cmd := NewInteraction(session(t), &discordgo.Interaction{ID: "8", AppID: "app", Token: "tok",
+		Type: discordgo.InteractionApplicationCommand, User: &discordgo.User{ID: "900"}}, ui.NewRegistry())
+	if ui.DeferEarly(context.Background(), cmd); cmd.Responded() || len(f.requests()) != 2 {
+		t.Fatal("指令互動不應提早 defer")
+	}
+}
+
 func TestDeferKindsAndModal(t *testing.T) {
 	f := newFake(t)
 	reg := ui.NewRegistry()
@@ -479,6 +521,16 @@ func TestFarmCommandAndButtonClickEndToEnd(t *testing.T) {
 	b.onInteraction(b.S, &discordgo.InteractionCreate{Interaction: stale})
 	if reqs := f.requests(); len(reqs) < n+2 || typeOf(reqs[n]) != 6 || reqs[len(reqs)-1].Method != "PATCH" {
 		t.Fatalf("私密面板的舊按鈕應重開面板：%+v", reqs[n:])
+	}
+	// 對話框已過期或 Bot 重新啟動後才送出：私密說明沒有執行（以前不回應，Discord 顯示互動失敗；2026-12-22）
+	for locale, want := range map[discordgo.Locale]string{discordgo.ChineseTW: "這次沒有執行", discordgo.EnglishUS: "Nothing was done"} {
+		n = len(f.requests())
+		b.onInteraction(b.S, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{ID: "16", AppID: "app", Token: "t7", Locale: locale,
+			Type: discordgo.InteractionModalSubmit, Member: member, Data: discordgo.ModalSubmitInteractionData{CustomID: "gone"}}})
+		if reqs := f.requests(); len(reqs) != n+1 || typeOf(reqs[n]) != 4 || data(reqs[n])["flags"] != float64(64) ||
+			!strings.Contains(fmt.Sprint(data(reqs[n])["content"]), want) {
+			t.Fatalf("過期的對話框應說明：%+v", reqs[n:])
+		}
 	}
 	// /help：私密的說明訊息
 	help := &discordgo.Interaction{ID: "13", AppID: "app", Token: "t4", Type: discordgo.InteractionApplicationCommand,

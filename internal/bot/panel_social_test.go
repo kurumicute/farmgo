@@ -395,7 +395,11 @@ func TestMachinesPageProcessorSettings(t *testing.T) {
 	p.click("自動加工機：改成不自動領取")
 	contains(t, p.Text, "加工項目：麵粉", "完成的加工品：不自動領取")
 	p.click("自動加工機：改成自動領取")
-	contains(t, p.Text, "完成的加工品：自動領取")
+	contains(t, p.Text, "完成的加工品：自動領取", "做了會賠時：照做")
+	p.click("自動加工機：改成賠錢時暫停") // 2026-12-22
+	contains(t, p.Text, "做了會賠時：先暫停", "加工項目：麵粉", "完成的加工品：自動領取")
+	p.click("自動加工機：改成賠錢也照做")
+	contains(t, p.Text, "做了會賠時：照做")
 }
 
 func TestLogPageListsRecentTransactions(t *testing.T) {

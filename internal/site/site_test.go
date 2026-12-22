@@ -21,15 +21,22 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/game/achievements"
+	"farmgm/internal/game/aid"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/checkin"
 	"farmgm/internal/game/decor"
 	"farmgm/internal/game/fishing"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/news"
+	"farmgm/internal/game/npcorder"
 	"farmgm/internal/game/pets"
+	"farmgm/internal/game/questboard"
 	"farmgm/internal/game/ruins"
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/treasure"
+	"farmgm/internal/game/weather"
 	wb "farmgm/internal/game/worldboss"
 	"farmgm/internal/repositories/repotest"
 	"farmgm/internal/services"
@@ -914,6 +921,35 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 		num(m(g["race"])["racer_price"]) != 20_000 || len(list(m(g["race"])["min_mult"])) != 3 ||
 		m(g["race"])["broadcast_channel_id"] != nil || m(g["race"])["official_invite_url"] != nil { // 不輸出直播頻道與邀請連結
 		t.Fatal(g)
+	}
+}
+
+// 手冊裡直接寫出來的固定數值（2026-12-22 補上的玩法）要和遊戲規則一致：改了規則就會在這裡提醒要改手冊。
+func TestStaticGuideNumbersMatchRules(t *testing.T) {
+	page := get(t, setup(t).app(Options{}), "/").Body.String()
+	sunny, rainy := weather.Kinds[weather.Sunny], weather.Kinds[weather.Rainy]
+	for _, text := range []string{
+		`id="weather"`, `id="beehive"`, `id="orders"`, `id="treasure"`, `id="aid"`, `id="guild"`,
+		fmt.Sprintf("晴天：澆水後生長時間 -%d%%", sunny.GrowReductionPct),
+		fmt.Sprintf("稀有 +%d%%、史詩 +%d%%、傳說 +%v%%", rainy.FishBP["rare"]/100, rainy.FishBP["epic"]/100, float64(rainy.FishBP["legendary"])/100),
+		fmt.Sprintf("收成時每格少 %d 個", weather.Kinds[weather.Storm].HarvestLoss),
+		fmt.Sprintf("農場 Lv.%d 開放。蜂箱可以升級", beehive.UnlockLevel),
+		fmt.Sprintf("最多同時有 %d 張訂單，每 %d 小時補滿一次", npcorder.Slots, npcorder.RefillSeconds/3600),
+		fmt.Sprintf("期限是 %d～%d 小時", npcorder.MinHours, npcorder.MaxHours),
+		fmt.Sprintf("基本售價的 %v～%v 倍", float64(npcorder.MultMin)/100, float64(npcorder.MultMax)/100),
+		fmt.Sprintf("報酬 %v 倍", float64(npcorder.VIPMultPct)/100),
+		fmt.Sprintf("免費換單 %d 次，之後每次 %d 金幣。連續完成 %d 張時，那一張多 %d%% 報酬", npcorder.FreeRerolls, npcorder.RerollFee, npcorder.StreakTarget, npcorder.StreakBonusPct),
+		fmt.Sprintf("交 %d 種作物，期限 %d 小時。每交一個馬上拿到基本售價的 %d%%", grouporder.Lines, grouporder.DurationHours, grouporder.PayPct),
+		fmt.Sprintf("再領 %d%% 的完成獎勵（%d 天內領取），全伺服器還有 %d 小時的增益", grouporder.BonusPct, grouporder.ClaimDays, grouporder.BuffHours),
+		fmt.Sprintf("%d 小時後回來開箱", treasure.HuntSeconds/3600),
+		fmt.Sprintf("%d 片相同的碎片加 %d 金幣", treasure.ExchangeCost, treasure.ExchangeFee),
+		fmt.Sprintf("寶箱裡有金幣和 %d 份物品", treasure.Rolls),
+		fmt.Sprintf("剩餘時間 -%d%%，每個人每天只能被拔草 %d 次", aid.WeedGrowPct, aid.WeedReceivePerDay),
+		fmt.Sprintf("全伺服器有 %d 小時增益", questboard.BuffHours),
+	} {
+		if !strings.Contains(page, text) {
+			t.Errorf("手冊沒有「%s」", text)
+		}
 	}
 }
 

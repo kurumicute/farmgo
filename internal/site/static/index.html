@@ -235,6 +235,30 @@
           <a class="card-more" href="#caravan">看手冊說明 →</a>
         </article>
         <article class="card">
+          <span class="card-icon" aria-hidden="true">🐝</span>
+          <h3>蜂箱</h3>
+          <p>放一個蜂箱在田裡，周圍 8 格的作物更容易突變，會產蜂蜜，還會幫你叮跑小偷。</p>
+          <a class="card-more" href="#beehive">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🧑‍🌾</span>
+          <h3>NPC 訂單</h3>
+          <p>客人上門要貨，交齊就拿到比市價高的報酬；整個伺服器還能一起完成合作訂單。</p>
+          <a class="card-more" href="#orders">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🗺️</span>
+          <h3>藏寶圖</h3>
+          <p>集齊東、南、西、北 4 種碎片就能去挖寶，寶藏地點每週輪換。</p>
+          <a class="card-more" href="#treasure">看手冊說明 →</a>
+        </article>
+        <article class="card">
+          <span class="card-icon" aria-hidden="true">🤝</span>
+          <h3>送禮互助</h3>
+          <p>送朋友作物、幫忙拔草讓他的作物更快成熟，雙方都有獎勵。</p>
+          <a class="card-more" href="#aid">看手冊說明 →</a>
+        </article>
+        <article class="card">
           <span class="card-icon" aria-hidden="true">🔔</span>
           <h3>提醒私訊</h3>
           <p>作物熟了、快乾枯、探險隊回來時，Bot 私訊提醒你。自己開啟、自己選項目，可以設安靜時段，私訊裡一按就暫停。</p>
@@ -1681,6 +1705,126 @@
               <li>作物成熟後 <b id="g-fresh-window">60</b> 分鐘內<b>親手</b>收成（「🧺 全部收成」或單格收成都算），有 <b id="g-fresh-pct">20%</b> 機率品質提升一級（和刺蝟的效果分開計算）。</li>
               <li>生長時間至少 <span id="g-fresh-min">30</span> 分鐘的作物才有新鮮加成；自動收割機收成、偷來的作物不算。</li>
               <li>總覽和農田頁最下面會列出還在新鮮期的土地與剩餘時間，準時上線收菜最划算。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="weather">
+          <summary>🌦️ 每日天氣</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>總覽最下面會寫今天的天氣和後兩天的預報。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>每天台灣時間 00:00 換一次，所有伺服器都一樣。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>雨天種下就自動澆水，稀有以上的魚也比較容易上鉤，適合種田配釣魚。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>暴風天收成會少一點，先放好防守設施再收。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>☀️ 晴天：澆水後生長時間 -10%。☁️ 陰天：沒有特別效果。</li>
+              <li>🌧️ 雨天：種下的作物自動澆水；釣魚時稀有 +3%、史詩 +1%、傳說 +0.3%，自動釣魚機也適用。</li>
+              <li>⛈️ 暴風：收成時每格少 1 個（至少會留 1 個）；守護這格的防守設施可以擋下來。</li>
+              <li>連續幾天的天氣還會帶來奇遇，例如雨後放晴的彩虹日，藏寶圖碎片掉率加倍，還可以免費領 1 片。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="beehive">
+          <summary>🐝 蜂箱</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>「🌱 農田」→「🐝 蜂箱」，或總覽「🧭 更多功能」→「🐝 蜂箱」。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>選一格空地放上蜂箱，過一段時間回來按「收蜂蜜」。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>放在農田中間，周圍 8 格都吃得到授粉效果；想培育突變作物時特別有用。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>放蜂箱的那一格不能種作物；蜂蜜存滿後就不再增加，記得常來收。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>農場 Lv.3 開放。蜂箱可以升級，也可以花金幣搬到別的空地。</li>
+              <li>授粉：在周圍 8 格種下的作物比較容易突變，等級越高加成越多。</li>
+              <li>產蜜：固定時間產一次蜂蜜，和等級、天氣無關。蜂蜜可以直接賣，也可以加工成蜂蜜料理。</li>
+              <li>叮小偷：有人偷周圍的作物，而防守設施沒有擋住時，蜜蜂還有機會把小偷叮跑。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="orders">
+          <summary>🧑‍🌾 NPC 訂單與群組合作訂單</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>總覽「🧭 更多功能」→「🧑‍🌾 NPC 訂單」；同一頁有「🤝 群組合作訂單」。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>湊齊客人要的物品，在期限內按交貨，馬上拿到金幣。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>報酬比直接賣高，賣東西之前先看有沒有訂單；做不出來的就用免費換單換掉。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>超過期限的訂單會消失，連續完成的次數也會歸零。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>最多同時有 3 張訂單，每 4 小時補滿一次。客人只會要你做得出來的東西，期限是 2～6 小時。</li>
+              <li>報酬是物品基本售價的 1.3～1.8 倍；偶爾會出現美食評論家，要高價加工品，報酬 2.5 倍。</li>
+              <li>每天可以免費換單 1 次，之後每次 100 金幣。連續完成 5 張時，那一張多 50% 報酬。</li>
+              <li>🤝 群組合作訂單：整個伺服器一起交 3 種作物，期限 24 小時。每交一個馬上拿到基本售價的 120%。</li>
+              <li>全部交齊後，有交貨的人依自己交的價值再領 50% 的完成獎勵（7 天內領取），全伺服器還有 12 小時的增益。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="treasure">
+          <summary>🗺️ 藏寶圖</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>總覽「🧭 更多功能」→「🗺️ 藏寶圖」。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>收集北、東、南、西 4 種碎片各 1 片就能出發，1 小時後回來開箱。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>重複的碎片不要放著，3 片相同的可以換 1 片你缺的方位。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>自動釣魚機釣的魚不會掉碎片，要自己動手釣。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>碎片來源：山洞探險、手動釣魚、偷菜成功、完成 NPC 訂單都有機率掉落。</li>
+              <li>換碎片：3 片相同的碎片加 300 金幣，換 1 片指定方位的碎片。</li>
+              <li>寶藏地點每週輪換，所有人都一樣：🏝️ 沉船灣、🌳 老橡樹下、⛏️ 廢棄礦道、🗿 遺跡祭壇。</li>
+              <li>寶箱裡有金幣和 2 份物品，可能是山洞素材、假幣或稀有種子，依地點而不同。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="aid">
+          <summary>🤝 送禮互助與伺服器委託</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>總覽「🧭 更多功能」→「🤝 送禮互助」；伺服器委託在「📜 任務競賽」。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>選一位同伺服器的玩家，送他一份作物或幫忙拔草，雙方都拿到金幣。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>幫忙拔草會讓對方生長中的作物更快成熟，和朋友約好每天互相拔草最划算。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>雙方的農場都要達到等級門檻、建立滿幾天才能互相幫忙，條件寫在同一頁。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>送禮只能送普通品質、沒有突變的作物，一份的數量和價值有上限；同一個人每種互助一天只能一次。</li>
+              <li>幫忙拔草：對方所有生長中作物的剩餘時間 -10%，每個人每天只能被拔草 1 次。</li>
+              <li>伺服器委託：每週一自動出現簡單、普通、困難 3 張，大家一起收成或賣作物來完成，依貢獻分金幣。</li>
+              <li>每完成一張，全伺服器有 24 小時增益；3 張都完成，領獎的人再得 1 片藏寶圖碎片。</li>
+            </ul>
+          </div>
+        </details>
+        <details class="guide" id="guild">
+          <summary>🏛️ 農會、每週拍賣與外觀</summary>
+          <div class="guide-body">
+            <div class="guide-tldr">
+              <p class="tldr-title">重點整理</p>
+              <ul>
+              <li><span class="tldr-k">📍 入口</span>「🏅 成就圖鑑」→「🏛️ 農會」、「🔨 每週拍賣」、「📛 名牌」。</li>
+              <li><span class="tldr-k">🎮 怎麼玩</span>金幣太多時，可以捐給農會換聲望，或在拍賣競標限定外觀。</li>
+              <li><span class="tldr-k">💡 小訣竅</span>出價被別人超過時，凍結的金幣會全部退回，可以放心出價。</li>
+              <li><span class="tldr-k">⚠️ 注意</span>這些都只換外觀，沒有數值加成；捐出的金幣不會退還。</li>
+              </ul>
+            </div>
+            <ul>
+              <li>農會：捐 1 金幣得 1 點聲望，聲望升級會送稱號或名牌，還有本群組的聲望排行。</li>
+              <li>每週拍賣：每週一開始、週日結標，每場拍賣 1 件限定商品；快結束時有人出價，結標時間會延後。</li>
+              <li>外觀：名牌顯示在排行榜名字前面，農場主題會改變農田圖，寵物可以戴帽子、換顏色。買一次永久擁有。</li>
             </ul>
           </div>
         </details>

@@ -103,14 +103,27 @@ func lookupOr(m map[string]string, key, fallback string) string {
 // secondFieldHeader 第 17 格以上（第二塊農田）前面的分隔行。
 func secondFieldHeader(lang string) string { return i18n.T(lang, "ui.plot.second_field") }
 
-// plotLines 每格一行；第 17 格以上前面加「第二塊農田」分隔行。
+// plotLines 每格一行；第 17 格以上前面加「第二塊農田」分隔行。連續 3 格以上的內容完全相同（作物、狀態、時間、品質）時
+// 合成一行「#1–16」（2026-12-22：32 格都種同一種時，手機上要捲很久才看得到下面的摘要）。
 func plotLines(lang string, plots []services.PlotInfo, owner bool) []string {
 	lines := make([]string, 0, len(plots)+1)
-	for i, pl := range plots {
+	for i := 0; i < len(plots); {
 		if i == balance.MaxPlots {
 			lines = append(lines, secondFieldHeader(lang))
 		}
-		lines = append(lines, plotLine(lang, pl, owner))
+		same, j := plotLine(lang, plots[i], owner, ""), i+1
+		for j < len(plots) && j != balance.MaxPlots && plots[j].PlotNumber == plots[j-1].PlotNumber+1 &&
+			plotLine(lang, plots[j], owner, "") == same {
+			j++
+		}
+		if j-i >= 3 {
+			lines = append(lines, plotLine(lang, plots[i], owner, fmt.Sprintf("%d–%d", plots[i].PlotNumber, plots[j-1].PlotNumber)))
+			i = j
+			continue
+		}
+		for ; i < j; i++ {
+			lines = append(lines, plotLine(lang, plots[i], owner, fmt.Sprintf("%2d", plots[i].PlotNumber)))
+		}
 	}
 	return lines
 }
@@ -301,13 +314,13 @@ func deref(s *string) string {
 }
 
 // plotLine 一格土地的說明；owner=false 是查看別人的農田（偷菜），不顯示給主人的操作提示。
-func plotLine(lang string, p services.PlotInfo, owner bool) string {
+func plotLine(lang string, p services.PlotInfo, owner bool, num string) string {
 	emoji := PlotEmoji[p.State]
 	if p.State == rules.PlotEmpty {
-		return i18n.T(lang, "ui.plot.empty", "emoji", emoji, "n", fmt.Sprintf("%2d", p.PlotNumber))
+		return i18n.T(lang, "ui.plot.empty", "emoji", emoji, "n", num)
 	}
 	if p.State == rules.PlotBeehive {
-		return i18n.T(lang, "ui.plot.beehive", "emoji", emoji, "n", fmt.Sprintf("%2d", p.PlotNumber))
+		return i18n.T(lang, "ui.plot.beehive", "emoji", emoji, "n", num)
 	}
 	genes := services.GeneticsLabelLang(lang, deref(p.Quality), deref(p.Mutation))
 	if deref(p.Mutation) == "variant" {
@@ -341,7 +354,7 @@ func plotLine(lang string, p services.PlotInfo, owner bool) string {
 			tail = i18n.T(lang, "ui.plot.withered")
 		}
 	}
-	return fmt.Sprintf("%s `#%2d` %s · %s", emoji, p.PlotNumber, name, tail)
+	return fmt.Sprintf("%s `#%s` %s · %s", emoji, num, name, tail)
 }
 
 // summaryCounts 各狀態的格數（依 PlotState 的順序，沒有的不列）。

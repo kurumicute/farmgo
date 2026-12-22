@@ -56,6 +56,7 @@
 - 玩家市集與借花粉（2026-12-18，**Migration 0058**）：玩家開賣場賣作物、加工品、素材與特殊種子，所有群組的賣場都逛得到；同群組的玩家可以借花粉雜交。設計見 [`玩家市集_流程圖.md`](玩家市集_流程圖.md)。
 - 第二隻世界 Boss「遠古泰坦」（2026-12-21，**Migration 0062**）：和深淵魔龍同時出現，約 20 人才打得倒，面板可以切換兩隻 Boss。
 - 釣魚深化（2026-12-21，**Migration 0063～0065**）：小溪、海岸、外海、深海四個釣點，魚從 45 種變 100 種（魚價 ×1.3）；漁船 5 級、出航（外海、深海）、漁船保養、船上道具與隨機事件、釣魚機組件；浮標判讀、魚的個性與招式、巨物、釣法（浮釣／底釣／路亞）、抄網、潮汐；漁會委託、圖鑑分釣點與線索、新手逐步開放、週末釣魚大賽輪流換釣點；面板新增「❓ 說明」頁；釣具商店可以賣掉不要的釣具（拿回一半）；管理網站新分頁「📊 釣魚經濟」（ECharts 5.6.0 放在 `internal/web/static/monitor/vendor/`）。設計見 [`釣魚深化_流程圖.md`](釣魚深化_流程圖.md)。
+- 整體優化（2026-12-22，不用 Migration）：面板查詢次數大幅減少、操作先回應 Discord、農田圖快取；總覽「全部餵食」、「一鍵收齊」包含菇床；加工頁依賺賠排序；自動加工機「賠錢時暫停」；網站前端 gzip；介紹網站手冊新增 6 篇。
 - 音樂改寫成 Go（`internal/music`，Lavalink v4、16 個斜線指令）。
 - 細節見進度說明的「Go 版新增的功能」。
 
@@ -74,6 +75,7 @@
 | `cmd/farmgm-hash-password` | 產生管理員密碼雜湊 |
 | `cmd/farmgm-site` | 介紹網站的程式進入點 |
 | `cmd/farmgm-bot` | Discord Bot（只有農場）的程式進入點 |
+| `cmd/farmgm-tool` | 一次性的維運指令（`town-reprice`：2026-12-21 群組小鎮建造費改價的調整） |
 | `internal/site` | 介紹網站（`static` 是 Python 前端的原樣複製） |
 | `internal/clock`、`config`、`numfmt` | 時鐘、設定、與 Python 一致的數值運算 |
 | `internal/game/*` | 純遊戲規則（18 個套件，含種子實驗室 `seedlab`） |
@@ -84,6 +86,7 @@
 | `internal/music` | 音樂（Lavalink v4、Spotify 連結解析、斜線指令） |
 | `internal/bot/*` | Discord Bot：面板與指令（`bot`）、互動抽象層 `ui`、discordgo 轉接層 `discordio`、延遲統計、訊息分段、服務呼叫上限、農田圖片 `farmimage`（素材是 Python 的原樣複製） |
 | `internal/cachebus` | 選用的 Redis：網站與 Bot 的快取同步失效（Go 版新增） |
+| `internal/staticgz` | 網站前端檔案的 gzip 壓縮回應（2026-12-22，Go 版新增） |
 | `i18n` | 中英文翻譯檔（`zh-TW.json`、`en.json`、`en.text.json`、`site/en.json`，以 `go:embed` 打包，改完要重新建置；規則見 `i18n/README.md`，Go 版新增） |
 | `Dockerfile`、`deploy/` | Go 版映像；分階段上線的 compose 覆寫檔（`go-web`：網站，`go-bot`：Discord Bot） |
 | `internal/dbtest`、`services/svctest`、`repositories/repotest` | 測試夾具 |

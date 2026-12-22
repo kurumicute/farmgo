@@ -462,7 +462,11 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			if !processorCollects(m) {
 				collect = p.s("不自動領取")
 			}
-			block += p.s("\n　⚙️ 加工項目：") + name + p.s("\n　📦 完成的加工品：") + collect
+			loss := p.s("照做")
+			if processorSkipsLoss(m) {
+				loss = p.s("先暫停")
+			}
+			block += p.s("\n　⚙️ 加工項目：") + name + p.s("\n　📦 完成的加工品：") + collect + p.s("\n　📉 做了會賠時：") + loss
 		}
 		if m.Code == exploration.AutoCellar && m.Owned {
 			block += p.s("\n　⚙️ 木屑：") + p.s(cellarSawdustLabel(m))
@@ -516,6 +520,17 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "📦", row: 1})
+		skip := !processorSkipsLoss(m) // 2026-12-22：成品比原料便宜的那幾天先不做
+		lossLabel := p.s("自動加工機：改成賠錢也照做")
+		if skip {
+			lossLabel = p.s("自動加工機：改成賠錢時暫停")
+		}
+		p.button(lossLabel, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("set_processor_skip_loss", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetProcessorSkipLoss(ctx, p.playerID, skip)
+			}), actOpts{})
+			return nil
+		}, btn{emoji: "📉", row: 1})
 		current, _ := m.Settings["recipe"].(string)
 		procs := []option{{p.s("不自動開單"), "none", p.s("不自動開始加工，自動領取另外設定"), "⏸️"}}
 		for _, r := range d.recipes {
@@ -633,6 +648,12 @@ func processorCollects(m services.MachineView) bool {
 	return !off
 }
 
+// processorSkipsLoss 自動加工機是否在「做了會賠」時暫停（預設不會）。
+func processorSkipsLoss(m services.MachineView) bool {
+	on, _ := m.Settings[services.ProcessorSkipLoss].(bool)
+	return on
+}
+
 // processorStatus 自動加工機目前沒有開單的原因（機器在讀取頁面前已經執行過，做得出來卻沒開單就是設施正在忙）。
 func (p *Panel) processorStatus(m services.MachineView, code string, recipes []services.RecipeView) string {
 	for _, r := range recipes {
@@ -648,6 +669,8 @@ func (p *Panel) processorStatus(m services.MachineView, code string, recipes []s
 				need[i] = fmt.Sprintf("%s ×%d", p.s(n), r.Inputs[n])
 			}
 			return p.f("（⚠️ 原料不夠 1 份：%s，作物只用普通品質）", strings.Join(need, p.s("、")))
+		case processorSkipsLoss(m) && recipeLoses(r):
+			return p.f("（📉 現在做會賠，先暫停；%s換價）", ts(&r.PriceUntil))
 		}
 		return p.f("（%s有空時自動開單）", p.s(r.BuildingName))
 	}

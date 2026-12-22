@@ -99,26 +99,12 @@ func orderStock(ctx context.Context, t *db.Tx, farmID int64) (map[string]int, er
 
 // removeOrderStock 先扣品質最低的（普通 → 傳說），同品質先扣無突變；不夠時回傳 false（呼叫端應回滾）。
 func removeOrderStock(ctx context.Context, t *db.Tx, farmID int64, code string, quantity int) (bool, error) {
-	left := quantity
-	for _, q := range models.QualityCodes {
-		for _, m := range orderMutations {
-			if left == 0 {
-				return true, nil
-			}
-			n, err := inventory.GetQuantity(ctx, t, farmID, code, q, m)
-			if err != nil {
-				return false, err
-			}
-			if take := min(n, left); take > 0 {
-				ok, err := inventory.Remove(ctx, t, farmID, code, take, q, m)
-				if err != nil || !ok {
-					return false, err
-				}
-				left -= take
-			}
-		}
+	stacks, err := itemStacks(ctx, t, farmID, []string{code}, models.QualityCodes, orderMutations)
+	if err != nil {
+		return false, err
 	}
-	return left == 0, nil
+	_, ok, err := removeStacks(ctx, t, farmID, stacks[code], quantity)
+	return ok, err
 }
 
 // lockedOrders 鎖定農場後讀出並整理訂單（移除逾時、到時間補單）；farm 必須已鎖定。

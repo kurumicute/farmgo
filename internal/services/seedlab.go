@@ -358,10 +358,8 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			return v, err
 		}
 		v.MaterialNames = names
-		for _, code := range labMaterialOrder {
-			if v.Materials[code], err = inventory.GetQuantity(ctx, t, farm.ID, code, "normal", "none"); err != nil {
-				return v, err
-			}
+		if v.Materials, err = inventory.Quantities(ctx, t, farm.ID, labMaterialOrder); err != nil {
+			return v, err
 		}
 		cropsByCode, err := s.cropMap(ctx, t)
 		if err != nil {
@@ -592,18 +590,18 @@ func (s *GameService) removeMaterials(ctx context.Context, t *db.Tx, farm *model
 	if err != nil {
 		return err
 	}
+	have, err := inventory.Quantities(ctx, t, farm.ID, order)
+	if err != nil {
+		return err
+	}
 	var lacking []string
 	for _, code := range order {
 		n := need[code]
 		if n <= 0 {
 			continue
 		}
-		have, err := inventory.GetQuantity(ctx, t, farm.ID, code, "normal", "none")
-		if err != nil {
-			return err
-		}
-		if have < n {
-			lacking = append(lacking, txf(ctx, "%s %d／%d", names[code], have, n))
+		if have[code] < n {
+			lacking = append(lacking, txf(ctx, "%s %d／%d", names[code], have[code], n))
 		}
 	}
 	if len(lacking) > 0 {

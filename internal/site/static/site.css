@@ -369,12 +369,15 @@ strong.loading {
 }
 .tldr-title { margin: 0 0 6px; color: var(--accent-2); font-weight: 800; font-size: 0.9rem; letter-spacing: 0.05em; }
 .guide-tldr ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.guide-tldr li { display: grid; grid-template-columns: 6.2em minmax(0, 1fr); gap: 8px; line-height: 1.6; }
-.tldr-k { color: var(--accent-2); font-weight: 700; white-space: nowrap; }
+/* 標籤固定在左邊、內容縮排：不用 grid，內容裡的粗體字才不會被拆成好幾欄 */
+.guide-tldr li { position: relative; padding-left: calc(var(--tldr-key, 6.2em) + 8px); line-height: 1.6; }
+.tldr-k { position: absolute; left: 0; color: var(--accent-2); font-weight: 700; white-space: nowrap; }
+html[lang="en"] .guide-tldr { --tldr-key: 7.8em; } /* 英文標籤「How to play」比較長 */
 .guide .guide-more { border-style: solid; }
 .guide .guide-more > summary { color: var(--link); }
 @media (max-width: 600px) {
-  .guide-tldr li { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .guide-tldr li { padding-left: 0; }
+  .tldr-k { position: static; display: block; }
 }
 
 /* 首頁功能卡片的分類標籤 */

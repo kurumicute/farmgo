@@ -23,6 +23,26 @@ func sqlShape(s string) string {
 	return s
 }
 
+// 加工、機器、建造、售價表與防守頁不能逐一物品、逐一土地查詢（2026-12-22：原本每頁 345～360 條，防守頁每格土地 1 條）。
+func TestListPagesDoNotQueryPerItem(t *testing.T) {
+	e := setup(t)
+	db.CatalogTTL = 10 * time.Second
+	db.CatalogClear()
+	p := e.makePlayer(alice, guildA, "Alice")
+	e.exec("UPDATE farms SET gold = 1000000, level = 30")
+	e.exec(`INSERT INTO farm_buildings (farm_id, building_code, slot, built_at) SELECT id, 'mill', 1, now() FROM farms`)
+	e.exec(`INSERT INTO farm_defenses (farm_id, device_code, slot, start_plot, acquired_at) SELECT id, 'scarecrow', 1, 1, now() FROM farms`)
+	e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity) SELECT id, 'wheat', 'normal', 'none', 30 FROM farms`)
+	for _, page := range []string{"craft", "craft_prices", "build", "machines", "defense"} {
+		p.goPage(page) // 第一次讀遊戲目錄（之後有快取）
+		dbtest.SQL.Start(t)
+		p.goPage(page)
+		if n := len(dbtest.SQL.Stop()); n > 25 {
+			t.Errorf("%s：%d 條 SQL，超過上限 25", page, n)
+		}
+	}
+}
+
 func TestPanelQueryCounts(t *testing.T) {
 	e := setup(t)
 	// 比照正式環境：遊戲目錄快取 10 秒（svctest 預設關閉，Cleanup 會還原）。自動簽到每天只查一次，不列入（維持 setup 的關閉）

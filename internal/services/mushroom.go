@@ -67,11 +67,7 @@ type MushroomCellarView struct {
 
 // cellarTool 讀取菇房列（直接查詢，不用 ListTools 的讀取快取，建立後同一筆交易內也讀得到）。
 func cellarTool(ctx context.Context, t *db.Tx, farmID int64, forUpdate bool) (*models.FarmTool, error) {
-	sql := "SELECT * FROM farm_tools WHERE farm_id = $1 AND tool_code = $2 ORDER BY id DESC LIMIT 1"
-	if forUpdate {
-		sql += " FOR UPDATE"
-	}
-	return db.QueryStruct[models.FarmTool](ctx, t, sql, farmID, mushroom.ToolCode)
+	return settingsTool(ctx, t, farmID, mushroom.ToolCode, forUpdate)
 }
 
 func mushroomLocked(farm *models.Farm) error {

@@ -516,10 +516,11 @@ func (p *Panel) refresh(ctx context.Context, it ui.Interaction, notice string, p
 	if started.IsZero() {
 		started = time.Now()
 	}
+	ui.DeferEarly(ctx, it)
 	defer p.scheduleFishTimer(it) // 釣魚畫面：上鉤、反應期限、拉扯逾時時自動更新（送出失敗也照常排定，與 Python 相同）
 	embed := p.render(ctx, notice, pre)
 	att := p.attachments(it, embed)
-	deferred := it.Responded()
+	slow := p.slowReply(started)
 	uploadStarted := time.Now()
 	if err := p.show(ctx, it, ui.Message{Embed: embed, View: p.View, Attachments: att}); err != nil {
 		p.sentDigest = nil // 不確定訊息上現在是哪張圖，下次重新上傳
@@ -537,8 +538,21 @@ func (p *Panel) refresh(ctx context.Context, it ui.Interaction, notice string, p
 			"ms", fmt.Sprintf("%.0f", msSince(uploadStarted)))
 	}
 	if metric != "" {
-		p.cmds.Latency.Record(metric+" "+p.Page, msSince(started), deferred)
+		p.cmds.Latency.Record(metric+" "+p.Page, msSince(started), slow)
 	}
+}
+
+// deferFirst 先回「處理中」再做事（分享、報告等之後要送 followup 的操作）；能在背景送就不等它完成。
+func (p *Panel) deferFirst(ctx context.Context, it ui.Interaction) {
+	if !ui.DeferEarly(ctx, it) {
+		_ = it.DeferUpdateIfPending(ctx)
+	}
+}
+
+// slowReply 準備畫面是否超過 DirectReply（延遲統計的「先 defer」次數；2026-12-22 起一律提早在背景 defer，改看時間，意義不變）。
+func (p *Panel) slowReply(started time.Time) bool {
+	limit := p.cmds.Registry.DirectReply
+	return limit >= 0 && time.Since(started) >= limit
 }
 
 // attachments 圖片和面板訊息上現有的一樣時沿用既有附件，否則上傳新檔案（沒有圖片時移除附件）。
@@ -583,6 +597,7 @@ type actOpts struct {
 func (p *Panel) act(ctx context.Context, it ui.Interaction, work func(ctx context.Context) (string, error), o actOpts) {
 	p.confirm = ""
 	started := time.Now()
+	ui.DeferEarly(ctx, it)
 	target := o.page
 	if target == "" {
 		target = p.Page
@@ -621,9 +636,9 @@ func (p *Panel) act(ctx context.Context, it ui.Interaction, work func(ctx contex
 	})
 	if werr != nil {
 		logUnexpected(werr, "面板操作失敗", "player", p.playerID)
-		deferred := it.Responded()
+		slow := p.slowReply(started)
 		p.showError(ctx, it, cleanMessage(p.msg(werr)))
-		p.cmds.Latency.Record(p.s("操作失敗 ")+target, msSince(started), deferred)
+		p.cmds.Latency.Record(p.s("操作失敗 ")+target, msSince(started), slow)
 		return
 	}
 	if !o.keep { // 購買後保留已選商品與數量按鈕，方便確認與加購
@@ -713,11 +728,11 @@ func (p *Panel) image(what string, make func() ([]byte, error)) []byte {
 }
 
 func (p *Panel) farmImage(st services.FarmStatus) []byte {
-	return p.image(p.s("農田"), func() ([]byte, error) { return farmimage.FarmPNGFromStatus(st) })
+	return p.image(p.s("農田"), func() ([]byte, error) { return farmimage.FarmPNGForVisit(st) })
 }
 
 func (p *Panel) yardImage(ws services.WorkshopStatus, animals []services.AnimalView) []byte {
-	return p.image(p.s("建築畫面"), func() ([]byte, error) { return farmimage.YardPNG(ws, animals) })
+	return p.image(p.s("建築畫面"), func() ([]byte, error) { return farmimage.YardPNGCached(ws, animals) })
 }
 
 // ---------- 元件工具 ----------
@@ -832,21 +847,9 @@ func (p *Panel) localize(e *ui.Embed) {
 			keep = append(keep, name)
 		}
 	}
-	f := func(s string) string {
-		for i, name := range keep {
-			s = strings.ReplaceAll(s, name, fmt.Sprintf("\x00%d\x00", i))
-		}
-		s = i18n.Fallback(p.lang, s)
-		for i, name := range keep {
-			s = strings.ReplaceAll(s, fmt.Sprintf("\x00%d\x00", i), name)
-		}
-		return s
-	}
+	f := fallbackFunc(p.lang, keep)
 	if e != nil {
-		e.Title, e.Description, e.Footer, e.AuthorName = f(e.Title), f(e.Description), f(e.Footer), f(e.AuthorName)
-		for i := range e.Fields {
-			e.Fields[i].Name, e.Fields[i].Value = f(e.Fields[i].Name), f(e.Fields[i].Value)
-		}
+		localizeEmbed(f, e)
 	}
 	for _, b := range p.View.Buttons() {
 		b.Label = cut(f(b.Label), 80)
@@ -857,6 +860,28 @@ func (p *Panel) localize(e *ui.Embed) {
 			sel.Options[i].Label = cut(f(sel.Options[i].Label), 100)
 			sel.Options[i].Description = cut(f(sel.Options[i].Description), 100)
 		}
+	}
+}
+
+// fallbackFunc 保險翻譯的函式；keep 是不翻譯的名稱（玩家、伺服器）。
+func fallbackFunc(lang string, keep []string) func(string) string {
+	return func(s string) string {
+		for i, name := range keep {
+			s = strings.ReplaceAll(s, name, fmt.Sprintf("\x00%d\x00", i))
+		}
+		s = i18n.Fallback(lang, s)
+		for i, name := range keep {
+			s = strings.ReplaceAll(s, fmt.Sprintf("\x00%d\x00", i), name)
+		}
+		return s
+	}
+}
+
+// localizeEmbed 把 f 套用到 Embed 的所有文字。
+func localizeEmbed(f func(string) string, e *ui.Embed) {
+	e.Title, e.Description, e.Footer, e.AuthorName = f(e.Title), f(e.Description), f(e.Footer), f(e.AuthorName)
+	for i := range e.Fields {
+		e.Fields[i].Name, e.Fields[i].Value = f(e.Fields[i].Name), f(e.Fields[i].Value)
 	}
 }
 
@@ -898,7 +923,8 @@ func (p *Panel) placeBackButtons() {
 		return
 	}
 	slices.SortStableFunc(back, func(a, b *ui.Button) int { // 回總覽放最右邊
-		ah, bh := a.Label == "回總覽", b.Label == "回總覽"
+		home := p.t("ui.nav.home")
+		ah, bh := a.Label == home, b.Label == home
 		switch {
 		case ah == bh:
 			return 0
@@ -1000,7 +1026,7 @@ func (p *Panel) quantityButtons(row int) {
 		}, btn{row: row, style: ui.Primary})
 	}
 	p.button(p.s("自訂數量…"), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, quantityModal(pk.Label, p.s("數量"), pk.Max, func(ctx context.Context, mit ui.Interaction, q int) {
+		return it.SendModal(ctx, p.quantityModal(pk.Label, p.s("數量"), pk.Max, func(ctx context.Context, mit ui.Interaction, q int) {
 			p.act(ctx, mit, func(ctx context.Context) (string, error) { return pk.Run(ctx, q) }, actOpts{keep: pk.Keep, noProgress: pk.NoProgress, after: pk.After})
 		}))
 	}, btn{emoji: "✏️", row: row})
@@ -1033,7 +1059,7 @@ func digitValue(r rune) int {
 }
 
 // quantityModal 數量輸入框（Python QuantityModal）：1–maximum 的整數，否則回覆錯誤（不執行）。
-func quantityModal(title, label string, maximum int, onSubmit func(ctx context.Context, it ui.Interaction, q int)) *ui.Modal {
+func (p *Panel) quantityModal(title, label string, maximum int, onSubmit func(ctx context.Context, it ui.Interaction, q int)) *ui.Modal {
 	return &ui.Modal{
 		Title:  cut(title, 45),
 		Inputs: []ui.TextInput{{Label: cut(label, 45), Placeholder: fmt.Sprintf("1–%d", maximum), MaxLength: 6, Required: true}},
@@ -1041,7 +1067,7 @@ func quantityModal(title, label string, maximum int, onSubmit func(ctx context.C
 			raw := strings.TrimSpace(first(values))
 			n, ok := parseDigits(raw)
 			if !ok || n < 1 || n > maximum {
-				return it.SendMessage(ctx, ui.Message{Content: ptr(fmt.Sprintf("請輸入 1–%d 的整數。", maximum)), Ephemeral: true})
+				return it.SendMessage(ctx, ui.Message{Content: ptr(p.f("請輸入 1–%d 的整數。", maximum)), Ephemeral: true})
 			}
 			onSubmit(ctx, it, n)
 			return nil
@@ -1050,10 +1076,10 @@ func quantityModal(title, label string, maximum int, onSubmit func(ctx context.C
 }
 
 // nameModal 為農場取名（空白表示用預設名稱）。
-func nameModal(onSubmit func(ctx context.Context, it ui.Interaction, name string)) *ui.Modal {
+func (p *Panel) nameModal(onSubmit func(ctx context.Context, it ui.Interaction, name string)) *ui.Modal {
 	return &ui.Modal{
-		Title:  "為農場取名",
-		Inputs: []ui.TextInput{{Label: "農場名稱", MaxLength: balance.FarmNameMaxLen}},
+		Title:  p.s("為農場取名"),
+		Inputs: []ui.TextInput{{Label: p.s("農場名稱"), MaxLength: balance.FarmNameMaxLen}},
 		OnSubmit: func(ctx context.Context, it ui.Interaction, values []string) error {
 			onSubmit(ctx, it, strings.TrimSpace(first(values)))
 			return nil
@@ -1062,18 +1088,18 @@ func nameModal(onSubmit func(ctx context.Context, it ui.Interaction, name string
 }
 
 // renameCostText 改名價格的文字（0 = 免費）。
-func renameCostText(cost int) string {
+func (p *Panel) renameCostText(cost int) string {
 	if cost == 0 {
-		return "免費"
+		return p.s("免費")
 	}
-	return money(cost) + " 金幣"
+	return money(cost) + p.s(" 金幣")
 }
 
 // renameModal 更改農場名稱：預先填入目前名稱，送出後才扣金幣。
-func renameModal(current string, cost int, onSubmit func(ctx context.Context, it ui.Interaction, name string)) *ui.Modal {
+func (p *Panel) renameModal(current string, cost int, onSubmit func(ctx context.Context, it ui.Interaction, name string)) *ui.Modal {
 	return &ui.Modal{
-		Title: cut(fmt.Sprintf("更改農場名稱（%s）", renameCostText(cost)), 45),
-		Inputs: []ui.TextInput{{Label: "新的農場名稱", Default: string([]rune(current)[:min(utf8.RuneCountInString(current), balance.FarmNameMaxLen)]),
+		Title: cut(p.f("更改農場名稱（%s）", p.renameCostText(cost)), 45),
+		Inputs: []ui.TextInput{{Label: p.s("新的農場名稱"), Default: string([]rune(current)[:min(utf8.RuneCountInString(current), balance.FarmNameMaxLen)]),
 			MaxLength: balance.FarmNameMaxLen, Required: true}},
 		OnSubmit: func(ctx context.Context, it ui.Interaction, values []string) error {
 			onSubmit(ctx, it, strings.TrimSpace(first(values)))

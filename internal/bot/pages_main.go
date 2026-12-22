@@ -15,9 +15,11 @@ import (
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/config"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/achievements"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/beehive"
+	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
@@ -25,6 +27,7 @@ import (
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/questboard"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/weather"
 	"farmgm/internal/services"
 )
@@ -143,7 +146,7 @@ func (p *Panel) buildWelcome(_ context.Context, _ any) (*ui.Embed, error) {
 		"開始時有 %s 金幣、%d 格農田。\n"+
 		"每個 Discord 帳號只有一座農場；之後可以轉移到其他伺服器（每 7 天一次）。", p.groupName, money(balance.InitialGold), balance.InitialPlots)
 	create := func(ctx context.Context, it ui.Interaction, name string) {
-		_ = it.DeferUpdateIfPending(ctx)
+		p.deferFirst(ctx, it)
 		w := p.who
 		var created services.FarmStatus
 		err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
@@ -179,7 +182,7 @@ func (p *Panel) buildWelcome(_ context.Context, _ any) (*ui.Embed, error) {
 		return nil
 	}, btn{emoji: "🌱", style: ui.Success})
 	p.button(p.s("自訂名稱建立"), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, nameModal(create))
+		return it.SendModal(ctx, p.nameModal(create))
 	}, btn{emoji: "✏️"})
 	return e, nil
 }
@@ -435,7 +438,7 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 	e.AddField(p.t("ui.main.todo"), todo, false)
 	e.Footer = p.farmNextStep(s.Plots, false) // 大圖排在所有欄位之後，緊貼按鈕的只有 footer：放待辦摘要
 	// 每日天氣（Go 版新增）：放在最底部（footer 第一行），每天台灣時間 0 點換
-	footer := p.weatherFooter(time.Now())
+	footer := p.weatherFooter(p.cmds.now())
 	if len(d.todo.BoardBuffs) > 0 { // 委託增益（2026-11-20）：和天氣放在一起
 		var buffs []string
 		for _, tier := range d.todo.BoardBuffs {
@@ -488,16 +491,29 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 		p.button(p.t("ui.btn.harvest_replant"), p.harvestReplant, btn{emoji: "🔁", style: ui.Success, row: 4})
 		slots--
 	}
-	if kinds := btoi(ready > 0) + btoi(animalsReady > 0) + btoi(craftsReady > 0); kinds >= 2 {
+	cellarReady := d.todo.CellarReady
+	kinds := btoi(ready > 0) + btoi(animalsReady > 0) + btoi(craftsReady > 0) + btoi(cellarReady > 0)
+	if kinds >= 2 {
 		p.button(p.t("ui.btn.collect_everything"), func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, func(ctx context.Context) (string, error) {
-				return p.collectEverything(ctx, ready > 0, animalsReady > 0, craftsReady > 0)
+				return p.collectEverything(ctx, cellarReady > 0, ready > 0, animalsReady > 0, craftsReady > 0)
 			}, actOpts{})
 			return nil
 		}, btn{emoji: "🧺", style: ui.Success, row: 4})
 		slots--
 	}
 	for _, g := range goes[:min(len(goes), slots)] {
+		if g.page == "animals" { // 上面已經有「動物」入口：這裡直接做事，不用先換頁（2026-12-22）
+			if d.animals.Counts["hungry"] > 0 {
+				p.button(p.f("全部餵食（%s 金）", money(d.animals.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", style: ui.Primary, row: 4})
+			} else if kinds < 2 { // 2 種以上時已經有「一鍵收齊」
+				p.button(p.s("收集動物產品"), func(ctx context.Context, it ui.Interaction) error {
+					p.act(ctx, it, p.collectAll, actOpts{})
+					return nil
+				}, btn{emoji: "🧺", style: ui.Success, row: 4})
+			}
+			continue
+		}
 		p.nav(g.label, g.page, btn{emoji: g.emoji, row: 4})
 	}
 	return e, nil
@@ -539,9 +555,9 @@ func (p *Panel) harvestReplant(ctx context.Context, it ui.Interaction) error {
 	return nil
 }
 
-// collectEverything 一鍵收齊（2026-11-18）：依序收成農田、收集動物產品、領取加工品（各自一筆交易）。
-// 某一項失敗（例如倉庫滿了）時，已完成的項目保留，失敗原因列在結果裡。
-func (p *Panel) collectEverything(ctx context.Context, plots, animals, crafts bool) (string, error) {
+// collectEverything 一鍵收齊（2026-11-18）：依序收成菇床、農田、收集動物產品、領取加工品（各自一筆交易）。
+// 菇床要在農田之前收：長出什麼菇看收成當下上方農田的作物（2026-12-22 加入菇床）。某一項失敗（例如倉庫滿了）時，已完成的項目保留，失敗原因列在結果裡。
+func (p *Panel) collectEverything(ctx context.Context, cellar, plots, animals, crafts bool) (string, error) {
 	var parts []string
 	run := func(label string, fn func(ctx context.Context) (string, error)) error {
 		msg, err := fn(ctx)
@@ -560,6 +576,9 @@ func (p *Panel) collectEverything(ctx context.Context, plots, animals, crafts bo
 		label string
 		fn    func(ctx context.Context) (string, error)
 	}{
+		{cellar, p.s("地下菇房"), p.call("harvest_mushrooms", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().HarvestMushrooms(ctx, p.playerID)
+		})},
 		{plots, p.s("收成"), p.call("harvest_all", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().HarvestAll(ctx, p.playerID)
 		})},
@@ -828,7 +847,7 @@ func (p *Panel) share(ctx context.Context, it ui.Interaction) error {
 	if p.shareWait(ctx, it) {
 		return nil
 	}
-	_ = it.DeferUpdateIfPending(ctx)
+	p.deferFirst(ctx, it)
 	var status services.FarmStatus
 	var png []byte
 	err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
@@ -1337,7 +1356,7 @@ func (p *Panel) buildHelp(_ context.Context, data any) (*ui.Embed, error) {
 			names[i] = p.s(f.Name)
 		}
 		e.AddField(p.s("🏡 農場名稱"), p.f("目前：**%s**　這次改名 %s（你有 %s 金幣）\n改名費逐次加價，%d 天沒改名會降一級",
-			d.name, renameCostText(cost), money(d.gold), expansion.Current().RenameDecayDays), false)
+			d.name, p.renameCostText(cost), money(d.gold), expansion.Current().RenameDecayDays), false)
 		e.AddField(p.s("📚 主題"), strings.Join(names, p.s("　"))+p.s("\n👇 從下方選單選一個主題"), false)
 	}
 	options := make([]option, len(full.Fields))
@@ -1356,8 +1375,8 @@ func (p *Panel) buildHelp(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "📚", row: 0})
 	}
-	p.button(p.f("更改農場名稱（%s）", renameCostText(cost)), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, renameModal(d.name, cost, func(ctx context.Context, mit ui.Interaction, name string) {
+	p.button(p.f("更改農場名稱（%s）", p.renameCostText(cost)), func(ctx context.Context, it ui.Interaction) error {
+		return it.SendModal(ctx, p.renameModal(d.name, cost, func(ctx context.Context, mit ui.Interaction, name string) {
 			p.act(ctx, mit, p.call("rename_farm", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().RenameFarm(ctx, p.playerID, name)
 			}), actOpts{})
@@ -1376,7 +1395,7 @@ func HelpEmbed() *ui.Embed {
 		"• 加速：化肥剩餘時間 -%d%%、蚯蚓生長時間 ×%v、溫室（商店）每級再縮短；自動澆水器種下就澆水",
 		expansion.MaxPlots(), balance.FertilizerPct, balance.EarthwormGrowMultiplier), false)
 	e.AddField("🐔 養殖與加工", "• 「🐔 動物」先建造畜舍 → 買動物 → 餵食 → 等生產後收集\n"+
-		"• 「🏭 加工」用磨坊、烘焙坊、果醬工坊把作物做成更值錢的商品\n"+
+		"• 「🏭 加工」用磨坊、烘焙坊、果醬工坊、乳品工坊把作物與動物產品做成商品\n"+
 		"• 「🐔 動物」→「🐾 寵物」領養：貓咪多收成、狗狗縮短探險、兔子多收菇、小鳥釣到好魚、刺蝟讓品質升級\n"+
 		"• 每種寵物的領養價格與每級加成不同，到「🐾 寵物」頁查看", false)
 	e.AddField("🥷 偷菜與防守", fmt.Sprintf("• 「🥷 偷菜」選一位同伺服器玩家 → 打開他的農田 → 選要偷哪一格\n"+
@@ -1394,16 +1413,29 @@ func HelpEmbed() *ui.Embed {
 		"• 魚上鉤後在時限內按「拉竿」，再照最下面的 💬 提示收線／放線／等待\n"+
 		"• 魚竄向一邊時要壓**同方向**；一直收線一定會斷線\n"+
 		"• 每條魚要成功拉幾下：普通 2–4、稀有 3–5、史詩 4–6、傳說 5–7\n"+
-		"• 釣到的魚放進魚簍，可以出售或「📢 分享到頻道」；偶爾有人機確認，答錯只會暫停", false)
+		"• 釣到的魚放進魚簍，可以出售或「📢 分享到頻道」；偶爾有人機確認，答錯只會暫停\n"+
+		"• 同一頁還有 🐟 魚塘（養大再賣）、🚤 漁船（開放海岸、外海、深海）與自動釣魚機", false)
+	// 2026-12-22 補上說明頁一直沒有的玩法；開放等級一律讀目前的設定
+	e.AddField("🧪 種子、學院與蜂箱", fmt.Sprintf("• 「🧪 種子實驗室」（Lv.%d）：鑑定種子的基因，雜交出商店買不到的作物，或改良品質、產量與生長時間\n"+
+		"• 「🎓 農業學院」（Lv.%d）：花金幣與素材做研究，五條路線都是永久加成\n"+
+		"• 「🐝 蜂箱」（Lv.%d）：放在一格空地上，周圍 8 格比較容易突變，會產蜂蜜、叮小偷",
+		seedlab.Unlock(), academy.Current().MinLevel, beehive.UnlockLevel), false)
+	e.AddField("💰 訂單、市集與尋寶", fmt.Sprintf("• 「🧑‍🌾 NPC 訂單」：在期限內交貨，報酬比市價高；每天有免費換單\n"+
+		"• 「🏪 玩家市集」：開自己的賣場定價賣東西，也能逛所有群組的賣場\n"+
+		"• 「⛰️ 山洞」→「🐫 商隊貿易」（Lv.%d）：載貨到遠方，過一段時間換回獎勵\n"+
+		"• 「🗺️ 藏寶圖」：東南西北 4 種碎片各 1 片就能去挖寶；「🏇 動物競賽」：養選手比賽、押前三名",
+		caravan.Current().MinLevel), false)
 	e.AddField("🐉 世界 Boss", "• 伺服器共同活動：「🐉 世界Boss」→「📦 捐獻物資」\n"+
 		"• 捐農作物、漁獲、素材或加工品，補充糧食／醫療／戰鬥／裝備四種補給\n"+
 		"• 補給越充足，前線打 Boss 越快；結束後「🎁 領取獎勵」", false)
 	e.AddField("🏅 簽到、成就與圖鑑", "• 每天（台灣時間）第一次打開面板自動簽到，7 天一輪，第 7 天獎勵最多，中斷就重算\n"+
+		"• 「🔔 提醒設定」：作物成熟、探險回來時用私訊通知你\n"+
 		"• 「🏅 成就圖鑑」看簽到紀錄、領成就獎勵、選稱號、看各種圖鑑\n"+
 		"• 稱號會顯示在總覽、排行榜與世界 Boss 排行", false)
 	e.AddField("👥 群組", "• 每個 Discord 伺服器是一個群組；農場屬於建立時的伺服器\n"+
 		"• 只有在所屬群組的操作才計入群組任務與競賽\n"+
-		"• 「👥 群組」可以把農場轉移到目前的伺服器（每 7 天一次）", false)
+		"• 「👥 群組」可以把農場轉移到目前的伺服器（每 7 天一次）\n"+
+		"• 「🏘️ 群組小鎮」一起捐款蓋建築，全群組都有加成；「🤝 送禮互助」送作物、幫忙拔草，雙方都有獎勵", false)
 	e.AddField("🏆 排行與獎勵", "• 「🏆 排行榜」有個人、本伺服器、群組總排行\n"+
 		"• 可以切換金幣、農產品販售、商品總販售與期間；排名獎勵自動發放", false)
 	e.AddField("🎵 聽音樂", "• 先進入語音頻道，再用 **/play** 點歌（關鍵字、YouTube／Spotify 連結）\n"+

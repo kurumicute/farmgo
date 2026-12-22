@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/services"
+	"farmgm/internal/staticgz"
 )
 
 //go:embed static/monitor
@@ -211,8 +212,7 @@ func serveStatic(w http.ResponseWriter, r *http.Request, fsys fs.FS, name string
 	// 也避免前面的 CDN 依預設把 .js 快取數小時。
 	sum := sha256.Sum256(data)
 	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("ETag", `"`+hex.EncodeToString(sum[:8])+`"`)
-	http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(data)))
+	staticgz.Serve(w, r, name, `"`+hex.EncodeToString(sum[:8])+`"`, data)
 }
 
 // ctxOf 請求的 context（之後若要加逾時集中在這裡）。

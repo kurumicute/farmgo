@@ -299,7 +299,7 @@ func (p *Panel) buildMarketShop(_ context.Context, data any) (*ui.Embed, error) 
 	setQty(p.s("10 個"), 10)
 	setQty(p.f("全部（%d）", all), all)
 	p.button(p.s("輸入數量"), func(ctx context.Context, it ui.Interaction) error {
-		return it.SendModal(ctx, quantityModal(p.s("購買數量"), p.f("要買幾個（最多 %d）", all), all,
+		return it.SendModal(ctx, p.quantityModal(p.s("購買數量"), p.f("要買幾個（最多 %d）", all), all,
 			func(ctx context.Context, mit ui.Interaction, q int) {
 				p.mkt.qty = q
 				p.goTo(ctx, mit, "market_shop", "")

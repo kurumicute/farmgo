@@ -119,6 +119,14 @@ func (p *Panel) collectAll(ctx context.Context) (string, error) {
 	return text, nil
 }
 
+// feedAll 餵食所有待餵食的動物（動物頁與總覽共用）。
+func (p *Panel) feedAll(ctx context.Context, it ui.Interaction) error {
+	p.act(ctx, it, p.call("feed_all", func(ctx context.Context) (services.ActionResult, error) {
+		return p.svc().FeedAll(ctx, p.playerID)
+	}), actOpts{})
+	return nil
+}
+
 func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(animalsData)
 	st := d.status
@@ -165,12 +173,7 @@ func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	c := st.Counts
 
-	p.button(p.f("全部餵食（%s 金）", money(st.FeedCostAll)), func(ctx context.Context, it ui.Interaction) error {
-		p.act(ctx, it, p.call("feed_all", func(ctx context.Context) (services.ActionResult, error) {
-			return p.svc().FeedAll(ctx, p.playerID)
-		}), actOpts{})
-		return nil
-	}, btn{emoji: "🍽️", row: 0, disabled: c["hungry"] == 0, style: ui.Primary})
+	p.button(p.f("全部餵食（%s 金）", money(st.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", row: 0, disabled: c["hungry"] == 0, style: ui.Primary})
 	p.button(p.s("收集全部"), func(ctx context.Context, it ui.Interaction) error {
 		p.act(ctx, it, p.collectAll, actOpts{})
 		return nil
@@ -453,7 +456,8 @@ func (p *Panel) collectCrafts(ctx context.Context) (string, error) {
 
 // craftProfit 每份加工的損益（2026-11-18）：原料直接賣掉的價值 vs 成品售價；原料或成品沒有售價時不顯示。
 func craftProfit(r services.RecipeView) string {
-	if r.SellPrice == nil || *r.SellPrice == 0 || r.InputValue == 0 {
+	pct, ok := craftGain(r)
+	if !ok {
 		return ""
 	}
 	out := *r.SellPrice * r.OutputQuantity
@@ -463,7 +467,20 @@ func craftProfit(r services.RecipeView) string {
 		mark = "📉"
 	}
 	return fmt.Sprintf("%s 每份：原料直接賣約 %s 金 → 成品 %s 金（%s 金，%+d%%）", mark, money(r.InputValue), money(out),
-		signedMoney(diff), diff*100/r.InputValue)
+		signedMoney(diff), pct)
+}
+
+// recipeLoses 這一期做這個配方會賠（成品比原料直接賣還便宜）。
+func recipeLoses(r services.RecipeView) bool {
+	return r.SellPrice != nil && services.RecipeLoses(*r.SellPrice*r.OutputQuantity, r.InputValue)
+}
+
+// craftGain 每份賺賠的百分比；算不出來（沒有售價）時 ok = false。
+func craftGain(r services.RecipeView) (pct int, ok bool) {
+	if r.SellPrice == nil || *r.SellPrice == 0 || r.InputValue == 0 {
+		return 0, false
+	}
+	return (*r.SellPrice*r.OutputQuantity - r.InputValue) * 100 / r.InputValue, true
 }
 
 // signedMoney 帶正負號的金額，例如 +1,250、-30。
@@ -527,6 +544,17 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 			continue
 		}
 		makeable = append(makeable, r)
+	}
+	// 最划算的排最前面（2026-12-22；售價每幾天浮動一次，原本照固定順序，賠錢的常排在最上面）；算不出賺賠的排最後
+	slices.SortStableFunc(makeable, func(a, b services.RecipeView) int {
+		x, okX := craftGain(a)
+		y, okY := craftGain(b)
+		if okX != okY {
+			return btoi(okY) - btoi(okX)
+		}
+		return y - x
+	})
+	for _, r := range makeable {
 		inputs := make([]string, len(r.InputOrder))
 		for i, name := range r.InputOrder {
 			inputs[i] = fmt.Sprintf("×%d %s", r.Inputs[name], name)
@@ -615,7 +643,15 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	options := make([]option, len(makeable))
 	for i, r := range makeable {
-		options[i] = option{p.s(r.Name), r.Code, p.f("%s｜%s／份", p.s(r.BuildingName), p.dur(true, r.Seconds)), "🏭"}
+		desc := p.f("%s｜%s／份", p.s(r.BuildingName), p.dur(true, r.Seconds))
+		if pct, ok := craftGain(r); ok {
+			mark := "📈"
+			if pct < 0 {
+				mark = "📉"
+			}
+			desc += fmt.Sprintf("｜%s %+d%%", mark, pct)
+		}
+		options[i] = option{p.s(r.Name), r.Code, desc, "🏭"}
 	}
 	selected := ""
 	if p.picker != nil {
@@ -814,7 +850,7 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		if _, err := fmt.Sscan(rawSlot, &slot); err != nil {
 			return gameerr.Validationf("找不到這個項目。")
 		}
-		return it.SendModal(ctx, quantityModal(p.s("調整守護範圍"), p.s("起始農田編號"), max(1, len(st.Plots)), func(ctx context.Context, mit ui.Interaction, start int) {
+		return it.SendModal(ctx, p.quantityModal(p.s("調整守護範圍"), p.s("起始農田編號"), max(1, len(st.Plots)), func(ctx context.Context, mit ui.Interaction, start int) {
 			p.act(ctx, mit, p.call("place_defense", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().PlaceDefense(ctx, p.playerID, code, start, slot)
 			}), actOpts{})
@@ -835,7 +871,7 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 
 // report 巡查報告或防守紀錄，以私密訊息回覆（不改變面板）；巡查消耗巡查券，之後重繪面板（Python _report）。
 func (p *Panel) report(ctx context.Context, it ui.Interaction, title string, patrol bool) {
-	_ = it.DeferUpdateIfPending(ctx)
+	p.deferFirst(ctx, it)
 	var text string
 	err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
 		var err error

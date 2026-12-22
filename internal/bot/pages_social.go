@@ -247,7 +247,7 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 		if i == balance.MaxPlots {
 			lines = append(lines, secondFieldHeader(p.lang))
 		}
-		line := plotLine(p.lang, pl, false)
+		line := plotLine(p.lang, pl, false, fmt.Sprintf("%2d", pl.PlotNumber))
 		if t, ok := stealable[pl.PlotNumber]; ok {
 			line += p.f("　🥷 **可偷 ×%d**", t.MaxSteal)
 		}

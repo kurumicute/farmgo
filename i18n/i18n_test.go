@@ -109,6 +109,16 @@ func TestFallback(t *testing.T) {
 	if got := Fallback("en", "🎁 化肥 ×5、人工養殖蚯蚓 ×2"); got != "🎁 Fertilizer ×5, Farm-Raised Earthworms ×2" {
 		t.Fatal(got)
 	}
+	// 整行就是文字表裡的一句：不可以先被短樣板（每週%s %s）拆開
+	if got := Fallback("en", "🎁 化肥\n參觀農場每週人氣第 1 名"); got != "🎁 Fertilizer\nMost liked farm of the week" {
+		t.Fatal(got)
+	}
+	if got := Fallback("en", "小麥 第 2 代"); got != "Wheat Gen 2" {
+		t.Fatal(got)
+	}
+	if got := Fallback("en", "收成第 3 格，獲得 5 個小麥"); got != "Harvested plot 3: got 5 Wheat" {
+		t.Fatal(got)
+	}
 	if got := Fallback("zh-TW", "化肥"); got != "化肥" {
 		t.Fatal(got)
 	}

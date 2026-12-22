@@ -142,6 +142,7 @@ func (c *Commands) Handle(ctx context.Context, it ui.Interaction, name string) b
 		c.OpenPanel(ctx, it)
 	case "help":
 		embed := HelpEmbed()
+		localizeEmbed(fallbackFunc(i18n.FromDiscord(ui.LocaleOf(it)), nil), embed)
 		if err := it.SendMessage(ctx, ui.Message{Embed: embed, Ephemeral: true}); err != nil {
 			slog.Warn("回覆說明失敗", "type", fmt.Sprintf("%T", err))
 		}

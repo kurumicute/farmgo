@@ -12,7 +12,10 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/bot/ui/uitest"
@@ -489,7 +492,7 @@ func TestOverviewListsCropsAndTimes(t *testing.T) {
 	contains(t, p.Text, "📋 農場狀態", "🌱生長中 4", "📦 倉庫 **0/50**")
 	// 「更多功能」切換成完整版：列出每塊土地與農田統計；再切回精簡版
 	p.choose("更多功能", mainModeToggle)
-	if strings.Count(p.Text, "小麥") < 4 {
+	if !strings.Contains(p.Text, "`#1–4` 🌾 小麥") { // 四格相同時合成一行（2026-12-22）
 		t.Fatal(p.Text)
 	}
 	contains(t, p.Text, "成熟 <t:", "📊 農田統計")
@@ -739,6 +742,19 @@ func TestHelpHasOfficialGuildLink(t *testing.T) {
 	}
 	if !found || e.Len() > 6000 || len(e.Fields) > 25 {
 		t.Fatal(found, e.Len(), len(e.Fields))
+	}
+	// 英文版（字數比中文多）也要在 Discord 的 6000 字以內，而且沒有漏翻
+	localizeEmbed(fallbackFunc(i18n.English, nil), e)
+	if e.Len() > 6000 {
+		t.Fatal("英文說明太長", e.Len())
+	}
+	for _, f := range e.Fields {
+		if text := f.Name + f.Value; strings.ContainsFunc(text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+			t.Errorf("英文說明還有中文：%s", text)
+		}
+		if n := utf8.RuneCountInString(f.Value); n > 1024 {
+			t.Errorf("%s 超過欄位上限：%d", f.Name, n)
+		}
 	}
 }
 

@@ -41,25 +41,28 @@ func (s *GameService) Boosts(ctx context.Context, playerID int64) ([]BoostView, 
 		if err != nil {
 			return nil, err
 		}
+		have, err := inventory.Quantities(ctx, t, farm.ID, balance.BoostOrder)
+		if err != nil {
+			return nil, err
+		}
+		effects, err := items.ListEffects(ctx, t, farm.ID)
+		if err != nil {
+			return nil, err
+		}
 		out := make([]BoostView, 0, len(balance.BoostOrder))
 		for _, code := range balance.BoostOrder {
 			b := balance.Boosts[code]
-			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc}
-			if v.Have, err = inventory.GetQuantity(ctx, t, farm.ID, code, "normal", "none"); err != nil {
-				return nil, err
-			}
+			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc, Have: have[code]}
 			if _, ok := balance.Items[code]; ok {
 				v.Price = balance.ItemPrice(code)
 			} else if rc, ok := balance.Recipes[code]; ok {
 				v.Recipe = txf(ctx, "在%s用%s製作", balance.BuildingOf(rc.Building).Name, recipeInputsText(rc))
 			}
-			e, err := items.GetEffect(ctx, t, farm.ID, code)
-			if err != nil {
-				return nil, err
-			}
-			if e != nil && !now.Before(e.StartedAt) && now.Before(e.ExpiresAt) {
-				until := e.ExpiresAt
-				v.ActiveUntil = &until
+			for _, e := range effects {
+				if e.EffectCode == code && !now.Before(e.StartedAt) && now.Before(e.ExpiresAt) {
+					until := e.ExpiresAt
+					v.ActiveUntil = &until
+				}
 			}
 			out = append(out, v)
 		}

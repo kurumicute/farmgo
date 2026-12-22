@@ -23,11 +23,11 @@ import (
 
 // settingsTool 以 farm_tools 存狀態的功能（菇房、天氣奇遇、藏寶圖、NPC 訂單）的紀錄列；還沒有時為 nil。
 func settingsTool(ctx context.Context, t *db.Tx, farmID int64, code string, forUpdate bool) (*models.FarmTool, error) {
-	sql := "SELECT * FROM farm_tools WHERE farm_id = $1 AND tool_code = $2 ORDER BY id DESC LIMIT 1"
-	if forUpdate {
-		sql += " FOR UPDATE"
+	if !forUpdate { // 只讀：和同一頁的其他工具共用一次查詢
+		return items.GetTool(ctx, t, farmID, code)
 	}
-	return db.QueryStruct[models.FarmTool](ctx, t, sql, farmID, code)
+	return db.QueryStruct[models.FarmTool](ctx, t,
+		"SELECT * FROM farm_tools WHERE farm_id = $1 AND tool_code = $2 ORDER BY id DESC LIMIT 1 FOR UPDATE", farmID, code)
 }
 
 // saveSettingsTool 寫回 settings；還沒有紀錄列時先建立。

@@ -283,6 +283,7 @@ func Fallback(lang, text string) string {
 		}
 		return r.Replace(text)
 	}
+	text = fallbackLines(lang, text)
 	// 先換長的完整句子（5 個字以上），再比對帶參數的樣板，最後才換短詞：短詞先換會讓樣板比對不到
 	text = fallbackFormats(lang, text, false) // 開頭是固定文字的樣板：不會吃到前面的文字，最先比對
 	text = phrases(fallbackLong[lang], text)
@@ -290,6 +291,23 @@ func Fallback(lang, text string) string {
 	text = fallbackUnits(text)
 	text = phrases(re, text)
 	return punct.Replace(text)
+}
+
+// fallbackLines 整行就是文字表裡的一句時直接換掉（2026-12-22）：帶參數的短樣板會先把句子拆開，
+// 例如「每週%s %s」會讓「參觀農場每週人氣第 1 名」變成中英混雜。
+func fallbackLines(lang, text string) string {
+	lines := strings.Split(text, "\n")
+	changed := false
+	for i, l := range lines {
+		k := strings.TrimSpace(l)
+		if tr, ok := fallbackPairs[lang][k]; ok {
+			lines[i], changed = strings.Replace(l, k, tr, 1), true
+		}
+	}
+	if !changed {
+		return text
+	}
+	return strings.Join(lines, "\n")
 }
 
 // 時間長度與數量單位（服務層先組好、沒有經過翻譯的「45 分 0 秒」「100 個」「68 金」）。
@@ -310,6 +328,7 @@ var unitRules = []struct {
 	{regexp.MustCompile(`(\d+) ?秒`), "${1}s"},
 	{regexp.MustCompile(`([\d,]+) ?金幣`), "${1} Gold"},
 	{regexp.MustCompile(`([\d,]+) ?金`), "${1} Gold"},
+	{regexp.MustCompile(`第 ?(\d+) ?代`), "Gen ${1}"},
 	{regexp.MustCompile(`([\d,]+) ?格`), "${1} plots"},
 	{regexp.MustCompile(`([\d,]+) ?(個|隻|顆|份|朵|座|場|種|次|級|位|張|條|項)`), "${1}"},
 }

@@ -576,3 +576,45 @@ func TestBeehivePlot(t *testing.T) {
 		t.Fatal("蜂箱沒有畫出來")
 	}
 }
+
+// alphaComposite 的捷徑（來源不透明時直接複製）要和 Pillow 的公式結果完全相同。
+func TestAlphaCompositeMatchesFormula(t *testing.T) {
+	want := func(s, d [4]uint8) [4]uint8 {
+		sa, da := uint32(s[3]), uint32(d[3])
+		if sa == 0 {
+			return d
+		}
+		blend := da * (255 - sa)
+		outa := sa*255 + blend
+		c1 := sa * 255 * 255 * 128 / outa
+		c2 := 255*128 - c1
+		for c := range 3 {
+			d[c] = uint8(shiftForDiv255(uint32(s[c])*c1+uint32(d[c])*c2+0x80<<7) >> 7)
+		}
+		d[3] = uint8(shiftForDiv255(outa + 0x80))
+		return d
+	}
+	for _, sa := range []int{0, 1, 77, 128, 254, 255} {
+		for _, da := range []int{0, 1, 130, 255} {
+			src, dst := newCanvas(256, 4), newCanvas(258, 6) // 位移 (1, 1)，四邊都有不該動到的像素
+			var exp [256 * 4][4]uint8
+			for i := range exp {
+				x, y := i%256, i/256
+				s, d := [4]uint8{uint8(x), uint8(255 - x), uint8(x * 7), uint8(sa)}, [4]uint8{uint8(x * 3), uint8(x + y), 200, uint8(da)}
+				copy(src.Pix[src.PixOffset(x, y):], s[:])
+				copy(dst.Pix[dst.PixOffset(x+1, y+1):], d[:])
+				exp[i] = want(s, d)
+			}
+			alphaComposite(dst, src, 1, 1)
+			for i, e := range exp {
+				at := dst.PixOffset(i%256+1, i/256+1)
+				if got := [4]uint8(dst.Pix[at : at+4]); got != e {
+					t.Fatalf("sa=%d da=%d 像素 %d：%v，應為 %v", sa, da, i, got, e)
+				}
+			}
+			if dst.Pix[dst.PixOffset(0, 0)+3] != 0 || dst.Pix[dst.PixOffset(257, 5)+3] != 0 {
+				t.Fatal("範圍外的像素不能動")
+			}
+		}
+	}
+}

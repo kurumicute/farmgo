@@ -355,17 +355,21 @@ func (s *GameService) autoPlantRun(ctx context.Context, t *db.Tx, farm *models.F
 		crop  *models.CropType
 		stock int
 	}
+	seedCodes := make([]string, len(list))
+	for i, c := range list {
+		seedCodes[i] = rules.SeedItemCode(c.Code)
+	}
+	seeds, err := inventory.Quantities(ctx, t, farm.ID, seedCodes)
+	if err != nil {
+		return "", 0, err
+	}
 	var stock []*entry
 	for i := range list {
 		c := &list[i]
 		if !seasons.Available(c.Seasons, c.HourStart, c.HourEnd, s.now()) || slices.Contains(skip, c.Code) { // 不在季節、設成不種的不種
 			continue
 		}
-		n, err := inventory.GetQuantity(ctx, t, farm.ID, rules.SeedItemCode(c.Code), "normal", "none")
-		if err != nil {
-			return "", 0, err
-		}
-		stock = append(stock, &entry{c, n})
+		stock = append(stock, &entry{c, seeds[rules.SeedItemCode(c.Code)]})
 	}
 	var order []string
 	planted := map[string]int{}

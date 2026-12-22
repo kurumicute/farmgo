@@ -15,23 +15,63 @@ import (
 	"farmgm/internal/services"
 )
 
-// visitCacheMax 參觀圖片最多快取幾張（每張約 100–200 KB，最多約 100 MB）。
+// visitCacheMax 農田圖與建築畫面最多快取幾張（每張約 60–200 KB，最多約 100 MB；滿了整批清掉重來）。
 const visitCacheMax = 512
 
 var visitCache = map[string][]byte{}
 
-// FarmPNGForVisit 參觀用的完整農田圖（內容同 FarmPNGFromStatus），畫面相同時直接回傳快取。
+// FarmPNGForVisit 完整農田圖（內容同 FarmPNGFromStatus），畫面相同時直接回傳快取。
+// 原本只有參觀別人時使用；2026-12-22 起自己的農田也用（在總覽、農田頁之間切換時畫面多半沒變，不必每次重畫約 60 ms）。
 func FarmPNGForVisit(st services.FarmStatus) ([]byte, error) {
 	key, err := visitKey(st)
 	if err != nil {
 		return nil, err
 	}
+	return cachedView(key, func() ([]byte, error) { return FarmPNGFromStatus(st) })
+}
+
+// YardPNGCached 建築畫面（內容同 YardPNG），畫面相同時直接回傳快取（2026-12-22）。
+func YardPNGCached(ws services.WorkshopStatus, animals []services.AnimalView) ([]byte, error) {
+	key, err := yardViewKey(ws, animals)
+	if err != nil {
+		return nil, err
+	}
+	return cachedView(key, func() ([]byte, error) { return YardPNG(ws, animals) })
+}
+
+func cachedView(key string, produce func() ([]byte, error)) ([]byte, error) {
 	mu.Lock()
 	if len(visitCache) >= visitCacheMax {
 		visitCache = map[string][]byte{}
 	}
 	mu.Unlock()
-	return memo(&visitCache, key, func() ([]byte, error) { return FarmPNGFromStatus(st) })
+	return memo(&visitCache, key, produce)
+}
+
+// yardViewKey 建築畫面上看得到的內容：哪些建築、每台機器的狀態與成品、每隻動物的種類與狀態（依編號排列）。
+func yardViewKey(ws services.WorkshopStatus, animals []services.AnimalView) (string, error) {
+	m, err := getManifest()
+	if err != nil {
+		return "", err
+	}
+	base, err := YardKey(ws.Counts)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "yard|%s|", base)
+	for _, mc := range m.machines {
+		if o := ws.Busy[mc.Code]; ws.Counts[mc.Code] != 0 && o != nil {
+			fmt.Fprintf(&b, "%s/%s/%s;", mc.Code, o.State, o.OutputCode)
+		}
+	}
+	b.WriteString("|")
+	sorted := slices.Clone(animals)
+	slices.SortStableFunc(sorted, func(x, y services.AnimalView) int { return x.AnimalNo - y.AnimalNo })
+	for _, a := range sorted {
+		fmt.Fprintf(&b, "%s/%s/%s;", a.Code, a.State, a.ProductCode)
+	}
+	return b.String(), nil
 }
 
 func visitKey(st services.FarmStatus) (string, error) {

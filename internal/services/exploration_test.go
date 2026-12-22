@@ -13,7 +13,9 @@ import (
 	"time"
 
 	"farmgm/internal/db"
+	"farmgm/internal/dbtest"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/craftprice"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
@@ -726,6 +728,65 @@ func TestAutoHarvesterStopsWhenWarehouseFull(t *testing.T) {
 	}
 }
 
+// 「賠錢時暫停」（2026-12-22）：成品比原料便宜的那一期不開單，換價後自動繼續；預設（沒設定）照做。
+func TestAutoProcessorSkipsLoss(t *testing.T) {
+	e := setup(t)
+	pid := e.explorer()
+	e.ownMachine(pid, "auto_processor")
+	e.ok(e.x.SetProcessorRecipe(e.ctx, pid, "麵粉"))
+	e.setGold(pid, 10_000)
+	e.ok(e.r.Build(e.ctx, pid, "磨坊"))
+	loses := func() bool {
+		t.Helper()
+		list, err := e.r.Recipes(e.ctx, &pid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		i := slices.IndexFunc(list, func(r RecipeView) bool { return r.Code == "flour" })
+		return RecipeLoses(*list[i].SellPrice*list[i].OutputQuantity, list[i].InputValue)
+	}
+	until := func(want bool) { // 換到麵粉會賠（或會賺）的那一期
+		t.Helper()
+		for range 60 {
+			if loses() == want {
+				return
+			}
+			e.clock.Advance(craftprice.PeriodDays * 24 * 3600)
+		}
+		t.Fatal("60 期內沒有遇到")
+	}
+	until(true)
+	e.give(pid, "wheat", 3)
+	if note := e.run(pid); !strings.Contains(note, "開始加工 1 份麵粉") {
+		t.Fatal("預設照做", note)
+	}
+	e.clock.Advance(3600)
+	e.ok(e.x.SetProcessorSkipLoss(e.ctx, pid, true))
+	until(true)
+	e.give(pid, "wheat", 3)
+	if note := e.run(pid); !strings.Contains(note, "領取 1 張訂單") || strings.Contains(note, "開始加工") || e.bpQty(pid, "wheat") != 3 {
+		t.Fatal("會賠時照常領取、但不開單", note)
+	}
+	if note := e.run(pid); note != "" {
+		t.Fatal(note)
+	}
+	until(false)
+	if note := e.run(pid); !strings.Contains(note, "開始加工 1 份麵粉") {
+		t.Fatal("划算時要自動繼續", note)
+	}
+	// 三個設定互不影響
+	e.ok(e.x.SetProcessorCollect(e.ctx, pid, false))
+	e.ok(e.x.SetProcessorRecipe(e.ctx, pid, "麵包"))
+	st, err := e.x.MachinesStatus(e.ctx, pid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(st.Machines, func(m MachineView) bool { return m.Code == "auto_processor" })
+	if s := st.Machines[i].Settings; s[ProcessorSkipLoss] != true || s[ProcessorCollectOff] != true || s["recipe"] != "bread" {
+		t.Fatal(s)
+	}
+}
+
 func TestAutoProcessorCollectsAndStartsOrders(t *testing.T) {
 	e := setup(t)
 	pid := e.explorer()
@@ -770,6 +831,56 @@ func TestAutoProcessorCollectsAndStartsOrders(t *testing.T) {
 	}
 	_, err := e.x.SetProcessorRecipe(e.ctx, pid, "火箭")
 	wantKind(t, err, gameerr.NotFound)
+}
+
+// 四台機器都在、但沒有事可做時（換頁最常見的情況）：只查一次、不鎖定任何東西；每一種工作出現時照常運作（2026-12-22）。
+func TestIdleMachinesDoNotLock(t *testing.T) {
+	e := setup(t)
+	pid := e.explorer()
+	e.setGold(pid, 100_000)
+	e.ok(e.r.Build(e.ctx, pid, "磨坊"))
+	e.ok(e.r.Build(e.ctx, pid, "畜舍"))
+	e.ok(e.r.BuyAnimals(e.ctx, pid, "雞", 1))
+	for _, code := range exploration.MachineOrder {
+		e.ownMachine(pid, code)
+	}
+	e.ok(e.x.SetProcessorRecipe(e.ctx, pid, "麵粉"))
+	e.ok(e.s.PlantAll(e.ctx, pid, "wheat"))
+	e.ok(e.s.WaterAll(e.ctx, pid))
+	e.run(pid) // 建立菇床、餵雞
+	idle := func(when string) {
+		t.Helper()
+		dbtest.SQL.Start(t)
+		note := e.run(pid)
+		stmts := dbtest.SQL.Stop()
+		if note != "" || len(stmts) > 6 || slices.ContainsFunc(stmts, func(s string) bool { return strings.Contains(s, "FOR UPDATE") }) {
+			t.Fatalf("%s：%q %d 條 %v", when, note, len(stmts), stmts)
+		}
+	}
+	works := func(want string) {
+		t.Helper()
+		if note := e.run(pid); !strings.Contains(note, want) {
+			t.Fatalf("要有「%s」：%q", want, note)
+		}
+	}
+	idle("剛運作過")
+	e.give(pid, "wheat", 2) // 不夠 1 份麵粉
+	idle("原料不夠")
+	e.give(pid, "wheat", 1)
+	works("開始加工 1 份麵粉")
+	idle("加工中")
+	e.give(pid, exploration.Sawdust, 1)
+	works("投入 1 個木屑")
+	idle("木屑用完")
+	e.clock.Advance(60)
+	works("自動收割機收成")
+	e.ok(e.x.SetProcessorRecipe(e.ctx, pid, ""))
+	e.clock.Advance(30 * 60)
+	works("領取 1 張訂單")
+	idle("訂單領完")
+	e.clock.Advance(dayDur.Seconds())
+	works("自動牧場機收集了")
+	idle("全部做完")
 }
 
 func TestBackpackListsMaterials(t *testing.T) {

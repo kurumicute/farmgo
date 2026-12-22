@@ -280,8 +280,16 @@ func (r *RanchService) DepartCaravan(ctx context.Context, playerID int64, route 
 		if farm.Gold < cost {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：路費與護衛費共 %s，目前只有 %s。", numfmt.Comma(cost), numfmt.Comma(farm.Gold))
 		}
+		cargoCodes := make([]string, len(cargo))
+		for i, x := range cargo {
+			cargoCodes[i] = x.Code
+		}
+		stacks, err := craftStacks(ctx, t, farm.ID, cargoCodes)
+		if err != nil {
+			return ActionResult{}, err
+		}
 		for _, x := range cargo {
-			ok, err := removeCraftStock(ctx, t, farm.ID, x.Code, x.Qty)
+			_, ok, err := removeStacks(ctx, t, farm.ID, stacks[x.Code], x.Qty)
 			if err != nil {
 				return ActionResult{}, err
 			}

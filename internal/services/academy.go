@@ -286,13 +286,17 @@ func (s *GameService) StartResearch(ctx context.Context, playerID int64, branch 
 		if farm.Gold < price {
 			lack = append(lack, txf(ctx, "金幣（需要 %s，只有 %s）", numfmt.Comma(price), numfmt.Comma(farm.Gold)))
 		}
+		codes := make([]string, len(needs))
+		for i, m := range needs {
+			codes[i] = m.Code
+		}
+		have, err := inventory.Quantities(ctx, t, farm.ID, codes)
+		if err != nil {
+			return ActionResult{}, err
+		}
 		for _, m := range needs {
-			have, err := inventory.GetQuantity(ctx, t, farm.ID, m.Code, "normal", "none")
-			if err != nil {
-				return ActionResult{}, err
-			}
-			if have < m.Qty {
-				lack = append(lack, txf(ctx, "%s（需要 %d，只有 %d）", txt(ctx, ItemName(m.Code, nil)), m.Qty, have))
+			if have[m.Code] < m.Qty {
+				lack = append(lack, txf(ctx, "%s（需要 %d，只有 %d）", txt(ctx, ItemName(m.Code, nil)), m.Qty, have[m.Code]))
 			}
 		}
 		if len(lack) > 0 {

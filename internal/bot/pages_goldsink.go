@@ -31,7 +31,7 @@ func (p *Panel) buildBadges(_ context.Context, data any) (*ui.Embed, error) {
 		case b.Price > 0:
 			state = p.f("💰 **%s** 金", money(b.Price))
 		default:
-			state = "🔒 " + b.How
+			state = "🔒 " + p.s(b.How)
 		}
 		if b.Code == v.Equipped {
 			cur = b.Emoji + " **" + p.s(b.Name) + "**"

@@ -905,6 +905,11 @@ func activeDefenses(ctx context.Context, t *db.Tx, farmID int64, plotNumber int)
 	if err != nil {
 		return nil, err
 	}
+	return defensesCovering(list, plotNumber), nil
+}
+
+// defensesCovering 農場的防守設施中守護此土地的（規則同 activeDefenses；要看很多格時只讀一次設施）。
+func defensesCovering(list []models.FarmDefense, plotNumber int) []rules.ActiveDefense {
 	covering := map[string]bool{}
 	for _, d := range list {
 		if rules.DefenseCovers(balance.DefenseOf(d.DeviceCode).Range, d.StartPlot, plotNumber) {
@@ -917,7 +922,7 @@ func activeDefenses(ctx context.Context, t *db.Tx, farmID int64, plotNumber int)
 			out = append(out, rules.ActiveDefense{Code: code, Chance: balance.DefenseOf(code).BlockChance})
 		}
 	}
-	return out, nil
+	return out
 }
 
 func (s *SocialService) BuyDefense(ctx context.Context, playerID int64, key string) (ActionResult, error) {
@@ -1073,10 +1078,7 @@ func (s *SocialService) DefenseStatus(ctx context.Context, playerID int64) (Defe
 			st.Owned[d.DeviceCode]++
 		}
 		for n := 1; n <= total; n++ {
-			active, err := activeDefenses(ctx, t, farm.ID, n)
-			if err != nil {
-				return DefenseStatus{}, err
-			}
+			active := defensesCovering(list, n)
 			_, chance := rules.ResolveDefense(active, 1.0, balance.DefenseMaxBlockChance)
 			codes := []string{}
 			for _, a := range active {

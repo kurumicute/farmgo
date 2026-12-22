@@ -92,15 +92,7 @@ type AutoFisherView struct {
 
 // partQuantities 零件的持有數量。
 func partQuantities(ctx context.Context, t *db.Tx, farmID int64) (map[string]int, error) {
-	have := map[string]int{}
-	for _, code := range autofish.PartOrder {
-		n, err := inventory.GetQuantity(ctx, t, farmID, code, "normal", "none")
-		if err != nil {
-			return nil, err
-		}
-		have[code] = n
-	}
-	return have, nil
+	return inventory.Quantities(ctx, t, farmID, autofish.PartOrder)
 }
 
 // moduleDesc 組件效果（依語言）。

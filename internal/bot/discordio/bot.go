@@ -18,6 +18,7 @@ import (
 
 	"github.com/bwmarrin/discordgo"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot"
 	"farmgm/internal/bot/latency"
 	"farmgm/internal/bot/ui"
@@ -309,12 +310,15 @@ func (b *Bot) onInteraction(s *discordgo.Session, ic *discordgo.InteractionCreat
 			if i.Message != nil && i.Message.Flags&discordgo.MessageFlagsEphemeral != 0 && b.Cmds != nil {
 				b.Cmds.ReopenPanel(ctx, it)
 			} else {
-				_ = it.SendMessage(ctx, ui.Message{Content: &expiredButton, Ephemeral: true})
+				replyExpired(ctx, it, expiredButton)
 			}
 		}
 	case discordgo.InteractionModalSubmit:
 		d := i.ModalSubmitData()
-		b.Reg.DispatchModal(ctx, it, d.CustomID, modalValues(d.Components))
+		// 對話框已過期（5 分鐘）、送出過或 Bot 重新啟動：原本不回應，玩家只看到「交互失敗」（2026-12-22）
+		if !b.Reg.DispatchModal(ctx, it, d.CustomID, modalValues(d.Components)) {
+			replyExpired(ctx, it, expiredModal)
+		}
 	}
 }
 
@@ -504,4 +508,13 @@ func (b *Bot) onGuildMemberRemove(_ *discordgo.Session, m *discordgo.GuildMember
 }
 
 // expiredButton 按到已失效的公開訊息按鈕時的私密回覆。
-var expiredButton = "⌛ 這個按鈕已經失效了（Bot 更新過或太久沒操作），請重新輸入指令。"
+const expiredButton = "⌛ 這個按鈕已經失效了（Bot 更新過或太久沒操作），請重新輸入指令。"
+
+// expiredModal 送出已失效的對話框時的私密回覆。
+const expiredModal = "⌛ 這個輸入視窗已經失效了（太久沒送出、已經送出過，或 Bot 更新過），這次沒有執行。請回到面板再按一次按鈕。"
+
+// replyExpired 以私密訊息說明按鈕或對話框已失效（依玩家 Discord 用戶端的語言）。
+func replyExpired(ctx context.Context, it *Interaction, zh string) {
+	text := i18n.Text(i18n.FromDiscord(it.Locale()), zh)
+	_ = it.SendMessage(ctx, ui.Message{Content: &text, Ephemeral: true}) // 失敗已由 call 記錄
+}

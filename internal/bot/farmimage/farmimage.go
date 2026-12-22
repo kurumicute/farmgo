@@ -159,6 +159,7 @@ func ResetCache() {
 	defer mu.Unlock()
 	loaded = nil
 	images = map[string]*image.NRGBA{}
+	resized = map[resizedKey]*image.NRGBA{}
 	fileCache = map[string][]byte{}
 	petCache = map[string][]byte{}
 	sceneMemo = map[string][]byte{}
@@ -224,6 +225,31 @@ func img(rel string) (*image.NRGBA, error) {
 	images[rel] = out
 	mu.Unlock()
 	return out, nil
+}
+
+// resizedKey 素材圖（img 回傳的同一份影像）與目標尺寸。
+type resizedKey struct {
+	src  *image.NRGBA
+	w, h int
+}
+
+var resized = map[resizedKey]*image.NRGBA{}
+
+// resizedAsset 縮放素材圖並快取（2026-12-22：濕土、動物、泡泡圖示原本每一格、每一隻都重算一次）。
+// src 必須是 img 的結果，回傳的影像是共用的，不可修改；同一個素材固定用同一種縮放方式。
+func resizedAsset(src *image.NRGBA, w, h int, f filter) *image.NRGBA {
+	k := resizedKey{src, w, h}
+	mu.Lock()
+	out, ok := resized[k]
+	mu.Unlock()
+	if ok {
+		return out
+	}
+	out = resize(src, w, h, f)
+	mu.Lock()
+	resized[k] = out
+	mu.Unlock()
+	return out
 }
 
 // memoCall 產生中的快取項目：同時要同一張圖的其他請求等它完成，不重複產生。
@@ -446,7 +472,7 @@ func drawPlotRim(m *manifest, canvas *image.NRGBA, r rect, p Plot, rim *image.NR
 		if err != nil {
 			return err
 		}
-		alphaComposite(canvas, resize(wet, w, h, bicubic), x0, y0)
+		alphaComposite(canvas, resizedAsset(wet, w, h, bicubic), x0, y0)
 	}
 	if rim != nil {
 		alphaComposite(canvas, rim, x0-(rim.Rect.Dx()-w)/2, y0-(rim.Rect.Dy()-h)/2)
@@ -771,7 +797,7 @@ func drawBubble(m *manifest, canvas *image.NRGBA, pos [2]int, iconRel string) er
 		return err
 	}
 	bubble := clone(b)
-	alphaComposite(bubble, resize(icon, 20, 20, lanczos), 6, 5)
+	alphaComposite(bubble, resizedAsset(icon, 20, 20, lanczos), 6, 5)
 	alphaComposite(canvas, bubble, pos[0], pos[1])
 	return nil
 }
@@ -852,7 +878,7 @@ func yardCanvas(ws services.WorkshopStatus, animals []services.AnimalView) (canv
 		if err != nil {
 			return nil, "", err
 		}
-		sprite := resize(src, size, size, lanczos)
+		sprite := resizedAsset(src, size, size, lanczos)
 		if p.flip {
 			sprite = flipH(sprite)
 		}

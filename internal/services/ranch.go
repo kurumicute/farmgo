@@ -921,15 +921,16 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 			counts[b.BuildingCode]++
 			levels[b.BuildingCode] = max(levels[b.BuildingCode], b.Level)
 		}
+		var inputs []string
 		for _, code := range balance.RecipeOrder {
-			for _, item := range balance.Recipes[code].InputOrder {
-				if _, ok := have[item]; ok {
-					continue
-				}
-				if have[item], err = craftStockAll(ctx, t, farm.ID, item); err != nil {
-					return nil, err
-				}
-			}
+			inputs = append(inputs, balance.Recipes[code].InputOrder...)
+		}
+		stacks, err := craftStacksAll(ctx, t, farm.ID, inputs)
+		if err != nil {
+			return nil, err
+		}
+		for item, list := range stacks {
+			have[item] = stackTotal(list)
 		}
 		return names, nil
 	})
@@ -1071,14 +1072,14 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	}
 	needed := map[string]int{}
 	var lacking []string
+	stacks, err := craftStacksAll(ctx, t, farm.ID, sp.InputOrder) // 所有品質（無突變＋巨型、快速生長、水晶作物；2026-12-19 起含有品質的）
+	if err != nil {
+		return ActionResult{}, err
+	}
 	for _, item := range sp.InputOrder {
 		amount := sp.Inputs[item] * quantity
 		needed[item] = amount
-		have, err := craftStockAll(ctx, t, farm.ID, item) // 所有品質（無突變＋巨型、快速生長、水晶作物；2026-12-19 起含有品質的）
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if have < amount {
+		if have := stackTotal(stacks[item]); have < amount {
 			lacking = append(lacking, txf(ctx, "%s 需要 %d、只有 %d", ItemName(item, names), amount, have))
 		}
 	}
@@ -1088,7 +1089,7 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	// 扣除原料與建立訂單在同一筆交易中完成
 	qualityUsed := 0
 	for _, item := range sp.InputOrder {
-		q, ok, err := removeCraftStockAll(ctx, t, farm.ID, item, needed[item])
+		q, ok, err := removeStacks(ctx, t, farm.ID, stacks[item], needed[item])
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -1519,88 +1520,71 @@ func (r *RanchService) UpgradePet(ctx context.Context, playerID int64, petCode s
 // CraftMutations 可以當加工原料的突變（依扣除順序）：巨型作物只是收成數量 ×2、快速生長只縮短生長時間、
 // 水晶作物只在收成時多給水晶，售價都和普通的一樣，所以也能拿來加工
 // （巨型 2026-11-12、快速生長 2026-11-14、水晶 2026-11-21 使用者要求）。退回原料時退成普通、無突變。
-// 手動加工從 2026-12-19 起也收有品質的原料（craftStockAll：先扣普通品質，不夠才依優良 → 稀有 → 傳說補）；
-// 自動加工機、商隊、自動販售機「保留可加工的」仍只算普通品質（craftStock），不會自動用掉有品質的作物。
+// 手動加工從 2026-12-19 起也收有品質的原料（craftStacksAll：先扣普通品質，不夠才依優良 → 稀有 → 傳說補）；
+// 自動加工機、商隊、自動販售機「保留可加工的」仍只算普通品質（craftStacks），不會自動用掉有品質的作物。
 var CraftMutations = []string{"none", "giant", "fast", "crystal"}
 
-// craftStockAll 手動加工可以用的數量：所有品質、CraftMutations 的總和（2026-12-19）。
-func craftStockAll(ctx context.Context, t *db.Tx, farmID int64, item string) (int, error) {
-	total := 0
-	for _, q := range models.QualityCodes {
-		for _, m := range CraftMutations {
-			n, err := inventory.GetQuantity(ctx, t, farmID, item, q, m)
-			if err != nil {
-				return 0, err
-			}
-			total += n
+// itemStacks 一次讀出多種物品的庫存（只含 qualities、mutations 列出的），依扣除順序排好：先依品質、同品質再依突變。
+func itemStacks(ctx context.Context, t *db.Tx, farmID int64, items, qualities, mutations []string) (map[string][]inventory.Stack, error) {
+	list, err := inventory.Stacks(ctx, t, farmID, items)
+	if err != nil {
+		return nil, err
+	}
+	rank := func(s inventory.Stack) int {
+		q, m := slices.Index(qualities, s.Quality), slices.Index(mutations, s.Mutation)
+		if q < 0 || m < 0 {
+			return -1
+		}
+		return q*len(mutations) + m
+	}
+	out := map[string][]inventory.Stack{}
+	for _, s := range list {
+		if rank(s) >= 0 {
+			out[s.ItemCode] = append(out[s.ItemCode], s)
 		}
 	}
-	return total, nil
+	for _, stacks := range out {
+		slices.SortFunc(stacks, func(a, b inventory.Stack) int { return rank(a) - rank(b) })
+	}
+	return out, nil
 }
 
-// removeCraftStockAll 扣除加工原料：先扣普通品質（依 CraftMutations 的順序），不夠時依品質由低到高補。
-// 回傳用掉幾個有品質（優良以上）的原料；不夠時 ok = false（呼叫端應回滾）。
-func removeCraftStockAll(ctx context.Context, t *db.Tx, farmID int64, item string, quantity int) (quality int, ok bool, err error) {
+// stackTotal 各疊庫存的總數。
+func stackTotal(stacks []inventory.Stack) int {
+	total := 0
+	for _, s := range stacks {
+		total += s.Quantity
+	}
+	return total
+}
+
+// removeStacks 依 itemStacks 排好的順序扣除 quantity 個。回傳用掉幾個有品質（優良以上）的；
+// 不夠時 ok = false（呼叫端應回滾）。農場必須已鎖定。
+func removeStacks(ctx context.Context, t *db.Tx, farmID int64, stacks []inventory.Stack, quantity int) (quality int, ok bool, err error) {
 	left := quantity
-	for _, q := range models.QualityCodes {
-		for _, m := range CraftMutations {
-			if left == 0 {
-				return quality, true, nil
-			}
-			n, err := inventory.GetQuantity(ctx, t, farmID, item, q, m)
-			if err != nil {
-				return 0, false, err
-			}
-			take := min(n, left)
-			if take == 0 {
-				continue
-			}
-			removed, err := inventory.Remove(ctx, t, farmID, item, take, q, m)
-			if err != nil || !removed {
-				return 0, false, err
-			}
-			left -= take
-			if q != "normal" {
-				quality += take
-			}
+	for _, s := range stacks {
+		if left == 0 {
+			break
+		}
+		take := min(s.Quantity, left)
+		removed, err := inventory.Remove(ctx, t, farmID, s.ItemCode, take, s.Quality, s.Mutation)
+		if err != nil || !removed {
+			return 0, false, err
+		}
+		left -= take
+		if s.Quality != "normal" {
+			quality += take
 		}
 	}
 	return quality, left == 0, nil
 }
 
-// craftStock 可以拿來加工的數量（普通品質、CraftMutations 的總和）。
-func craftStock(ctx context.Context, t *db.Tx, farmID int64, item string) (int, error) {
-	total := 0
-	for _, m := range CraftMutations {
-		n, err := inventory.GetQuantity(ctx, t, farmID, item, "normal", m)
-		if err != nil {
-			return 0, err
-		}
-		total += n
-	}
-	return total, nil
+// craftStacksAll 手動加工可以用的原料：所有品質、CraftMutations（2026-12-19；先扣普通品質，不夠時依品質由低到高補）。
+func craftStacksAll(ctx context.Context, t *db.Tx, farmID int64, items []string) (map[string][]inventory.Stack, error) {
+	return itemStacks(ctx, t, farmID, items, models.QualityCodes, CraftMutations)
 }
 
-// removeCraftStock 依 CraftMutations 的順序扣除加工原料（先扣無突變）；不夠時回傳 false（呼叫端應回滾）。
-func removeCraftStock(ctx context.Context, t *db.Tx, farmID int64, item string, quantity int) (bool, error) {
-	left := quantity
-	for _, m := range CraftMutations {
-		if left == 0 {
-			break
-		}
-		n, err := inventory.GetQuantity(ctx, t, farmID, item, "normal", m)
-		if err != nil {
-			return false, err
-		}
-		take := min(n, left)
-		if take == 0 {
-			continue
-		}
-		ok, err := inventory.Remove(ctx, t, farmID, item, take, "normal", m)
-		if err != nil || !ok {
-			return false, err
-		}
-		left -= take
-	}
-	return left == 0, nil
+// craftStacks 自動加工機與商隊可以用的原料：只算普通品質、CraftMutations。
+func craftStacks(ctx context.Context, t *db.Tx, farmID int64, items []string) (map[string][]inventory.Stack, error) {
+	return itemStacks(ctx, t, farmID, items, []string{"normal"}, CraftMutations)
 }

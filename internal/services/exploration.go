@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/mushroom"
 	petrules "farmgm/internal/game/pets"
 	"farmgm/internal/game/ruins"
 	"farmgm/internal/game/rules"
@@ -749,13 +750,13 @@ func (x *ExplorationService) RuinsStatus(ctx context.Context, playerID int64) (R
 			if err != nil {
 				return RuinsStatus{}, err
 			}
+			have, err := inventory.Quantities(ctx, t, farm.ID, info.MaterialOrder)
+			if err != nil {
+				return RuinsStatus{}, err
+			}
 			for _, c := range info.MaterialOrder {
 				need := info.Materials[c]
-				have, err := inventory.GetQuantity(ctx, t, farm.ID, c, "normal", "none")
-				if err != nil {
-					return RuinsStatus{}, err
-				}
-				st.Materials = append(st.Materials, RuinsMaterial{c, names[c], need, min(progress[c], need), have})
+				st.Materials = append(st.Materials, RuinsMaterial{c, names[c], need, min(progress[c], need), have[c]})
 			}
 		}
 		if gid != nil {
@@ -811,14 +812,14 @@ func (x *ExplorationService) guardianView(ctx context.Context, t *db.Tx, row *mo
 	if err != nil {
 		return GuardianView{}, err
 	}
+	have, err := inventory.Quantities(ctx, t, farm.ID, weapons)
+	if err != nil {
+		return GuardianView{}, err
+	}
 	for _, c := range weapons {
-		have, err := inventory.GetQuantity(ctx, t, farm.ID, c, "normal", "none")
-		if err != nil {
-			return GuardianView{}, err
-		}
-		if have > 0 {
+		if have[c] > 0 {
 			d, _ := ruins.MaterialDamage(c)
-			v.Weapons = append(v.Weapons, GuardianWeapon{c, names[c], have, d})
+			v.Weapons = append(v.Weapons, GuardianWeapon{c, names[c], have[c], d})
 		}
 	}
 	if active {
@@ -1166,11 +1167,9 @@ func (x *ExplorationService) MachinesStatus(ctx context.Context, playerID int64)
 		for _, m := range exploration.Machines {
 			codes = append(codes, m.MaterialOrder...)
 		}
-		have := map[string]int{}
-		for _, c := range codes {
-			if have[c], err = inventory.GetQuantity(ctx, t, farm.ID, c, "normal", "none"); err != nil {
-				return MachinesStatus{}, err
-			}
+		have, err := inventory.Quantities(ctx, t, farm.ID, codes)
+		if err != nil {
+			return MachinesStatus{}, err
 		}
 		names, err := x.names(ctx, t, codes)
 		if err != nil {
@@ -1222,11 +1221,9 @@ func (x *ExplorationService) BuildMachine(ctx context.Context, playerID int64, k
 		if farm.Level < m.UnlockLevel {
 			return ActionResult{}, gameerr.Validationf("%s需要農場 Lv.%d（目前 Lv.%d）。", m.Name, m.UnlockLevel, farm.Level)
 		}
-		have := map[string]int{}
-		for _, c := range m.MaterialOrder {
-			if have[c], err = inventory.GetQuantity(ctx, t, farm.ID, c, "normal", "none"); err != nil {
-				return ActionResult{}, err
-			}
+		have, err := inventory.Quantities(ctx, t, farm.ID, m.MaterialOrder)
+		if err != nil {
+			return ActionResult{}, err
 		}
 		missing := exploration.MissingMaterials(m, have)
 		names, err := x.names(ctx, t, m.MaterialOrder)
@@ -1331,6 +1328,53 @@ func (x *ExplorationService) SetProcessorCollect(ctx context.Context, playerID i
 	})
 }
 
+// ProcessorSkipLoss 自動加工機的設定（2026-12-22）：true 表示這一期的成品售價低於原料直接賣的價值時不開單（預設照做）。
+const ProcessorSkipLoss = "skip_loss"
+
+// SetProcessorSkipLoss 設定自動加工機在「做了會賠」時要不要暫停；不影響加工項目與自動領取。
+func (x *ExplorationService) SetProcessorSkipLoss(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
+	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := x.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		tool, err := x.machine(ctx, t, farm, "auto_processor", false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		settings := map[string]any{}
+		maps.Copy(settings, tool.Settings)
+		settings[ProcessorSkipLoss] = on
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "自動加工機不看售價，有原料就會加工。")
+		if on {
+			msg = txt(ctx, "成品比原料直接賣還便宜時，自動加工機會先暫停，換價後划算了再繼續。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
+// processorPaused 自動加工機設定了「賠錢時暫停」，而且這一期做這個配方會賠（和加工頁的 📉 相同算法）。
+func (x *ExplorationService) processorPaused(ctx context.Context, t *db.Tx, tool *models.FarmTool, rc balance.Recipe) (bool, error) {
+	if skip, _ := tool.Settings[ProcessorSkipLoss].(bool); !skip {
+		return false, nil
+	}
+	prices, err := x.unitSellPrices(ctx, t)
+	if err != nil {
+		return false, err
+	}
+	in := 0
+	for _, item := range rc.InputOrder {
+		in += prices[item] * rc.Inputs[item]
+	}
+	return RecipeLoses(prices[rc.Output]*rc.OutputQty, in), nil
+}
+
+// RecipeLoses 成品總價低於原料直接賣的價值；任一邊沒有售價時不算賠。
+func RecipeLoses(output, input int) bool { return output > 0 && input > 0 && output < input }
+
 // SetProcessorRecipe 設定自動加工機的加工項目；"" 表示不自動開單。不影響自動領取的設定。
 func (x *ExplorationService) SetProcessorRecipe(ctx context.Context, playerID int64, recipeKey string) (ActionResult, error) {
 	code := ""
@@ -1386,6 +1430,9 @@ func (x *ExplorationService) RunMachines(ctx context.Context, playerID int64) (s
 		if !slices.ContainsFunc(exploration.MachineOrder, func(code string) bool { return tools[code] != nil }) {
 			return "", nil
 		}
+		if work, err := x.machinesHaveWork(ctx, t, farm, list, tools); err != nil || !work {
+			return "", err
+		}
 		if !x.InBatch(ctx) {
 			return x.runMachineTools(ctx, t, playerID, tools)
 		}
@@ -1405,6 +1452,73 @@ func (x *ExplorationService) RunMachines(ctx context.Context, playerID int64) (s
 		}
 		return note, nil
 	})
+}
+
+// machinesHaveWork 自動機器現在有沒有事可做（只讀、不鎖定；2026-12-22）。換頁大多沒有事，原本每次都要鎖定農場、土地、動物，
+// 多 10 條查詢。只能寧可多判斷成有事（鎖定後各機器會再確認一次），不能漏掉；改機器的規則時要一起檢查這裡。
+func (x *ExplorationService) machinesHaveWork(ctx context.Context, t *db.Tx, farm *models.Farm, all []models.FarmTool,
+	tools map[string]*models.FarmTool) (bool, error) {
+	now := x.now()
+	processor := tools["auto_processor"]
+	var recipe balance.Recipe
+	hasRecipe := false
+	if processor != nil {
+		code, _ := processor.Settings["recipe"].(string)
+		recipe, hasRecipe = balance.Recipes[code]
+	}
+	var plots, livestock, orders, built, sawdust bool
+	var busyLines int
+	if err := t.QueryRow(ctx, `SELECT
+		EXISTS (SELECT 1 FROM farm_plots WHERE farm_id = $1 AND crop_type_id IS NOT NULL AND ready_at <= $2),
+		EXISTS (SELECT 1 FROM farm_animals WHERE farm_id = $1 AND (fed_at IS NULL OR ready_at IS NULL OR ready_at <= $2)),
+		EXISTS (SELECT 1 FROM craft_orders WHERE farm_id = $1 AND status = 'in_progress' AND ready_at <= $2),
+		EXISTS (SELECT 1 FROM farm_buildings WHERE farm_id = $1 AND building_code = $3),
+		EXISTS (SELECT 1 FROM inventory_items WHERE farm_id = $1 AND item_code = $4 AND quantity > 0),
+		(SELECT count(DISTINCT line) FROM craft_orders
+			WHERE farm_id = $1 AND building_code = $3 AND status = 'in_progress' AND ready_at > $2 AND line <= $5)`,
+		farm.ID, now, recipe.Building, exploration.Sawdust, perksOf(farm).Lines).
+		Scan(&plots, &livestock, &orders, &built, &sawdust, &busyLines); err != nil {
+		return false, err
+	}
+	if plots && tools["auto_harvester"] != nil || livestock && tools[exploration.AutoRanch] != nil {
+		return true, nil
+	}
+	if machine := tools[exploration.AutoCellar]; machine != nil && farm.Level >= mushroom.Unlock() {
+		i := slices.IndexFunc(all, func(tool models.FarmTool) bool { return tool.ToolCode == mushroom.ToolCode })
+		if i < 0 { // 還沒有菇床：讓機器建立
+			return true, nil
+		}
+		beds, _ := mushroom.ParseBeds(all[i].Settings, now)
+		refill := sawdust && cellarUsesSawdust(machine)
+		for _, b := range beds {
+			if b.Ready(now) || refill && b.Sawdust < mushroom.MaxSawdust {
+				return true, nil
+			}
+		}
+	}
+	if processor == nil {
+		return false, nil
+	}
+	if noCollect, _ := processor.Settings[ProcessorCollectOff].(bool); orders && !noCollect {
+		return true, nil
+	}
+	if !hasRecipe || built && busyLines >= perksOf(farm).Lines {
+		return false, nil
+	}
+	if !built { // 提示要先建造設施
+		return true, nil
+	}
+	stacks, err := craftStacks(ctx, t, farm.ID, recipe.InputOrder)
+	if err != nil {
+		return false, err
+	}
+	for _, item := range recipe.InputOrder {
+		if stackTotal(stacks[item]) < recipe.Inputs[item] {
+			return false, nil
+		}
+	}
+	paused, err := x.processorPaused(ctx, t, processor, recipe)
+	return !paused, err
 }
 
 func (x *ExplorationService) runMachineTools(ctx context.Context, t *db.Tx, playerID int64, tools map[string]*models.FarmTool) (string, error) {
@@ -1561,14 +1675,23 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 			notes = append(notes, txf(ctx, "自動加工機：需要先建造%s。", balance.BuildingOf(rc.Building).Name))
 			free = 0
 		}
+		if free > 0 {
+			paused, err := x.processorPaused(ctx, t, tool, rc)
+			if err != nil {
+				return "", err
+			}
+			if paused { // 機器頁會寫暫停的原因，這裡不用每次提示
+				free = 0
+			}
+		}
 		for ; free > 0; free-- {
 			quantity := balance.CraftMaxQuantity
+			stacks, err := craftStacks(ctx, t, farm.ID, rc.InputOrder) // 巨型、快速生長、水晶作物也能加工
+			if err != nil {
+				return "", err
+			}
 			for _, item := range rc.InputOrder {
-				have, err := craftStock(ctx, t, farm.ID, item) // 巨型、快速生長、水晶作物也能加工
-				if err != nil {
-					return "", err
-				}
-				quantity = min(quantity, have/rc.Inputs[item])
+				quantity = min(quantity, stackTotal(stacks[item])/rc.Inputs[item])
 			}
 			if quantity < 1 {
 				break
