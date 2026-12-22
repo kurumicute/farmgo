@@ -244,7 +244,7 @@ var Items = map[string]Item{
 	ItemFertilizer: {"化肥", 30, "consumable",
 		fmt.Sprintf("生長中的作物剩餘時間 -%d%%（每次種植限用一次）", FertilizerPct), []string{"化肥"}},
 	ItemHourglass: {"加速沙漏", 500, "consumable",
-		"在種子實驗室、地下菇房、農業學院使用，剩餘時間減半", []string{"沙漏", "加速沙漏"}},
+		"在地下菇房、農業學院使用，剩餘時間減半（種子實驗室不能用）", []string{"沙漏", "加速沙漏"}},
 	ItemEarthworm: {"人工養殖蚯蚓", 300, "consumable",
 		fmt.Sprintf("生長中的作物剩餘時間 ×%v，之後 3 天內澆水的作物也 ×%v（再用可延長 3 天）",
 			EarthwormGrowMultiplier, EarthwormGrowMultiplier),
@@ -636,6 +636,7 @@ var (
 const (
 	EventMaxSellBonusPct     = 200 // 最多 ×3
 	EventMaxGrowReductionPct = 75
+	MaxGrowReductionPct      = 75 // 溫室＋生長基因＋活動類加速的總上限（2026-12-23：原本沒有總上限，加到 100% 時 48 小時的作物 1 分鐘就成熟）
 	EventMaxQualityBonusBP   = 3000
 	EventMaxMutationBonusBP  = 3000
 	EventMaxHarvestBonusPct  = 200

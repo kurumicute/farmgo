@@ -253,6 +253,19 @@ func TestSprinklerSharesEventCap(t *testing.T) {
 	}
 }
 
+// 溫室、生長基因、活動類加速加起來有總上限（2026-12-23：原本會加到 100%，48 小時的作物 1 分鐘就成熟）。
+func TestGrowBoostsShareTotalCap(t *testing.T) {
+	crop := &models.CropType{GrowSeconds: 172_800}
+	g := growBoosts{sprinkler: 60, greenhouse: 25}
+	if got, _ := g.seconds(crop, "none", 24); got != crop.GrowSeconds*(100-balance.MaxGrowReductionPct)/100 {
+		t.Fatalf("超過總上限：%d", got)
+	}
+	g.sprinkler = 10 // 沒超過時照加：10 + 25 + 24 = 59
+	if got, _ := g.seconds(crop, "none", 24); got != crop.GrowSeconds*41/100 {
+		t.Fatalf("沒超過總上限：%d", got)
+	}
+}
+
 // 雨衣稻草人、灑水器：用之前先說明今天適不適合用。
 func TestBoostTipsFollowWeather(t *testing.T) {
 	e := setup(t)

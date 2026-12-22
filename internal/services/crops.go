@@ -547,7 +547,9 @@ func (g growBoosts) seconds(crop *models.CropType, mutation string, labPct int) 
 	grow := eventrules.BonusOf(g.active, "grow_reduction_pct", &crop.ID)
 	// 灑水器和晴天一樣算進活動加成的上限（2026-12-22）：陰雨天用灑水器不會比真的晴天更快
 	eventPct := min(balance.EventMaxGrowReductionPct, grow.Value+g.sprinkler)
-	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, eventPct+g.greenhouse+labPct), grow
+	// 溫室、生長基因和活動類加起來也有上限（2026-12-23）
+	total := min(balance.MaxGrowReductionPct, eventPct+g.greenhouse+labPct)
+	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, total), grow
 }
 
 // GrowTimes 種植選單用：每種作物種下並澆水後實際需要的生長秒數（限時活動、溫室、蚯蚓、灑水器、天氣等加速都算進去；

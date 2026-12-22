@@ -1,17 +1,15 @@
 package services
 
-// 加速沙漏（Go 版新增，2026-11-15；規則與數值在 game/hourglass）：消耗品，在種子實驗室的研究槽（雜交、突變研究、育苗）
-// 或地下菇房使用，剩餘時間減少 CutPct%（預設減半）。剩餘時間太短（MinSeconds）時不能用，沙漏不扣。
+// 加速沙漏（Go 版新增，2026-11-15；規則與數值在 game/hourglass）：消耗品，在地下菇房或農業學院的研究使用，
+// 剩餘時間減少 CutPct%（預設減半）。剩餘時間太短（MinSeconds）時不能用，沙漏不扣。
+// 2026-12-23（使用者要求）起不能用在農作物上：種子實驗室的研究槽（雜交、突變研究、育苗）都不能用。
 
 import (
 	"context"
-	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"farmgm/internal/db"
-	"farmgm/internal/db/models"
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
@@ -19,10 +17,9 @@ import (
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/repositories/inventory"
-	labrepo "farmgm/internal/repositories/seedlab"
 )
 
-// HourglassTarget 可以使用沙漏的工作（Key：lab:<研究槽>、cellar、academy）。
+// HourglassTarget 可以使用沙漏的工作（Key：cellar、academy）。
 type HourglassTarget struct {
 	Key       string
 	Label     string
@@ -50,32 +47,8 @@ func (s *GameService) HourglassTargets(ctx context.Context, playerID int64) ([]H
 	return o.targets, o.have, err
 }
 
-func labJobName(ctx context.Context, t *db.Tx, s *GameService, j models.LabJob) string {
-	name := ""
-	if seed, err := labrepo.GetSeed(ctx, t, j.MotherSeedID, false); err == nil && seed != nil {
-		name = s.cropName(ctx, t, seed.CropCode)
-	}
-	switch j.Kind {
-	case "cross":
-		return "🧬 雜交 " + name
-	case "clone":
-		return "🌱 育苗 " + name
-	}
-	return "☢️ 突變研究 " + name
-}
-
 func (s *GameService) hourglassTargets(ctx context.Context, t *db.Tx, farmID int64, now time.Time, lock bool) ([]HourglassTarget, error) {
 	var out []HourglassTarget
-	jobs, err := labrepo.OpenJobs(ctx, t, farmID)
-	if err != nil {
-		return nil, err
-	}
-	for _, j := range jobs {
-		if left := j.ReadyAt.Sub(now); hourglass.Usable(left) {
-			out = append(out, HourglassTarget{Key: fmt.Sprintf("lab:%d", j.Slot),
-				Label: txf(ctx, "研究槽 #%d %s", j.Slot, labJobName(ctx, t, s, j)), Remaining: left})
-		}
-	}
 	// 農業學院的研究（2026-12-11）
 	job, err := academyResearch(ctx, t, farmID, lock)
 	if err != nil {
@@ -117,34 +90,8 @@ func (s *GameService) UseHourglass(ctx context.Context, playerID int64, key stri
 		now := s.now()
 		var line string
 		switch {
-		case strings.HasPrefix(key, "lab:"):
-			slot, err := strconv.Atoi(strings.TrimPrefix(key, "lab:"))
-			if err != nil {
-				return ActionResult{}, gameerr.Validationf("沒有這個研究槽。")
-			}
-			jobs, err := labrepo.OpenJobs(ctx, t, farm.ID)
-			if err != nil {
-				return ActionResult{}, err
-			}
-			var job *models.LabJob
-			for i := range jobs {
-				if jobs[i].Slot == slot {
-					job = &jobs[i]
-				}
-			}
-			if job == nil {
-				return ActionResult{}, gameerr.Validationf("研究槽 #%d 是空的。", slot)
-			}
-			left := job.ReadyAt.Sub(now)
-			if !hourglass.Usable(left) {
-				return ActionResult{}, gameerr.Validationf("研究槽 #%d 已經完成或快完成了，不需要%s。", slot, name)
-			}
-			after := hourglass.Cut(left)
-			if _, err := t.Exec(ctx, "UPDATE lab_jobs SET ready_at = $2 WHERE id = $1", job.ID, now.Add(after)); err != nil {
-				return ActionResult{}, err
-			}
-			line = txf(ctx, "研究槽 #%d %s：剩餘 %s → %s", slot, labJobName(ctx, t, s, *job),
-				rules.FormatDuration(int(left.Seconds())), rules.FormatDuration(int(after.Seconds())))
+		case strings.HasPrefix(key, "lab:"): // 舊面板還留著的選單
+			return ActionResult{}, gameerr.Validationf("%s不能用在農作物上（種子實驗室的雜交、突變研究、育苗），只能用在地下菇房和農業學院。", name)
 		case key == "cellar":
 			tool, err := cellarTool(ctx, t, farm.ID, true)
 			if err != nil {

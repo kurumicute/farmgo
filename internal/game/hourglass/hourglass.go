@@ -1,4 +1,4 @@
-// Package hourglass 加速沙漏（Go 版新增，2026-11-15）：消耗品，在種子實驗室的研究槽或地下菇房使用，剩餘時間減少 CutPct%。
+// Package hourglass 加速沙漏（Go 版新增，2026-11-15）：消耗品，在地下菇房或農業學院使用（2026-12-23 起種子實驗室不能用），剩餘時間減少 CutPct%。
 // 數值可在管理網站「加速沙漏」調整（featurecfg key = ConfigKey）。
 package hourglass
 

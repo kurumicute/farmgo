@@ -13,7 +13,6 @@ import (
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
-	"farmgm/internal/game/hourglass"
 	"farmgm/internal/game/market"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/services"
@@ -366,7 +365,6 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🔬", row: 0, style: style, disabled: v.Gold < v.NextSlotPrice, fold: 1})
 	}
-	p.hourglassSelect(v, 4)
 	p.nav(p.f("種子庫（%d）", stored), "lab_seeds", btn{emoji: "🌰", style: ui.Primary, row: 1})
 	p.nav(p.s("雜交培育"), "lab_cross", btn{emoji: "🧬", style: ui.Primary, row: 1, disabled: stored < 2 || v.FreeSlots == 0})
 	p.navFirstPage(p.s("培育紀錄"), "lab_records", &p.labRecordPage, btn{emoji: "📜", row: 1, fold: 1})
@@ -548,38 +546,6 @@ func (p *Panel) buildLabHelp(_ context.Context, _ any) (*ui.Embed, error) {
 }
 
 func fmtPct(pct float64) string { return strconv.FormatFloat(pct, 'f', -1, 64) }
-
-// hourglassSelect 有加速沙漏、而且有還在計時的研究槽時，顯示「使用加速沙漏」選單（2026-11-15）。
-func (p *Panel) hourglassSelect(v services.SeedLabView, row int) {
-	have := v.Materials[balance.ItemHourglass]
-	if have == 0 {
-		return
-	}
-	cfg := hourglass.Current()
-	var options []option
-	for _, j := range v.Jobs {
-		left := j.ReadyAt.Sub(v.Now)
-		if j.Ready || !hourglass.Usable(left) {
-			continue
-		}
-		what := p.s("☢️ 突變研究")
-		switch j.Kind {
-		case "cross":
-			what = p.s("🧬 雜交")
-		case "clone":
-			what = p.s("🌱 育苗")
-		}
-		options = append(options, option{p.f("研究槽 #%d %s %s", j.Slot, what, p.s(j.Mother.CropName)), fmt.Sprintf("lab:%d", j.Slot),
-			p.f("剩餘 %s → %s", p.dur(true, int(left.Seconds())), p.dur(true, int(hourglass.Cut(left).Seconds()))), "⏳"})
-	}
-	p.selectMenu(p.f("⏳ 使用加速沙漏（持有 %d，剩餘時間 -%d%%）…", have, cfg.CutPct), options,
-		func(ctx context.Context, it ui.Interaction, key string) error {
-			p.act(ctx, it, p.call("use_hourglass", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().UseHourglass(ctx, p.playerID, key)
-			}), actOpts{noProgress: true})
-			return nil
-		}, row, "")
-}
 
 // ---------- 種子庫 ----------
 

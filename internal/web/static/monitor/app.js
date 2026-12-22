@@ -5251,7 +5251,7 @@ if (typeof document !== "undefined") {
         el("label", { className: "inline", text: "剩餘時間減少 % " }, [cut]),
         el("label", { className: "inline", text: "剩餘少於幾秒不能用 " }, [minSec]),
       ]),
-      el("p", { className: "muted small", text: "在種子實驗室的研究槽（雜交、突變研究、育苗）、地下菇房或農業學院的研究使用；菇房一次對所有生長中的菇床生效。" }),
+      el("p", { className: "muted small", text: "在地下菇房或農業學院的研究使用（種子實驗室不能用）；菇房一次對所有生長中的菇床生效。" }),
     ]);
     return featureCard("hourglass", "道具商店的消耗品「⏳ 加速沙漏」", body, () => {
       const value = { price: intIn(price, "價格", 1, 100000000), cut_pct: intIn(cut, "剩餘時間減少", 1, 99), min_seconds: intIn(minSec, "最短剩餘時間", 0, 86400) };

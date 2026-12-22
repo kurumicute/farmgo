@@ -27,33 +27,32 @@ func TestHourglassOnLabAndCellar(t *testing.T) {
 	if e.gold(pid) != gold-1500 || e.qty(pid, balance.ItemHourglass) != 3 {
 		t.Fatal(e.gold(pid))
 	}
+	// 2026-12-23：農作物（實驗室的研究槽）不能用沙漏，沙漏不扣、研究時間不變
 	wheat := e.identify(pid, "wheat")
-	_, err := e.s.UseHourglass(e.ctx, pid, "lab:1")
-	wantMsg(t, err, gameerr.Validation, "是空的")
-	e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 1, false)) // 3 分鐘（測試的小麥 60 秒成熟，育苗最短 3 分鐘，2026-12-18 從 10 分鐘調降）
+	e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 1, false)) // 3 分鐘
 	e.clock.Advance((1 * time.Minute).Seconds())
 	targets, have, err := e.s.HourglassTargets(e.ctx, pid)
-	if err != nil || have != 3 || len(targets) != 1 || targets[0].Key != "lab:1" || targets[0].Remaining != 2*time.Minute {
+	if err != nil || have != 3 || len(targets) != 0 {
 		t.Fatalf("%+v %d %v", targets, have, err)
 	}
-	r := e.ok(e.s.UseHourglass(e.ctx, pid, "lab:1"))
-	if !strings.Contains(r.Message, "剩餘 2 分 0 秒 → 1 分 0 秒") || e.qty(pid, balance.ItemHourglass) != 2 {
-		t.Fatal(r.Message)
+	_, err = e.s.UseHourglass(e.ctx, pid, "lab:1")
+	wantMsg(t, err, gameerr.Validation, "不能用在農作物上")
+	if e.qty(pid, balance.ItemHourglass) != 3 {
+		t.Fatal("失敗時沙漏不扣")
+	}
+	e.clock.Advance((1 * time.Minute).Seconds())
+	if _, err := e.s.CollectLab(e.ctx, pid); err == nil {
+		t.Fatal("研究時間不能縮短")
 	}
 	e.clock.Advance((1 * time.Minute).Seconds())
 	if r := e.ok(e.s.CollectLab(e.ctx, pid)); !strings.Contains(r.Message, "育苗完成") {
 		t.Fatal(r.Message)
 	}
-	_, err = e.s.UseHourglass(e.ctx, pid, "lab:1")
-	wantMsg(t, err, gameerr.Validation, "是空的")
-	if e.qty(pid, balance.ItemHourglass) != 2 {
-		t.Fatal("失敗時沙漏不扣")
-	}
 
 	// 地下菇房：所有生長中的菇床剩餘時間減半
 	e.exec("UPDATE farms SET level = 5 WHERE player_id = $1", pid)
 	v := e.cellar(pid)
-	if v.Hourglasses != 2 || v.NextReadyAt == nil {
+	if v.Hourglasses != 3 || v.NextReadyAt == nil {
 		t.Fatalf("%+v", v)
 	}
 	left := v.NextReadyAt.Sub(e.clock.Now())

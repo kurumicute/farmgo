@@ -61,18 +61,18 @@ func TestHourglassAndLabExpansionPanel(t *testing.T) {
 	e.setInventory(pid, "hourglass", 2)
 	p.goPage("lab")
 	p.choose("鑑定一般種子", "wheat")
-	// 育苗後用沙漏
+	// 育苗；2026-12-23 起實驗室不能用沙漏
 	p.goPage("lab_seeds")
 	p.choose("選擇種子", p.options("選擇種子")[0])
 	p.click("育苗")
 	p.click("開始育苗（12 金）")
 	p.goPage("lab")
-	if got := p.options("使用加速沙漏"); len(got) != 1 || got[0] != "lab:1" {
-		t.Fatal(got)
+	for _, l := range p.labels() {
+		if strings.Contains(l, "沙漏") {
+			t.Fatal("實驗室不能有沙漏", l)
+		}
 	}
-	p.choose("使用加速沙漏", "lab:1")
-	contains(t, p.Text, "使用加速沙漏，研究槽 #1", "→ 1 分 30 秒") // 小麥育苗 3 分鐘（育苗最短時間，2026-12-18 從 10 分鐘調降）
-	e.clock.Advance((90 * time.Second).Seconds())
+	e.clock.Advance((3 * time.Minute).Seconds()) // 小麥育苗 3 分鐘
 	p.goPage("lab")
 	p.click("領取（1）")
 	contains(t, p.Text, "育苗完成")
