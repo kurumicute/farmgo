@@ -124,7 +124,7 @@ var rarityKeys = []string{"common", "rare", "epic", "legendary"}
 
 func defaults() featurecfg.Value {
 	return featurecfg.Value{
-		"prices":        []int{150_000, 200_000, 450_000, 800_000, 1_700_000},
+		"prices":        []int{50_000, 200_000, 450_000, 800_000, 1_700_000},
 		"farm_levels":   []int{8, 11, 12, 13, 14}, // v11：對齊 VPS 上各等級玩家的收入；2026-12-21 舢舨（海岸）提前到農場 Lv.8
 		"plank_qty":     18,
 		"hull_qty":      9,

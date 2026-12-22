@@ -75,7 +75,7 @@
 | `cmd/farmgm-hash-password` | 產生管理員密碼雜湊 |
 | `cmd/farmgm-site` | 介紹網站的程式進入點 |
 | `cmd/farmgm-bot` | Discord Bot（只有農場）的程式進入點 |
-| `cmd/farmgm-tool` | 一次性的維運指令（`town-reprice`：2026-12-21 群組小鎮建造費改價的調整） |
+| `cmd/farmgm-tool` | 一次性的維運指令（`town-reprice`：2026-12-21 群組小鎮建造費改價的調整；`boat-refund`：2026-12-22 漁船 Lv.1 降價退差額） |
 | `internal/site` | 介紹網站（`static` 是 Python 前端的原樣複製） |
 | `internal/clock`、`config`、`numfmt` | 時鐘、設定、與 Python 一致的數值運算 |
 | `internal/game/*` | 純遊戲規則（18 個套件，含種子實驗室 `seedlab`） |
