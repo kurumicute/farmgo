@@ -43,7 +43,7 @@ func TestStewPotSoloServer(t *testing.T) {
 	e := setup(t)
 	pid := e.player()
 	v := e.stew(pid)
-	if !v.Cooking || !v.Locked || v.PotID != 0 || len(v.Slots) != 4 || v.Slots[0].Target != 400 || v.SlotLimit != 4 {
+	if !v.Cooking || !v.Locked || v.PotID != 0 || len(v.Slots) != 4 || v.Slots[0].Target != 200 || v.SlotLimit != 4 {
 		t.Fatalf("%+v", v)
 	}
 	_, err := e.r.PutStew(e.ctx, pid, stewpot.Garden, stewpot.Veg, "wheat", 1)
@@ -129,7 +129,7 @@ func TestStewPotTeam(t *testing.T) {
 	}
 	e.exec("UPDATE farms SET level = 5, warehouse_capacity = 5000")
 	v := e.stew(ids[0])
-	if v.SlotLimit != 1 || v.Slots[0].Target != 1000 {
+	if v.SlotLimit != 1 || v.Slots[0].Target != 500 {
 		t.Fatalf("%+v", v)
 	}
 	// 4 人以上每人只能放 1 種格子
@@ -140,29 +140,29 @@ func TestStewPotTeam(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "每人最多放 1 種")
 	// 菜色由掌廚決定，後來的人不能改
 	e.fillStew(ids[1], stewpot.Wild)
-	if v = e.stew(ids[1]); v.Dish.Code != stewpot.Seafood || v.CookCount != 2 || v.Mine != 1000 || v.Chef == "" {
+	if v = e.stew(ids[1]); v.Dish.Code != stewpot.Seafood || v.CookCount != 2 || v.Mine != 500 || v.Chef == "" {
 		t.Fatalf("%+v", v)
 	}
-	// 每人上限 1,600：目標改成 5,000 時最多放 1,600
+	// 每人上限 800：目標改成 5,000 時最多放 800
 	e.exec("UPDATE group_pots SET slot_target = 5000")
 	e.give(ids[2], "flour", 200)
 	e.ok(e.r.PutStew(e.ctx, ids[2], "", stewpot.Staple, "flour", 200))
-	if v = e.stew(ids[2]); v.Mine != 1600 || v.Slots[2].Room != 0 {
+	if v = e.stew(ids[2]); v.Mine != 800 || v.Slots[2].Room != 0 {
 		t.Fatalf("%+v", v)
 	}
 	_, err = e.r.PutStew(e.ctx, ids[2], "", stewpot.Staple, "flour", 1)
-	wantMsg(t, err, gameerr.Validation, "放滿 1600 金")
+	wantMsg(t, err, gameerr.Validation, "放滿 800 金")
 	// 開鍋滿 3 天就放寬
 	e.clock.Advance(72 * 3600)
 	e.ok(e.r.PutStew(e.ctx, ids[0], "", stewpot.Wild, "egg", 1))
-	e.exec("UPDATE group_pots SET slot_target = 1600, wild = 1600, veg = 1600")
+	e.exec("UPDATE group_pots SET slot_target = 800, wild = 800, veg = 800")
 	e.fillStew(ids[3], stewpot.Sea)
 	pot := e.stew(ids[3]).Done
 	if pot == nil || !pot.Bowl {
 		t.Fatalf("%+v", pot)
 	}
-	// 放不夠 300 的人、沒放的人要加湯；新手只要 100
-	if x := e.stew(ids[4]).Done; x.Bowl || x.SoupNeed != 300 {
+	// 放不夠 150 的人、沒放的人要加湯；新手只要 50
+	if x := e.stew(ids[4]).Done; x.Bowl || x.SoupNeed != 150 {
 		t.Fatalf("%+v", x)
 	}
 	_, err = e.r.EatStew(e.ctx, ids[4], pot.ID)
@@ -176,7 +176,7 @@ func TestStewPotTeam(t *testing.T) {
 	_, err = e.r.SoupStew(e.ctx, ids[4], pot.ID, "shiitake")
 	wantMsg(t, err, gameerr.Validation, "不用再加湯")
 	// 加湯放不夠時可以分次補
-	e.give(ids[0], "flour", 3)
+	e.give(ids[0], "flour", 1)
 	if r = e.ok(e.r.SoupStew(e.ctx, ids[0], pot.ID, "flour")); !strings.Contains(r.Message, "還差") {
 		t.Fatal(r.Message)
 	}
@@ -234,10 +234,10 @@ func TestStewPotConcurrentPut(t *testing.T) {
 			t.Fatal("沒放成功的人食材要留著")
 		}
 	}
-	if pots, amount := e.scalar("SELECT count(*) FROM group_pots"), e.scalar("SELECT sum(staple) FROM group_pots"); n != 1 || pots != 1 || amount != 1200 {
+	if pots, amount := e.scalar("SELECT count(*) FROM group_pots"), e.scalar("SELECT sum(staple) FROM group_pots"); n != 1 || pots != 1 || amount != 600 {
 		t.Fatal(n, pots, amount)
 	}
-	if s := e.scalar("SELECT sum(staple) FROM group_pot_contribs"); s != 1200 {
+	if s := e.scalar("SELECT sum(staple) FROM group_pot_contribs"); s != 600 {
 		t.Fatal(s)
 	}
 }

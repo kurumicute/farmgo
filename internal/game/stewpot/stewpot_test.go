@@ -10,7 +10,7 @@ import (
 
 func TestTargetsAndLimits(t *testing.T) {
 	c := Current()
-	for _, x := range [][3]int{{0, 400, 4}, {1, 400, 4}, {2, 400, 2}, {3, 600, 2}, {4, 800, 1}, {10, 2000, 1}, {12, 2400, 1}, {29, 2400, 1}} {
+	for _, x := range [][3]int{{0, 200, 4}, {1, 200, 4}, {2, 200, 2}, {3, 300, 2}, {4, 400, 1}, {10, 1000, 1}, {12, 1200, 1}, {29, 1200, 1}} {
 		if got := c.SlotTarget(x[0]); got != x[1] {
 			t.Errorf("%d 人每格 %d，應為 %d", x[0], got, x[1])
 		}
@@ -22,7 +22,7 @@ func TestTargetsAndLimits(t *testing.T) {
 	if c.SlotTarget(1)*len(Slots) > c.PlayerCap {
 		t.Error("1 個人煮不完")
 	}
-	if c.BowlNeed(4) != 100 || c.BowlNeed(5) != 300 {
+	if c.BowlNeed(4) != 50 || c.BowlNeed(5) != 150 {
 		t.Error(c.BowlNeed(4), c.BowlNeed(5))
 	}
 	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)

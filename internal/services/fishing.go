@@ -419,10 +419,11 @@ type FishingOverview struct {
 	ServiceFee  int            // 🔧 要保養才能出航時的保養費（第 9 批；0 = 不用保養）
 	ServiceLeft int            // 再出航幾次要保養（0 = 不用保養）
 	// 組隊出航（2026-12-22）
-	SailOpen  bool      // 顯示「⛵ 出航」：有專業漁船，或農場等級可以上別人的船
-	Crew      *CrewView // 組隊出航中（或等隊友回航結算）的隊伍資訊
-	Waiting   bool      // 在船上等出發
-	ResultNew bool      // 有還沒看過的組隊結算
+	SailOpen   bool      // 顯示「⛵ 出航」：有專業漁船，或農場等級可以上別人的船，或有出航券
+	TicketOnly bool      // 只因為有出航券才顯示（農場等級還不能組隊）
+	Crew       *CrewView // 組隊出航中（或等隊友回航結算）的隊伍資訊
+	Waiting    bool      // 在船上等出發
+	ResultNew  bool      // 有還沒看過的組隊結算
 	// 📜 漁會委託（第 8 批）
 	QuestsDone      int // 今天已領取
 	QuestsClaimable int // 完成了還沒領
@@ -762,6 +763,16 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		}
 		ov.Trips = tripOptions(bst, baitCode, farm.Gold, now)
 		ov.SailOpen = len(ov.Trips) > 0 || farm.Level >= boat.CrewFarmLevel(fishing.SpotOffshore)
+		for _, spot := range []int{fishing.SpotOffshore, fishing.SpotAbyss} { // 有出航券也顯示（等級不夠時出航頁會寫出原因；2026-12-22 使用者要求）
+			if ov.SailOpen {
+				break
+			}
+			n, err := ticketCount(ctx, t, farm.ID, spot)
+			if err != nil {
+				return FishingOverview{}, err
+			}
+			ov.SailOpen, ov.TicketOnly = n > 0, n > 0
+		}
 		if ov.SailOpen { // 組隊出航（2026-12-22）
 			if ov.OnTrip {
 				ov.BoatLabel = boat.Label(bst.ShipLevelNow(now)) // 搭別人的船時顯示那艘船

@@ -473,7 +473,7 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 	p.button(p.t("ui.btn.refresh"), func(ctx context.Context, it ui.Interaction) error {
 		p.goTo(ctx, it, "main", "")
 		return nil
-	}, btn{emoji: "🔄", row: 0, fold: 1, short: emojiOnly})
+	}, btn{emoji: "🔄", row: 0}) // 不收進選單、不縮成只有圖示（2026-12-22 使用者反映「重新整理不見了」）
 	p.button(p.t("ui.btn.share"), p.share, btn{emoji: "📢", row: 0, fold: 1, short: p.t("ui.short.share"), disabled: p.groupID == nil})
 	p.button(p.t("ui.btn.help"), func(ctx context.Context, it ui.Interaction) error {
 		p.helpTopic = "" // 從總覽進來先看主題清單
@@ -1073,6 +1073,13 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		p.nav(p.s("施肥"), "fertilize", btn{emoji: "🧪", row: 1, fold: 1})
 	case worms > 0:
 		p.button(p.t("ui.plots.earthworm", "n", worms), p.useEarthworm, btn{emoji: "🪱", row: 1, fold: 1})
+	}
+	// 🔄 重新整理（2026-12-22 使用者要求）：第 2 列還有空位才放，不把其他按鈕或作物篩選擠到別列
+	if n := len(slices.DeleteFunc(slices.Clone(p.View.Items()), func(it ui.Item) bool { return it.ItemRow() != 1 })); n < 5 {
+		p.button(p.t("ui.btn.refresh"), func(ctx context.Context, it ui.Interaction) error {
+			p.goTo(ctx, it, "plots", "")
+			return nil
+		}, btn{emoji: "🔄", row: 1})
 	}
 	if empty := countState(s.Plots, rules.PlotEmpty); empty > 0 && len(d.labSeeds) > 0 {
 		// 種子實驗室的特殊種子（2026-11-15）：勾選要種的種子，每顆依序種到一格空地；沒有可種的特殊種子時不顯示

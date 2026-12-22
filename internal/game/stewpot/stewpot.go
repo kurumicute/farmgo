@@ -138,8 +138,8 @@ type Config struct {
 
 func defaults() featurecfg.Value {
 	return featurecfg.Value{
-		"enabled": 1, "min_level": 2, "per_player": 800, "min_players": 2, "max_players": 12, "player_cap": 1600, "relax_days": 3,
-		"special_pct": 150, "bowl_value": 300, "bowl_value_novice": 100, "novice_level": 4, "eat_hours": 24, "buff_hours": 8,
+		"enabled": 1, "min_level": 2, "per_player": 400, "min_players": 2, "max_players": 12, "player_cap": 800, "relax_days": 3,
+		"special_pct": 150, "bowl_value": 150, "bowl_value_novice": 50, "novice_level": 4, "eat_hours": 24, "buff_hours": 8,
 		"harvest_pct": 10, "explore_rolls": 1, "craft_cut_pct": 20, "bite_pct": 15,
 	}
 }

@@ -175,6 +175,8 @@ func (p *Panel) tripLine(o services.FishingOverview) string {
 		return p.s("\n🚢 你在船上等出發，按「等待出發」查看")
 	case o.ResultNew:
 		return p.s("\n📦 組隊出航結算好了，按「組隊結算」查看")
+	case o.TicketOnly:
+		return p.f("\n🎫 你有出航券：農場等級到了（外海 Lv.%d、深海 Lv.%d）就能當船長組隊出航", boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss))
 	case len(o.Trips) == 0 && o.SailOpen:
 		return p.s("\n🚢 沒有船也能組隊出航：按「出航」上別人的船")
 	case len(o.Trips) == 0:

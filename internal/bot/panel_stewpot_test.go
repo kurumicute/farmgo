@@ -20,7 +20,7 @@ func TestStewPanel(t *testing.T) {
 	e.exec("UPDATE farms SET level = 5, warehouse_capacity = 5000")
 	a.goPage("town")
 	a.click("大鍋菜")
-	contains(t, a.Text+a.Footer, "今天還沒有人開鍋", "0/400", "再放 **300** 金", "先選要煮的菜")
+	contains(t, a.Text+a.Footer, "今天還沒有人開鍋", "0/200", "再放 **150** 金", "先選要煮的菜")
 	if !a.button("主菜").Disabled {
 		t.Fatal("選菜色前不能放食材")
 	}
@@ -33,9 +33,9 @@ func TestStewPanel(t *testing.T) {
 	e.setInventory(pid, "flour", 60)
 	a.click("主菜")
 	a.choose("選要放的食材", "watermelon")
-	contains(t, a.Text, "這一格你還能放 **400** 金", "選擇要放的數量")
+	contains(t, a.Text, "這一格你還能放 **200** 金", "選擇要放的數量")
 	a.click("放滿")
-	contains(t, a.Text, "你是這一鍋的掌廚", "400/400 ✅", "煮好後可以盛一碗", "海鮮鍋")
+	contains(t, a.Text, "你是這一鍋的掌廚", "200/200 ✅", "煮好後可以盛一碗", "海鮮鍋")
 	for _, x := range [][2]string{{"山珍牧場", "egg"}, {"主食", "flour"}} {
 		a.click(x[0])
 		a.choose("選要放的食材", x[1])
@@ -67,7 +67,7 @@ func TestStewPanel(t *testing.T) {
 	b := e.makePlayer(bob, guildA, "小美")
 	e.exec("UPDATE farms SET level = 5 WHERE player_id = $1", b.panel.playerID)
 	b.goPage("stew")
-	contains(t, b.Text, "補放 300 金的食材")
+	contains(t, b.Text, "補放 150 金的食材")
 	e.setInventory(b.panel.playerID, "shiitake", 5)
 	b.click("加湯")
 	b.choose("選加湯的食材", "shiitake")
