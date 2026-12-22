@@ -605,7 +605,7 @@
   - **英文**：補上操作紀錄、寵物效果等翻譯；`i18n.Fallback` 先比對整行，已經有翻譯的句子不會再被短樣板拆成中英混雜。
   - **網站**：前端檔案支援 gzip（`internal/staticgz`；監控網站第一次載入 1.58 MB → 0.48 MB、介紹網站首頁 297 KB → 87 KB）。介紹網站的手冊新增每日天氣、蜂箱、NPC 訂單與合作訂單、藏寶圖、送禮互助與伺服器委託、農會與拍賣 6 篇（固定數值由 `TestStaticGuideNumbersMatchRules` 核對），漁船歸回釣魚分類，修正「重點整理」的粗體字被拆成多欄、英文標籤壓到內文。
   - 測試：新增 `TestIdleMachinesDoNotLock`、`TestAutoProcessorSkipsLoss`、`TestListPagesDoNotQueryPerItem`、`TestDeferEarlyRunsInBackground`、`TestOverviewFeedAndCollectEverything`、`TestPlotLinesMergeSameRuns`、`TestCraftListsBestProfitFirst`、`TestYardPNGCached`、`TestAlphaCompositeMatchesFormula`、`TestServe`（staticgz）、`TestStaticGuideNumbersMatchRules`。
-- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_2.zip`，已含同一天的 `farmgo-main_移植包_20261222.zip`，不用 Migration，尚未部署）道具與機器互相衝突的修正、面板精簡**：
+- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_2.zip`，已含同一天的 `farmgo-main_移植包_20261222.zip`，不用 Migration，2026-12-22 上線）道具與機器互相衝突的修正、面板精簡**：
   - **自動販售機 × 自動加工機**：加工機設定的配方用得到的普通品質作物先留在倉庫，留到每條生產線各一張滿單為止，超過的照賣（`processorCaps`、`keepForProcessor`）。加工機停用、沒蓋設施、賠錢暫停中，或那種作物的保留條件設成「不保留」時照舊全部賣掉。
   - **自動收割機 × 豐收祭**：學院種植路線新增「留給豐收祭」開關（存在學院那一列的 `settings`，預設關閉）；豐收祭可以發動時成熟的作物留在田裡，乾枯的照收，發動後自動恢復（`SetFeastHold`、`feastHolding`）。
   - **自動加工機自動領取 × 時間管理**：每天第一次領取加工品就送沙漏，機器先領走也算（原本只算手動領取，用機器的人拿不到）。
@@ -617,7 +617,7 @@
   - **顯示和實際不一致**：雨衣稻草人擋下暴風時寫成防守設施；菇床的稀有菇機率沒算香包、細雨、菌絲作物；釣魚機率表沒算漲潮、魚群、大漁汛；收成估價沒算市集加成。增益道具頁多了「今天適不適合用」的提示。
   - **面板精簡**：約 40 頁。一個項目一到兩行、選單或按鈕已經有的資訊不在內文重複、同類或同狀態合成一行、說明在選了項目後才顯示；限時提示與狀態仍在最下面。用同一個測試帳號比較，全部頁面的字數（含選單）少約 16%，圖鑑 −84%、加工 −63%、價目表 −57%、動物與加工售價表 −43%、防守 −40%。道具與機器的說明也縮短，介紹網站的手冊同步更新。
   - 測試：新增 `services/conflicts_test.go`（11 個）、`TestFloatKeepsGull`、`TestFeastHoldButton`、`TestAutoFisherBaitMenu`；面板文字改變的既有測試更新了期待的文字。
-- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_3.zip`，不用 Migration，尚未部署）總品質機率、手機按鈕、農田合併、各玩法小問題**：
+- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_3.zip`，不用 Migration，2026-12-22 上線）總品質機率、手機按鈕、農田合併、各玩法小問題**：
   - **釣魚中心**：主頁魚簍那一行下面放回「🎲 總品質機率」（12/21 精簡時被拿掉），數值和實際擲骰用同一套計算（`chanceText`）。
   - **手機按鈕不再被截成「開始釣…」**：新增 `internal/bot/layout.go`。Discord 的按鈕等寬不換行，這裡估算每顆的寬度（中文字 14、其他 8、emoji 20，一列以 300 為目標），太寬就拆成幾列；5 列放不下時換短標籤（`btn.short`）或把少用的按鈕收進選單（`btn.fold`、`p.foldHolder`）。「更多功能」切到「總覽：完整版」時照舊一列最多 5 顆。寬度是估算值，官方沒有公布手機的截斷規則。
   - **農田合併**：相鄰的土地只要作物、品質、突變、狀態相同就合成一行（2 格也合併），成熟時間、可收成數量不同時寫成範圍，施肥寫幾格（`samePlot`、`plotRun`）。原本連成熟時間、數量、施肥都要相同而且滿 3 格才合併，同品質的田常常只有一部分合成一行。
@@ -629,13 +629,13 @@
   - **英文**：3 個樣板的參數順序錯（顯示 `%!d(string=…)`）；翻譯後超過 Discord 上限時整頁送不出去；短樣板把「農場升級」「金針菇」拆開；補約 80 句。
   - 測試：新增 `panel_phone_test.go`、`TestPlotLinesMergeSameQuality`、`TestCollectAllWithFullBackpack`、`TestFishingCupBoardMineOnEveryPage`、`TestFallbackKeepsWordsWhole`、`TestLocalizeEmbedKeepsLimits`，並擴充拍賣、防守、買動物、群組訂單、市集的測試。
 
-- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_4.zip`，不用 Migration，尚未部署）「更多功能」選單依使用量排列、合併入口**：
+- **2026-12-22（使用者要求，移植包 `farmgo-main_移植包_20261222_4.zip`，不用 Migration，2026-12-22 上線）「更多功能」選單依使用量排列、合併入口**：
   - 使用量是正式環境唯讀查詢（最近 7 天，同一人同一天算 1 人次）：山洞 352、加工 264、釣魚 258、NPC 訂單＋合作訂單＋藏寶圖 235、實驗室 233、偷菜＋防守 196、學院 164、成就 120、互助＋按讚 107、小鎮 59、任務 57、市集＋借花粉 57、Boss＋競賽 42。只看不操作的頁面（排行榜、紀錄、價格、群組、提醒）資料庫沒有紀錄。
   - 功能入口 22 → 15 個（加上語言、總覽模式共 17 個選項，上限 25）。併走的 7 個：藏寶圖→NPC 訂單、防守→偷菜、參觀農場→送禮互助（還沒選玩家時）、群組→任務競賽、動物競賽→世界Boss、紀錄→排行榜、作物價格→販售；兩邊的頁面都有按鈕互通。
   - 總覽「完整版」最近用過的不到 3 個時，用選單前幾項補滿（Bot 重新啟動後也有捷徑）；精簡版沒有空位，不補。
   - 說明頁、介紹網站的路徑與英文同步。測試：`TestMoreMenuMergedPagesReachable`。
 
-- **2026-12-22（使用者要求，Go 版新增，移植包 `farmgo-main_移植包_20261222_4.zip`，已含 `_2`、`_3` 兩包，**Migration 0066、0067**，尚未部署）大鍋菜與組隊出航**：
+- **2026-12-22（使用者要求，Go 版新增，移植包 `farmgo-main_移植包_20261222_4.zip`，已含 `_2`、`_3` 兩包，**Migration 0066、0067**，2026-12-22 上線）大鍋菜與組隊出航**：
   - **🍲 大鍋菜（Migration 0066：`group_pots`、`group_pot_contribs`）**：設計見 `大鍋菜_流程圖.md`。規則 `internal/game/stewpot`、服務 `internal/services/stewpot.go`、畫面 `pages_stewpot.go`（群組小鎮頁的按鈕，不佔「更多功能」）。增益存在 `farm_effects`，接到收成、探險（含古代遺跡）、加工、釣魚。設定鍵 `stew_pot`。
   - **⛵ 組隊出航（Migration 0067：`fishing_parties`、`fishing_party_members`、`farm_fish.party_id`、交易類型 `crew_share`）**：設計見 `組隊出航_流程圖.md`。規則 `internal/game/boat/party.go`、服務 `internal/services/party.go`、畫面 `pages_sail.go`。`InBasket` 加上「不在魚艙」，販售、魚塘、世界 Boss、委託都不會動到魚艙的魚。招募卡按鈕用固定代碼（`farmgm:party:`），Bot 重新啟動後仍然有效。
   - **鎖定順序**：農場（編號小到大）→ 隊伍。結算要鎖其他人的農場，所以在面板讀頁面的共用交易之前先做（`prepareWith`、`SettleMyParty`）；沒人開面板時由背景工作結算（`SettleFishingParties`）。
@@ -644,6 +644,7 @@
   - **介紹網站**：新增大鍋菜一篇，漁船篇新增「組隊出航」並更新出航入口；中英文都有。
   - **收入模擬**：`TestCrewIncomeSimulation`、`TestStewIncomeSimulation`（`FARMGM_INCOME_SIM=1` 才跑），結果寫在兩份設計文件。
   - 降回 0066 前要先把還沒結算的隊伍結算完。
+  - **正式環境（2026-12-22 晚上）**：移植包的基準早於「漁船 Lv.1 降到 50,000」，README、本說明、`boat.go`、`index.html` 以三方合併套用（保留 50,000 與 `boat-refund`）。部署前備份 `/opt/backup/pre_0067_20261222.dump`（24 MB），舊映像標成 `farmgm-go:pre-0067`，Bot 日誌存在 `/opt/backup/botlog_pre_0067_20261222.txt`；Migration 0065 → 0067 正常，Bot、管理網站、介紹網站上線後都健康，已發更新日誌。出航券還沒有發。
   - 測試：`go vet`、`gofmt -l` 沒有問題；完整測試（`-short`，接測試資料庫，拆 6 份平行跑）全部通過。還沒在真實 Discord 上操作過。
 
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
