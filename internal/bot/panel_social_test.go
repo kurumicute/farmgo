@@ -438,7 +438,7 @@ func TestMoreMenuMergedPagesReachable(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.goPage("main")
-	if got := p.options("更多功能"); !slices.Equal(got[:3], []string{"cave", "craft", "fishing"}) || len(got) != 17 {
+	if got := p.options("更多功能"); !slices.Equal(got[:3], []string{"cave", "craft", "fishing"}) || len(got) != 18 { // 2026-12-22 +庭院擺設（從農田頁搬過來）
 		t.Fatal(got)
 	}
 	for _, c := range [][3]string{{"orders", "藏寶圖", "treasure"}, {"orders", "群組合作訂單", "group_order"}, {"steal", "防守", "defense"},

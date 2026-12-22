@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"farmgm/internal/bot/ui"
 )
 
 func TestDecorPanel(t *testing.T) {
@@ -14,8 +16,16 @@ func TestDecorPanel(t *testing.T) {
 	p := e.makePlayer(alice, guildA, "阿明")
 	pid := p.panel.playerID
 	e.setGold(pid, 300_000)
+	// 2026-12-22 從農田頁搬到總覽「更多功能」；農田頁最下面一列改放 🔄 重新整理
 	p.goPage("plots")
-	p.click("庭院擺設")
+	has := func(label string) bool {
+		return slices.ContainsFunc(p.panel.View.Buttons(), func(b *ui.Button) bool { return strings.Contains(b.Label, label) })
+	}
+	if has("庭院擺設") || !has("重新整理") {
+		t.Fatal(p.labels())
+	}
+	p.goPage("main")
+	p.choose("更多功能", "decor")
 	contains(t, p.Text, "✦ 庭院擺設 ✦", "空的位置：左上", "已擁有 0／26", "🟡 **稀有**（100,000 金）", "本季限定") // 24 件＋本季限定 2 件
 	p.choose("購買裝飾", "fountain")
 	contains(t, p.Text, "確認購買", "噴水池")

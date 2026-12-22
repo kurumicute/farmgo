@@ -798,6 +798,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"boss", "世界Boss・動物競賽", "【冒險】捐物資打 Boss、養選手比賽", "🐉"},
 	{"board", "排行榜・紀錄", "【紀錄】個人、伺服器、群組排行、最近的操作紀錄", "🏆"},
 	{"reminder", "提醒設定", "【紀錄】作物成熟、探險回來時私訊提醒你", "🔔"},
+	{"decor", "庭院擺設", "【外觀】買裝飾擺在農場圖兩側、農場主題與寵物造型", "🎨"}, // 2026-12-22 從農田頁搬過來（農田頁要放 🔄 重新整理）
 }
 
 // moreMenu 「更多功能」選單：選了就換頁。
@@ -1074,13 +1075,6 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	case worms > 0:
 		p.button(p.t("ui.plots.earthworm", "n", worms), p.useEarthworm, btn{emoji: "🪱", row: 1, fold: 1})
 	}
-	// 🔄 重新整理（2026-12-22 使用者要求）：第 2 列還有空位才放，不把其他按鈕或作物篩選擠到別列
-	if n := len(slices.DeleteFunc(slices.Clone(p.View.Items()), func(it ui.Item) bool { return it.ItemRow() != 1 })); n < 5 {
-		p.button(p.t("ui.btn.refresh"), func(ctx context.Context, it ui.Interaction) error {
-			p.goTo(ctx, it, "plots", "")
-			return nil
-		}, btn{emoji: "🔄", row: 1})
-	}
 	if empty := countState(s.Plots, rules.PlotEmpty); empty > 0 && len(d.labSeeds) > 0 {
 		// 種子實驗室的特殊種子（2026-11-15）：勾選要種的種子，每顆依序種到一格空地；沒有可種的特殊種子時不顯示
 		// 2026-11-16 超過 25 顆時選單內翻頁（第一項「上一頁」、最後一項「下一頁」），以前只列前 25 顆，後面的種子種不到
@@ -1192,7 +1186,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	if honey {
 		honeyLabel = p.f("收蜂蜜（%d 罐）", hive.Honey)
 	}
-	navs := 3 + btoi(hiveOpen) // 菇房、實驗室、擺設、蜂箱；回總覽另外算
+	navs := 3 + btoi(hiveOpen) // 菇房、實驗室、重新整理、蜂箱；回總覽另外算
 	honeyAlone := honey && p.freeButtonSlots() >= navs+2
 	if honeyAlone {
 		p.button(honeyLabel, collectHoney, btn{emoji: "🍯", style: ui.Success, row: p.freeRow(1), fold: 2})
@@ -1205,7 +1199,11 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	case hiveOpen:
 		p.nav(p.t("ui.more.beehive"), "beehive", btn{emoji: "🐝", row: 4, style: ui.Primary, fold: 1})
 	}
-	p.nav(p.t("ui.btn.decor"), "decor", btn{emoji: "🎨", row: 4, fold: 1})
+	// 🔄 重新整理（2026-12-22 使用者要求）：固定在最下面一列。原本這裡的「🎨 庭院擺設」搬到總覽「更多功能」（列都滿時 🔄 會被擠掉）
+	p.button(p.t("ui.btn.refresh"), func(ctx context.Context, it ui.Interaction) error {
+		p.goTo(ctx, it, "plots", "")
+		return nil
+	}, btn{emoji: "🔄", row: 4})
 	p.navBack(4)
 	return e, nil
 }
