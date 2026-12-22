@@ -226,13 +226,13 @@ func TestPartyJoinRules(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "已經在一艘船上")
 	id := e.sail(cap1).Room.ID
 
-	e.farmLevel(ids[1], 11, 1_000_000)
+	e.farmLevel(ids[1], 9, 1_000_000)
 	_, err = e.f.JoinParty(e.ctx, ids[1], id)
-	wantMsg(t, err, gameerr.Validation, "農場 Lv.12")
-	e.farmLevel(ids[1], 12, boat.TripFee(off)-1)
+	wantMsg(t, err, gameerr.Validation, "農場 Lv.10") // 船員比船長低 2 級
+	e.farmLevel(ids[1], 10, boat.TripFee(off)-1)
 	_, err = e.f.JoinParty(e.ctx, ids[1], id)
 	wantKind(t, err, gameerr.InsufficientGold)
-	e.farmLevel(ids[1], 12, boat.TripFee(off))
+	e.farmLevel(ids[1], 10, boat.TripFee(off))
 	e.ok(e.f.JoinParty(e.ctx, ids[1], id))
 	e.ok(e.f.JoinParty(e.ctx, ids[1], id)) // 重複點擊沒有影響
 	// 沒有裝深海誘餌以上不能上船
@@ -576,4 +576,58 @@ func TestPartyTailwindExtendsOnlyMe(t *testing.T) {
 		t.Fatal(n)
 	}
 	e.clock.Set(e.clock.Now().Add(time.Minute))
+}
+
+// 2026-12-22 使用者要求：同一個群組的成員（主群組不同也可以）就能上船；自己的船在整備中也能上別人的船，但每天最多 2 次。
+func TestPartyGroupMemberAndCooldown(t *testing.T) {
+	e := setup(t)
+	ids := e.crew(2)
+	cap1, a := ids[0], ids[1]
+	off := fishing.SpotOffshore
+	e.boatOf(cap1, 3)
+	e.ok(e.f.CreateParty(e.ctx, cap1, off))
+	id := e.sail(cap1).Room.ID
+	// 主群組是別的群組：不是成員時看不到、上不了；加入這個群組後就可以
+	guest := e.farmer("客人", e.group("別的群組"))
+	e.fisherWith(guest, "deep_sea_bait", 5)
+	e.farmLevel(guest, 30, 1_000_000)
+	if v := e.sail(guest); len(v.Open) != 0 {
+		t.Fatalf("%+v", v.Open)
+	}
+	_, err := e.f.JoinParty(e.ctx, guest, id)
+	wantKind(t, err, gameerr.NotFound)
+	e.exec(`INSERT INTO group_members (group_id, player_id) SELECT home_group_id, $2 FROM farms WHERE player_id = $1`, cap1, guest)
+	if v := e.sail(guest); len(v.Open) != 1 || v.Open[0].ID != id {
+		t.Fatalf("%+v", v.Open)
+	}
+	e.ok(e.f.JoinParty(e.ctx, guest, id))
+	// 自己的船在整備中（剛出航 1 小時前回來）：可以上別人的船，但不能自己當船長
+	now := e.clock.Now()
+	setTrips := func(pid int64, start time.Time, n int) {
+		e.exec(`UPDATE farm_tools SET settings = (settings::jsonb || jsonb_build_object('trip_start', $1::timestamptz, 'trip_day', $2::text, 'trips_today', $3::int, 'trip_spot', 2))::json
+			WHERE tool_code = $4 AND farm_id = (SELECT id FROM farms WHERE player_id = $5)`, start, boat.DayKey(now), n, boat.ToolCode, pid)
+	}
+	e.boatOf(a, 3)
+	setTrips(a, now.Add(-90*time.Minute), 1)
+	_, err = e.f.CreateParty(e.ctx, a, off)
+	wantMsg(t, err, gameerr.Validation, "整備")
+	e.ok(e.f.JoinParty(e.ctx, a, id))
+	e.ok(e.f.LeaveParty(e.ctx, a))
+	// 今天已經出航 2 次：還是不能上船
+	setTrips(a, now.Add(-90*time.Minute), 2)
+	_, err = e.f.JoinParty(e.ctx, a, id)
+	wantMsg(t, err, gameerr.Validation, "已經出航 2 次")
+	// 出發時：整備中的船員照樣上船、算 1 次
+	setTrips(a, now.Add(-90*time.Minute), 1)
+	e.ok(e.f.JoinParty(e.ctx, a, id))
+	for _, pid := range []int64{guest, a} {
+		e.ready(pid)
+	}
+	v := e.ready(cap1)
+	if v.Crew == nil || len(v.Crew.Members) != 3 {
+		t.Fatalf("%+v", v.Crew)
+	}
+	if st := e.boatState(a); st.TripsToday != 2 || st.TripsLeft(e.clock.Now()) != 0 {
+		t.Fatalf("%+v", st)
+	}
 }

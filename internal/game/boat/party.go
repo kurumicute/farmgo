@@ -80,8 +80,14 @@ func NeedLevel(spot int) int {
 	return LevelOffshore
 }
 
-// CrewFarmLevel 上船要的農場等級（就是那一級漁船要的農場等級）。
-func CrewFarmLevel(spot int) int { return FarmLevel(NeedLevel(spot)) }
+// CaptainFarmLevel 當船長要的農場等級（就是那一級漁船要的農場等級，和單人出航相同）。
+func CaptainFarmLevel(spot int) int { return FarmLevel(NeedLevel(spot)) }
+
+// CrewLevelCut 上別人的船時，農場等級門檻比船長低幾級（2026-12-22 使用者要求；單人出航、船長不變）。
+const CrewLevelCut = 2
+
+// CrewFarmLevel 上別人的船要的農場等級：船長的門檻減 CrewLevelCut（最低 Lv.1）。
+func CrewFarmLevel(spot int) int { return max(1, CaptainFarmLevel(spot)-CrewLevelCut) }
 
 // Ticket 這個釣點的出航券代碼。
 func Ticket(spot int) string {
@@ -108,15 +114,24 @@ func (s State) CaptainShip(spot, tickets int) (level int, ticket bool, err error
 	return 0, false, gameerr.Validationf("當船長去%s要漁船 %s，或 1 張%s。", fishing.SpotLabel(spot), Label(need), ItemLabel(Ticket(spot)))
 }
 
-// CrewError 能不能上船（船長、船員共同的條件；船另外看 CaptainShip）：農場等級、次數、冷卻、魚餌、出航費。
-func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Time) error {
+// CrewError 能不能上船（船另外看 CaptainShip）：農場等級、次數、冷卻、魚餌、出航費。
+// 船員（captain = false）的農場等級門檻低 CrewLevelCut 級，而且自己的漁船還在整備（冷卻）也能上別人的船；
+// 每天的次數照算（2026-12-22 使用者要求）。
+func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Time, captain bool) error {
 	if !IsSea(spot) {
 		return gameerr.Validationf("只有外海、深海要出航。")
 	}
-	if need := CrewFarmLevel(spot); farmLevel < need {
+	need := CrewFarmLevel(spot)
+	if captain {
+		need = CaptainFarmLevel(spot)
+	}
+	if farmLevel < need {
+		if captain {
+			return gameerr.Validationf("當船長去%s要農場 Lv.%d（目前 Lv.%d）。", fishing.SpotLabel(spot), need, farmLevel)
+		}
 		return gameerr.Validationf("去%s要農場 Lv.%d（目前 Lv.%d）。", fishing.SpotLabel(spot), need, farmLevel)
 	}
-	return s.tripError(spot, bait, gold, now)
+	return s.tripCheck(spot, bait, gold, now, captain)
 }
 
 // DepartParty 組隊出發：每個人都算 1 次出航、開始冷卻；ownBoat 是開自己的船的船長（只有這個人要累計保養次數）。
@@ -168,7 +183,7 @@ func HoldPrice(level int) int {
 }
 
 // HoldFarmLevel 買魚艙要的農場等級（能去外海的等級；不用有船，用出航券也用得到）。
-func HoldFarmLevel() int { return CrewFarmLevel(fishing.SpotOffshore) }
+func HoldFarmLevel() int { return CaptainFarmLevel(fishing.SpotOffshore) }
 
 // HoldEnough 幾個人出航大約要多少格（設計文件的模擬：6 人約 360～465 條），給船長參考。
 func HoldEnough(crew int) int { return crew * 70 }

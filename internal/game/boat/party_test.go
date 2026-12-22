@@ -1,6 +1,7 @@
 package boat
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -61,19 +62,29 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	now := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
 	off := fishing.SpotOffshore
 	var s State // 沒有船
-	if err := s.CrewError(off, 11, "deep_sea_bait", 5_000, now); err == nil {
-		t.Fatal("農場 Lv.11 不能上外海的船")
+	// 船員的農場等級門檻比船長（和單人出航）低 2 級
+	if CrewFarmLevel(off) != CaptainFarmLevel(off)-2 || CaptainFarmLevel(off) != 12 || CrewFarmLevel(fishing.SpotAbyss) != 12 {
+		t.Fatal(CrewFarmLevel(off), CaptainFarmLevel(off), CrewFarmLevel(fishing.SpotAbyss))
 	}
-	if err := s.CrewError(fishing.SpotAbyss, 13, "deep_sea_bait", 15_000, now); err == nil {
-		t.Fatal("農場 Lv.13 不能上深海的船")
+	if err := s.CrewError(off, 9, "deep_sea_bait", 5_000, now, false); err == nil {
+		t.Fatal("農場 Lv.9 不能上外海的船")
 	}
-	if err := s.CrewError(off, 12, "deep_sea_bait", 4_999, now); err == nil {
+	if err := s.CrewError(fishing.SpotAbyss, 11, "deep_sea_bait", 15_000, now, false); err == nil {
+		t.Fatal("農場 Lv.11 不能上深海的船")
+	}
+	if err := s.CrewError(off, 11, "deep_sea_bait", 5_000, now, true); err == nil {
+		t.Fatal("農場 Lv.11 不能當外海的船長")
+	}
+	if err := s.CrewError(off, 10, "deep_sea_bait", 4_999, now, false); err == nil {
 		t.Fatal("出航費不夠不能上船")
 	}
-	if err := s.CrewError(off, 12, "corn_bait", 5_000, now); err == nil {
+	if err := s.CrewError(off, 10, "corn_bait", 5_000, now, false); err == nil {
 		t.Fatal("要裝深海誘餌")
 	}
-	if err := s.CrewError(off, 12, "deep_sea_bait", 5_000, now); err != nil {
+	if err := s.CrewError(off, 10, "deep_sea_bait", 5_000, now, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.CrewError(off, 12, "deep_sea_bait", 5_000, now, true); err != nil {
 		t.Fatal(err)
 	}
 	s.DepartParty(off, false, now, 7, 3, false)
@@ -86,8 +97,17 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	}
 	left := s
 	left.LeaveTrip()
-	if left.OnTrip(in) || left.OnParty(in) != 0 || left.SpotAt(in) != fishing.SpotCoast || left.CrewError(off, 12, "deep_sea_bait", 5_000, in) == nil {
+	if left.OnTrip(in) || left.OnParty(in) != 0 || left.SpotAt(in) != fishing.SpotCoast || left.CrewError(off, 12, "deep_sea_bait", 5_000, in, true) == nil {
 		t.Fatalf("提早下船要回到岸上，冷卻照算：%+v", left)
+	}
+	// 自己的船在整備中也能上別人的船，但每天的次數照算
+	if err := left.CrewError(off, 12, "deep_sea_bait", 5_000, in, false); err != nil {
+		t.Fatal(err)
+	}
+	twice := left
+	twice.DepartParty(off, false, in, 8, 3, false)
+	if err := twice.CrewError(off, 12, "deep_sea_bait", 5_000, in.Add(time.Hour), false); err == nil || !strings.Contains(err.Error(), "已經出航 2 次") {
+		t.Fatal("一天最多 2 次", err)
 	}
 	after := now.Add(31 * time.Minute)
 	if s.OnParty(after) != 0 || s.ShipLevelNow(after) != 0 {

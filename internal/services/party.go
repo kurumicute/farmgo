@@ -26,6 +26,7 @@ import (
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/farms"
 	fishrepo "farmgm/internal/repositories/fishing"
+	"farmgm/internal/repositories/groups"
 	"farmgm/internal/repositories/inventory"
 )
 
@@ -220,13 +221,21 @@ func crewBait(ctx context.Context, t *db.Tx, farmID int64) (string, error) {
 	return "", nil
 }
 
-// crewCheck 這座農場現在能不能上船（farm 已鎖定或只讀）。
-func crewCheck(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, spot int, now time.Time) error {
+// crewCheck 這座農場現在能不能上船（farm 已鎖定或只讀）；captain 是船長（船員的等級門檻較低、不看自己漁船的整備）。
+func crewCheck(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, spot int, now time.Time, captain bool) error {
 	bait, err := crewBait(ctx, t, farm.ID)
 	if err != nil {
 		return err
 	}
-	return st.CrewError(spot, farm.Level, bait, farm.Gold, now)
+	return st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain)
+}
+
+// inPartyGroup 能不能上這個群組的船：主群組就是這個群組，或是這個群組的成員（2026-12-22 使用者要求：同一個群組就可以上船）。
+func inPartyGroup(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64) (bool, error) {
+	if farm.HomeGroupID != nil && *farm.HomeGroupID == groupID {
+		return true, nil
+	}
+	return groups.IsMember(ctx, t, groupID, farm.PlayerID)
 }
 
 func ticketCount(ctx context.Context, t *db.Tx, farmID int64, spot int) (int, error) {
@@ -241,7 +250,7 @@ func (f *FishingService) partyGroup(farm *models.Farm) (int64, error) {
 }
 
 // joinReady 建立隊伍、上船共同的檢查：沒有在釣魚、沒有在別隊、條件都符合（農場已鎖定）。
-func (f *FishingService) joinReady(ctx context.Context, t *db.Tx, farm *models.Farm, spot int, now time.Time) (*models.FarmTool, boat.State, error) {
+func (f *FishingService) joinReady(ctx context.Context, t *db.Tx, farm *models.Farm, spot int, now time.Time, captain bool) (*models.FarmTool, boat.State, error) {
 	if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
 		return nil, boat.State{}, err
 	}
@@ -256,7 +265,7 @@ func (f *FishingService) joinReady(ctx context.Context, t *db.Tx, farm *models.F
 	if err != nil {
 		return nil, st, err
 	}
-	return tool, st, crewCheck(ctx, t, farm, st, spot, now)
+	return tool, st, crewCheck(ctx, t, farm, st, spot, now, captain)
 }
 
 func partyBusy(p *partyRow) error {
@@ -283,7 +292,7 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 		if err != nil {
 			return ActionResult{}, err
 		}
-		_, st, err := f.joinReady(ctx, t, farm, spot, now)
+		_, st, err := f.joinReady(ctx, t, farm, spot, now, true)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -310,7 +319,7 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 	})
 }
 
-// JoinParty 上船（出航頁的選單、頻道的招募卡都用這個）：同一個所屬伺服器、沒滿、條件都符合。
+// JoinParty 上船（出航頁的選單、頻道的招募卡都用這個）：同一個群組（主群組或是成員）、沒滿、條件都符合。
 func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64) (ActionResult, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
@@ -318,16 +327,18 @@ func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		group, err := f.partyGroup(farm)
-		if err != nil {
-			return ActionResult{}, err
-		}
 		peek, err := getParty(ctx, t, partyID, false)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if peek == nil || peek.GroupID != group { // 別的伺服器的船：不透露其他資料
-			return ActionResult{}, gameerr.NotFoundf("找不到這艘船。只能上自己農場所屬伺服器的船。")
+		member := false
+		if peek != nil {
+			if member, err = inPartyGroup(ctx, t, farm, peek.GroupID); err != nil {
+				return ActionResult{}, err
+			}
+		}
+		if !member { // 別的群組的船：不透露其他資料
+			return ActionResult{}, gameerr.NotFoundf("找不到這艘船。只能上自己所在群組的船。")
 		}
 		if peek.Status != partyRecruiting || peek.expired(now) {
 			return ActionResult{}, gameerr.Validationf("這艘船已經出發或解散了。")
@@ -337,7 +348,7 @@ func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64)
 		} else if mine != nil && mine.ID == partyID {
 			return result(txt(ctx, "你已經在這艘船上了。"), farm.Gold, 0, "", 0), nil
 		}
-		if _, _, err := f.joinReady(ctx, t, farm, peek.Spot, now); err != nil {
+		if _, _, err := f.joinReady(ctx, t, farm, peek.Spot, now, false); err != nil {
 			return ActionResult{}, err
 		}
 		p, err := getParty(ctx, t, partyID, true) // 鎖隊伍：最後一個位子只有一個人搶得到
@@ -435,7 +446,7 @@ func (f *FishingService) ReadyParty(ctx context.Context, playerID int64) (Fishin
 		if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
 			return FishingView{}, err
 		}
-		if err := crewCheck(ctx, t, farm, st, p.Spot, now); err != nil {
+		if err := crewCheck(ctx, t, farm, st, p.Spot, now, farm.ID == p.CaptainFarm); err != nil {
 			return FishingView{}, err
 		}
 		ready, _, err := db.QueryValue[bool](ctx, t, "SELECT ready FROM fishing_party_members WHERE party_id = $1 AND farm_id = $2", p.ID, farm.ID)
@@ -581,11 +592,17 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			if err != nil {
 				return FishingView{}, err
 			}
-			bad := crewCheck(ctx, t, farm, st, p.Spot, now)
-			if bad == nil && (farm.HomeGroupID == nil || *farm.HomeGroupID != p.GroupID) { // 招募中換了所屬伺服器
-				bad = gameerr.Validationf("只能上自己農場所屬伺服器的船。")
-			}
 			isCaptain := farm.ID == p.CaptainFarm
+			bad := crewCheck(ctx, t, farm, st, p.Spot, now, isCaptain)
+			if bad == nil {
+				ok, err := inPartyGroup(ctx, t, farm, p.GroupID)
+				if err != nil {
+					return FishingView{}, err
+				}
+				if !ok { // 招募中離開了這個群組
+					bad = gameerr.Validationf("只能上自己所在群組的船。")
+				}
+			}
 			if _, known := gameerr.As(bad); bad != nil && (isCaptain || !known) {
 				return FishingView{}, bad
 			}
@@ -1065,7 +1082,7 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			o := PartyOption{Spot: spot, Label: fishing.SpotLabel(spot), Fee: boat.TripFee(spot)}
 			why := gearErr
 			if why == nil {
-				why = st.CrewError(spot, farm.Level, bait, farm.Gold, now)
+				why = st.CrewError(spot, farm.Level, bait, farm.Gold, now, true)
 			}
 			_, ticket, shipErr := st.CaptainShip(spot, tickets)
 			if why == nil {
@@ -1078,12 +1095,12 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			}
 			v.Party = append(v.Party, o)
 		}
-		if farm.HomeGroupID != nil {
-			v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, pl.display_name AS captain, p.spot, p.hold_capacity, p.expires_at,
-					(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew
-				FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id JOIN players pl ON pl.id = fa.player_id
-				WHERE p.group_id = $1 AND p.status = 'recruiting' AND p.expires_at > $2 ORDER BY p.id LIMIT 25`, *farm.HomeGroupID, now)
-		}
+		// 招募中的船：主群組，以及自己是成員的群組（2026-12-22）
+		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, pl.display_name AS captain, p.spot, p.hold_capacity, p.expires_at,
+				(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew
+			FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id JOIN players pl ON pl.id = fa.player_id
+			WHERE (p.group_id = $1 OR p.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.player_id = $3))
+				AND p.status = 'recruiting' AND p.expires_at > $2 ORDER BY p.id LIMIT 25`, farm.HomeGroupID, now, farm.PlayerID)
 		return v, err
 	})
 }

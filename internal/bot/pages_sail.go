@@ -61,7 +61,7 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 	lines = append(lines, Line, p.s("🚢 **招募中的船**"))
 	switch {
 	case !v.HasGroup:
-		lines = append(lines, p.s("你的農場還沒有主群組，不能組隊"))
+		lines = append(lines, p.s("你的農場還沒有主群組，不能當船長（還是可以上自己所在群組的船）"))
 	case len(v.Open) == 0:
 		lines = append(lines, p.s("目前沒有，自己開一艘找人上船吧"))
 	}
@@ -305,7 +305,7 @@ func (p *Panel) partyCard(r *services.PartyRoom) ui.Message {
 			p.f("👥 %d/%d 人｜💰 每人出航費 %s｜📦 魚艙 %d 格", len(r.Members), r.MaxCrew, money(r.Fee), r.Capacity),
 			p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線和 🦑 深海誘餌以上的魚餌（不用有船）", boat.CrewFarmLevel(r.Spot)),
 			p.f("⏰ %s沒出發就解散", tsv(r.ExpiresAt, "R")),
-			p.s("👇 按「上船」加入（限這個伺服器的農場）")}, "\n")}}
+			p.s("👇 按「上船」加入（限這個群組的成員）")}, "\n")}}
 }
 
 // scheduleCrewPoll 等出發時定時檢查隊伍有沒有變化，有變化才重畫（scheduleFishTimer 呼叫）。

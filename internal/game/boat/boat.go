@@ -824,13 +824,18 @@ func (s State) DepartError(spot int, bait string, gold int, now time.Time) error
 
 // tripError 單人、組隊共同的條件：不在出航中、今天的次數、冷卻、魚餌、出航費。
 func (s State) tripError(spot int, bait string, gold int, now time.Time) error {
+	return s.tripCheck(spot, bait, gold, now, true)
+}
+
+// tripCheck 同 tripError；cooldown = false 時不看漁船整備（上別人的船用）。
+func (s State) tripCheck(spot int, bait string, gold int, now time.Time, cooldown bool) error {
 	if s.OnTrip(now) {
 		return gameerr.Validationf("已經在%s了，回來後才能再出航。", fishing.SpotLabel(s.TripSpot))
 	}
 	if s.TripsLeft(now) <= 0 {
 		return gameerr.Validationf("今天已經出航 %d 次了，台灣時間 00:00 重置。", Current().TripsPerDay)
 	}
-	if end := s.CooldownEnd(); !end.IsZero() && now.Before(end) {
+	if end := s.CooldownEnd(); cooldown && !end.IsZero() && now.Before(end) {
 		left := int(end.Sub(now).Minutes()) + 1
 		return gameerr.Validationf("漁船還在整備，%d 小時 %d 分後才能再出航。", left/60, left%60)
 	}
