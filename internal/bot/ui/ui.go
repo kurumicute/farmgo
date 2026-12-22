@@ -102,6 +102,8 @@ type Button struct {
 	Disabled bool
 	URL      string
 	OnClick  Handler
+	// FixedID 固定的 custom_id（公開訊息上的按鈕，Bot 重新啟動後仍然有效）：不登記在 Registry，由轉接層依 ID 處理，OnClick 不會執行
+	FixedID  string
 	customID string
 }
 

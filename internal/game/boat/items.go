@@ -40,6 +40,7 @@ var UseItems = []string{ItemPowder, ItemLamp, ItemIce, ItemTrident, ItemFloat, I
 
 var itemEmoji = map[string]string{
 	ItemPowder: "🍤", ItemLamp: "🔦", ItemIce: "🧊", ItemClip: "🛟", ItemTrident: "🪝", ItemFloat: "🌟", ItemChart: "🗺️",
+	ItemTicketOffshore: "🎫", ItemTicketAbyss: "🎫",
 }
 
 // ItemEmoji 道具的表情。
@@ -218,7 +219,7 @@ func (s *State) Cast(spot int, now time.Time) CastItems {
 		out.EpicBP += e.SchoolEpicBP
 		out.School = true
 	}
-	if s.GullNext {
+	if s.GullNext && !out.Float { // 幸運浮標已經保證史詩：海鷗指路（至少稀有）留到下一竿，不會白白用掉（2026-12-22）
 		s.GullNext = false
 		out.Gull = true
 	}

@@ -17,6 +17,7 @@ import (
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/repositories/crops"
 	"farmgm/internal/repositories/items"
+	"farmgm/internal/repositories/ranch"
 )
 
 const (
@@ -39,6 +40,14 @@ type AutoSellerView struct {
 	All            bool // 沒有限制（全部都賣）
 	Options        []AutoSellOption
 	Keep           map[string][]string // 保留條件（代碼 → 條件），AutoSellKeepAll 是所有作物的
+	// 自動加工機要用的作物（2026-12-22）：先留到這個數量，超過的才賣
+	Processor []ProcessorKeep
+}
+
+// ProcessorKeep 留給自動加工機的一種作物與數量上限。
+type ProcessorKeep struct {
+	Name string
+	Max  int
 }
 
 // sellOnly 自動販售機的販售項目；nil = 沒有限制（全部都賣）。
@@ -109,6 +118,17 @@ func (s *GameService) AutoSeller(ctx context.Context, playerID int64) (AutoSelle
 		v := AutoSellerView{Owned: true, Enabled: tool.Enabled, All: only == nil, Options: autoSellChoices(all), Keep: keepRules(tool)}
 		for i := range v.Options {
 			v.Options[i].Selected = only == nil || slices.Contains(only, v.Options[i].Code)
+		}
+		caps, order, err := s.processorCaps(ctx, t, farm)
+		if err != nil {
+			return v, err
+		}
+		for _, code := range order {
+			for _, c := range all {
+				if c.Code == code && (only == nil || slices.Contains(only, autoSellKey(code))) {
+					v.Processor = append(v.Processor, ProcessorKeep{c.Name, caps[code]})
+				}
+			}
 		}
 		return v, nil
 	})
@@ -312,6 +332,89 @@ func (s *GameService) autoSellsLot(ctx context.Context, t *db.Tx, farmID int64, 
 		return false, err
 	}
 	return !keepMatches(keepFor(keepRules(tool), key), quality, mutation), nil
+}
+
+// ---------- 留原料給自動加工機（2026-12-22） ----------
+//
+// 自動販售機預設把收成全部賣掉，自動加工機設定的配方就永遠沒有原料。兩台都啟用時，配方用得到的作物先留在倉庫，
+// 留到每條生產線各一張滿單（CraftMaxQuantity 份）為止，超過的照賣。不留的情況：
+//   - 加工機沒設定配方、還沒蓋設施、或設定「賠錢時暫停」而這一期會賠；
+//   - 這種作物自己的保留條件設成「不保留」（玩家明確要全部賣掉）；
+//   - 不是普通品質、或突變不能加工（加工機本來就不會用）；倉庫放不下（照舊直接賣掉，不會擋住收成）。
+
+type processorNeedKey struct{ farmID int64 }
+
+// processorCaps 自動加工機每種原料要留的上限與顯示順序；不用留時是 nil。
+func (s *GameService) processorCaps(ctx context.Context, t *db.Tx, farm *models.Farm) (map[string]int, []string, error) {
+	on, err := s.toolEnabled(ctx, t, farm.ID, "auto_processor")
+	if err != nil || !on {
+		return nil, nil, err
+	}
+	tool, err := items.GetTool(ctx, t, farm.ID, "auto_processor")
+	if err != nil || tool == nil {
+		return nil, nil, err
+	}
+	code, _ := tool.Settings["recipe"].(string)
+	rc, ok := balance.Recipes[code]
+	if !ok {
+		return nil, nil, nil
+	}
+	if n, err := ranch.CountBuildings(ctx, t, farm.ID, rc.Building); err != nil || n == 0 {
+		return nil, nil, err
+	}
+	x := &ExplorationService{&RanchService{s}}
+	if paused, err := x.processorPaused(ctx, t, tool, rc); err != nil || paused {
+		return nil, nil, err
+	}
+	seller, err := items.GetTool(ctx, t, farm.ID, balance.ToolAutoSeller)
+	if err != nil || seller == nil {
+		return nil, nil, err
+	}
+	keep := keepRules(seller)
+	caps := map[string]int{}
+	var order []string
+	for _, item := range rc.InputOrder {
+		if conds, own := keep[autoSellKey(item)]; own && len(conds) == 0 {
+			continue
+		}
+		caps[item] = rc.Inputs[item] * balance.CraftMaxQuantity * perksOf(farm).Lines
+		order = append(order, item)
+	}
+	return caps, order, nil
+}
+
+// keepForProcessor 這批本來要自動賣掉的收成，要不要先留給自動加工機當原料。
+func (s *GameService) keepForProcessor(ctx context.Context, t *db.Tx, farm *models.Farm, cropCode, quality, mutation string,
+	quantity int) (bool, error) {
+	if !keepMatches([]string{KeepCraftable}, quality, mutation) {
+		return false, nil
+	}
+	// 還缺多少（一鍵收成時只查一次，留一批扣一批）
+	need, err := db.Memo(t, processorNeedKey{farm.ID}, func() (map[string]int, error) {
+		caps, order, err := s.processorCaps(ctx, t, farm)
+		if err != nil || len(order) == 0 {
+			return map[string]int{}, err
+		}
+		stacks, err := craftStacks(ctx, t, farm.ID, order)
+		if err != nil {
+			return nil, err
+		}
+		for _, item := range order {
+			caps[item] -= stackTotal(stacks[item])
+		}
+		return caps, nil
+	})
+	if err != nil || need[cropCode] <= 0 {
+		return false, err
+	}
+	if err := s.ensureSpace(ctx, t, farm, quantity); err != nil {
+		if gameerr.Is(err, gameerr.WarehouseFull) {
+			return false, nil
+		}
+		return false, err
+	}
+	need[cropCode] -= quantity
+	return true, nil
 }
 
 // SetAutoSellerKeep 設定一種作物（或 AutoSellKeepAll）的保留條件。

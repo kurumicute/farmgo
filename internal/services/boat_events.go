@@ -20,9 +20,9 @@ import (
 )
 
 // boatEvent 套用剛擲到的事件（st 已鎖定，由呼叫端存回）；回傳結算畫面的說明。
-func (f *FishingService) boatEvent(ctx context.Context, t *db.Tx, farm *models.Farm, st *boat.State, spot int, fish landedFish,
+func (f *FishingService) boatEvent(ctx context.Context, t *db.Tx, farm *models.Farm, st *boat.State, info boatInfo, fish landedFish,
 	event string, now time.Time) (string, error) {
-	c := boat.Current().Events
+	c, spot := boat.Current().Events, info.Spot
 	label := txt(ctx, boat.EventLabel(event))
 	switch event {
 	case boat.EvChest:
@@ -47,7 +47,7 @@ func (f *FishingService) boatEvent(ctx context.Context, t *db.Tx, farm *models.F
 		st.ApplyEvent(event, now)
 		return txf(ctx, "%s！%d 分鐘內釣到的魚售價 +%d%%", label, c.DealerMinutes, c.DealerPct), nil
 	case boat.EvNet:
-		return f.netFish(ctx, t, farm, spot, label, now)
+		return f.netFish(ctx, t, farm, info, label, now)
 	case boat.EvRainbow:
 		st.ApplyEvent(event, now)
 		return txf(ctx, "%s！下一竿釣到的話品相直接 ⭐⭐⭐", label), nil
@@ -56,6 +56,12 @@ func (f *FishingService) boatEvent(ctx context.Context, t *db.Tx, farm *models.F
 		return txf(ctx, "%s！連竿變成 %d（+%d%%）", label, st.Streak, boat.StreakBonusPct(st.Streak)), nil
 	case boat.EvTailwind:
 		st.ApplyEvent(event, now)
+		if info.Party != 0 { // 組隊出航：只有自己晚一點回航，結算會等所有人
+			if _, err := t.Exec(ctx, "UPDATE fishing_party_members SET ends_at = $3 WHERE party_id = $1 AND farm_id = $2 AND active",
+				info.Party, farm.ID, st.TripEnd()); err != nil {
+				return "", err
+			}
+		}
 		return txf(ctx, "%s！這次出航多 %d 分鐘，%s回到海岸", label, c.TailwindMinutes, tsText(st.TripEnd())), nil
 	case boat.EvSeaLion: // 售價已經在寫入魚之前改好
 		return txf(ctx, "%s！這條魚被咬了一口，售價 −%d%%", label, c.SeaLionPct), nil
@@ -88,7 +94,9 @@ func (f *FishingService) eventGold(ctx context.Context, t *db.Tx, farm *models.F
 }
 
 // netFish 🕸️ 網子纏到魚：多 1 條這個釣點的普通或稀有魚（不算排行榜與大賽）；魚簍滿了改給等值金幣。
-func (f *FishingService) netFish(ctx context.Context, t *db.Tx, farm *models.Farm, spot int, label string, now time.Time) (string, error) {
+// 組隊出航時放進魚艙，魚艙滿了就不給。
+func (f *FishingService) netFish(ctx context.Context, t *db.Tx, farm *models.Farm, info boatInfo, label string, now time.Time) (string, error) {
+	spot := info.Spot
 	types, err := fishrepo.ListFishTypes(ctx, t, true)
 	if err != nil {
 		return "", err
@@ -110,6 +118,13 @@ func (f *FishingService) netFish(ctx context.Context, t *db.Tx, farm *models.Far
 	ft := pool[int(f.FishingRng()*float64(len(pool)))%len(pool)]
 	weight := fishing.RollWeight(ft.MinWeightG, ft.MaxWeightG, f.FishingRng)
 	price := fishing.FishPrice(ft.MinPrice, ft.MaxPrice, ft.MinWeightG, ft.MaxWeightG, weight)
+	hold, err := sailingHold(ctx, t, info.Party)
+	if err != nil {
+		return "", err
+	}
+	if hold != nil && hold.full() {
+		return txf(ctx, "%s！可惜魚艙滿了，只好放回海裡", label), nil
+	}
 	capacity, err := f.fishBasketCapacity(ctx, t, farm)
 	if err != nil {
 		return "", err
@@ -118,20 +133,20 @@ func (f *FishingService) netFish(ctx context.Context, t *db.Tx, farm *models.Far
 	if err != nil {
 		return "", err
 	}
-	if n >= capacity {
+	if hold == nil && n >= capacity {
 		if err := f.eventGold(ctx, t, farm, price, rules.EvFishSell, boat.EvNet, fmt.Sprintf("隨機事件：網子纏到%s（魚簍滿了換成 %d 金幣）", ft.Name, price)); err != nil {
 			return "", err
 		}
 		return txf(ctx, "%s！纏到 %s %s，魚簍滿了直接換成 %s 金幣", label, ft.Emoji, txt(ctx, ft.Name), numfmt.Comma(price)), nil
 	}
 	if err := db.Insert(ctx, t, "farm_fish", db.C("farm_id", farm.ID), db.C("fish_code", ft.Code), db.C("rarity", ft.Rarity),
-		db.C("weight_g", weight), db.C("price", price), db.C("caught_at", now), db.C("auto", true)); err != nil {
+		db.C("weight_g", weight), db.C("price", price), db.C("caught_at", now), db.C("auto", true), db.C("party_id", hold.partyID())); err != nil {
 		return "", err
 	}
 	return txf(ctx, "%s！多得 1 條 %s %s（%s）", label, ft.Emoji, txt(ctx, ft.Name), fishing.WeightText(weight)), nil
 }
 
-// waveBait 🌊 大浪：沖走裝備中的魚餌（不夠就沖走剩下的）。
+// waveBait 🌊 大浪：沖走裝備中的魚餌（不夠就沖走剩下的）；假餌很貴、平常也不會用掉，最多沖走 1 個（2026-12-22）。
 func (f *FishingService) waveBait(ctx context.Context, t *db.Tx, farm *models.Farm, label string, n int) (string, error) {
 	equipped, err := fishrepo.EquippedGear(ctx, t, farm.ID)
 	if err != nil {
@@ -140,6 +155,9 @@ func (f *FishingService) waveBait(ctx context.Context, t *db.Tx, farm *models.Fa
 	bait, ok := equipped["bait"]
 	lost := 0
 	if ok {
+		if fishing.IsLure(bait.Gear.Code) {
+			n = min(n, 1)
+		}
 		lost = min(n, bait.Owned.Quantity)
 	}
 	if lost <= 0 {

@@ -830,9 +830,12 @@ func (s *GameService) CancelListing(ctx context.Context, playerID, listingID int
 		if err != nil {
 			return ActionResult{}, err
 		}
-		msg := txf(ctx, "➖ 已下架，剩下 %d 個放在待取回（擺攤費不退）。", l.QtyLeft)
+		msg, done := txf(ctx, "➖ 已下架，剩下 %d 個放在待取回。", l.QtyLeft), txt(ctx, "➖ 已下架。")
+		if l.ListFee > 0 { // 上架時付過擺攤費才提
+			msg, done = txf(ctx, "➖ 已下架，剩下 %d 個放在待取回（擺攤費不退）。", l.QtyLeft), txt(ctx, "➖ 已下架（擺攤費不退）。")
+		}
 		if n > 0 {
-			msg = txt(ctx, "➖ 已下架（擺攤費不退）。") + got
+			msg = done + got
 		}
 		return result(msg, farm.Gold, 0, "", 0), nil
 	})

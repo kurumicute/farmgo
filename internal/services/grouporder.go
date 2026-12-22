@@ -314,7 +314,7 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 			return ActionResult{}, err
 		}
 		msg := txf(ctx, "%s %s：「謝謝！」交出 %s ×%d，得到 💰 %d 金幣。", client.Emoji, txt(ctx, client.Name), name, take, pay)
-		if take < stock[code] {
+		if take == left && take < stock[code] { // 自己指定數量時不是「只差」這些
 			msg += txf(ctx, "（%s只差 %d 個，剩下的留在倉庫）", name, take)
 		}
 		if done {

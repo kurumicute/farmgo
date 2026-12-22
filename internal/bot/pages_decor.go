@@ -26,12 +26,16 @@ func (p *Panel) buildDecor(_ context.Context, data any) (*ui.Embed, error) {
 		byCode[it.Code] = it
 	}
 	e := &ui.Embed{Title: p.s("🎨 ✦ 庭院擺設 ✦"), Color: Green}
-	slots := make([]string, decor.Slots)
+	var slots, empty []string // 2026-12-22 精簡：空的位置合成一行
 	for i, code := range v.Placed {
-		slots[i] = p.f("%s：（空）", decor.SlotName(i+1))
 		if it, ok := byCode[code]; ok && code != "" {
-			slots[i] = p.f("%s：%s %s", decor.SlotName(i+1), it.Emoji, p.s(it.Name))
+			slots = append(slots, p.f("%s：%s %s", decor.SlotName(i+1), it.Emoji, p.s(it.Name)))
+		} else {
+			empty = append(empty, p.s(decor.SlotName(i+1)))
 		}
+	}
+	if len(empty) > 0 {
+		slots = append(slots, p.s("空的位置：")+strings.Join(empty, p.s("、")))
 	}
 	var tiers []any
 	for _, tier := range decor.Tiers {
@@ -72,7 +76,7 @@ func (p *Panel) buildDecor(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	parts := []any{
-		p.s("擺在農田圖左右兩側的庭院，只改外觀、沒有加成。買一次永久擁有，可以隨時換位置或收起來。"),
+		p.s("擺在農田圖兩側，只改外觀、沒有加成；買一次永久擁有。"),
 		Section{Title: p.s("庭院位置"), Lines: slots},
 		p.f("**裝飾目錄**（已擁有 %d／%d）", owned, len(v.Items)),
 	}

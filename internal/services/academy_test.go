@@ -3,6 +3,7 @@ package services
 // 農業學院、商隊貿易（2026-12-11，Migration 0056）。前半不需要資料庫；後半沒有測試資料庫時 Skip。
 
 import (
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -13,11 +14,13 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/seedlab"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/weather"
 )
 
@@ -117,9 +120,20 @@ func TestFeatureKeysComplete(t *testing.T) {
 			t.Errorf("FeatureKeys 漏了 %s", key)
 		}
 	}
-	for _, key := range []string{academy.ConfigKey, caravan.ConfigKey} { // 預設值送回去驗證後不變
+	for _, key := range []string{academy.ConfigKey, caravan.ConfigKey, stewpot.ConfigKey} { // 預設值送回去驗證後不變
 		if v, err := featurecfg.Validate(key, featurecfg.Defaults(key)); err != nil || !reflect.DeepEqual(v, featurecfg.Defaults(key)) {
 			t.Errorf("%s：%v %v", key, v, err)
+		}
+	}
+	// 漁船：沒改過設定時，組隊出航與魚艙的欄位（2026-12-22）網站也要看得到、改得了
+	v := featurecfg.Defaults(boat.ConfigKey)
+	if got, err := featurecfg.Validate(boat.ConfigKey, v); err != nil || !reflect.DeepEqual(got, v) {
+		t.Error(err)
+	}
+	for key, want := range map[string]string{"party_max_crew": "6", "party_recruit_minutes": "20", "party_share_pct": "10", "hold_base": "200",
+		"hold_step": "50", "hold_prices": "[50000 100000 200000 400000 800000 1000000]"} {
+		if fmt.Sprint(v[key]) != want {
+			t.Errorf("%s：%v", key, v[key])
 		}
 	}
 }

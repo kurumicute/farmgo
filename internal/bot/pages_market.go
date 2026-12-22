@@ -402,7 +402,12 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 	if len(bottom) > 0 {
 		e.Description += "\n" + Line + "\n" + strings.Join(bottom, "\n")
 	}
-	e.Footer = p.f("下架時擺攤費不退。休息中別人看不到你的賣場，但上架期限照樣計時。改標題 %s 金，每天 1 次。", money(v.TitleGold))
+	e.Footer = p.f("休息中別人看不到你的賣場，但上架期限照樣計時。改標題 %s 金，每天 1 次。", money(v.TitleGold))
+	cancel := p.s("➖ 下架商品…")
+	if cfg.HasListFee() {
+		e.Footer = p.f("下架時擺攤費不退。休息中別人看不到你的賣場，但上架期限照樣計時。改標題 %s 金，每天 1 次。", money(v.TitleGold))
+		cancel = p.s("➖ 下架商品（擺攤費不退）…")
+	}
 
 	var opts []option
 	for _, x := range v.Active {
@@ -410,7 +415,7 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 	}
 	shown, page, pages := pagedOptions(opts, p.mkt.cancelPage)
 	p.mkt.cancelPage = page
-	p.selectMenu(p.s("➖ 下架商品（擺攤費不退）…"), shown, func(ctx context.Context, it ui.Interaction, value string) error {
+	p.selectMenu(cancel, shown, func(ctx context.Context, it ui.Interaction, value string) error {
 		if turnPage(value, &p.mkt.cancelPage, pages) {
 			p.goTo(ctx, it, "market_mine", "")
 			return nil

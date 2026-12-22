@@ -103,29 +103,33 @@ func lookupOr(m map[string]string, key, fallback string) string {
 // secondFieldHeader 第 17 格以上（第二塊農田）前面的分隔行。
 func secondFieldHeader(lang string) string { return i18n.T(lang, "ui.plot.second_field") }
 
-// plotLines 每格一行；第 17 格以上前面加「第二塊農田」分隔行。連續 3 格以上的內容完全相同（作物、狀態、時間、品質）時
-// 合成一行「#1–16」（2026-12-22：32 格都種同一種時，手機上要捲很久才看得到下面的摘要）。
+// plotLines 每一段一行；第 17 格以上前面加「第二塊農田」分隔行。相鄰的土地作物、品質、突變、狀態都一樣時合成一行「#1–16」
+// （2026-12-22：32 格都種同一種時，手機上要捲很久才看得到下面的摘要）。成熟時間、可收成數量、有沒有施肥不一樣也會合併，
+// 寫成範圍；原本這些要完全相同才合併，同品質的田常常只有一部分合成一行。
 func plotLines(lang string, plots []services.PlotInfo, owner bool) []string {
 	lines := make([]string, 0, len(plots)+1)
 	for i := 0; i < len(plots); {
 		if i == balance.MaxPlots {
 			lines = append(lines, secondFieldHeader(lang))
 		}
-		same, j := plotLine(lang, plots[i], owner, ""), i+1
-		for j < len(plots) && j != balance.MaxPlots && plots[j].PlotNumber == plots[j-1].PlotNumber+1 &&
-			plotLine(lang, plots[j], owner, "") == same {
+		j := i + 1
+		for j < len(plots) && j != balance.MaxPlots && plots[j].PlotNumber == plots[j-1].PlotNumber+1 && samePlot(plots[i], plots[j]) {
 			j++
 		}
-		if j-i >= 3 {
-			lines = append(lines, plotLine(lang, plots[i], owner, fmt.Sprintf("%d–%d", plots[i].PlotNumber, plots[j-1].PlotNumber)))
-			i = j
-			continue
+		num := fmt.Sprintf("%2d", plots[i].PlotNumber)
+		if j-i > 1 {
+			num = fmt.Sprintf("%d–%d", plots[i].PlotNumber, plots[j-1].PlotNumber)
 		}
-		for ; i < j; i++ {
-			lines = append(lines, plotLine(lang, plots[i], owner, fmt.Sprintf("%2d", plots[i].PlotNumber)))
-		}
+		lines = append(lines, plotRun(lang, plots[i:j], owner, num))
+		i = j
 	}
 	return lines
+}
+
+// samePlot 兩格土地可以合成一行：狀態、作物、品質、突變都相同。
+func samePlot(a, b services.PlotInfo) bool {
+	return a.State == b.State && deref(a.CropCode) == deref(b.CropCode) &&
+		deref(a.Quality) == deref(b.Quality) && deref(a.Mutation) == deref(b.Mutation)
 }
 
 func money(n int) string { return numfmt.Comma(n) }
@@ -315,6 +319,12 @@ func deref(s *string) string {
 
 // plotLine 一格土地的說明；owner=false 是查看別人的農田（偷菜），不顯示給主人的操作提示。
 func plotLine(lang string, p services.PlotInfo, owner bool, num string) string {
+	return plotRun(lang, []services.PlotInfo{p}, owner, num)
+}
+
+// plotRun 一段相同的土地（samePlot）合成的一行；時間與數量不同時寫成範圍。
+func plotRun(lang string, run []services.PlotInfo, owner bool, num string) string {
+	p := run[0]
 	emoji := PlotEmoji[p.State]
 	if p.State == rules.PlotEmpty {
 		return i18n.T(lang, "ui.plot.empty", "emoji", emoji, "n", num)
@@ -327,26 +337,55 @@ func plotLine(lang string, p services.PlotInfo, owner bool, num string) string {
 		genes += i18n.T(lang, "ui.plot.variant")
 	}
 	name := fmt.Sprintf("%s %s%s", cropEmoji(deref(p.CropCode)), services.CropName(lang, deref(p.CropCode), deref(p.CropName)), genes)
+	first, last := p.ReadyAt, p.ReadyAt // 最早與最晚成熟的時間
+	left := func(x services.PlotInfo) int {
+		if x.RemainingQuantity == nil {
+			return 0
+		}
+		return *x.RemainingQuantity
+	}
+	least, most, fertilized := left(p), left(p), 0
+	for _, x := range run {
+		if x.ReadyAt != nil && (first == nil || x.ReadyAt.Before(*first)) {
+			first = x.ReadyAt
+		}
+		if x.ReadyAt != nil && (last == nil || x.ReadyAt.After(*last)) {
+			last = x.ReadyAt
+		}
+		least, most = min(least, left(x)), max(most, left(x))
+		fertilized += btoi(x.Fertilized)
+	}
 	var tail string
 	switch p.State {
 	case rules.PlotWaitingWater:
 		tail = i18n.T(lang, "ui.plot.waiting")
 	case rules.PlotGrowing:
-		tail = i18n.T(lang, "ui.plot.growing", "time", ts(p.ReadyAt))
-		if p.Fertilized {
+		when := ts(first)
+		if ts(last) != when {
+			when += "～" + ts(last)
+		}
+		tail = i18n.T(lang, "ui.plot.growing", "time", when)
+		switch {
+		case fertilized == len(run):
 			tail += " 🧪"
+		case fertilized > 0:
+			tail += fmt.Sprintf(" 🧪×%d", fertilized)
 		}
 	case rules.PlotReady:
-		qty := 0
-		if p.RemainingQuantity != nil {
-			qty = *p.RemainingQuantity
+		qty := strconv.Itoa(least)
+		if most != least {
+			qty += "～" + strconv.Itoa(most)
 		}
-		var wither *time.Time
-		if p.ReadyAt != nil {
-			w := rules.WitherTime(*p.ReadyAt)
+		var wither *time.Time // 最早乾枯的那一格
+		if first != nil {
+			w := rules.WitherTime(*first)
 			wither = &w
 		}
-		tail = i18n.T(lang, "ui.plot.ready", "n", qty, "time", ts(wither))
+		key := "ui.plot.ready"
+		if len(run) > 1 {
+			key = "ui.plot.ready_each"
+		}
+		tail = i18n.T(lang, key, "n", qty, "time", ts(wither))
 	default:
 		if owner {
 			tail = i18n.T(lang, "ui.plot.withered_owner")

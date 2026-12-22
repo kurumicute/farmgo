@@ -155,7 +155,7 @@ func TestRuinsPageDonateWithButtons(t *testing.T) {
 	p := e.makePlayer(alice, guildA, "玩家")
 	e.setInventory(p.panel.playerID, "stone", 30)
 	p.choose("更多功能", "cave")
-	contains(t, p.Text, "古代遺跡", "所屬群組修復遺跡後開放")
+	contains(t, p.Text, "古代遺跡", "群組修好遺跡後開放")
 	p.click("修復遺跡")
 	contains(t, p.Text, "古代遺跡", "清除碎石", "0/20", "（背包 30）")
 	p.choose("選擇要捐的素材", "stone")

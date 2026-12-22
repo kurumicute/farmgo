@@ -543,6 +543,21 @@
     setText("g-fresh-window", f.window_minutes);
     setText("g-fresh-pct", `${f.upgrade_pct}%`);
     setText("g-fresh-min", f.min_grow_minutes);
+    if (e.stew) { // 大鍋菜（2026-12-22）
+      const s = e.stew;
+      setText("g-stew-level", `Lv.${s.min_level}`);
+      setText("g-stew-bowl", num.format(s.bowl));
+      setText("g-stew-special", `${s.special_pct}%`);
+      setText("g-stew-relax", `${s.relax_days} 天`);
+      setText("g-stew-eat", `${s.eat_hours} 小時`);
+      setText("g-stew-hours", `${s.buff_hours} 小時`);
+      fillRows("g-stew-dishes", [
+        ["🥗 田園鍋", `收成時每格 ${s.harvest_pct}% 機率多收 1 個`],
+        ["🥘 山珍鍋", `出發的探險多抽 ${s.explore_rolls} 份獎勵`],
+        ["🍛 奶油燉菜", `開始的加工時間 -${s.craft_cut_pct}%`],
+        ["🍲 海鮮鍋", `釣魚上鉤等待 -${s.bite_pct}%`],
+      ]);
+    }
     setText("g-cb-level", `Lv.${c.min_level}`);
     setText("g-cb-days", c.min_farm_days);
     setText("g-cb-checkins", c.min_checkins);
@@ -859,6 +874,16 @@
       ["魚簍提醒", `魚簍空位少於 ${b.basket_warn} 格時，按鈕會先問「⚠️ 魚簍只剩 N 格，確定出航？」，再按一次才出發`],
       ["🔧 保養", `每出航 ${b.service_every} 次（外海、深海一起算）要保養一次才能再出航：最後一次去外海付 ${num.format(b.service_fees[0])}、去深海付 ${num.format(b.service_fees[1])} 金幣`],
     ]);
+    if (b.party) { // 組隊出航（2026-12-22）
+      const p = b.party;
+      setText("g-party-crew", `1～${p.max_crew} 人`);
+      setText("g-party-minutes", `${p.recruit_minutes} 分鐘`);
+      setText("g-party-share", `${p.share_pct}%`);
+      setText("g-party-levels", `外海 Lv.${p.farm_levels[0]}、深海 Lv.${p.farm_levels[1]}`);
+      setText("g-party-days", `${p.result_days} 天`);
+      setText("g-party-base", `${p.hold_base} 格`);
+      fillRows("g-party-hold", p.hold_prices.map((price, i) => [`Lv.${i + 1}`, num.format(price), `${p.hold_base + p.hold_step * (i + 1)} 格`]));
+    }
     setText("g-novice-catches", `${b.novice_catches} 條`);
     setText("g-sea-legend", pct(b.sea_legend_bp / 100));
     setText("g-sea-legend-fight", `多拉 ${b.sea_legend_pulls} 下、多 ${b.sea_legend_dodges} 次竄動、體力 +${b.sea_legend_stamina}%、強力衝刺 +${b.sea_legend_strong}%`);
@@ -1077,7 +1102,7 @@
     ["🌱 作物與培育", ["guide-genetics", "fresh", "seedlab", "cellar", "machines", "academy", "weather", "beehive"]],
     ["🏭 養殖、加工與交易", ["guide-ranch", "guide-craft", "pets", "special-shop", "market", "orders", "caravan"]],
     ["🎣 釣魚與冒險", ["fishing", "boat", "pond", "fish-cup", "cave", "treasure", "ruins", "news"]],
-    ["👥 群組與互動", ["guide-groups", "town", "guide-steal", "visit", "aid", "world-boss"]],
+    ["👥 群組與互動", ["guide-groups", "town", "stew", "guide-steal", "visit", "aid", "world-boss"]],
     ["🏆 活動與排行", ["guide-activities", "ranking", "race", "guild", "comeback"]],
   ];
   const OTHER_GROUP = "📚 其他";

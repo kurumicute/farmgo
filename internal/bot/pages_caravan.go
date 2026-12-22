@@ -70,7 +70,7 @@ func (p *Panel) buildCaravan(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(caravanData)
 	v, c := d.v, caravan.Current()
 	e := &ui.Embed{Title: p.s("🐫 ✦ 商隊貿易 ✦"), Color: Gold}
-	intro := p.s("用作物和加工品組商隊，去遠方換回素材和道具。貨物價值越高，帶回來的東西越多；路上可能遇到盜賊，請護衛可以降低機率。")
+	intro := p.s("載作物、加工品去遠方換素材和道具：貨越值錢，換回來越多。路上可能有盜賊，可以請護衛。")
 	if v.Level < v.MinLevel {
 		e.Description = intro + "\n\n" + p.f("🔒 農場 Lv.%d 以上才開放（目前 Lv.%d）。", v.MinLevel, v.Level)
 		p.nav(p.s("回山洞"), "cave", btn{emoji: "⛰️", row: 0})
@@ -89,11 +89,9 @@ func (p *Panel) buildCaravan(_ context.Context, data any) (*ui.Embed, error) {
 		} else {
 			opts = append(opts, option{p.s(caravan.Routes[code].Name), code, p.f("%s　本週需求：%s", hours, p.demandText(v, code)), caravan.Routes[code].Emoji})
 		}
-		routes = append(routes, p.f("%s**%s**　🕒 %s\n　🔥 本週需求（價值 ×%g）：%s\n　🎁 可能換到：%s", lock, p.routeName(code), hours,
-			float64(c.DemandPct)/100, p.demandText(v, code), p.caravanRewards(rc)))
+		routes = append(routes, p.f("%s**%s**　🕒 %s　🔥 %s\n　🎁 %s", lock, p.routeName(code), hours, p.demandText(v, code), p.caravanRewards(rc)))
 	}
-	wagon := []string{p.f("🛒 馬車 **Lv.%d**／%d　載貨量 %d 件", v.Wagon, caravan.WagonMaxLevel, v.Capacity),
-		p.f("🐫 商隊 %d／%d 支", v.Slots, caravan.MaxSlots)}
+	wagon := p.f("🛒 馬車 **Lv.%d**／%d（載貨 %d 件）　🐫 商隊 %d／%d 支", v.Wagon, caravan.WagonMaxLevel, v.Capacity, v.Slots, caravan.MaxSlots)
 	var now []string
 	if v.Storm {
 		now = append(now, p.f("⛈️ 今天有暴風，現在出發路程時間 +%d%%", c.StormPct))
@@ -113,8 +111,8 @@ func (p *Panel) buildCaravan(_ context.Context, data any) (*ui.Embed, error) {
 		now = append(now, p.s("💤 有空著的商隊，選一條路線開始裝貨"))
 	}
 	e.Description = runes(sections(intro,
-		Section{Title: p.s("🗺️ 路線"), Lines: routes},
-		Section{Title: p.s("🛒 馬車與商隊"), Lines: wagon},
+		Section{Title: p.f("🗺️ 路線（🔥 本週需求，載這些價值 ×%g）", float64(c.DemandPct)/100), Lines: routes},
+		wagon,
 		Section{Title: p.s("📌 目前"), Lines: now}), 4000)
 	e.Footer = p.f("💳 金幣 %s", money(v.Gold))
 
@@ -174,7 +172,7 @@ func (p *Panel) buildCaravan(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	if price, ok := c.WagonUpgrade(v.Wagon); ok && v.Enabled {
 		target := v.Wagon + 1
-		purchase("caravan_wagon", p.f("馬車升到 Lv.%d（%s 金，載貨 %d 件）", target, money(price), c.Capacity(target)), "🛒", price,
+		purchase("caravan_wagon", p.f("馬車 Lv.%d（%s 金，載 %d 件）", target, money(price), c.Capacity(target)), "🛒", price,
 			func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().UpgradeWagon(ctx, p.playerID, target)
 			})

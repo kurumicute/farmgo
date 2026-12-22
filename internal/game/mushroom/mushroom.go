@@ -251,11 +251,12 @@ func SpeciesName(code string) string {
 	return code
 }
 
-// RareChanceText 介面顯示的稀有菇機率說明。
-func RareChanceText(sawdust int) string {
+// RareChanceText 介面顯示的稀有菇機率說明；extraPct 是木屑以外的加成（同 RollWith 的 extraRarePct）。
+func RareChanceText(sawdust, extraPct int) string {
 	sawdust = clampSawdust(sawdust)
+	pct := min(100, Current().RarePct[sawdust]+extraPct)
 	if g := GuaranteedRare(sawdust, Yield()); g > 0 {
-		return fmt.Sprintf("保證 %d 朵稀有菇，其餘 %d%%", g, Current().RarePct[sawdust])
+		return fmt.Sprintf("保證 %d 朵稀有菇，其餘 %d%%", g, pct)
 	}
-	return fmt.Sprintf("每朵 %d%% 稀有", Current().RarePct[sawdust])
+	return fmt.Sprintf("每朵 %d%% 稀有", pct)
 }

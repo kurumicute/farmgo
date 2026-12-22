@@ -269,7 +269,7 @@ func (c *Config) Nodes(branch string) []Node {
 			{10, "🤖", "機器適用", "自動加工機領取時也有學院加成", nil},
 			{15, "📦", "滿載加工", "滿 %d 份的訂單多擲 %d 次「多 1 份」", []any{balance.CraftMaxQuantity, c.FullRolls}},
 			{20, "📋", "擴大排程", "每種設施的排隊上限 +%d 張", []any{c.QueuePlus}},
-			{25, "⏳", "時間管理", "每天第一次手動領取加工品，送 %d 個加速沙漏", []any{c.GlassPerDay}},
+			{25, "⏳", "時間管理", "每天第一次領取加工品，送 %d 個加速沙漏", []any{c.GlassPerDay}},
 			{30, "⚙️", "雙生產線", "每種設施同時加工 %d 張訂單", []any{c.CraftLines}},
 		}
 	case Fish:
@@ -329,6 +329,8 @@ type State struct {
 	TideAt   *time.Time
 	GlassDay string // 台灣日期
 	GlassN   int
+	// FeastHold 豐收祭可以發動時，自動收割機先不收成熟的作物（2026-12-22）
+	FeastHold bool
 }
 
 func parseTime(v any) *time.Time {
@@ -343,6 +345,7 @@ func parseTime(v any) *time.Time {
 func Parse(settings map[string]any) State {
 	st := State{FeastAt: parseTime(settings["feast_at"]), TideAt: parseTime(settings["tide_at"])}
 	st.GlassDay, _ = settings["glass_day"].(string)
+	st.FeastHold, _ = settings["feast_hold"].(bool)
 	switch n := settings["glass_n"].(type) {
 	case float64:
 		st.GlassN = int(n)
@@ -362,6 +365,9 @@ func (s State) Encode() map[string]any {
 	}
 	if s.TideAt != nil {
 		out["tide_at"] = s.TideAt.UTC().Format(time.RFC3339Nano)
+	}
+	if s.FeastHold {
+		out["feast_hold"] = true
 	}
 	return out
 }

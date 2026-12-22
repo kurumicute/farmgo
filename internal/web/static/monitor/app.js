@@ -5546,6 +5546,7 @@ if (typeof document !== "undefined") {
     ["quest_item_pct", "📜 委託另外給漂流瓶或材料的機率 %（小溪、海岸、外海以上）", 0, 100, 3, "例如 10, 20, 30"],
     ["quest_reroll_cost", "📜 每天第 1～5 次換委託的費用（之後照第 5 次）", 0, 10000000, 5, "例如 0, 1000, 2000, 4000, 8000"],
     ["service_fees", "🔧 漁船保養費（最後一次去外海、深海）", 0, 1000000000, 2, "例如 25000, 75000"],
+    ["hold_prices", "👥 共用魚艙升級價格（Lv.1–6）", 1, 1000000000, 6, "例如 50000, 100000, 200000, 400000, 800000, 1000000"],
   ];
   const BOAT_FIELDS = [
     "🪵 造船材料",
@@ -5592,6 +5593,11 @@ if (typeof document !== "undefined") {
     ["quest_deliver_pct", "交魚委託的收購價 %（150 = 賣價的 1.5 倍）", 100, 500],
     "🔧 漁船保養",
     ["service_every", "每出航幾次要保養一次（外海、深海一起算；0 = 不用保養）", 0, 1000],
+    "👥 組隊出航（出航券用「調整背包」發：ticket_offshore、ticket_abyss）",
+    ["party_max_crew", "最多幾個人（含船長）", 1, 10], ["party_recruit_minutes", "招募幾分鐘沒出發就解散", 1, 1440],
+    ["party_grace_minutes", "回航後最多再等幾分鐘就結算", 0, 60], ["party_share_pct", "船員賣魚分給船長的 %", 0, 100],
+    ["hold_base", "📦 魚艙基礎容量", 1, 10000], ["hold_step", "📦 魚艙每級多幾格", 0, 10000],
+    ["party_result_days", "結算畫面保留幾天", 1, 90],
     "🎯 釣法與 🌊 潮汐（潮汐只有海岸）",
     ["method_layer_weight", "🎈 浮釣上層魚／⚓ 底釣底層魚權重 ×", 1, 20], ["method_predator_weight", "🎣 路亞掠食魚權重 ×", 1, 20],
     ["lure_other_pct", "🎣 路亞非掠食魚權重 %", 0, 100], ["lure_pulls", "🎣 路亞多拉幾下", 0, 10],
@@ -6433,20 +6439,34 @@ if (typeof document !== "undefined") {
         ["rate_per_sec", "全 Bot 每秒最多送幾則", 1, 40]]);
   }
 
+  function stewCard() {
+    return intFieldsCard("stew_pot", "開放大鍋菜", "群組小鎮的「🍲 大鍋菜」：同伺服器的人一起放食材，煮好後各盛一碗得到增益",
+      "份量依伺服器活躍人數決定（人數 × 每人食材價值，平均分 4 格），開鍋時就固定。調整增益會馬上影響已經吃過的人；調整其他設定從下一鍋開始。",
+      [["min_level", "農場等級門檻", 1, 100], ["per_player", "每位活躍玩家的食材價值", 1, 1000000], ["min_players", "至少算幾人", 1, 100],
+        ["max_players", "最多算幾人", 1, 100], ["player_cap", "每人每鍋最多放的價值", 1, 1000000], ["relax_days", "開鍋滿幾天後不再限制每人份量", 1, 365],
+        ["special_pct", "今日特選的份量倍率（%）", 100, 1000],
+        "🥣 盛一碗",
+        ["bowl_value", "放多少價值可以盛一碗", 1, 1000000], ["bowl_value_novice", "新手的門檻", 1, 1000000], ["novice_level", "農場幾級以下算新手", 0, 100],
+        ["eat_hours", "煮好後幾小時內可以盛", 1, 168],
+        "✨ 增益",
+        ["buff_hours", "持續幾小時", 1, 48], ["harvest_pct", "🥗 田園鍋：每格多收 1 個的機率（%）", 0, 100], ["explore_rolls", "🥘 山珍鍋：探險多抽幾份", 0, 10],
+        ["craft_cut_pct", "🍛 奶油燉菜：加工時間 −%", 0, 90], ["bite_pct", "🍲 海鮮鍋：上鉤等待 −%", 0, 80]]);
+  }
+
   const FEATURE_CARDS = [["checkin", checkinCard], ["pets", petsCard], ["special_shop", specialShopCard],
     ["achievements", achievementsCard], ["exploration", explorationCard], ["mushroom", mushroomCard],
     ["seedlab", seedlabCard], ["autofish", autofishCard], ["hourglass", hourglassCard], ["aid", aidCard],
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
     ["fish_pond", pondCard], ["fishing_boat", boatCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
-    ["fishcup", fishcupCard], ["visit", visitCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
+    ["fishcup", fishcupCard], ["visit", visitCard], ["stew_pot", stewCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
 
   // 新功能設定依分類排列，上方有搜尋、「只看已自訂」與全部展開／收合（2026-12-18：二十幾張卡片排成一長串不好找）
   const FEATURE_GROUPS = [
     ["🌱 種植與培育", ["seedlab", "mushroom", "hourglass", "freshness", "academy"]],
     ["💰 經濟、商店與交易", ["daily_price", "special_shop", "upgrades", "expansion", "cosmetics", "auction", "market", "caravan"]],
     ["🎣 探險與釣魚", ["exploration", "autofish", "fish_pond", "fishing_boat", "fishcup"]],
-    ["👥 群組與互動", ["town", "aid", "reputation", "visit"]],
+    ["👥 群組與互動", ["town", "stew_pot", "aid", "reputation", "visit"]],
     ["🎁 獎勵與回流", ["checkin", "achievements", "pets", "comeback", "reminder"]],
   ];
 

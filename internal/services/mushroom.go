@@ -54,7 +54,10 @@ type MushroomCellarView struct {
 	Beds        []MushroomBedView
 	Nutrients   []MushroomNutrientView // 只列出目前有的養分
 	Planted     int                    // 上方農田有作物的格數
+	Remembered  bool                   // 農田空著，用的是自動收割機剛收走的作物（2026-12-22）
 	SporePct    int                    // 上方農田的菌絲作物提供的稀有菇機率加成（百分點，2026-12-09）
+	SachetPct   int                    // 幸運香包的稀有菇機率加成（百分點，2026-12-22 起顯示）
+	DrizzlePct  int                    // 天氣奇遇・連綿細雨的稀有菇機率加成（百分點）
 	Sawdust     int                    // 持有的木屑
 	ReadyCount  int
 	NextReadyAt *time.Time
@@ -95,8 +98,46 @@ func (r *RanchService) lockedCellar(ctx context.Context, t *db.Tx, farm *models.
 }
 
 func saveBeds(ctx context.Context, t *db.Tx, tool *models.FarmTool, beds []mushroom.Bed) error {
-	_, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", mushroom.EncodeBeds(beds)))
+	settings := mushroom.EncodeBeds(beds)
+	if v, ok := tool.Settings[cellarLastCropsKey]; ok {
+		settings[cellarLastCropsKey] = v
+	}
+	_, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings))
 	return err
+}
+
+// cellarLastCropsKey 菇房 settings：自動收割機最近一次收成前農田上的作物（2026-12-22）。自動收割機一開面板就把農田收空，
+// 沒有這個記錄時，菇床只剩基本的穀物養分，種蔬菜、水果就換不到對應的菇。農田空著時才用；菇床全部收成後清掉。
+const cellarLastCropsKey = "last_crops"
+
+// rememberCrops 自動收割機收成前記下農田上的作物；還沒有菇房時不做任何事。
+func rememberCrops(ctx context.Context, t *db.Tx, farm *models.Farm, planted []string) error {
+	if farm.Level < mushroom.Unlock() || len(planted) == 0 {
+		return nil
+	}
+	tool, err := cellarTool(ctx, t, farm.ID, true)
+	if err != nil || tool == nil {
+		return err
+	}
+	list := make([]any, len(planted))
+	for i, code := range planted {
+		list[i] = code
+	}
+	return saveToolSettings(ctx, t, tool, func(m map[string]any) { m[cellarLastCropsKey] = list })
+}
+
+// cellarCrops 決定菇種的作物：上方農田現在種的；農田空著時用自動收割機剛收走的（remembered = true）。
+func cellarCrops(ctx context.Context, t *db.Tx, farmID int64, settings map[string]any) (list []string, remembered bool, err error) {
+	if list, err = plantedCrops(ctx, t, farmID); err != nil || len(list) > 0 {
+		return list, false, err
+	}
+	raw, _ := settings[cellarLastCropsKey].([]any)
+	for _, v := range raw {
+		if code, ok := v.(string); ok {
+			list = append(list, code)
+		}
+	}
+	return list, len(list) > 0, nil
 }
 
 // plantedCrops 上方農田有作物的格數對應的作物代碼（每格一個）。
@@ -148,7 +189,7 @@ func (r *RanchService) MushroomCellar(ctx context.Context, playerID int64) (Mush
 		}
 		for i, b := range beds {
 			bv := MushroomBedView{No: i + 1, StartedAt: b.StartedAt, ReadyAt: b.ReadyAt(), Sawdust: b.Sawdust,
-				Ready: b.Ready(now), Progress: b.Progress(now), RareText: mushroom.RareChanceText(b.Sawdust)}
+				Ready: b.Ready(now), Progress: b.Progress(now)}
 			if bv.Ready {
 				v.ReadyCount++
 			} else if v.NextReadyAt == nil || bv.ReadyAt.Before(*v.NextReadyAt) {
@@ -157,11 +198,11 @@ func (r *RanchService) MushroomCellar(ctx context.Context, playerID int64) (Mush
 			}
 			v.Beds = append(v.Beds, bv)
 		}
-		crops, err := plantedCrops(ctx, t, farm.ID)
+		crops, remembered, err := cellarCrops(ctx, t, farm.ID, toolSettings(tool))
 		if err != nil {
 			return v, err
 		}
-		v.Planted = len(crops)
+		v.Planted, v.Remembered = len(crops), remembered
 		if all, err := catalog.ItemNames(ctx, t); err == nil {
 			v.CropNames = map[string][]string{}
 			for code, list := range mushroom.Current().NutrientCrops {
@@ -175,7 +216,12 @@ func (r *RanchService) MushroomCellar(ctx context.Context, playerID int64) (Mush
 			}
 		}
 		mix := mushroom.Mix(crops)
-		v.SporePct = mushroom.SporeBonus(crops)
+		if v.SachetPct, v.DrizzlePct, v.SporePct, err = r.cellarRareBonus(ctx, t, farm.ID, crops, now); err != nil {
+			return v, err
+		}
+		for i := range v.Beds {
+			v.Beds[i].RareText = mushroom.RareChanceText(v.Beds[i].Sawdust, v.RareBonus())
+		}
 		pct := mushroom.MixPct(mix)
 		for _, code := range mushroom.NutrientOrder {
 			if mix[code] == 0 {
@@ -190,6 +236,24 @@ func (r *RanchService) MushroomCellar(ctx context.Context, playerID int64) (Mush
 		}
 		return v, nil
 	})
+}
+
+// RareBonus 木屑以外的稀有菇機率加成合計（百分點）。
+func (v MushroomCellarView) RareBonus() int { return v.SachetPct + v.DrizzlePct + v.SporePct }
+
+// cellarRareBonus 木屑以外的稀有菇機率加成（百分點）：幸運香包、天氣奇遇・連綿細雨、上方農田的菌絲作物（畫面與收成共用）。
+func (r *RanchService) cellarRareBonus(ctx context.Context, t *db.Tx, farmID int64, crops []string, now time.Time) (sachet, drizzle, spore int, err error) {
+	on, err := r.boostActive(ctx, t, farmID, balance.ItemLuckySachet, now)
+	if err != nil {
+		return 0, 0, 0, err
+	}
+	if on {
+		sachet = balance.SachetRarePct
+	}
+	if weather.HasLuck(now, weather.LuckDrizzle) {
+		drizzle = weather.DrizzleRarePct
+	}
+	return sachet, drizzle, mushroom.SporeBonus(crops), nil // 菌絲麥（種子實驗室，2026-12-09）
 }
 
 // AddSawdust 在菇床投入木屑。bedNo = 0 表示依序把每個菇床補到上限（木屑不夠時能補多少補多少）。
@@ -323,24 +387,13 @@ func (r *RanchService) harvestMushrooms(ctx context.Context, t *db.Tx, farm *mod
 		return "", 0, gameerr.Validationf("菇床還沒長好，還需要 %s。",
 			rules.FormatDuration(rules.RemainingSeconds(next, now)))
 	}
-	// 兔子（2026-11-18）：每個菇床收成數量 +X%（小數部分依機率多 1 朵）；幸運香包：稀有菇機率提高
+	// 兔子（2026-11-18）：每個菇床收成數量 +X%（小數部分依機率多 1 朵）
 	rabbit, err := r.petPct(ctx, t, farm.ID, petrules.Rabbit)
 	if err != nil {
 		return "", 0, err
 	}
-	sachet, err := r.boostActive(ctx, t, farm.ID, balance.ItemLuckySachet, now)
-	if err != nil {
-		return "", 0, err
-	}
-	extraRare := 0
-	if sachet {
-		extraRare = balance.SachetRarePct
-	}
-	// 天氣奇遇・連綿細雨（2026-11-20）：每床多收、稀有機率提高
+	// 天氣奇遇・連綿細雨（2026-11-20）：每床多收（稀有機率見 cellarRareBonus）
 	drizzle := weather.HasLuck(now, weather.LuckDrizzle)
-	if drizzle {
-		extraRare += weather.DrizzleRarePct
-	}
 	yields := make([]int, len(ready))
 	for k := range ready {
 		yields[k] = mushroom.Yield() + petrules.BonusQuantity(mushroom.Yield(), rabbit, r.PetRng())
@@ -365,12 +418,16 @@ func (r *RanchService) harvestMushrooms(ctx context.Context, t *db.Tx, farm *mod
 		}
 		return "", 0, spaceErr
 	}
-	crops, err := plantedCrops(ctx, t, farm.ID)
+	crops, _, err := cellarCrops(ctx, t, farm.ID, tool.Settings)
 	if err != nil {
 		return "", 0, err
 	}
 	mix := mushroom.Mix(crops)
-	extraRare += mushroom.SporeBonus(crops) // 菌絲麥（種子實驗室，2026-12-09）
+	sachetPct, drizzlePct, sporePct, err := r.cellarRareBonus(ctx, t, farm.ID, crops, now)
+	if err != nil {
+		return "", 0, err
+	}
+	extraRare := sachetPct + drizzlePct + sporePct
 	got := map[string]int{}
 	rare := 0
 	for k, i := range ready[:fit] {
@@ -381,6 +438,9 @@ func (r *RanchService) harvestMushrooms(ctx context.Context, t *db.Tx, farm *mod
 			}
 		}
 		beds[i] = mushroom.Bed{StartedAt: now} // 立即開始下一批，木屑歸零
+	}
+	if fit == len(ready) {
+		delete(tool.Settings, cellarLastCropsKey)
 	}
 	if err := saveBeds(ctx, t, tool, beds); err != nil {
 		return "", 0, err

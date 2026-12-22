@@ -41,6 +41,7 @@ import (
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/town"
 	wb "farmgm/internal/game/worldboss"
 	"farmgm/internal/numfmt"
@@ -330,7 +331,11 @@ var guideKeys = []guideKey{
 		items := []map[string]any{}
 		for _, code := range balance.ItemOrder {
 			it := balance.ItemOf(code)
-			items = append(items, map[string]any{"name": it.Name, "price": it.Price, "kind": it.Kind, "description": it.Desc})
+			desc := it.Desc
+			if req := balance.ToolRequires(code); req != "" { // 面板的升級品有「⬆️ …的升級」標示，網站寫在說明裡
+				desc = fmt.Sprintf("%s的升級，要先有%s才能買。%s", ToolName(req), ToolName(req), desc)
+			}
+			items = append(items, map[string]any{"name": it.Name, "price": it.Price, "kind": it.Kind, "description": desc})
 		}
 		return items, nil
 	}},
@@ -1301,7 +1306,19 @@ func boatGuide(creek map[string]int) map[string]any {
 		// 釣魚機零件（第 4 批）
 		"gear_coast_bp": c.GearCoastBP, "gear_trip_bp": c.GearTripBP, "gear_pity": c.GearPity, "motor_bp": c.MotorBP,
 		"motor_pity": c.MotorPity, "core_bp": c.CoreBP, "core_pity": c.CorePity,
-		"events": boatEventsGuide(c.Events)}
+		"events": boatEventsGuide(c.Events),
+		// 組隊出航（2026-12-22）
+		"party": map[string]any{"max_crew": c.Party.MaxCrew, "recruit_minutes": c.Party.RecruitMinutes, "share_pct": c.Party.SharePct,
+			"hold_base": boat.HoldCapacity(0), "hold_step": c.Party.HoldStep, "hold_prices": c.Party.HoldPrices, "result_days": c.Party.ResultDays,
+			"farm_levels": []int{boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss)}}}
+}
+
+// stewGuide 大鍋菜（2026-12-22）：份量、門檻與增益（管理網站可調整）。
+func stewGuide() map[string]any {
+	c := stewpot.Current()
+	return map[string]any{"enabled": c.Enabled != 0, "min_level": c.MinLevel, "bowl": c.BowlValue, "special_pct": c.SpecialPct, "relax_days": c.RelaxDays,
+		"eat_hours": c.EatHours, "buff_hours": c.BuffHours, "harvest_pct": c.HarvestPct, "explore_rolls": c.ExploreRolls,
+		"craft_cut_pct": c.CraftCutPct, "bite_pct": c.BitePct}
 }
 
 // boatEventsGuide 隨機事件（2026-12-21 釣魚深化第 5-1 批）：觸發機率、各事件的機率（海岸、出航）與效果。
@@ -1332,7 +1349,7 @@ func boatEventsGuide(e boat.EventConfig) map[string]any {
 		boat.EvHotHand:  fmt.Sprintf("連竿 +%d（不超過加成上限）", e.HotHand),
 		boat.EvTailwind: fmt.Sprintf("出航中才有：這次出航多 %d 分鐘（每次出航最多 1 次）", e.TailwindMinutes),
 		boat.EvSeaLion:  fmt.Sprintf("剛釣到的魚被咬了一口，售價 −%d%%", e.SeaLionPct),
-		boat.EvWave:     fmt.Sprintf("裝備中的魚餌被沖走 %d 個（不夠就沖走剩下的）", e.WaveBait),
+		boat.EvWave:     fmt.Sprintf("裝備中的魚餌被沖走 %d 個（不夠就沖走剩下的；假餌最多 1 個）", e.WaveBait),
 		boat.EvJelly:    fmt.Sprintf("接下來 %d 竿上鉤等待 +%d%%", e.JellyCasts, e.JellyPct),
 		boat.EvEngine: fmt.Sprintf("出航中才有：付修理費 外海 %s、深海 %s 金幣（金幣不夠就扣到 0，不會變負數）",
 			numfmt.Comma(e.EngineFees[0]), numfmt.Comma(e.EngineFees[1])),

@@ -143,12 +143,14 @@ type Panel struct {
 	visitQuery        string // 參觀清單的搜尋字
 	visitFarm         *int64 // 正在參觀的農場
 	confirm           string
-	helpTopic         string       // 說明頁選取的主題（HelpEmbed 欄位索引；"" = 主題清單）
-	recentPages       []string     // 總覽「更多功能」最近用過的頁面（最新的在前，最多 3 個）
-	lastEmbed         *ui.Embed    // 最近一次送出的畫面（逾時時改 footer 用）
-	lab               labState     // 種子實驗室：選取的種子與雜交設定
-	mkt               marketState  // 玩家市集與借花粉（2026-12-18）
-	backButtons       []*ui.Button // 這次建頁面時標記為返回類的按鈕（placeBackButtons 使用）
+	helpTopic         string                 // 說明頁選取的主題（HelpEmbed 欄位索引；"" = 主題清單）
+	recentPages       []string               // 總覽「更多功能」最近用過的頁面（最新的在前，最多 3 個）
+	lastEmbed         *ui.Embed              // 最近一次送出的畫面（逾時時改 footer 用）
+	lab               labState               // 種子實驗室：選取的種子與雜交設定
+	mkt               marketState            // 玩家市集與借花粉（2026-12-18）
+	backButtons       []*ui.Button           // 這次建頁面時標記為返回類的按鈕（placeBackButtons 使用）
+	hints             map[*ui.Button]btnHint // 這次建頁面時標了 fold、short 的按鈕（fitRows 使用）
+	foldHolder        string                 // 收合選單的提示文字（"" = 📂 更多…）
 	// 文字清單的頁碼：作物價格、操作紀錄、培育紀錄（2026-11-14 改成分頁，避免資料一多就被截掉或洗掉）
 	pricePage, logPage, labRecordPage int
 	plotSeedPage                      int    // 農田頁特殊種子選單的頁碼（超過 25 顆時選單內翻頁）
@@ -169,18 +171,27 @@ type Panel struct {
 	townItem       string // 建設點商店選取的道具
 	townRecordPage int    // 小鎮捐獻紀錄的頁碼
 	townRecordMine bool   // 捐獻紀錄只看自己的
-	raceHeat       int    // 動物競賽頁選取的組別（2026-12-10）
-	academyBranch  string // 農業學院頁選取的路線（2026-12-11）
-	caravanRoute   string // 商隊裝貨頁：路線、貨物、護衛（2026-12-11）
-	caravanCargo   []services.CaravanCargo
-	caravanGuard   int
-	caravanShown   *caravanScene // 剛領取的商隊畫面
-	checkinNextAt  time.Time
-	lastShareAt    time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
-	welcomed       bool
-	lastActiveAt   time.Time // 最後一次操作面板的時間：逾時時寫回「最後看到面板」（2026-11-18 離線摘要）
-	marks          *services.ProgressMarks
-	lang           string // 介面語言（i18n：玩家選的，或跟著 Discord 用戶端）
+	stewDish       string // 大鍋菜（2026-12-22）：掌廚選的菜色、正在放的格子（stewSoup = 選加湯的食材）
+	stewSlot       string
+	// 組隊出航（2026-12-22）：等出發時的隊伍狀態與自動更新、魚艙清單看誰的魚、頁碼、選的魚
+	crewSignal    string
+	crewIt        ui.Interaction
+	crewSince     time.Time
+	holdOwner     int64
+	holdPage      int
+	holdFish      int64
+	raceHeat      int    // 動物競賽頁選取的組別（2026-12-10）
+	academyBranch string // 農業學院頁選取的路線（2026-12-11）
+	caravanRoute  string // 商隊裝貨頁：路線、貨物、護衛（2026-12-11）
+	caravanCargo  []services.CaravanCargo
+	caravanGuard  int
+	caravanShown  *caravanScene // 剛領取的商隊畫面
+	checkinNextAt time.Time
+	lastShareAt   time.Time // 最近一次公開分享（農場、魚卡）的時間，用來限制洗版
+	welcomed      bool
+	lastActiveAt  time.Time // 最後一次操作面板的時間：逾時時寫回「最後看到面板」（2026-11-18 離線摘要）
+	marks         *services.ProgressMarks
+	lang          string // 介面語言（i18n：玩家選的，或跟著 Discord 用戶端）
 
 	// 圖片：本次畫面要附上的檔案與內容雜湊；面板訊息上目前掛著的圖的雜湊（相同時沿用，不重新上傳）
 	files       []ui.File
@@ -306,6 +317,7 @@ func logUnexpected(err error, msg string, args ...any) {
 // render 讀取目前頁面的資料並重建元件；讀取失敗時顯示錯誤並提供回總覽按鈕。pre 不為 nil 且頁面相同時使用預先讀好的資料。
 func (p *Panel) render(ctx context.Context, notice string, pre *prepared) *ui.Embed {
 	p.View.Clear()
+	p.hints, p.foldHolder = nil, ""
 	prevFiles, prevDigest, prevSize, prevURL := p.files, p.imageDigest, p.imageSize, p.imageURL
 	p.files, p.imageDigest, p.carried, p.imageURL = nil, nil, false, "" // 換頁時舊圖片也要移除
 	embed, err := func() (e *ui.Embed, err error) {
@@ -368,6 +380,7 @@ func (p *Panel) render(ctx context.Context, notice string, pre *prepared) *ui.Em
 		}
 	}
 	p.localize(embed)
+	p.fitRows()
 	// Discord 限制單一 Embed 總長度 6000 字：超過時縮短主要內容（例如農田非常多時）
 	// 2026-11-16：說明最後一段是「貼近按鈕」的關鍵資訊（狀態、金幣、菇床…），保留最後一段、從前面的內容截短
 	if overflow := embed.Len() - 5900; overflow > 0 && embed.Description != "" {
@@ -408,8 +421,15 @@ func (p *Panel) prepareWith(ctx context.Context, page string, before func(ctx co
 	if !ok {
 		return res // render 會顯示「還沒有完成」
 	}
+	if partyPages[page] { // 組隊出航都回航了：先結算（另一筆交易；失敗時背景工作會再做），畫面才會是結算後的
+		if _, err := Call(ctx, p.cmds.Runner, "settle_party", func(ctx context.Context) (struct{}, error) {
+			return struct{}{}, p.svc().SettleMyParty(ctx, p.playerID)
+		}); err != nil {
+			logUnexpected(err, "組隊出航結算失敗", "player", p.playerID)
+		}
+	}
 	var machines string
-	_, err := Call(ctx, p.cmds.Runner, "run_batch", func(ctx context.Context) (struct{}, error) {
+	_, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "run_batch", func(ctx context.Context) (struct{}, error) {
 		machines = ""
 		return struct{}{}, p.svc().RunBatch(ctx, func(ctx context.Context) error {
 			if before != nil {
@@ -437,7 +457,7 @@ func (p *Panel) welcomeNote(ctx context.Context) string {
 		return ""
 	}
 	p.welcomed = true
-	r, err := Call(ctx, p.cmds.Runner, "welcome_back", func(ctx context.Context) (services.WelcomeBack, error) {
+	r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "welcome_back", func(ctx context.Context) (services.WelcomeBack, error) {
 		return p.svc().WelcomeBack(ctx, p.playerID)
 	})
 	if err != nil {
@@ -450,7 +470,7 @@ func (p *Panel) welcomeNote(ctx context.Context) string {
 
 // readProgressMarks 操作後讀取圖鑑與成就標記（與 applyProgress 比較操作前後）；失敗時回傳 nil，不影響操作結果。
 func (p *Panel) readProgressMarks(ctx context.Context) *services.ProgressMarks {
-	m, err := Call(ctx, p.cmds.Runner, "progress_marks", func(ctx context.Context) (services.ProgressMarks, error) {
+	m, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "progress_marks", func(ctx context.Context) (services.ProgressMarks, error) {
 		return p.svc().ProgressMarks(ctx, p.playerID)
 	})
 	if err != nil {
@@ -488,7 +508,7 @@ func (p *Panel) checkinNote(ctx context.Context) string {
 	if !p.cmds.AutoCheckin || (!p.checkinNextAt.IsZero() && p.cmds.now().Before(p.checkinNextAt)) {
 		return ""
 	}
-	r, err := Call(ctx, p.cmds.Runner, "daily_checkin", func(ctx context.Context) (*services.CheckinResult, error) {
+	r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "daily_checkin", func(ctx context.Context) (*services.CheckinResult, error) {
 		return p.svc().DailyCheckin(ctx, p.playerID)
 	})
 	if err != nil {
@@ -580,6 +600,8 @@ func (p *Panel) goTo(ctx context.Context, it ui.Interaction, page, notice string
 func (p *Panel) resetPageState() {
 	p.sellKeys, p.fishSellIDs, p.pondSellIDs, p.uprootSel = nil, nil, nil, nil
 	p.caravanShown = nil
+	p.stewDish, p.stewSlot = "", ""
+	p.holdOwner, p.holdPage, p.holdFish = 0, 0, 0
 }
 
 // actOpts act 的選項。
@@ -742,7 +764,9 @@ type btn struct {
 	style    ui.Style
 	row      int
 	disabled bool
-	back     bool // 返回類按鈕（回總覽、回上一層）：建好頁面後由 placeBackButtons 移到最後一列右邊
+	back     bool   // 返回類按鈕（回總覽、回上一層）：建好頁面後由 placeBackButtons 移到最後一列右邊
+	fold     int    // 窄螢幕放不下時收進「更多…」選單（1 最先收，0 不收；layout.go）
+	short    string // 窄螢幕放不下時改用的短標籤（emojiOnly = 只留 emoji）
 }
 
 // button 加入按鈕（標籤最多 80 字）。
@@ -753,6 +777,12 @@ func (p *Panel) button(label string, handler ui.Handler, o btn) *ui.Button {
 	}
 	b := &ui.Button{Label: cut(label, 80), Emoji: o.emoji, Style: style, Row: o.row, Disabled: o.disabled, OnClick: handler}
 	p.add(b)
+	if o.fold > 0 || o.short != "" {
+		if p.hints == nil {
+			p.hints = map[*ui.Button]btnHint{}
+		}
+		p.hints[b] = btnHint{o.fold, o.short}
+	}
 	if o.back {
 		p.backButtons = append(p.backButtons, b)
 	}
@@ -776,6 +806,24 @@ func (p *Panel) freeButtonSlots() int {
 		free += max(0, ui.MaxRowItems-used[r])
 	}
 	return free
+}
+
+// freeRow 從 row 往下找第一個還放得下一顆按鈕的列；都滿了時回傳 row（由 add 處理）。
+func (p *Panel) freeRow(row int) int {
+	used := map[int]int{}
+	for _, x := range p.View.Items() {
+		if _, ok := x.(*ui.Select); ok {
+			used[x.ItemRow()] = ui.MaxRowItems
+		} else {
+			used[x.ItemRow()]++
+		}
+	}
+	for r := row; r < ui.MaxRows; r++ {
+		if used[r] < ui.MaxRowItems {
+			return r
+		}
+	}
+	return row
 }
 
 func (p *Panel) add(it ui.Item) {
@@ -878,10 +926,12 @@ func fallbackFunc(lang string, keep []string) func(string) string {
 }
 
 // localizeEmbed 把 f 套用到 Embed 的所有文字。
+//
+// 翻譯後通常比中文長：再依 Discord 的上限截一次，超過 1 個字整個畫面都會送不出去（2026-12-22 一鍵收齊的英文結果有 1029 字）。
 func localizeEmbed(f func(string) string, e *ui.Embed) {
-	e.Title, e.Description, e.Footer, e.AuthorName = f(e.Title), f(e.Description), f(e.Footer), f(e.AuthorName)
+	e.Title, e.Description, e.Footer, e.AuthorName = cut(f(e.Title), 256), cut(f(e.Description), 4096), cut(f(e.Footer), 2048), cut(f(e.AuthorName), 256)
 	for i := range e.Fields {
-		e.Fields[i].Name, e.Fields[i].Value = f(e.Fields[i].Name), f(e.Fields[i].Value)
+		e.Fields[i].Name, e.Fields[i].Value = cut(f(e.Fields[i].Name), 256), cut(f(e.Fields[i].Value), 1024)
 	}
 }
 
@@ -1029,7 +1079,7 @@ func (p *Panel) quantityButtons(row int) {
 		return it.SendModal(ctx, p.quantityModal(pk.Label, p.s("數量"), pk.Max, func(ctx context.Context, mit ui.Interaction, q int) {
 			p.act(ctx, mit, func(ctx context.Context) (string, error) { return pk.Run(ctx, q) }, actOpts{keep: pk.Keep, noProgress: pk.NoProgress, after: pk.After})
 		}))
-	}, btn{emoji: "✏️", row: row})
+	}, btn{emoji: "✏️", row: row, short: p.t("ui.short.custom")})
 }
 
 // ---------- 對話框 ----------

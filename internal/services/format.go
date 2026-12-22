@@ -131,7 +131,7 @@ func HarvestSummary(details []HarvestDetail) string {
 		shown += fmt.Sprintf(" 等 %d 種", len(groups))
 	}
 	text := HarvestHighlight(details) + fmt.Sprintf("🧺 收成 %d 格，共 %d 個作物。", len(details), total) + "\n" + shown +
-		HarvestValueNote(details) + FreshNote(i18n.Default, details) + AcademyNote(i18n.Default, details) + HedgehogNote(details)
+		HarvestValueNote(details) + FreshNote(i18n.Default, details) + AcademyNote(i18n.Default, details) + HedgehogNote(details) + ReservedNote(i18n.Default, details)
 	var losses []string
 	if stolen != 0 {
 		losses = append(losses, fmt.Sprintf("被偷走 %d 個", stolen))
@@ -319,6 +319,7 @@ func HarvestSummaryLang(lang string, details []HarvestDetail) string {
 	if n := hedgehogCount(details); n != 0 {
 		text += i18n.T(lang, "svc.harvest.hedgehog", "n", n)
 	}
+	text += ReservedNote(lang, details)
 	var losses []string
 	if stolen != 0 {
 		losses = append(losses, i18n.T(lang, "svc.harvest.stolen", "n", stolen))
@@ -370,6 +371,20 @@ func AcademyNote(lang string, details []HarvestDetail) string {
 		text += i18n.Sprintf(lang, "\n🌰 留種拿回 %d 顆種子", seeds)
 	}
 	return text
+}
+
+// ReservedNote 自動販售機沒賣、留給自動加工機當原料的數量（2026-12-22）。
+func ReservedNote(lang string, details []HarvestDetail) string {
+	n := 0
+	for _, d := range details {
+		if d.Reserved {
+			n += d.Quantity
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return i18n.Sprintf(lang, "\n🏭 留 %d 個給自動加工機", n)
 }
 
 // FreshNote 一鍵收成（含收成並重種）摘要裡新鮮收成的格數與品質提升的格數（2026-12-04；單格收成的訊息已逐格寫出）。

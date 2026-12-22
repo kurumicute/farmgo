@@ -19,5 +19,5 @@ func TestBuildPageUpgradesFacility(t *testing.T) {
 	p.click("確認升級磨坊")
 	contains(t, p.Text, "磨坊升到 Lv.1", "Lv.1 → Lv.2：加工時間 -15% → -40%（50,000 金）")
 	p.goPage("craft")
-	contains(t, p.Text, "磨坊** Lv.1（加工時間 -15%）")
+	contains(t, p.Text, "磨坊 Lv.1（加工時間 -15%）")
 }

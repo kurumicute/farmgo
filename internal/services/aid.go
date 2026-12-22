@@ -55,14 +55,20 @@ type AidView struct {
 	Items        []AidGiftItem
 }
 
-// aidBlocked 不符合等級或農場天數門檻的原因（who 例如「你」「阿明」）；符合時回傳 ""。
-func aidBlocked(who string, level int, createdAt, now time.Time) string {
+// aidBlocked 不符合等級或農場天數門檻的原因（who 是對方的名稱，"" 是自己）；符合時回傳 ""。
+func aidBlocked(ctx context.Context, who string, level int, createdAt, now time.Time) string {
 	c := aid.Current()
 	if level < c.MinLevel {
-		return fmt.Sprintf("%s的農場要 Lv.%d 才能送禮與互助（目前 Lv.%d）", who, c.MinLevel, level)
+		if who == "" {
+			return txf(ctx, "你的農場要 Lv.%d 才能送禮與互助（目前 Lv.%d）", c.MinLevel, level)
+		}
+		return txf(ctx, "%s的農場要 Lv.%d 才能送禮與互助（目前 Lv.%d）", who, c.MinLevel, level)
 	}
 	if need := createdAt.Add(time.Duration(c.MinFarmDays) * 24 * time.Hour); now.Before(need) {
-		return fmt.Sprintf("%s的農場要建立滿 %d 天才能送禮與互助", who, c.MinFarmDays)
+		if who == "" {
+			return txf(ctx, "你的農場要建立滿 %d 天才能送禮與互助", c.MinFarmDays)
+		}
+		return txf(ctx, "%s的農場要建立滿 %d 天才能送禮與互助", who, c.MinFarmDays)
 	}
 	return ""
 }
@@ -79,7 +85,7 @@ func (s *GameService) AidOverview(ctx context.Context, groupID, playerID int64) 
 		}
 		now := s.now()
 		day := taipeiDay(now)
-		v := AidView{Config: *aid.Current(), Blocked: aidBlocked("你", farm.Level, farm.CreatedAt, now)}
+		v := AidView{Config: *aid.Current(), Blocked: aidBlocked(ctx, "", farm.Level, farm.CreatedAt, now)}
 		counts, err := aidrepo.Counts(ctx, t, farm.ID, day)
 		if err != nil {
 			return AidView{}, err
@@ -96,7 +102,7 @@ func (s *GameService) AidOverview(ctx context.Context, groupID, playerID int64) 
 		for _, r := range targets {
 			v.Targets = append(v.Targets, AidTargetView{
 				PlayerID: r.PlayerID, Name: r.PlayerName, FarmName: r.FarmName, Level: r.Level, Growing: r.Growing,
-				Blocked:     aidBlocked(r.PlayerName, r.Level, r.CreatedAt, now),
+				Blocked:     aidBlocked(ctx, r.PlayerName, r.Level, r.CreatedAt, now),
 				GiftedToday: counts.GiftedTo[r.FarmID], WeededToday: counts.WeededFor[r.FarmID],
 				WeedTaken: taken[r.FarmID] >= aid.WeedReceivePerDay,
 			})
@@ -183,10 +189,10 @@ func (s *GameService) aidPair(ctx context.Context, t *db.Tx, groupID, playerID, 
 	}
 	myName, theirName := names[playerID], names[targetPlayerID]
 	now := s.now()
-	if why := aidBlocked("你", me.Level, me.CreatedAt, now); why != "" {
+	if why := aidBlocked(ctx, "", me.Level, me.CreatedAt, now); why != "" {
 		return nil, nil, "", "", gameerr.Validationf("%s。", why)
 	}
-	if why := aidBlocked(theirName, them.Level, them.CreatedAt, now); why != "" {
+	if why := aidBlocked(ctx, theirName, them.Level, them.CreatedAt, now); why != "" {
 		return nil, nil, "", "", gameerr.Validationf("%s。", why)
 	}
 	return me, them, myName, theirName, nil

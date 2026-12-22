@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/seedlab"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/upgrades"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/animals"
@@ -577,8 +578,12 @@ func (r *RanchService) BuyAnimals(ctx context.Context, playerID int64, key strin
 			rec{ItemCode: at.Code, Quantity: quantity, GoldDelta: -cost}); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "已購買 %d 隻%s（編號 %d–%d），花費 %d 金幣。記得餵食（animal feed <編號>）才會開始生產。",
-			quantity, at.Name, first, last, cost), farm.Gold, -cost, at.Code, quantity), nil
+		ids := fmt.Sprintf("%d", first)
+		if last != first {
+			ids = fmt.Sprintf("%d–%d", first, last)
+		}
+		return result(txf(ctx, "已購買 %d 隻%s（編號 %s），花費 %d 金幣。記得餵食才會開始生產。",
+			quantity, txt(ctx, at.Name), ids, cost), farm.Gold, -cost, at.Code, quantity), nil
 	})
 }
 
@@ -698,7 +703,7 @@ func (r *RanchService) FeedAnimal(ctx context.Context, playerID int64, animalNo 
 		if _, err := r.feed(ctx, t, farm, a, now, *at); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "已餵食 %s#%d，花費 %d 金幣，%s後可收集。", at.Name, animalNo, at.FeedCost,
+		return result(txf(ctx, "已餵食 %s#%d，花費 %d 金幣，%s後可收集。", txt(ctx, at.Name), animalNo, at.FeedCost,
 			rules.FormatDuration(at.CycleSeconds)), farm.Gold, -at.FeedCost, "", 0), nil
 	})
 }
@@ -743,7 +748,9 @@ func (r *RanchService) FeedAll(ctx context.Context, playerID int64) (ActionResul
 			spent += n
 			fed = append(fed, a)
 		}
-		label := func(a *models.FarmAnimal) string { return fmt.Sprintf("%s#%d", types[a.AnimalCode].Name, a.AnimalNo) }
+		label := func(a *models.FarmAnimal) string {
+			return fmt.Sprintf("%s#%d", txt(ctx, types[a.AnimalCode].Name), a.AnimalNo)
+		}
 		labels := func(list []*models.FarmAnimal) string {
 			parts := make([]string, len(list))
 			for i, a := range list {
@@ -785,7 +792,7 @@ func (r *RanchService) CollectAnimal(ctx context.Context, playerID int64, animal
 		if err != nil {
 			return ActionResult{}, err
 		}
-		res := result(txf(ctx, "從%s#%d 收集了 %d 個%s。記得再次餵食以開始下一個週期。", at.Name, animalNo, qty, at.ProductName)+extraNote(ctx, extra),
+		res := result(txf(ctx, "從%s#%d 收集了 %d 個%s。記得再次餵食以開始下一個週期。", txt(ctx, at.Name), animalNo, qty, txt(ctx, at.ProductName))+extraNote(ctx, extra),
 			farm.Gold, 0, at.ProductCode, qty)
 		res.Extra = extra
 		return res, nil
@@ -886,7 +893,7 @@ func (r *RanchService) ReleaseAnimal(ctx context.Context, playerID int64, animal
 		if err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "已放生 %s#%d%s，畜舍欄位 %d/%d，可以再買其他動物了。", at.Name, animalNo, note, used, capacity),
+		return result(txf(ctx, "已放生 %s#%d%s，畜舍欄位 %d/%d，可以再買其他動物了。", txt(ctx, at.Name), animalNo, note, used, capacity),
 			farm.Gold, 0, a.AnimalCode, 1), nil
 	})
 }
@@ -897,6 +904,7 @@ func (r *RanchService) ReleaseAnimal(ctx context.Context, playerID int64, animal
 func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeView, error) {
 	counts, have, levels := map[string]int{}, map[string]int{}, map[string]int{}
 	var prices map[string]int
+	stewCut := 0
 	var quotes map[string]craftprice.Quote
 	names, err := inTx(ctx, r.GameService, func(t *db.Tx) (map[string]string, error) {
 		names, err := catalog.ItemNames(ctx, t)
@@ -932,6 +940,10 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 		for item, list := range stacks {
 			have[item] = stackTotal(list)
 		}
+		stewCut, err = r.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectStew, r.now()) // 大鍋菜・奶油燉菜：顯示縮短後的時間
+		if err != nil {
+			return nil, err
+		}
 		return names, nil
 	})
 	if err != nil {
@@ -943,7 +955,7 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 		rc := balance.Recipes[code]
 		v := RecipeView{Code: code, Name: rc.Name, BuildingCode: rc.Building, BuildingName: balance.BuildingOf(rc.Building).Name,
 			Built: counts[rc.Building] > 0, Inputs: map[string]int{}, OutputName: ItemName(rc.Output, names),
-			OutputQuantity: rc.OutputQty, Seconds: upgrades.CraftSeconds(rc.Seconds, levels[rc.Building])}
+			OutputQuantity: rc.OutputQty, Seconds: upgrades.CraftSeconds(rc.Seconds, levels[rc.Building]) * (100 - stewCut) / 100}
 		for _, item := range rc.InputOrder {
 			n := ItemName(item, names)
 			v.Inputs[n] = rc.Inputs[item]
@@ -1099,9 +1111,18 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 		qualityUsed += q
 	}
 	out := sp.OutputQty * quantity
+	seconds := upgrades.CraftSeconds(sp.Seconds*quantity, levels[sp.Building])
+	// 大鍋菜・奶油燉菜（2026-12-22）：開始的加工時間 -X%（培育器不是加工設施，不算）
+	stewCut := 0
+	if _, ok := balance.Recipes[sp.Code]; ok {
+		if stewCut, err = r.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectStew, now); err != nil {
+			return ActionResult{}, err
+		}
+		seconds = seconds * (100 - stewCut) / 100
+	}
 	order, err := addOrder(ctx, t, ranch.NewOrder{FarmID: farm.ID, RecipeCode: sp.Code, BuildingCode: sp.Building,
 		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress", Line: line,
-		StartedAt: start, ReadyAt: start.Add(time.Duration(upgrades.CraftSeconds(sp.Seconds*quantity, levels[sp.Building])) * time.Second)})
+		StartedAt: start, ReadyAt: start.Add(time.Duration(seconds) * time.Second)})
 	if err != nil {
 		return ActionResult{}, err
 	}
@@ -1121,6 +1142,9 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	}
 	msg := txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name,
 		used, wait, rules.FormatDuration(rules.RemainingSeconds(&order.ReadyAt, now)))
+	if stewCut > 0 {
+		msg += txf(ctx, "（🍛 奶油燉菜：加工時間 -%d%%）", stewCut)
+	}
 	if qualityUsed > 0 {
 		msg += txf(ctx, "\n（普通品質的原料不夠，用了 %d 個有品質的；加工品不分品質，取消訂單時退回普通品質）", qualityUsed)
 	}

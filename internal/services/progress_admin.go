@@ -46,6 +46,7 @@ import (
 	"farmgm/internal/game/reputation"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/town"
 	"farmgm/internal/game/upgrades"
 	"farmgm/internal/game/visit"
@@ -67,7 +68,8 @@ var FeatureKeys = []string{checkin.ConfigKey, pets.ConfigKey, specialshop.Config
 	fishcup.ConfigKey, visit.ConfigKey, reminder.ConfigKey, // 2026-12-04：週末釣魚大賽、參觀按讚、提醒私訊
 	racing.ConfigKey,                     // 2026-12-10：動物競賽
 	academy.ConfigKey, caravan.ConfigKey, // 2026-12-11：農業學院、商隊貿易
-	market.ConfigKey} // 2026-12-18：玩家市集與借花粉
+	market.ConfigKey,  // 2026-12-18：玩家市集與借花粉
+	stewpot.ConfigKey} // 2026-12-22：大鍋菜
 
 // CodexEditable 可在管理網站調整的圖鑑分類（魚類圖鑑來自 farm_fish，不能在這裡改）。
 var CodexEditable = []string{"crop", "animal", "goods", "material"}

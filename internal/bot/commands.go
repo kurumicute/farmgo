@@ -56,6 +56,8 @@ type Commands struct {
 	Latency  *latency.Stats
 	// AutoCheckin 開啟面板時自動每日簽到（Python FarmPanel.auto_checkin；測試預設關閉，避免改變其他測試的金幣與庫存）
 	AutoCheckin bool
+	// PhoneButtons 按鈕排成窄螢幕手機也看得到完整文字的樣子（layout.go；測試預設關閉，按鈕位置維持各頁原本的安排）
+	PhoneButtons bool
 	// Now 面板判斷「今天已簽到」用的時間（Python datetime.now(UTC)）；nil 為系統時間
 	Now func() time.Time
 	// Scenes 固定場景圖改用介紹網站的網址（2026-12-04，PANEL_IMAGE_BASE_URL）；nil 時照舊上傳
@@ -111,7 +113,7 @@ func (c *Commands) setRecentPages(userID string, pages []string) {
 
 // NewCommands 建立指令（AutoCheckin 預設開啟）。
 func NewCommands(svc *services.AdminService, runner *Runner, reg *ui.Registry) *Commands {
-	return &Commands{Service: svc, Runner: runner, Registry: reg, Latency: latency.New(), AutoCheckin: true,
+	return &Commands{Service: svc, Runner: runner, Registry: reg, Latency: latency.New(), AutoCheckin: true, PhoneButtons: true,
 		images: make(chan struct{}, runtime.GOMAXPROCS(0))}
 }
 
@@ -153,7 +155,10 @@ func (c *Commands) Handle(ctx context.Context, it ui.Interaction, name string) b
 }
 
 // OpenPanel 開啟私密的農場面板（Python open_panel）。先 defer（3 秒規則），讀取資料後以 followup 送出面板。
-func (c *Commands) OpenPanel(ctx context.Context, it ui.Interaction) {
+func (c *Commands) OpenPanel(ctx context.Context, it ui.Interaction) { c.openPanel(ctx, it, nil) }
+
+// openPanel before（可為 nil）在畫面送出前執行：回傳要顯示的提示；第二個回傳值為 false 時只回覆提示、不開面板。
+func (c *Commands) openPanel(ctx context.Context, it ui.Interaction, before func(ctx context.Context, p *Panel) (string, bool)) {
 	w := whoOf(it)
 	started := time.Now()
 	if err := it.Defer(ctx, true); err != nil {
@@ -175,7 +180,16 @@ func (c *Commands) OpenPanel(ctx context.Context, it ui.Interaction) {
 	if c.onPanel != nil {
 		c.onPanel(p)
 	}
-	embed := p.render(ctx, "", nil) // 面板還沒送出，沒有其他互動會同時修改它
+	notice := ""
+	if before != nil {
+		text, open := before(ctx, p)
+		if !open {
+			_, _ = it.Followup(ctx, ui.Message{Content: &text, Ephemeral: true})
+			return
+		}
+		notice = text
+	}
+	embed := p.render(ctx, notice, nil) // 面板還沒送出，沒有其他互動會同時修改它
 	msg := ui.Message{Embed: embed, View: p.View, Ephemeral: true, Files: p.files}
 	sent, err := it.Followup(ctx, msg)
 	if err != nil {

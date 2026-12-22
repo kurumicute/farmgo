@@ -9,10 +9,13 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
@@ -20,6 +23,7 @@ import (
 	"farmgm/internal/game/cosmetics"
 	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/fishing"
+	newsrules "farmgm/internal/game/news"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/treasure"
 	"farmgm/internal/repositories/farms"
@@ -278,6 +282,19 @@ func (f *FishingService) FishingCupBoard(ctx context.Context, playerID int64, pa
 				b.Mine = &r
 			}
 		}
+		if err != nil || b.Mine != nil || b.Pages == 1 {
+			return b, err
+		}
+		// 自己不在這一頁：另外查名次，每一頁都看得到自己的成績
+		mine := CupRow{FarmID: farm.ID, Name: farm.Name}
+		err = t.QueryRow(ctx, `SELECT x.place, x.best_weight_g, x.best_at FROM (SELECT farm_id, best_weight_g, best_at,
+				row_number() OVER (ORDER BY best_weight_g DESC, best_at, farm_id)::int AS place
+			FROM fishing_cup_entries WHERE week_start = $1::date AND group_id = $2) x WHERE x.farm_id = $3`,
+			week, *groupID, farm.ID).Scan(&mine.Rank, &mine.WeightG, &mine.At)
+		if errors.Is(err, pgx.ErrNoRows) { // 沒有參加
+			return b, nil
+		}
+		b.Mine = &mine
 		return b, err
 	})
 }
@@ -442,12 +459,12 @@ func cupNews(ctx context.Context, t *db.Tx, groupID int64, day time.Time) ([]str
 		if err != nil {
 			return nil, err
 		}
-		line := fmt.Sprintf("🏆 週末釣魚大賽（%s）冠軍：**%s**，%s！", fish.Name, top[0].Name, fishing.WeightText(top[0].WeightG))
+		line := fmt.Sprintf("🏆 週末釣魚大賽（%s）冠軍：**%s**，%s！", fish.Name, newsrules.SafeName(top[0].Name), fishing.WeightText(top[0].WeightG))
 		if len(top) > 1 {
-			line += fmt.Sprintf(" 亞軍 %s（%s）", top[1].Name, fishing.WeightText(top[1].WeightG))
+			line += fmt.Sprintf(" 亞軍 %s（%s）", newsrules.SafeName(top[1].Name), fishing.WeightText(top[1].WeightG))
 		}
 		if len(top) > 2 {
-			line += fmt.Sprintf("、季軍 %s（%s）", top[2].Name, fishing.WeightText(top[2].WeightG))
+			line += fmt.Sprintf("、季軍 %s（%s）", newsrules.SafeName(top[2].Name), fishing.WeightText(top[2].WeightG))
 		}
 		return []string{line}, nil
 	}

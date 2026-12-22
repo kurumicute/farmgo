@@ -227,7 +227,7 @@ func TestShopSingleSelectAndReadablePrices(t *testing.T) {
 	p.click("買 1")
 	contains(t, p.Text, "化肥", "現在持有 **1**")
 	p.goPage("prices")
-	contains(t, p.Text, "黃金作物", "珍稀變種")
+	contains(t, p.Text, "🌟 黃金", "💎 ")
 	if strings.Contains(p.Text, "```") {
 		t.Fatal(p.Text)
 	}
@@ -244,9 +244,9 @@ func TestShopLuxuryConfirmAndWarehouse(t *testing.T) {
 	gold := 2_000_000
 	must[services.FarmValues](t)(e.admin.SetFarmValues(e.ctx, "root", p.panel.playerID, &gold, nil))
 	p.goPage("shop")
-	contains(t, p.Text, "收成 ×2 🌾小麥", "🎒 持有 **0**")
+	contains(t, p.Text, "🧺 收成 ×2", "🎒 持有 **0**")
 	p.click("工具與倉庫")
-	contains(t, p.Text, "🔒 未擁有", "📦 倉庫")
+	contains(t, p.Text, "自動販售機", "📦 倉庫")
 	p.choose("選擇要買的商品", "item:auto_seller")
 	price := balance.Items[balance.ToolAutoSeller].Price
 	if got := p.labels()[0]; got != fmt.Sprintf("確認購買（%s 金）", money(price)) {
@@ -297,7 +297,7 @@ func TestShopSeedPages(t *testing.T) {
 		t.Fatal(first)
 	}
 	contains(t, p.Text, "🌰 種子（第 1/")
-	p.click("種子下一頁")
+	p.click("下一頁")
 	contains(t, p.Text, "🌰 種子（第 2/")
 	second := p.options("選擇要買的商品")
 	if len(second) == 0 || slices.Contains(second, first[0]) {
@@ -339,7 +339,7 @@ func TestSellShowsFloatingCraftPrice(t *testing.T) {
 	e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
 		SELECT id, 'cheese', 'normal', 'none', 2 FROM farms`)
 	p.goPage("sell")
-	contains(t, p.Text, "起司", "浮動售價：比成本", "換價")
+	contains(t, p.Text, "起司", "比成本", "換價")
 	sel := p.selectMenu("選擇要賣的東西")
 	if sel == nil || !strings.Contains(sel.Options[0].Description, "比成本") {
 		t.Fatal(sel)

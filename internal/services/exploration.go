@@ -21,6 +21,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
@@ -28,6 +29,7 @@ import (
 	petrules "farmgm/internal/game/pets"
 	"farmgm/internal/game/ruins"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/treasure"
 	"farmgm/internal/game/weather"
 	"farmgm/internal/repositories/catalog"
@@ -167,6 +169,7 @@ type ExploreTrip struct {
 	StartedAt       time.Time
 	EndsAt          time.Time
 	DurationSeconds int
+	StewRolls       int // 大鍋菜・山珍鍋多抽幾份（2026-12-22）
 }
 
 type ExploreItem struct {
@@ -197,6 +200,7 @@ type ExploreReward struct {
 	NextAt     *time.Time
 	ExtraRolls int
 	BonusRolls int
+	StewRolls  int // 大鍋菜・山珍鍋多抽幾份（2026-12-22）
 }
 
 // ExploreOutcome Explore 的結果：一般區域只有 Trip（之後領取），古代遺跡只有 Reward（立即領取）。
@@ -446,7 +450,11 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 			left := rules.FormatDuration(rules.RemainingSeconds(&next, now))
 			return ExploreTrip{}, gameerr.Validationf("你正在%s探險，還需要 %s才會回來；一次只能去一個區域。", busy, left)
 		}
-		res := exploration.Explore(code, farm.Level, x.exploreRng, 0)
+		stew, err := x.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectForest, now) // 大鍋菜・山珍鍋（2026-12-22）：多抽 X 份
+		if err != nil {
+			return ExploreTrip{}, err
+		}
+		res := exploration.Explore(code, farm.Level, x.exploreRng, stew)
 		exploration.RollSawdust(res, x.exploreRng) // Go 版新增：每次探險另外帶回木屑
 		// 狗狗帶路（2026-11-23）：探險時間 -X%
 		dog, err := x.petPct(ctx, t, farm.ID, petrules.Dog)
@@ -468,7 +476,7 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 		if err != nil {
 			return ExploreTrip{}, err
 		}
-		return ExploreTrip{log.ID, code, area.Name, area.Emoji, res.Advanced, farm.Level, now, until, seconds}, nil
+		return ExploreTrip{log.ID, code, area.Name, area.Emoji, res.Advanced, farm.Level, now, until, seconds, stew}, nil
 	})
 	if err != nil {
 		return ExploreOutcome{}, err
@@ -524,7 +532,11 @@ func (x *ExplorationService) ExploreRuins(ctx context.Context, playerID int64) (
 		span := exploration.RuinsExtra()
 		low, high := span[0], span[1]
 		extra := low + min(high-low, int(x.exploreRng()*float64(high-low+1)))
-		res := exploration.Explore("ruins", farm.Level, x.exploreRng, extra+bonus)
+		stew, err := x.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectForest, now) // 大鍋菜・山珍鍋（2026-12-22）
+		if err != nil {
+			return ExploreReward{}, err
+		}
+		res := exploration.Explore("ruins", farm.Level, x.exploreRng, extra+bonus+stew)
 		if weather.HasLuck(now, weather.LuckDrought) { // 天氣奇遇・乾涸的古井（2026-11-20）
 			exploration.AddDryWell(res, farm.Level, x.exploreRng)
 		}
@@ -545,7 +557,7 @@ func (x *ExplorationService) ExploreRuins(ctx context.Context, playerID int64) (
 		if err != nil {
 			return ExploreReward{}, err
 		}
-		out.Instant, out.NextAt, out.ExtraRolls, out.BonusRolls = true, &until, extra, bonus
+		out.Instant, out.NextAt, out.ExtraRolls, out.BonusRolls, out.StewRolls = true, &until, extra, bonus, stew
 		return out, nil
 	})
 }
@@ -1466,17 +1478,22 @@ func (x *ExplorationService) machinesHaveWork(ctx context.Context, t *db.Tx, far
 		code, _ := processor.Settings["recipe"].(string)
 		recipe, hasRecipe = balance.Recipes[code]
 	}
+	plotCutoff := now // 留給豐收祭時，只有放到乾枯的作物才需要自動收割機處理（2026-12-22）
+	if i := slices.IndexFunc(all, func(tool models.FarmTool) bool { return tool.ToolCode == academy.ToolCode }); i >= 0 &&
+		feastHolding(farm, academy.Parse(all[i].Settings), now) {
+		plotCutoff = witherCutoff(now)
+	}
 	var plots, livestock, orders, built, sawdust bool
 	var busyLines int
 	if err := t.QueryRow(ctx, `SELECT
-		EXISTS (SELECT 1 FROM farm_plots WHERE farm_id = $1 AND crop_type_id IS NOT NULL AND ready_at <= $2),
+		EXISTS (SELECT 1 FROM farm_plots WHERE farm_id = $1 AND crop_type_id IS NOT NULL AND ready_at <= $6),
 		EXISTS (SELECT 1 FROM farm_animals WHERE farm_id = $1 AND (fed_at IS NULL OR ready_at IS NULL OR ready_at <= $2)),
 		EXISTS (SELECT 1 FROM craft_orders WHERE farm_id = $1 AND status = 'in_progress' AND ready_at <= $2),
 		EXISTS (SELECT 1 FROM farm_buildings WHERE farm_id = $1 AND building_code = $3),
 		EXISTS (SELECT 1 FROM inventory_items WHERE farm_id = $1 AND item_code = $4 AND quantity > 0),
 		(SELECT count(DISTINCT line) FROM craft_orders
 			WHERE farm_id = $1 AND building_code = $3 AND status = 'in_progress' AND ready_at > $2 AND line <= $5)`,
-		farm.ID, now, recipe.Building, exploration.Sawdust, perksOf(farm).Lines).
+		farm.ID, now, recipe.Building, exploration.Sawdust, perksOf(farm).Lines, plotCutoff).
 		Scan(&plots, &livestock, &orders, &built, &sawdust, &busyLines); err != nil {
 		return false, err
 	}
@@ -1572,6 +1589,7 @@ func (x *ExplorationService) runMachineTools(ctx context.Context, t *db.Tx, play
 }
 
 // autoHarvest 收成成熟的作物；擁有收割機時才成熟的作物，即使已過乾枯時間也照樣收成（收割機會在成熟時處理）。
+// 玩家設定留給豐收祭時（2026-12-22）只收放到乾枯的。收成前先記下農田種了什麼，之後收成地下菇房的菇床還照這些作物決定菇種。
 func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool) (string, error) {
 	now := x.now()
 	// 一次查詢並鎖定所有土地
@@ -1579,16 +1597,31 @@ func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *mo
 	if err != nil {
 		return "", err
 	}
+	hold := false
+	if perksOf(farm).Feast {
+		_, st, err := lockedAcademy(ctx, t, farm.ID, false)
+		if err != nil {
+			return "", err
+		}
+		hold = feastHolding(farm, st, now)
+	}
 	var targets []*farms.PlotWithCrop
+	var planted []string
 	for i := range all {
 		p := &all[i]
+		if p.Crop != nil {
+			planted = append(planted, p.Crop.Code)
+		}
 		state := rules.PlotStateAt(p.CropTypeID, p.WateredAt, p.ReadyAt, now)
-		if state == rules.PlotReady || (state == rules.PlotWithered && !p.ReadyAt.Before(tool.AcquiredAt)) {
+		if state == rules.PlotReady && !hold || (state == rules.PlotWithered && !p.ReadyAt.Before(tool.AcquiredAt)) {
 			targets = append(targets, p)
 		}
 	}
 	if len(targets) == 0 {
 		return "", nil
+	}
+	if err := rememberCrops(ctx, t, farm, planted); err != nil {
+		return "", err
 	}
 	done, total, stopped := 0, 0, ""
 	var details []HarvestDetail
@@ -1625,7 +1658,7 @@ func (x *ExplorationService) autoHarvest(ctx context.Context, t *db.Tx, farm *mo
 // autoProcess 領取所有完成的加工訂單（可設定不領取），再以背包原料開始設定的加工項目（能做幾份就做幾份，最多單張上限）。
 func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool) (string, error) {
 	now := x.now()
-	var notes []string
+	var notes, extra []string
 	collected := 0
 	rows, err := ranch.ListOrders(ctx, t, &farm.ID, false, 50)
 	if err != nil {
@@ -1643,7 +1676,8 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 		if err != nil {
 			return "", err
 		}
-		if _, err := x.collectOrder(ctx, t, farm, locked, "自動加工機："); err != nil {
+		res, err := x.collectOrder(ctx, t, farm, locked, "自動加工機：")
+		if err != nil {
 			if gameerr.Is(err, gameerr.WarehouseFull) {
 				notes = append(notes, txt(ctx, "倉庫已滿，部分加工品還沒領取。"))
 				break
@@ -1651,9 +1685,10 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 			return "", err
 		}
 		collected++
+		extra = append(extra, res.Extra...)
 	}
 	if collected > 0 {
-		notes = append([]string{txf(ctx, "🏭 自動加工機領取 %d 張訂單。", collected)}, notes...)
+		notes = append([]string{txf(ctx, "🏭 自動加工機領取 %d 張訂單。", collected) + extraNote(ctx, extra[:min(3, len(extra))])}, notes...)
 	}
 	code, _ := tool.Settings["recipe"].(string)
 	if rc, ok := balance.Recipes[code]; ok {

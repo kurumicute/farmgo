@@ -78,7 +78,7 @@ func TestAcademyPage(t *testing.T) {
 		}{
 			"新玩家": {academyViewAt(0), "", "研究種植 Lv.1（1,250 金）"}, "第 5 級要素材": {academyViewAt(4), "", "素材："},
 			"研究中": {job, "", "使用加速沙漏"}, "完成": {done, "", "領取研究"},
-			"滿級": {full, "", "發動豐收祭"}, "確認豐收祭": {full, "academy_feast", "自動收割機開著"},
+			"滿級": {full, "", "發動豐收祭"}, "確認豐收祭": {full, "academy_feast", "先按「留給豐收祭」"},
 			"確認大漁汛": {full, "academy_tide", "不算"}, "大漁汛中": {tide, "", "大漁汛進行中"},
 			"未開放": {locked, "", "Lv.3"}, "暫停": {closed, "", "暫停招生"},
 		} {

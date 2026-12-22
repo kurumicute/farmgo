@@ -49,20 +49,20 @@ func (p *Panel) buildShopSpecial(_ context.Context, data any) (*ui.Embed, error)
 		greenhouse = p.f("%s🏡 **溫室**　Lv **%d/%d**（目前 -%d%%）　💰 升級 **%s** 金 → -%d%%", mark("greenhouse"),
 			g.Level, g.Max, g.Pct, money(*g.NextPrice), g.NextPct)
 	}
-	greenhouse += p.f("\n　📝 永久升級：每一級讓之後澆水的作物生長時間再少 %d%%（與限時活動的加速相加）", g.PerLevel)
+	greenhouse += p.f("\n　每級讓之後澆水的作物生長時間再少 %d%%，永久有效", g.PerLevel)
 	w := d.Weekly
 	var deals []string
 	for _, o := range w.Offers {
 		left := o.Limit - o.Bought
 		tag := p.f("🏷️ 原價 %d", o.OriginalPrice)
 		if o.Rare {
-			tag = p.s("🌟 稀有種子（平常不販售）")
+			tag = p.s("🌟 平常不販售")
 		}
 		soldOut := ""
 		if left <= 0 {
 			soldOut = p.s("　❌ 本週已買完")
 		}
-		deals = append(deals, p.f("%s🌰 **%s**　💰 **%s** 金　%s\n　🛒 本週已買 %d/%d%s", mark("weekly:"+o.CropCode), p.s(o.Name),
+		deals = append(deals, p.f("%s🌰 **%s**　💰 **%s** 金　%s　%d/%d%s", mark("weekly:"+o.CropCode), p.s(o.Name),
 			money(o.Price), tag, o.Bought, o.Limit, soldOut))
 	}
 	titles := make([]string, len(d.Titles))
@@ -360,7 +360,8 @@ func (p *Panel) buildCodex(_ context.Context, data any) (*ui.Embed, error) {
 			cat = c
 		}
 	}
-	var lines []string
+	var lines, hints []string // 2026-12-22 精簡：還沒取得的依「取得方式」合成一行（原本每種一行，64 種作物會重複 64 行一樣的提示）
+	missing := map[string]int{}
 	for _, x := range cat.Entries {
 		if x.Got {
 			best := ""
@@ -370,8 +371,15 @@ func (p *Panel) buildCodex(_ context.Context, data any) (*ui.Embed, error) {
 			lines = append(lines, p.f("✅ **%s**　×%s%s", p.s(x.Name), money(x.Quantity), best))
 		} else {
 			// 2026-11-18：未取得的項目名稱仍然隱藏，但提示取得方式
-			lines = append(lines, p.s("❔ ？？？　💡 ")+codexHint(cat.Key, x))
+			hint := codexHint(cat.Key, x)
+			if missing[hint] == 0 {
+				hints = append(hints, hint)
+			}
+			missing[hint]++
 		}
+	}
+	for _, hint := range hints {
+		lines = append(lines, p.f("❔ 還有 **%d** 種　💡 %s", missing[hint], p.s(hint)))
 	}
 	list := strings.Join(lines, "\n")
 	if list == "" {
@@ -380,7 +388,7 @@ func (p *Panel) buildCodex(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.f("📖 ✦ 圖鑑｜%s %s ✦", cat.Emoji, p.s(cat.Name)), Color: Gold, Description: runes(p.f(
 		"已收集 **%d/%d**　%s **%d%%**\n📚 全部圖鑑 %d/%d（%d%%）\n%s\n%s", cat.Discovered, cat.Total, bar(cat.Discovered, cat.Total, 10),
 		donePct(cat.Discovered, cat.Total), d.Discovered, d.Total, donePct(d.Discovered, d.Total), Line, list), 4000),
-		Footer: p.s("❔ 是還沒取得過的物品，💡 是取得方式。數量是累計取得數（收成、偷菜、收集、加工、探險、釣魚）。")}
+		Footer: p.s("數量是累計取得數；💡 是還沒取得的東西怎麼拿。")}
 	options := make([]option, len(d.Categories))
 	for i, x := range d.Categories {
 		options[i] = option{p.f("%s（%d/%d）", p.s(x.Name), x.Discovered, x.Total), x.Key, "", x.Emoji}

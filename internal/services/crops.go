@@ -24,6 +24,7 @@ import (
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/seedlab"
 	"farmgm/internal/game/specialshop"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/town"
 	"farmgm/internal/game/weather"
 	"farmgm/internal/numfmt"
@@ -544,7 +545,9 @@ func (s *GameService) growBoostsOf(ctx context.Context, t *db.Tx, farm *models.F
 // seconds 這種作物澆水後的生長秒數（mutation：快速生長突變；labPct：特殊種子的生長基因）。
 func (g growBoosts) seconds(crop *models.CropType, mutation string, labPct int) (int, eventrules.Bonus) {
 	grow := eventrules.BonusOf(g.active, "grow_reduction_pct", &crop.ID)
-	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, grow.Value+g.greenhouse+labPct+g.sprinkler), grow
+	// 灑水器和晴天一樣算進活動加成的上限（2026-12-22）：陰雨天用灑水器不會比真的晴天更快
+	eventPct := min(balance.EventMaxGrowReductionPct, grow.Value+g.sprinkler)
+	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, eventPct+g.greenhouse+labPct), grow
 }
 
 // GrowTimes 種植選單用：每種作物種下並澆水後實際需要的生長秒數（限時活動、溫室、蚯蚓、灑水器、天氣等加速都算進去；
@@ -713,7 +716,7 @@ func (s *GameService) HarvestCrop(ctx context.Context, playerID int64, plotNumbe
 		if err != nil {
 			return ActionResult{}, err
 		}
-		message = HarvestHighlight(details) + message + HarvestValueNote(details)
+		message = HarvestHighlight(details) + message + HarvestValueNote(details) + ReservedNote(i18n.Default, details)
 		note, err := s.recordNote(ctx, t, farm, "harvest_quantity", quantity)
 		if err != nil {
 			return ActionResult{}, err
@@ -759,7 +762,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	// 大風颳走：收成時每格少 N 個，至少保留 1 個（在收成當下判斷）
 	wind := eventrules.BonusOf(active, "harvest_loss", &crop.ID)
 	// 暴風（每日天氣）：每種守護這格的防守設施擋下 weather.StormDefenseBlock 個（只減輕天氣造成的部分）
-	blocked := 0
+	blocked, blocker := 0, "防守設施"
 	if storm := weatherLoss(active); storm > 0 {
 		guards, err := s.plotGuards(ctx, t, farm.ID, plot.PlotNumber)
 		if err != nil {
@@ -772,7 +775,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 			return "", 0, "", err
 		}
 		if guard {
-			blocked = storm
+			blocked, blocker = storm, "雨衣稻草人"
 		}
 	}
 	remaining := *plot.RemainingQuantity
@@ -792,6 +795,15 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	} else if manual && s.academyHit(perks.DoublePct) {
 		quantity, doubled = quantity*2, true
 	}
+	// 大鍋菜・田園鍋（2026-12-22）：每格 X% 機率多收 1 個（加倍之後才算，不會跟著加倍）
+	stewPct, err := s.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectGarden, s.now())
+	if err != nil {
+		return "", 0, "", err
+	}
+	stewExtra := stewPct > 0 && s.PetRng()*100 < float64(stewPct)
+	if stewExtra {
+		quantity++
+	}
 	quality, mutation := deref(plot.Quality), deref(plot.Mutation)
 	// 新鮮收成（2026-12-04）：成熟後一段時間內手動收成，X% 機率品質提升一級；和刺蝟分開擲骰，兩個都中可以升兩級
 	fresh, freshUp := false, false
@@ -810,6 +822,14 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	autoSell, err := s.autoSellsLot(ctx, t, farm.ID, autoSellKey(crop.Code), quality, mutation) // 販售項目沒勾、或符合保留條件的作物放進倉庫
 	if err != nil {
 		return "", 0, "", err
+	}
+	// 自動加工機的原料先留下來（2026-12-22）：不然自動販售機會全部賣光，加工機沒有東西做
+	reserved := false
+	if autoSell {
+		if reserved, err = s.keepForProcessor(ctx, t, farm, crop.Code, quality, mutation, quantity); err != nil {
+			return "", 0, "", err
+		}
+		autoSell = !reserved
 	}
 	if !autoSell {
 		// 倉庫空間不足時拒絕收成，作物保留在土地上，不會遺失（自動販售會立即賣出，不佔倉庫）
@@ -857,7 +877,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		note += fmt.Sprintf("（大風颳走 %d 個）", lost)
 	}
 	if blocked > 0 && remaining > 1 {
-		note += fmt.Sprintf("（🛡️ 防守設施擋下暴風 %d 個）", min(blocked, remaining-1))
+		note += fmt.Sprintf("（🛡️ %s擋下暴風 %d 個）", blocker, min(blocked, remaining-1))
 	}
 	if catBonus > 0 {
 		note += fmt.Sprintf("（🐱 貓咪趕走老鼠 +%d 個）", catBonus)
@@ -875,6 +895,9 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	}
 	if doubled {
 		note += "（🌟 大豐收，數量加倍）"
+	}
+	if stewExtra {
+		note += "（🥗 田園鍋 +1 個）"
 	}
 	if seedBack {
 		note += "（🌰 留種，拿回 1 顆種子）"
@@ -898,7 +921,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		message += fmt.Sprintf(" 🏪 自動販售機賣出（單價 %d），金幣 +%d。", price, income)
 		value = income
 	} else if details != nil {
-		if value, err = s.estimateValue(ctx, t, crop, quantity, quality, mutation); err != nil {
+		if value, err = s.estimateValue(ctx, t, farm, crop, quantity, quality, mutation); err != nil {
 			return "", 0, "", err
 		}
 	}
@@ -909,7 +932,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		}
 		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus,
 			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp,
-			Doubled: doubled, SeedBack: seedBack})
+			Doubled: doubled, SeedBack: seedBack, Reserved: reserved})
 	}
 	return message, quantity, item, nil
 }
@@ -963,13 +986,13 @@ func (s *GameService) sellPriceTown(ctx context.Context, t *db.Tx, farm *models.
 	return price, sell, noTown, nil
 }
 
-// estimateValue 依目前價目（含活動售價加成）估計這批作物賣掉能拿多少金幣；只用於訊息，不改任何資料。
-func (s *GameService) estimateValue(ctx context.Context, t *db.Tx, crop *models.CropType, quantity int, quality, mutation string) (int, error) {
+// estimateValue 依目前價目（含活動與群組小鎮市集的售價加成）估計這批作物賣掉能拿多少金幣；只用於訊息，不改任何資料。
+func (s *GameService) estimateValue(ctx context.Context, t *db.Tx, farm *models.Farm, crop *models.CropType, quantity int, quality, mutation string) (int, error) {
 	settings, err := s.geneticsSettings(ctx, t)
 	if err != nil {
 		return 0, err
 	}
-	price, _, err := s.sellPrice(ctx, t, nil, crop, genetics.UnitPrice(crop.Code, crop.SellPrice, quality, mutation, settings))
+	price, _, err := s.sellPrice(ctx, t, farm, crop, genetics.UnitPrice(crop.Code, crop.SellPrice, quality, mutation, settings))
 	return price * quantity, err
 }
 

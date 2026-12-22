@@ -116,6 +116,7 @@ type HarvestDetail struct {
 	FreshUp  bool // 新鮮收成讓這格品質提升一級
 	Doubled  bool // 學院「大豐收」讓這格數量加倍（2026-12-11）
 	SeedBack bool // 學院「留種」拿回 1 顆種子
+	Reserved bool // 本來會自動賣掉，留給自動加工機當原料（2026-12-22）
 }
 
 // ActionResult 一次成功的遊戲操作結果。ItemCode 為 "" 表示 None。

@@ -61,15 +61,36 @@ func (p *Panel) buildCellar(_ context.Context, data any) (*ui.Embed, error) {
 		p.navBack(0)
 		return e, nil
 	}
+	// 2026-12-22 精簡：售價直接寫在會長出來的菇後面，不再列出全部 6 種
+	species := func(name string) string {
+		for _, code := range mushroom.SpeciesOrder {
+			if mushroom.SpeciesMap[code].Name == name {
+				return p.f("%s（%s 金）", p.s(name), money(balance.Goods[code].SellPrice))
+			}
+		}
+		return p.s(name)
+	}
 	var nutrients []string
 	for _, n := range v.Nutrients {
-		nutrients = append(nutrients, p.f("%s **%d%%**（%d 格）→ %s／✨%s", p.s(n.Name), n.Pct, n.Plots, n.CommonName, n.RareName))
+		nutrients = append(nutrients, p.f("%s **%d%%** → %s／✨%s", p.s(n.Name), n.Pct, species(n.CommonName), species(n.RareName)))
 	}
-	if v.Planted == 0 {
-		nutrients = []string{p.s("上方農田沒有作物，只有基本的穀物養分 → 香菇／✨靈芝")}
+	switch {
+	case v.Remembered:
+		nutrients = append(nutrients, p.s("🚜 農田剛被自動收割機收空，照收走的作物計算"))
+	case v.Planted == 0:
+		nutrients = []string{p.f("農田沒有作物，只會長 %s／✨%s", species("香菇"), species("靈芝"))}
 	}
-	if v.SporePct > 0 { // 菌絲麥（種子實驗室，2026-12-09）
-		nutrients = append(nutrients, p.f("🍄 菌絲作物：每個菇床的稀有菇機率 **+%d%%**（最多 +%d%%）", v.SporePct, mushroom.SporeRareMaxPct))
+	if n := v.RareBonus(); n > 0 { // 木屑以外的加成（2026-12-22 起和菇床的機率一起顯示）
+		var from []string
+		for _, x := range []struct {
+			name string
+			pct  int
+		}{{p.s("🧧 幸運香包"), v.SachetPct}, {p.s("🌧️ 連綿細雨"), v.DrizzlePct}, {p.s("🍄 菌絲作物"), v.SporePct}} {
+			if x.pct > 0 {
+				from = append(from, x.name)
+			}
+		}
+		nutrients = append(nutrients, p.f("✨ 稀有菇機率 **+%d%%**（%s），已算進菇床", n, strings.Join(from, p.s("、"))))
 	}
 	var beds []string
 	for _, b := range v.Beds {
@@ -77,26 +98,15 @@ func (p *Panel) buildCellar(_ context.Context, data any) (*ui.Embed, error) {
 		if b.Ready {
 			state = p.s("✅ **可以收成**")
 		}
-		beds = append(beds, p.f("🪵 #%d　%s　%s　木屑 %d/%d（%s）", b.No, bar(int(b.Progress*100), 100, 6), state,
+		beds = append(beds, p.f("#%d　%s　%s　🪵 %d/%d　%s", b.No, bar(int(b.Progress*100), 100, 6), state,
 			b.Sawdust, mushroom.MaxSawdust, b.RareText))
-	}
-	var prices []string
-	for _, code := range mushroom.SpeciesOrder {
-		s := mushroom.SpeciesMap[code]
-		mark := ""
-		if s.Rare {
-			mark = "✨"
-		}
-		prices = append(prices, fmt.Sprintf("%s%s %s", mark, p.s(s.Name), money(balance.Goods[code].SellPrice)))
 	}
 	// 2026-11-16 解鎖後不再每次顯示整段介紹（未解鎖畫面與說明頁仍有完整介紹），只留一句；菇床狀態放在最後，貼近按鈕
 	e.Description = sections(
-		p.s("🍄 長出什麼菇看上方農田種的作物；投入🪵木屑可以提高稀有菇機率。"),
-		Section{Title: p.s("上方農田的養分"), Lines: nutrients},
-		p.f("🪵 持有木屑 **%d** 個　💰 售價：%s", v.Sawdust, strings.Join(prices, p.s("、"))),
-		Section{Title: p.s("菇床"), Lines: beds},
+		Section{Title: p.s("會長什麼菇（看農田種的作物）"), Lines: nutrients},
+		Section{Title: p.f("菇床（🪵 木屑提高稀有菇機率，持有 %d）", v.Sawdust), Lines: beds},
 	)
-	e.Footer = p.s("實際長出的菇在收成時依當下的作物擲骰；菇可以直接賣，或在烘焙坊做成料理。")
+	e.Footer = p.s("長出什麼菇，收成那一刻才決定。")
 	p.attachImage(e, p.image(p.s("地下菇房"), func() ([]byte, error) {
 		return farmimage.CellarPNG(farmimage.CellarBedsFromView(v))
 	}))
@@ -141,7 +151,7 @@ func (p *Panel) buildCellar(_ context.Context, data any) (*ui.Embed, error) {
 	for _, b := range v.Beds {
 		for n := 1; n <= min(v.Sawdust, mushroom.MaxSawdust-b.Sawdust); n++ {
 			options = append(options, option{p.f("菇床 #%d 投入 %d 個木屑", b.No, n), fmt.Sprintf("%d:%d", b.No, n),
-				p.s("投入後：") + mushroom.RareChanceText(b.Sawdust+n), "🪵"})
+				p.s("投入後：") + mushroom.RareChanceText(b.Sawdust+n, v.RareBonus()), "🪵"})
 		}
 	}
 	p.selectMenu(p.f("🪵 投入木屑（持有 %d）…", v.Sawdust), options, func(ctx context.Context, it ui.Interaction, value string) error {

@@ -24,9 +24,8 @@ func (p *Panel) loadGroupOrder(ctx context.Context) (any, error) {
 
 func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.s("🤝 ✦ 群組合作訂單 ✦"), Color: Teal}
-	intro := p.f("整個伺服器一起完成的大訂單！每交一個馬上拿基準售價的 %d%%；交齊後，有交貨的人再領完成獎勵（自己交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。",
-		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus) +
-		"\n" + p.f("✨ 交齊後全伺服器隨機獲得一個委託增益 %d 小時（和委託板完成的同一種增益不重複疊加）。", grouporder.BuffHours)
+	intro := p.f("整個伺服器一起交貨：每個馬上拿市價的 %d%%。\n🎉 交齊後再領自己交的價值 ×%d%%（交滿 %d 金再加 %d 金），全伺服器還有 %d 小時的隨機增益。",
+		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus, grouporder.BuffHours)
 	v, ok := data.(services.GroupOrderView)
 	if !ok || p.groupID == nil {
 		e.Description = intro + "\n\n" + p.s("⚠️ 合作訂單要在伺服器頻道裡打開面板才能使用（私訊沒有群組）。")
@@ -83,7 +82,7 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		parts = append(parts, p.f("🎁 有 **%s** 金幣的完成獎勵可以領（交齊後 %d 天內有效）。", money(v.Claimable), grouporder.ClaimDays))
 	}
 	e.Description = runes(sections(parts...), 4096)
-	e.Footer = p.s("交貨時先交品質最低的作物；黃金、珍稀變種不會被交出去。選好物品後再選要交幾個，多的留在倉庫。")
+	e.Footer = p.s("先交品質最低的作物，黃金、珍稀變種不會交出去。")
 
 	// 選了物品後再選數量（2026-12-19 使用者要求；以前一次交到還差的數量）
 	const pickerPrefix = "group_order:"

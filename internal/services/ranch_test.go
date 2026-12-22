@@ -111,7 +111,9 @@ func TestAnimalsNeedBarnAndCapacity(t *testing.T) {
 	if !strings.Contains(r.Message, "編號 1–3") || e.gold(f) != 99_000-1500 {
 		t.Fatal(r.Message)
 	}
-	e.ok(e.r.BuyAnimals(e.ctx, f, "牛", 1))
+	if r = e.ok(e.r.BuyAnimals(e.ctx, f, "牛", 1)); !strings.Contains(r.Message, "編號 4）") { // 只買 1 隻不寫成 4–4
+		t.Fatal(r.Message)
+	}
 	_, err = e.r.BuyAnimals(e.ctx, f, "羊", 1)
 	wantMsg(t, err, gameerr.Validation, "容量不足")
 	_, err = e.r.BuyAnimals(e.ctx, f, "恐龍", 1)

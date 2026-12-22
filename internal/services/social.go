@@ -802,7 +802,7 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		if emptied {
 			tail = txt(ctx, "，這塊土地已被偷光，恢復為空地")
 		}
-		value, err := s.estimateValue(ctx, t, crop, quantity, quality, mutation)
+		value, err := s.estimateValue(ctx, t, thiefFarm, crop, quantity, quality, mutation)
 		if err != nil {
 			return ActionResult{}, err
 		}

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
@@ -113,7 +114,7 @@ func (p *Panel) heldAfter(key string) func(ctx context.Context) string {
 }
 
 func (p *Panel) readHeld(ctx context.Context, key string) (string, error) {
-	bp, err := Call(ctx, p.cmds.Runner, "get_backpack", func(ctx context.Context) (services.Backpack, error) {
+	bp, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "get_backpack", func(ctx context.Context) (services.Backpack, error) {
 		return p.svc().GetBackpack(ctx, p.playerID)
 	})
 	if err != nil {
@@ -124,7 +125,7 @@ func (p *Panel) readHeld(ctx context.Context, key string) (string, error) {
 	if kind == "seed" {
 		n = lineQty(bp.Seeds, code)
 	}
-	st, err := Call(ctx, p.cmds.Runner, "get_farm_status", func(ctx context.Context) (services.FarmStatus, error) {
+	st, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "get_farm_status", func(ctx context.Context) (services.FarmStatus, error) {
 		return p.svc().GetFarmStatus(ctx, p.playerID)
 	})
 	if err != nil {
@@ -136,7 +137,7 @@ func (p *Panel) readHeld(ctx context.Context, key string) (string, error) {
 // buyRun 購買（Python buy_seed／buy_item）；持有數量由 Picker.After（heldAfter）附上。
 func (p *Panel) buyRun(name string, buy func(ctx context.Context, q int) (services.ActionResult, error)) func(ctx context.Context, q int) (string, error) {
 	return func(ctx context.Context, q int) (string, error) {
-		r, err := Call(ctx, p.cmds.Runner, name, func(ctx context.Context) (services.ActionResult, error) { return buy(ctx, q) })
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, name, func(ctx context.Context) (services.ActionResult, error) { return buy(ctx, q) })
 		return r.Message, err
 	}
 }
@@ -150,6 +151,7 @@ const (
 // shopTabs 2026-11-16 商店分類放在同一排（原本「種子／道具／工具」與「農場商店／釣具商店／特賣」上下兩排，分不出大小分類）：
 // 目前所在的分類亮藍色並停用。農場商店、釣具商店、特賣與升級三個頁面共用。
 func (p *Panel) shopTabs(row int, current string) {
+	p.foldHolder = p.s("📂 換分類：種子、道具、工具、釣具、特賣…")
 	for _, x := range []struct{ key, label, emoji string }{
 		{shopTabSeeds, p.s("種子"), "🌰"}, {shopTabItems, p.s("道具"), "🧪"}, {shopTabTools, p.s("工具與倉庫"), "💎"},
 		{shopTabFish, p.s("釣具商店"), "🎣"}, {shopTabSpecial, p.s("特賣與升級"), "🎁"},
@@ -170,16 +172,16 @@ func (p *Panel) shopTabs(row int, current string) {
 				p.goTo(ctx, it, "shop", "")
 			}
 			return nil
-		}, btn{emoji: x.emoji, row: row, style: style, disabled: current == x.key})
+		}, btn{emoji: x.emoji, row: row, style: style, disabled: current == x.key, fold: 1})
 	}
 }
 
 // dailyLine 消耗品當天逐次加價的說明（2026-11-24）。
 func (p *Panel) dailyLine(dp services.DailyPrice) string {
 	if dp.Raised() {
-		return p.f("📈 今天已買 **%d** 個，已經開始加價（原價 %s 金，台灣時間 00:00 恢復）", dp.Bought, money(dp.Base))
+		return p.f("📈 今天買了 **%d** 個，已經漲價（原價 %s 金，00:00 恢復）", dp.Bought, money(dp.Base))
 	}
-	return p.f("📈 每天前 **%d** 個原價，今天已買 **%d** 個", dp.Free, dp.Bought)
+	return p.f("📈 今天買了 **%d** 個（前 **%d** 個原價）", dp.Bought, dp.Free)
 }
 
 // shortOf 金幣不夠買 1 個時的說明（夠買時回傳 ""）。
@@ -210,15 +212,11 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	var seeds []string
 	for _, c := range d.crops {
-		line := p.f("%s%s **%s種子**　💰 **%s** 金　🎒 持有 **%d**\n　⏱️ %s　🧺 收成 ×%d %s%s　🏷️ 售價 %s 金／個",
+		line := p.f("%s%s **%s種子**　💰 **%s** 金　🎒 持有 **%d**\n　⏱️ %s　🧺 收成 ×%d，每個賣 %s 金",
 			mark("seed:"+c.Code), cropEmoji(c.Code), p.s(c.Name), money(c.SeedPrice), held["seed:"+c.Code],
-			p.dur(true, c.GrowSeconds), c.HarvestQuantity, cropEmoji(c.Code), p.s(c.Name), money(c.SellPrice))
-		if c.SeasonText != "" {
-			when := p.s("現在不能種，種子可以先買")
-			if c.InSeason {
-				when = p.s("現在可以種")
-			}
-			line += p.f("\n　%s（%s）", p.s(c.SeasonText), when)
+			p.dur(true, c.GrowSeconds), c.HarvestQuantity, money(c.SellPrice))
+		if c.SeasonText != "" && !c.InSeason { // 當季的不用再寫一次（最上面已經寫了現在的季節）
+			line += p.f("\n　%s（%s）", p.s(c.SeasonText), p.s("現在不能種，種子可以先買"))
 		}
 		seeds = append(seeds, line)
 	}
@@ -232,54 +230,38 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 			continue // 升級品只對持有前一級工具的人顯示（2026-12-19 自動播種機-改）
 		}
 		if it.Kind == "tool" {
-			tag := p.s("♾️ 永久工具")
-			if slices.Contains(balance.LuxuryTools, code) {
-				tag = p.s("💎 奢侈品")
+			state := p.f("💰 **%s** 金", money(it.Price))
+			if have != 0 {
+				state = p.s("✅ 已擁有")
 			}
 			if req != "" {
-				tag = p.f("⬆️ %s的升級", p.s(services.ToolName(req)))
+				state += p.f("　⬆️ %s的升級", p.s(services.ToolName(req)))
 			}
-			own := p.s("🔒 未擁有")
-			if have != 0 {
-				own = p.s("✅ 已擁有")
-			}
-			tools = append(tools, p.f("%s%s **%s**　💰 **%s** 金　%s　%s\n　📝 %s", mark("item:"+code), emoji, p.s(it.Name),
-				money(it.Price), tag, own, p.s(it.Desc)))
+			tools = append(tools, p.f("%s%s **%s**　%s\n　%s", mark("item:"+code), emoji, p.s(it.Name), state, p.s(it.Desc)))
 		} else {
-			line := p.f("%s%s **%s**　💰 **%s** 金　🎒 持有 **%d**\n　📝 %s", mark("item:"+code), emoji,
-				p.s(it.Name), money(it.Price), have, p.s(it.Desc))
+			price, daily := it.Price, ""
 			if dp, ok := d.daily[code]; ok { // 當天逐次加價（2026-11-24）：顯示下一個的價格與今天買了幾個
-				line = p.f("%s%s **%s**　💰 **%s** 金　🎒 持有 **%d**\n　📝 %s", mark("item:"+code), emoji,
-					p.s(it.Name), money(dp.Next), have, p.s(it.Desc)) + "\n　" + p.dailyLine(dp)
+				price, daily = dp.Next, "\n　"+p.dailyLine(dp)
 			}
-			consumables = append(consumables, line)
+			consumables = append(consumables, p.f("%s%s **%s**　💰 **%s** 金　🎒 持有 **%d**\n　%s", mark("item:"+code), emoji,
+				p.s(it.Name), money(price), have, p.s(it.Desc))+daily)
 		}
 	}
 	expandPrice, canExpand := expansion.WarehousePrice(d.capacity)
-	ladder := make([]string, len(expansion.Current().WarehousePrices))
-	for i, x := range expansion.Current().WarehousePrices {
-		ladder[i] = money(x)
-	}
-	if xc := expansion.Current(); xc.WarehouseMax > balance.WarehouseMaxCapacity {
-		ladder = append(ladder, p.f("%d 格後 %s 起每次 ×%s", balance.WarehouseMaxCapacity, money(xc.WarehouseLateBase),
-			pctFactor(xc.WarehouseLateGrowthPct)))
-	}
 	priceText := p.s("✅ 已達最大容量")
 	if canExpand {
 		priceText = p.f("💰 **%s** 金", money(expandPrice))
 	}
-	warehouse := p.f("%s📦 **倉庫擴大卷**　%s　🎒 倉庫 **%d/%d**\n　📝 立即 +%d 格（最大 %d 格），價格逐次提高：%s",
-		mark("special:warehouse"), priceText, d.used, d.capacity, expansion.WarehouseStep(), expansion.WarehouseMax(),
-		strings.Join(ladder, " → "))
+	warehouse := p.f("%s📦 **倉庫擴大卷**　%s\n　倉庫 **%d/%d**，買了 +%d 格（最大 %d 格），越買越貴",
+		mark("special:warehouse"), priceText, d.used, d.capacity, expansion.WarehouseStep(), expansion.WarehouseMax())
 	bagPrice, canBag := expansion.MaterialBagPrice(d.matLevel)
 	bagText := p.s("✅ 已達最高等級")
 	if canBag {
 		bagText = p.f("💰 **%s** 金", money(bagPrice))
 	}
 	xc := expansion.Current()
-	bag := p.f("%s🎒 **素材背包擴充**（Lv.%d/%d）　%s　🎒 素材背包 **%d/%d**\n　📝 每級 +%d 格（山洞素材、假幣、種子與道具放這裡），價格每級 ×%s",
-		mark("special:material_bag"), d.matLevel, xc.MaterialBagLevels, bagText, d.matUsed, d.matCap, xc.MaterialBagStep,
-		pctFactor(xc.MaterialBagGrowthPct))
+	bag := p.f("%s🎒 **素材背包擴充**（Lv.%d/%d）　%s\n　素材背包 **%d/%d**，每級 +%d 格（放素材、假幣、種子與道具）",
+		mark("special:material_bag"), d.matLevel, xc.MaterialBagLevels, bagText, d.matUsed, d.matCap, xc.MaterialBagStep)
 	var events []string
 	for _, ev := range d.events {
 		name, _ := ev.View["name"].(string)
@@ -306,8 +288,8 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 		if seedPages > 1 {
 			title = p.f("🌰 種子（第 %d/%d 頁）", p.shopPage+1, seedPages)
 		}
-		parts = []any{seasons.NowTextLang(p.lang, time.Now()) + p.s("：🌰 商店只賣當季可以種的種子，換季後會換一批。"),
-			Section{Title: title, Lines: shown, Sep: "\n\n"}, Section{Title: p.s("🎉 今天的活動"), Lines: events, Sep: "\n\n"}, head}
+		parts = []any{seasons.NowTextLang(p.lang, time.Now()) + p.s("：只賣當季可以種的種子。"),
+			Section{Title: title, Lines: shown}, Section{Title: p.s("🎉 今天的活動"), Lines: events, Sep: "\n\n"}, head}
 	case shopTabItems:
 		parts = []any{Section{Title: p.s("🧪 道具"), Lines: consumables, Sep: "\n\n"}, head}
 	default:
@@ -446,7 +428,7 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 	p.selectMenu(p.s("🛒 選擇要買的商品…"), options, pick, 0, selected)
 	p.quantityButtons(1)
 	if tab == shopTabSeeds {
-		p.pageButtons(p.s("種子"), &p.shopPage, seedPages, 2, "shop")
+		p.pageButtons("", &p.shopPage, seedPages, 2, "shop")
 	}
 	p.shopTabs(3, tab)
 	p.navBack(4)
@@ -464,16 +446,18 @@ func (p *Panel) loadPrices(ctx context.Context) (any, error) {
 
 func (p *Panel) buildPrices(_ context.Context, data any) (*ui.Embed, error) {
 	list := data.([]services.CropCatalogEntry)
-	row := func(prices map[string]map[string]int, mutation string) string {
-		parts := make([]string, len(balance.QualityOrder))
-		for i, q := range balance.QualityOrder {
-			parts[i] = fmt.Sprintf("%s **%d**", p.s(balance.Qualities[q]), prices[q][mutation])
-		}
-		return strings.Join(parts, p.s("｜"))
-	}
+	// 2026-12-22 精簡：原本每種作物列出 12 個價格；品質只是固定倍率，改成在最下面寫一次，作物只列普通品質的價格
 	// 作物變多後一頁放不下（Embed 4000 字會截掉後面的高價作物）：依單價由高到低排序並分頁（2026-11-14）
 	list = slices.Clone(list)
 	sort.SliceStable(list, func(i, j int) bool { return list[i].SellPrice > list[j].SellPrice })
+	base := balance.QualityOrder[0]
+	var quality []string
+	if len(list) > 0 && list[0].Prices[base]["none"] > 0 { // 倍率可以在管理網站調整：用最貴的作物算，四捨五入的誤差最小
+		top := list[0].Prices
+		for _, q := range balance.QualityOrder[1:] {
+			quality = append(quality, fmt.Sprintf("%s ×%v", p.s(balance.Qualities[q]), numfmt.RoundN(float64(top[q]["none"])/float64(top[base]["none"]), 2)))
+		}
+	}
 	shown, page, pages := pageSlice(list, p.pricePage, pricesPerPage)
 	p.pricePage = page
 	var blocks []string
@@ -483,23 +467,23 @@ func (p *Panel) buildPrices(_ context.Context, data any) (*ui.Embed, error) {
 			season = p.s("　") + p.s(c.SeasonText)
 		}
 		if c.SeasonSellPct > 100 { // 非當季：賣價較高（Go 版新增）
-			season += p.f("　📈 非當季售價 +%d%%", c.SeasonSellPct-100)
+			season += p.f("　📈 非當季 +%d%%", c.SeasonSellPct-100)
 		}
-		blocks = append(blocks, p.f("%s **%s**　%s%s\n　⏱️ %s　🧺 收成 ×%d %s%s\n　🏷️ 一般：%s\n　🌟 黃金作物：%s\n　💎 珍稀變種「%s」：%s",
-			cropEmoji(c.Code), p.s(c.Name), seedPriceText(c.CropInfo), season, p.dur(true, c.GrowSeconds), c.HarvestQuantity,
-			cropEmoji(c.Code), p.s(c.Name), row(c.Prices, "none"), row(c.Prices, "golden"), c.VariantName, row(c.Prices, "variant")))
+		blocks = append(blocks, p.f("%s **%s**　**%s** 金 ×%d　⏱️ %s%s\n　🌟 黃金 %s　💎 %s %s　%s",
+			cropEmoji(c.Code), p.s(c.Name), money(c.Prices[base]["none"]), c.HarvestQuantity, p.dur(true, c.GrowSeconds), season,
+			money(c.Prices[base]["golden"]), p.s(c.VariantName), money(c.Prices[base]["variant"]), p.s(seedPriceText(c.CropInfo))))
 	}
 	title := p.s("作物（依單價由高到低）")
 	if pages > 1 {
 		title = p.f("作物（依單價由高到低，第 %d/%d 頁）", page+1, pages)
 	}
 	e := &ui.Embed{Title: p.s("📈 ✦ 市場價格 ✦"), Color: Gold, Description: sections(
-		p.f("每個農產品的單價依 **品質** 與 **突變** 而不同（金幣／個）。\n%s：當季作物照原價，非當季的作物售價 +%d%%（物以稀為貴）。",
-			seasons.NowTextLang(p.lang, time.Now()), seasons.OffSeasonSellPct-100),
-		Section{Title: title, Lines: blocks, Sep: "\n\n"},
-		p.s("🍀 巨型作物：收成數量變多，單價同一般｜⚡ 快速生長：只縮短時間，單價同一般"),
+		p.f("%s：非當季的作物售價 +%d%%。", seasons.NowTextLang(p.lang, time.Now()), seasons.OffSeasonSellPct-100),
+		Section{Title: title, Lines: blocks},
+		p.f("⭐ 上面是普通品質 1 個的價錢；品質越好越貴：%s", strings.Join(quality, p.s("、"))),
 	)}
 	p.nav(p.s("品質與突變"), "genetics", btn{emoji: "🧬", row: 0})
+	p.nav(p.s("前往販售"), "sell", btn{emoji: "💰", row: 0})
 	p.navBack(0)
 	p.pageButtons("", &p.pricePage, pages, 1, "prices")
 	return e, nil
@@ -515,8 +499,8 @@ const (
 // shopSeedsPerPage 商店種子每頁幾種。
 const shopSeedsPerPage = 6
 
-// pricesPerPage 作物價格每頁幾種（每種約 150 字，8 種約 1,300 字，遠低於 Embed 的 4,000 字）。
-const pricesPerPage = 8
+// pricesPerPage 作物價格每頁幾種（每種 2 行）。
+const pricesPerPage = 10
 
 // seedPriceText 價目表的種子價格：商店不賣種子的作物不顯示價格，改說明取得方式。
 func seedPriceText(c services.CropInfo) string {
@@ -524,9 +508,9 @@ func seedPriceText(c services.CropInfo) string {
 	case c.ShopBuyable:
 		return fmt.Sprintf("種子 %s 金", money(c.SeedPrice))
 	case seedlab.IsHybrid(c.Code):
-		return "🧬 雜交作物（種子只能在種子實驗室培育）"
+		return "🧬 種子實驗室培育"
 	default:
-		return "🔒 商店不賣種子（山洞探險、每週特賣）"
+		return "🔒 種子來自山洞、每週特賣"
 	}
 }
 
@@ -553,27 +537,26 @@ func (p *Panel) buildGenetics(_ context.Context, data any) (*ui.Embed, error) {
 	t := d.quality
 	quality := make([]string, len(balance.QualityOrder))
 	for i, q := range balance.QualityOrder {
-		line := p.f("**%s**　機率 %s%%", p.s(balance.Qualities[q]), pct(t.BaseBP[q]))
-		if len(t.EffectiveBP) > 0 {
-			line += p.f("（你的實際機率 **%s%%**）", pct(t.EffectiveBP[q]))
+		line := p.f("**%s**　售價 ×%s　機率 %s%%", p.s(balance.Qualities[q]), pct(t.PricePct[q]), pct(t.BaseBP[q]))
+		if len(t.EffectiveBP) > 0 && t.EffectiveBP[q] != t.BaseBP[q] {
+			line += p.f("（你是 **%s%%**）", pct(t.EffectiveBP[q]))
 		}
-		quality[i] = line + p.s("　售價 ×") + pct(t.PricePct[q])
+		quality[i] = line
 	}
 	mutations := make([]string, len(d.mutations))
 	for i, m := range d.mutations {
-		mutations[i] = p.f("**%s**　機率 %s%%\n　%s", p.s(m.Name), pct(m.BP), p.s(m.Effect))
+		mutations[i] = p.f("**%s**（%s%%）：%s", p.s(m.Name), pct(m.BP), p.s(m.Effect))
 	}
 	level := "—"
 	if t.Level != nil {
 		level = fmt.Sprint(*t.Level)
 	}
 	e := &ui.Embed{Title: p.s("🧬 ✦ 品質與突變 ✦"), Color: Gold, Description: sections(
-		p.s("品質與突變在 **播種時** 決定，之後不會改變。"),
+		p.s("**播種時** 就決定，之後不會改變。"),
 		Section{Title: p.s("⭐ 品質"), Lines: quality},
-		p.f("農場每升 1 級，有 %s%% 機率從普通升到較高品質（上限 %s%%）。你的農場等級：**%s**",
-			pct(t.LevelBonusBP), pct(t.LevelBonusMaxBP), level),
-		Section{Title: p.s("🧪 突變（每批最多一種）"), Lines: mutations, Sep: "\n\n"},
-		Section{Title: p.s("🔬 實驗室限定突變（一般種植不會抽到，只能靠種子實驗室的突變研究）"), Lines: labMutationEffects()},
+		p.f("農場每升 1 級，好品質的機率 +%s%%（最多 +%s%%；你 Lv.**%s**）", pct(t.LevelBonusBP), pct(t.LevelBonusMaxBP), level),
+		Section{Title: p.s("🧪 突變（每批最多一種）"), Lines: mutations},
+		Section{Title: p.s("🔬 只有種子實驗室才有的突變"), Lines: labMutationEffects()},
 	)}
 	p.navFirstPage(p.s("價目表"), "prices", &p.pricePage, btn{emoji: "📈", row: 0})
 	p.navBack(0)
@@ -661,17 +644,17 @@ func prizeRows(bp services.Backpack) []sellRow {
 
 func (p *Panel) sellCall(ctx context.Context, row sellRow, quantity int) (services.ActionResult, error) {
 	if row.prize {
-		return Call(ctx, p.cmds.Runner, "sell_prize", func(ctx context.Context) (services.ActionResult, error) {
+		return Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "sell_prize", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().SellPrize(ctx, p.playerID, row.prizeID, quantity)
 		})
 	}
-	return Call(ctx, p.cmds.Runner, "sell", func(ctx context.Context) (services.ActionResult, error) {
+	return Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "sell", func(ctx context.Context) (services.ActionResult, error) {
 		return p.svc().Sell(ctx, p.playerID, row.code, quantity, row.quality, row.mutation)
 	})
 }
 
 func (p *Panel) noteSale(ctx context.Context, income int) (string, error) {
-	return Call(ctx, p.cmds.Runner, "note_sale", func(ctx context.Context) (string, error) {
+	return Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "note_sale", func(ctx context.Context) (string, error) {
 		return p.svc().NoteSale(ctx, p.playerID, income)
 	})
 }
@@ -688,7 +671,7 @@ func (p *Panel) sellOne(ctx context.Context, row sellRow, quantity int) (string,
 
 // sellAll 賣出背包中所有農產品與商品（不含賭場獎品）。
 func (p *Panel) sellAll(ctx context.Context) (string, error) {
-	bp, err := Call(ctx, p.cmds.Runner, "get_backpack", func(ctx context.Context) (services.Backpack, error) {
+	bp, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "get_backpack", func(ctx context.Context) (services.Backpack, error) {
 		return p.svc().GetBackpack(ctx, p.playerID)
 	})
 	if err != nil {
@@ -745,17 +728,20 @@ func (p *Panel) buildSell(_ context.Context, data any) (*ui.Embed, error) {
 	if p.picker != nil {
 		selected = p.picker.Key
 	}
+	var until time.Time // 加工品下次換價的時間
 	line := func(r sellRow) string {
 		mark := ""
 		if r.key == selected {
 			mark = "▶ "
 		}
-		s := p.f("%s%s **%s**　×**%d**\n　🏷️ 單價 %s　💰 小計 **%s**", mark, r.emoji, r.name, r.quantity, money(r.price), money(r.subtotal()))
+		// 2026-12-22 精簡：每項一行；加工品只寫漲跌，範圍與換價時間在選了之後才顯示
+		s := p.f("%s%s **%s** ×%d　單價 %s → **%s** 金", mark, r.emoji, r.name, r.quantity, money(r.price), money(r.subtotal()))
 		if r.note != "" {
-			s += p.s("\n　📈 ") + r.note
+			s += p.f("（%s）", r.note)
 		}
-		if r.floating() {
-			s += "\n　" + p.floatNote(r)
+		if short := p.floatShort(r); short != "" {
+			s += "　" + short
+			until = r.until
 		}
 		return s
 	}
@@ -772,11 +758,15 @@ func (p *Panel) buildSell(_ context.Context, data any) (*ui.Embed, error) {
 	var list any = p.s("背包裡沒有可以賣的農產品或商品。")
 	value := ""
 	if len(rows) > 0 {
-		list = Section{Title: p.s("可以賣的東西"), Lines: lines, Sep: "\n\n"}
+		list = Section{Title: p.s("可以賣的東西"), Lines: lines}
 		value = p.f("💎 全部價值（依目前單價）：**%s** 金", money(total))
 	}
+	floating := ""
+	if !until.IsZero() {
+		floating = p.f("📈／📉 是加工品售價和成本相比，%s換價", tsv(until))
+	}
 	e := &ui.Embed{Title: p.s("💰 ✦ 販售 ✦"), Color: Gold, Description: sections(
-		list, value, Section{Title: p.s("🏆 賭場獎品（「全部賣出」不會賣掉，可以留著展示）"), Lines: prizeLines, Sep: "\n\n"},
+		list, floating, value, Section{Title: p.s("🏆 賭場獎品（「全部賣出」不會賣掉）"), Lines: prizeLines},
 	)}
 	if p.picker != nil {
 		text := fmt.Sprintf("**%s**", p.picker.Label)
@@ -889,6 +879,7 @@ func (p *Panel) buildSell(_ context.Context, data any) (*ui.Embed, error) {
 		p.act(ctx, it, p.sellAll, actOpts{})
 		return nil
 	}, btn{emoji: "💰", row: 3, disabled: len(rows) == 0, style: style})
+	p.navFirstPage(p.t("ui.more.prices"), "prices", &p.pricePage, btn{emoji: "📈", row: 4}) // 2026-12-22 從「更多功能」併進來
 	p.navBack(4)
 	return e, nil
 }

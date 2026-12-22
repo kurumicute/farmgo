@@ -162,7 +162,8 @@ type AcademyView struct {
 	FeastPlots  int       // 現在成熟的格數
 	FeastTotal  int       // 預估收成數量（×倍數，不含貓咪加成）
 	FeastSpace  int       // 倉庫剩餘空間
-	AutoHarvest bool      // 開著自動收割機（會先把作物收走）
+	AutoHarvest bool      // 開著自動收割機（或「改」，會先把作物收走）
+	FeastHold   bool      // 自動收割機把作物留給豐收祭（2026-12-22）
 	TideReady   time.Time
 	TideEnd     time.Time // 大漁汛進行中時的結束時間（沒有進行中是零值）
 }
@@ -220,8 +221,13 @@ func (s *GameService) Academy(ctx context.Context, playerID int64) (AcademyView,
 				return v, err
 			}
 			v.FeastSpace = max(0, farm.WarehouseCapacity-used)
-			if v.AutoHarvest, err = s.toolEnabled(ctx, t, farm.ID, "auto_harvester"); err != nil {
-				return v, err
+			v.FeastHold = st.FeastHold
+			for _, code := range []string{balance.MachineAutoHarvester, balance.ToolAutoHarvesterPlus} {
+				on, err := s.toolEnabled(ctx, t, farm.ID, code)
+				if err != nil {
+					return v, err
+				}
+				v.AutoHarvest = v.AutoHarvest || on
 			}
 		}
 		return v, nil
@@ -481,6 +487,38 @@ func (s *GameService) HarvestFeast(ctx context.Context, playerID int64) (ActionR
 	})
 }
 
+// feastHolding 自動收割機現在要不要把成熟的作物留給豐收祭（2026-12-22）：玩家開了「留給豐收祭」、而且豐收祭可以發動。
+// 發動之後進入冷卻，自動收割機就照常收成，不用再改設定。
+func feastHolding(farm *models.Farm, st academy.State, now time.Time) bool {
+	return st.FeastHold && perksOf(farm).Feast && !now.Before(academy.Current().FeastReadyAt(st))
+}
+
+// SetFeastHold 設定自動收割機要不要把作物留給豐收祭。
+func (s *GameService) SetFeastHold(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, err := s.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if !perksOf(farm).Feast {
+			return ActionResult{}, gameerr.Validationf("種植研究到 Lv.%d 才能發動豐收祭。", academy.MaxLevel)
+		}
+		tool, st, err := lockedAcademy(ctx, t, farm.ID, true)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		st.FeastHold = on
+		if err := saveSettingsTool(ctx, t, farm.ID, tool, academy.ToolCode, st.Encode(), s.now()); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "🚜 自動收割機照常收成，不再留給豐收祭。")
+		if on {
+			msg = txt(ctx, "🎆 豐收祭可以發動時，自動收割機會先把成熟的作物留在田裡（放到乾枯的還是會收，不會浪費）；發動後自動恢復收成。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
 // StartTide 大漁汛（釣魚 Lv.30）：TideMinutes 分鐘內拋竿的手動釣魚不會出現普通魚。
 func (s *GameService) StartTide(ctx context.Context, playerID int64) (ActionResult, error) {
 	c := academy.Current()
@@ -523,7 +561,8 @@ func (s *GameService) tideCovers(ctx context.Context, t *db.Tx, farm *models.Far
 
 // ---------- 加工 ----------
 
-// craftExtras 領取加工品時的學院特效：多 1 份、退回原料、每天第一次手動領取送沙漏。回傳多給的成品數量與說明。
+// craftExtras 領取加工品時的學院特效：多 1 份、退回原料、每天第一次領取送沙漏（2026-12-22 起自動加工機領取也算：
+// 開著自動領取時，加工品一完成就被領走，原本永遠拿不到）。回傳多給的成品數量與說明。
 // 只有加工設施的配方才有（培育器培育稀有種子不算）；auto = 自動加工機領取。
 func (r *RanchService) craftExtras(ctx context.Context, t *db.Tx, farm *models.Farm, order *models.CraftOrder, names map[string]string,
 	auto bool, now time.Time) (int, []string, error) {
@@ -565,7 +604,7 @@ func (r *RanchService) craftExtras(ctx context.Context, t *db.Tx, farm *models.F
 			extra = append(extra, txf(ctx, "退回原料 %s +1", txt(ctx, ItemName(code, names))))
 		}
 	}
-	if !auto && p.GlassPerDay > 0 {
+	if p.GlassPerDay > 0 {
 		tool, st, err := lockedAcademy(ctx, t, farm.ID, true)
 		if err != nil {
 			return 0, nil, err

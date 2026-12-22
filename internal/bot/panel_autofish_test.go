@@ -52,7 +52,7 @@ func TestAutoFisherAndBasketUpgradePanel(t *testing.T) {
 	// 加速：按兩次確認（2026-12-21 起在「🤖 釣魚機」頁）
 	p.goPage("fishing")
 	p.click("釣魚機")
-	contains(t, p.Text, "🤖 ✦ 自動釣魚機 ✦", "導航模組 I", "🧩 零件")
+	contains(t, p.Text, "🤖 ✦ 自動釣魚機 ✦", "導航模組 I", "🔧 組件")
 	p.click("釣魚機加速（4 分鐘，50,000 金）")
 	contains(t, p.Text, "再按一次「確認加速」")
 	p.click("確認加速")

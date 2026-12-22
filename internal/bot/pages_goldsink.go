@@ -45,7 +45,7 @@ func (p *Panel) buildBadges(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	e := &ui.Embed{Title: p.s("📛 ✦ 名牌 ✦"), Color: Purple, Description: runes(sections(
-		p.s("名牌是名字前面的小圖示，顯示在排行榜、日報與世界 Boss 排行。只改外觀、沒有加成；買一次永久擁有，同時只能裝備一個。"),
+		p.s("名字前面的小圖示，會顯示在排行榜與日報。只改外觀、沒有加成；一次裝備一個。"),
 		Section{Title: p.s("商店販售"), Lines: shop},
 		Section{Title: p.s("特殊取得（農會聲望、每週拍賣）"), Lines: special},
 		p.s("目前裝備：")+cur,
@@ -138,7 +138,7 @@ func (p *Panel) buildReputation(_ context.Context, data any) (*ui.Embed, error) 
 		board = append(board, p.f("%s **%s**　Lv.%d（%s 點）", medalOr(r.Rank, fmt.Sprintf("`%2d.`", r.Rank)), name, r.Level, money(r.Points)))
 	}
 	e := &ui.Embed{Title: p.s("🏛️ ✦ 農會 ✦"), Color: Gold, Description: runes(sections(
-		p.s("把金幣捐給農會換聲望：1 金 = 1 點，捐出的金幣不會退還，也不會影響「淨賺金幣」排行。聲望只換外觀獎勵（稱號、名牌），沒有數值加成。"),
+		p.s("捐金幣換聲望（1 金 = 1 點，不會退還），升級拿稱號和名牌，沒有數值加成。"),
 		Section{Title: p.s("聲望排行（本群組前 10 名）"), Lines: board},
 		progress,
 		p.s("🎁 下一個獎勵：")+next,
@@ -205,10 +205,11 @@ func lookItem(items []services.CosmeticItem, code string) (services.CosmeticItem
 
 func (p *Panel) buildLooks(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.LooksView)
+	// 2026-12-22 精簡：同一類排成一行，沒買的才寫價格
 	list := func(items []services.CosmeticItem, current string) []string {
 		var out []string
 		for _, it := range items {
-			state := p.f("💰 **%s** 金", money(it.Price))
+			state := p.f("%s 金", money(it.Price))
 			switch {
 			case it.Code == current && current != "":
 				state = p.s("👉 使用中")
@@ -217,9 +218,12 @@ func (p *Panel) buildLooks(_ context.Context, data any) (*ui.Embed, error) {
 			case it.Price <= 0:
 				state = p.s("🔒 目前不販售")
 			}
-			out = append(out, p.f("%s **%s**　%s", it.Emoji, p.s(it.Name), state))
+			out = append(out, p.f("%s **%s** %s", it.Emoji, p.s(it.Name), state))
 		}
-		return out
+		if len(out) == 0 {
+			return nil
+		}
+		return []string{strings.Join(out, "　")}
 	}
 	var pets []string
 	for _, pt := range v.Pets {
@@ -230,17 +234,19 @@ func (p *Panel) buildLooks(_ context.Context, data any) (*ui.Embed, error) {
 		if c, ok := lookItem(v.Colors, pt.Color); ok {
 			look = append(look, c.Emoji+p.s(c.Name))
 		}
-		text := p.s("原本的樣子")
-		if len(look) > 0 {
-			text = strings.Join(look, p.s("、"))
+		if len(look) == 0 {
+			continue
 		}
-		pets = append(pets, p.f("%s **%s**：%s", pt.Emoji, p.s(pt.Name), text))
+		pets = append(pets, p.f("%s **%s**：%s", pt.Emoji, p.s(pt.Name), strings.Join(look, p.s("、"))))
+	}
+	if len(pets) == 0 && len(v.Pets) > 0 {
+		pets = []string{p.s("都是原本的樣子，選下面的「🐾 選擇要打扮的寵物」來換")}
 	}
 	if len(pets) == 0 {
 		pets = []string{p.s("還沒有寵物（到「🐔 動物 → 🐾 寵物」領養）")}
 	}
 	e := &ui.Embed{Title: p.s("🖼️ ✦ 農場外觀 ✦"), Color: Purple, Description: runes(sections(
-		p.s("只改外觀、沒有加成，買一次永久擁有。主題會換掉整座農場的地面（柵欄裡的草地也會換）與外圍點綴；帽子與顏色所有寵物共用，每隻寵物各自設定。"),
+		p.s("只改外觀、沒有加成，買一次永久擁有；帽子與顏色所有寵物都能用。"),
 		Section{Title: p.s("🖼️ 主題"), Lines: list(v.Themes, v.Theme)},
 		Section{Title: p.s("🎩 寵物帽子"), Lines: list(v.Hats, "")},
 		Section{Title: p.s("🎨 寵物顏色"), Lines: list(v.Colors, "")},
@@ -349,8 +355,9 @@ func (p *Panel) buildLooks(_ context.Context, data any) (*ui.Embed, error) {
 			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 			return nil
 		}, btn{emoji: "✖️", row: 4})
+		return e, nil // 4 個選單只剩一列按鈕：確認時只放「確認購買」和「取消」，字才不會被截斷
 	}
-	p.nav(p.s("庭院擺設"), "decor", btn{emoji: "🎨", row: 4})
+	p.nav(p.s("庭院擺設"), "decor", btn{emoji: "🎨", row: 4, short: p.s("擺設")})
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4})
 	p.navBack(4)
 	return e, nil
@@ -452,6 +459,13 @@ func (p *Panel) buildAuction(_ context.Context, data any) (*ui.Embed, error) {
 				n, ok := parseDigits(strings.ReplaceAll(strings.TrimSpace(first(values)), ",", ""))
 				if !ok || n < 1 {
 					return mit.SendMessage(ctx, ui.Message{Content: ptr(p.s("請輸入正整數的金額。")), Ephemeral: true})
+				}
+				// 先擋下來，不要等按了「確認出價」才說不行（伺服器出價時會再檢查一次）
+				if n < v.MinBid {
+					return mit.SendMessage(ctx, ui.Message{Content: ptr(p.f("出價至少要 %s 金幣。", money(v.MinBid))), Ephemeral: true})
+				}
+				if n > avail {
+					return mit.SendMessage(ctx, ui.Message{Content: ptr(p.f("金幣不足：你最多能出 %s 金幣。", money(avail))), Ephemeral: true})
 				}
 				return ask(n)(ctx, mit)
 			},

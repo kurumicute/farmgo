@@ -25,7 +25,7 @@ const (
 	sessionCols = "id, farm_id, status, settings_version, settings, gear, fish_code, rarity, weight_g, price, state, turns, " +
 		"started_at, bite_at, react_deadline, action_deadline, ended_at, context_group_id"
 	fishCols = "id, farm_id, session_id, fish_code, rarity, weight_g, price, caught_at, sold_at, sold_price, donated_at, auto, " +
-		"pond_weight_g, bred"
+		"pond_weight_g, bred, party_id"
 	guardCols = "farm_id, casts_since_check, check_after, suspicion, challenge, challenge_expires_at, locked_until, " +
 		"consecutive_failures, failed_total, passed_total"
 )
@@ -182,13 +182,27 @@ func EquippedGear(ctx context.Context, t *db.Tx, farmID int64) (map[string]Equip
 }
 
 func equippedGear(ctx context.Context, t *db.Tx, farmID int64) (map[string]Equipped, error) {
+	list, err := ownedWithGear(ctx, t, "o.farm_id = $1 AND o.equipped", farmID)
+	out := map[string]Equipped{}
+	for _, e := range list {
+		out[e.Owned.Kind] = e
+	}
+	return out, err
+}
+
+// OwnedBaits 擁有的魚餌（含用完的）與釣具資料，依商店順序（自動釣魚機指定魚餌用，2026-12-22）。
+func OwnedBaits(ctx context.Context, t *db.Tx, farmID int64) ([]Equipped, error) {
+	return ownedWithGear(ctx, t, "o.farm_id = $1 AND o.kind = 'bait' ORDER BY g.sort_order, g.id", farmID)
+}
+
+func ownedWithGear(ctx context.Context, t *db.Tx, where string, args ...any) ([]Equipped, error) {
 	rows, err := t.Query(ctx, "SELECT "+prefixed("o", ownedCols)+", "+prefixed("g", gearCols)+
-		" FROM farm_fishing_gear o JOIN fishing_gear g ON g.code = o.gear_code WHERE o.farm_id = $1 AND o.equipped", farmID)
+		" FROM farm_fishing_gear o JOIN fishing_gear g ON g.code = o.gear_code WHERE "+where, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string]Equipped{}
+	var out []Equipped
 	for rows.Next() {
 		var e Equipped
 		o, g := &e.Owned, &e.Gear
@@ -197,7 +211,7 @@ func equippedGear(ctx context.Context, t *db.Tx, farmID int64) (map[string]Equip
 			&g.Effects, &g.SortOrder, &g.Active); err != nil {
 			return nil, err
 		}
-		out[o.Kind] = e
+		out = append(out, e)
 	}
 	return out, rows.Err()
 }
@@ -249,13 +263,13 @@ func PlayerSessionStats(ctx context.Context, t *db.Tx, farmID int64) (SessionSta
 
 // ---------- 魚簍 ----------
 
-// InBasket SQL 條件：還在魚簍中的魚（沒有賣掉、沒有捐給世界 Boss，也不在魚塘裡）。alias 是 farm_fish 的別名（"" 表示不加前綴）。
+// InBasket SQL 條件：還在魚簍中的魚（沒有賣掉、沒有捐給世界 Boss，也不在魚塘、組隊出航的魚艙裡）。alias 是 farm_fish 的別名（"" 表示不加前綴）。
 func InBasket(alias string) string {
 	p := ""
 	if alias != "" {
 		p = alias + "."
 	}
-	return p + "sold_at IS NULL AND " + p + "donated_at IS NULL AND " + p + "pond_weight_g IS NULL"
+	return p + "sold_at IS NULL AND " + p + "donated_at IS NULL AND " + p + "pond_weight_g IS NULL AND " + p + "party_id IS NULL"
 }
 
 // InPond SQL 條件：放在魚塘裡、還沒賣掉的魚（2026-11-24 Go 版新增）。
@@ -293,7 +307,7 @@ func scanFishWithType(ctx context.Context, t *db.Tx, where string, args ...any) 
 		var x FishWithType
 		f, ft := &x.Fish, &x.Type
 		if err := rows.Scan(&f.ID, &f.FarmID, &f.SessionID, &f.FishCode, &f.Rarity, &f.WeightG, &f.Price, &f.CaughtAt,
-			&f.SoldAt, &f.SoldPrice, &f.DonatedAt, &f.Auto, &f.PondWeightG, &f.Bred,
+			&f.SoldAt, &f.SoldPrice, &f.DonatedAt, &f.Auto, &f.PondWeightG, &f.Bred, &f.PartyID,
 			&ft.ID, &ft.Code, &ft.Name, &ft.Emoji, &ft.Rarity, &ft.MinPrice, &ft.MaxPrice, &ft.MinWeightG, &ft.MaxWeightG,
 			&ft.Difficulty, &ft.Description, &ft.SortOrder, &ft.Active, &ft.RequiredBaits, &ft.Seasons, &ft.HourStart,
 			&ft.HourEnd, &ft.Spot, &ft.Temper, &ft.Layer, &ft.Predator, &ft.Bite, &ft.Tide); err != nil {
@@ -319,6 +333,11 @@ func BasketCount(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
 // PondFish 魚塘裡還沒賣掉的魚（2026-11-24），依 ID 排序。呼叫端要先鎖定農場（魚塘的操作都以農場鎖定排序）。
 func PondFish(ctx context.Context, t *db.Tx, farmID int64) ([]FishWithType, error) {
 	return scanFishWithType(ctx, t, "WHERE f.farm_id = $1 AND "+InPond("f")+" ORDER BY f.id", farmID)
+}
+
+// PartyFish 組隊出航魚艙裡的魚（含已經結算賣掉的），加上最貴、被帶走的那條（best；沒有時 nil），依價值、重量、編號排序。
+func PartyFish(ctx context.Context, t *db.Tx, partyID int64, best *int64) ([]FishWithType, error) {
+	return scanFishWithType(ctx, t, "WHERE f.party_id = $1 OR f.id = $2 ORDER BY f.price DESC, f.weight_g DESC, f.id", partyID, best)
 }
 
 // SetPondWeights 更新魚塘裡的魚的養殖重量（只更新這座農場的魚）。

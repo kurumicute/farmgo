@@ -141,8 +141,8 @@ func (FishingSession) TableName() string { return TableFishingSession }
 // 約束：uq_farm_fish_session_id、ck_farm_fish_rarity_valid、ck_farm_fish_price_non_negative（Migration 0021）、
 // ck_farm_fish_weight_positive、ck_farm_fish_sold_consistent（sold_at 與 sold_price 同時為 NULL）、
 // ck_farm_fish_sold_or_donated、ix_farm_fish_farm_unsold（farm_id WHERE sold_at IS NULL）、ix_farm_fish_farm_caught、
-// ck_farm_fish_pond_weight_positive、ix_farm_fish_farm_pond（Migration 0049）。
-// 外鍵：fish_code → fish_types.code。
+// ck_farm_fish_pond_weight_positive、ix_farm_fish_farm_pond（Migration 0049）、ix_farm_fish_party（Migration 0067）。
+// 外鍵：fish_code → fish_types.code、party_id → fishing_parties.id（ON DELETE SET NULL）。
 type FarmFish struct {
 	ID        int64      `db:"id"`
 	FarmID    int64      `db:"farm_id"`
@@ -162,6 +162,8 @@ type FarmFish struct {
 	PondWeightG *int `db:"pond_weight_g"`
 	// 魚塘繁殖出來的魚苗（Migration 0049）：不算進釣魚排行榜、捕獲數與日報
 	Bred bool `db:"bred"`
+	// 組隊出航的共用魚艙（Migration 0067，Go 版新增）：有值表示在魚艙裡（或從魚艙結算賣掉），不在魚簍中
+	PartyID *int64 `db:"party_id"`
 }
 
 func (FarmFish) TableName() string { return TableFarmFish }

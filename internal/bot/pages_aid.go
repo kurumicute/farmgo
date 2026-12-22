@@ -34,18 +34,15 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 		p.aidTarget = nil
 	}
 	rules := []string{
-		p.f("🎁 **送禮**：送同伺服器的玩家一份作物（普通品質、沒有突變，最多 %d 個、價值 %s 金以內），雙方各得 **%d** 金",
-			c.GiftMaxQuantity, money(c.GiftMaxValue), c.GiftRewardGold),
-		p.f("🌿 **幫忙拔草**：對方所有生長中作物的剩餘生長時間 **-%d%%**，雙方各得 **%d** 金；每人每天只能被拔草 **%d** 次",
-			aid.WeedGrowPct, c.WeedRewardGold, aid.WeedReceivePerDay),
-		p.f("🔒 雙方都要 **Lv.%d** 以上、農場建立滿 **%d** 天；同一個人同一種互助每天只能一次", c.MinLevel, c.MinFarmDays),
+		p.f("🎁 **送禮**：送普通作物（最多 %d 個、%s 金以內），雙方各得 **%d** 金", c.GiftMaxQuantity, money(c.GiftMaxValue), c.GiftRewardGold),
+		p.f("🌿 **幫忙拔草**：對方的作物剩餘時間 **-%d%%**，雙方各得 **%d** 金", aid.WeedGrowPct, c.WeedRewardGold),
+		p.f("🔒 雙方都要 **Lv.%d** 以上、農場滿 **%d** 天；同一個人每天各一次", c.MinLevel, c.MinFarmDays),
 	}
 	today := []string{
 		p.f("🎁 送出 %d／%d 份　📥 收到 %d／%d 份", v.GiftSent, c.GiftSendPerDay, v.GiftReceived, c.GiftReceivePerDay),
 		p.f("🌿 幫忙拔草 %d／%d 位　🙏 被拔草 %d／%d 次", v.WeedSent, c.WeedSendPerDay, v.WeedReceived, aid.WeedReceivePerDay),
 	}
-	parts := []any{p.s("用正面互動代替偷菜：每天可以送朋友一份作物、幫忙拔草，雙方都有獎勵。"),
-		Section{Title: p.s("規則"), Lines: rules}, Section{Title: p.s("今天（台灣時間 0 點重新計算）"), Lines: today}}
+	parts := []any{Section{Lines: rules}, Section{Title: p.s("今天（台灣時間 0 點重新計算）"), Lines: today}}
 	if v.Blocked != "" {
 		parts = append(parts, "⚠️ "+v.Blocked+p.s("。"))
 	}
@@ -168,6 +165,8 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🌿", style: ui.Primary, row: 3, disabled: !canWeed})
 		p.button(p.s("參觀農場"), p.visitPlayer(victim), btn{emoji: "🏡", row: 3})
+	} else {
+		p.nav(p.s("參觀農場"), "visit", btn{emoji: "🏡", row: 3}) // 還沒選玩家：看清單（2026-12-22 從「更多功能」併進來）
 	}
 	p.nav(p.s("重新整理"), "aid", btn{emoji: "🔄", row: 4})
 	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 4})

@@ -28,37 +28,33 @@ func (p *Panel) autoModuleLine(m services.AutoFishModuleView) string {
 	case m.Ready:
 		mark = "🔧"
 	}
+	if m.Installed {
+		return p.f("%s **%s**：%s", mark, p.s(m.Label), p.s(m.Desc))
+	}
 	cost := p.f("💰 %s", money(m.Price))
 	for _, part := range m.Parts {
 		cost += p.f("　%s %d/%d", p.s(part.Label), part.Have, part.Need)
 	}
-	if m.Installed {
-		return p.f("%s **%s**\n　→ %s", mark, p.s(m.Label), p.s(m.Desc))
-	}
-	return p.f("%s **%s**　%s\n　→ %s", mark, p.s(m.Label), cost, p.s(m.Desc))
+	return p.f("%s **%s**：%s\n　%s", mark, p.s(m.Label), p.s(m.Desc), cost)
 }
 
 func (p *Panel) buildAutoFisher(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.AutoFisherView)
 	a := v.Status
 	e := &ui.Embed{Title: p.s("🤖 ✦ 自動釣魚機 ✦"), Color: Sea}
-	c := autofish.Current()
-	intro := p.f("釣魚機會自己釣魚放進魚簍。裝上組件可以去 🌊 海岸、⛵ 外海：海裡的魚比較貴，但沒有人在船上處理，售價只有 %d%%（❄️ 冷藏模組 %d%%）。",
-		c.SeaPricePct, c.ColdPricePct)
+	intro := p.f("自己釣魚放進魚簍。裝上組件可以去海上，魚比較貴（釣魚機的海魚只賣 %d%% 價錢）。", autofish.Current().SeaPricePct)
 	var mods []string
 	for _, m := range v.Modules {
 		mods = append(mods, p.autoModuleLine(m))
 	}
-	var parts []string
-	for _, part := range v.Parts {
-		parts = append(parts, p.f("%s ×%d", p.s(part.Label), part.Have))
-	}
-	sec := []any{intro, Section{Title: p.s("🔧 組件（裝上就是永久的）"), Lines: mods},
-		p.s("🧩 零件：") + strings.Join(parts, "　") + p.s("\n（手動在 🌊 海岸、出航釣到魚時撿到；釣魚機自己不會撿）")}
+	sec := []any{intro, Section{Title: p.s("🔧 組件（零件要自己在海岸、出航釣魚時撿）"), Lines: mods}}
 	if !a.Owned {
 		sec = append(sec, p.f("⚠️ 還沒有自動釣魚機：到「🛒 商店」買（%s 金），零件可以先收集。", money(balance.ItemPrice(balance.ToolAutoFisher))))
 	} else {
 		sec = append(sec, strings.TrimPrefix(autoFishNote(a)+strings.TrimPrefix(autoFishLine(a), "\n"), "\n"))
+	}
+	if a.LureOnly && len(v.Baits) == 0 { // 身上只有假餌時沒有魚餌可以選（2026-12-22）
+		sec = append(sec, p.s("👉 你身上沒有釣魚機能用的魚餌，先到「🛒 釣具商店」買，再回來選。"))
 	}
 	if code, ok := strings.CutPrefix(p.confirm, "module:"); ok {
 		for _, m := range v.Modules {
@@ -119,6 +115,25 @@ func (p *Panel) autoFisherButtons(v services.AutoFisherView) {
 			ready = append(ready, option{p.f("組裝%s（%s 金）", p.s(m.Label), money(m.Price)), m.Code, runes(p.s(m.Desc), 100), ""})
 		}
 	}
+	if len(v.Baits) > 0 || a.Bait != "" { // 釣魚機自己的魚餌（2026-12-22）：手動換貴的魚餌、假餌時不受影響
+		baits := []option{{p.s("跟著我裝備的魚餌"), "equipped", "", "🎣"}}
+		current := "equipped"
+		for _, b := range v.Baits {
+			baits = append(baits, option{p.s(b.Name), b.Code, p.f("持有 %d", b.Have), b.Emoji})
+			if b.Current {
+				current = b.Code
+			}
+		}
+		p.selectMenu(p.s("🪱 釣魚機用哪種魚餌…"), baits, func(ctx context.Context, it ui.Interaction, code string) error {
+			if code == "equipped" {
+				code = ""
+			}
+			p.act(ctx, it, p.call("set_auto_fish_bait", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetAutoFishBait(ctx, p.playerID, code)
+			}), actOpts{})
+			return nil
+		}, 3, current)
+	}
 	selected, _ := strings.CutPrefix(p.confirm, "module:")
 	p.selectMenu(p.s("🔧 組裝組件…"), ready, func(ctx context.Context, it ui.Interaction, code string) error {
 		p.confirm = "module:" + code
@@ -131,11 +146,11 @@ func (p *Panel) autoFisherButtons(v services.AutoFisherView) {
 				return p.svc().AssembleAutoFishModule(ctx, p.playerID, selected)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🔧", style: ui.Danger, row: 3})
+		}, btn{emoji: "🔧", style: ui.Danger, row: 4})
 		p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
 			p.confirm = ""
 			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 			return nil
-		}, btn{emoji: "✖️", row: 3})
+		}, btn{emoji: "✖️", row: 4})
 	}
 }

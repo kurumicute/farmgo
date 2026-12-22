@@ -82,6 +82,127 @@ func TestIncomeSimulation(t *testing.T) {
 	}
 }
 
+// TestCrewIncomeSimulation 組隊出航（2026-12-22）：1、3、6 人同一艘船，實際跑拋竿、拉扯、魚艙與結算，看船長和船員各賺多少。
+func TestCrewIncomeSimulation(t *testing.T) {
+	if os.Getenv("FARMGM_INCOME_SIM") == "" {
+		t.Skip("收入模擬要跑很久：設定 FARMGM_INCOME_SIM=1 才跑")
+	}
+	for _, c := range []struct{ spot, crew int }{{fishing.SpotOffshore, 3}, {fishing.SpotAbyss, 1}, {fishing.SpotAbyss, 3}, {fishing.SpotAbyss, 6}} {
+		e := setup(t)
+		fishing.HabitsEnabled = true
+		e.f.FishingRng = rand.New(rand.NewPCG(uint64(c.crew*31+c.spot), 7)).Float64
+		start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+		e.clock.Set(start)
+		g := e.group("主群組")
+		var ids []int64
+		for i := range c.crew {
+			pid := e.farmer(string(rune('A'+i)), g)
+			e.fisherWith(pid, "deep_sea_bait", 1)
+			e.farmLevel(pid, 30, 10_000_000)
+			for _, code := range []string{"deep_sea_rod", "titanium_line"} {
+				e.ok(e.a.BuyFishingGear(e.ctx, pid, code, 1))
+				e.ok(e.f.EquipFishingGear(e.ctx, pid, code))
+			}
+			e.ok(e.a.BuyFishingGear(e.ctx, pid, "deep_sea_bait", 200))
+			ids = append(ids, pid)
+		}
+		e.boatOf(ids[0], boat.NeedLevel(c.spot))
+		for _, pid := range ids {
+			e.setGold(pid, 1_000_000)
+		}
+		for range boat.HoldMax() {
+			e.ok(e.f.UpgradeHold(e.ctx, ids[0]))
+			e.setGold(ids[0], 1_000_000)
+		}
+		e.ok(e.f.CreateParty(e.ctx, ids[0], c.spot))
+		id := e.sail(ids[0]).Room.ID
+		for _, pid := range ids[1:] {
+			e.ok(e.f.JoinParty(e.ctx, pid, id))
+			e.ready(pid)
+		}
+		first := e.ready(ids[0])
+		end := start.Add(time.Duration(boat.Current().TripMinutes) * time.Minute)
+		casts := 0
+		for i, pid := range ids { // 每個人各自從出發釣到回航（時鐘撥回出發時間）
+			e.clock.Set(start)
+			v := first
+			for n := 0; ; n++ {
+				if i > 0 || n > 0 {
+					if !e.clock.Now().Before(end) {
+						break
+					}
+					v = e.view(e.f.StartFishing(e.ctx, pid))
+				}
+				casts++
+				if v.BiteAt.After(end) {
+					e.giveUp(pid, v)
+					break
+				}
+				e.clock.Set(v.BiteAt.Add(800 * time.Millisecond))
+				v = e.view(e.f.HookFish(e.ctx, pid, v.ID))
+				for range 300 {
+					if v.Phase != "fighting" {
+						break
+					}
+					e.clock.Advance(3)
+					action := fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, nil)
+					if len(v.FinishOptions) > 0 {
+						if action = fishing.FinishHaul; v.FinishOptions[0] != fishing.FinishGaff {
+							action = v.FinishOptions[0]
+						}
+					}
+					v = e.view(e.f.FishingAction(e.ctx, pid, v.ID, action, v.Turn))
+				}
+				e.clock.Advance(4)
+			}
+		}
+		e.clock.Set(end.Add(time.Hour))
+		r := e.report(ids[0])
+		if !r.Settled {
+			t.Fatal("沒有結算")
+		}
+		best := 0
+		if r.Best != nil {
+			best = r.Best.Price
+		}
+		captain, crewPay := 0, 0
+		for _, m := range r.Members {
+			if m.Captain {
+				captain = m.Payout
+			} else {
+				crewPay += m.Payout
+			}
+		}
+		t.Logf("%s %d 人：%d 竿、魚艙 %d 條（平均每人 %d 條）、賣出 %d、最貴 %d；船長 %d、船員平均 %d（出航費 %d 另扣）", fishing.SpotLabel(c.spot), c.crew, casts,
+			len(r.Fish), len(r.Fish)/c.crew, r.Sold, best, captain, crewPay/max(1, c.crew-1), boat.TripFee(c.spot))
+	}
+}
+
+// TestStewIncomeSimulation 大鍋菜的 🍲 海鮮鍋（上鉤等待減少）對釣魚收入的影響：同樣的亂數，有吃和沒吃各跑一次。
+func TestStewIncomeSimulation(t *testing.T) {
+	if os.Getenv("FARMGM_INCOME_SIM") == "" {
+		t.Skip("收入模擬要跑很久：設定 FARMGM_INCOME_SIM=1 才跑")
+	}
+	for _, c := range []simCase{
+		{"小溪＋蚯蚓", fishing.SpotCreek, false, time.Hour, "worm_bait", "bamboo_rod", "basic_line", 0, 1, "", 24.3, false},
+		{"海岸＋特殊魚餌", fishing.SpotCoast, false, time.Hour, "special_bait", "legend_rod", "heavy_line", 1, 1, "", 27, false},
+	} {
+		var casts [2]int
+		for i, stew := range []bool{false, true} {
+			simStew = stew
+			for run := range 2 {
+				_, n, _ := simulateIncome(t, c, uint64(run*7919+c.spot+1))
+				casts[i] += n
+			}
+		}
+		simStew = false
+		t.Logf("%s：每小時 %d 竿 → 吃了海鮮鍋 %d 竿（%+.1f%%）", c.name, casts[0]/2, casts[1]/2, float64(casts[1]-casts[0])*100/float64(casts[0]))
+	}
+}
+
+// simStew simulateIncome 開始前先套用海鮮鍋的增益。
+var simStew bool
+
 // useItems 買 1 個再用掉（只算真的用掉的錢）。
 func useItems(e *env, pid int64, codes []string) {
 	e.t.Helper()
@@ -104,6 +225,10 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 	} else {
 		pid = e.player()
 		e.fisherWith(pid, c.bait, 1)
+	}
+	if simStew {
+		e.exec("INSERT INTO farm_effects (farm_id, effect_code, multiplier, started_at, expires_at) VALUES ($1, 'pot_seafood', 1, $2, $3)",
+			e.farmID(pid), start, start.Add(8*time.Hour))
 	}
 	e.setGold(pid, 10_000_000)
 	for _, code := range []string{c.rod, c.line} {

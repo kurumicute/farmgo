@@ -60,6 +60,9 @@ var Materials = map[string]Material{
 	FishTrident: {"三叉鉤", "釣魚道具", "接下來 10 竿有機會多釣 1 條（海岸以上）"},
 	FishFloat:   {"幸運浮標", "釣魚道具", "下一竿至少是史詩（海岸以上）"},
 	FishChart:   {"海圖", "釣魚道具", "出航冷卻立刻結束"},
+	// 🎫 出航券（2026-12-22 組隊出航）：只能由管理網站「調整背包」發，商店、漂流瓶、獎勵都沒有，也不能上架市集
+	FishTicketOffshore: {"出航券（外海）", "釣魚道具", "當船長組隊出航到外海 1 次"},
+	FishTicketAbyss:    {"出航券（深海）", "釣魚道具", "當船長組隊出航到深海 1 次"},
 }
 
 // 釣魚素材的代碼（放素材背包；掉落規則在 game/boat）。
@@ -87,10 +90,13 @@ const (
 	FishTrident = "trident_hook" // 🪝 三叉鉤
 	FishFloat   = "lucky_float"  // 🌟 幸運浮標
 	FishChart   = "sea_chart"    // 🗺️ 海圖
+
+	FishTicketOffshore = "ticket_offshore" // 🎫 出航券（外海）
+	FishTicketAbyss    = "ticket_abyss"    // 🎫 出航券（深海）
 )
 
 // FishingItemOrder 船上道具的顯示順序（放素材背包）。
-var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishClip, FishTrident, FishFloat, FishChart}
+var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishClip, FishTrident, FishFloat, FishChart, FishTicketOffshore, FishTicketAbyss}
 
 // Sawdust 木屑：每次探險（含古代遺跡）在原本的掉落之外固定再帶回 SawdustDrop 個，投入地下菇房提高稀有菇機率（Go 版新增）。
 const Sawdust = "sawdust"
@@ -357,19 +363,19 @@ var Machines = map[string]Machine{
 	// 自動牧場機（Go 版新增，2026-11-29，取代種子製造機：材料、解鎖等級相同）
 	AutoRanch: {AutoRanch, "🐄", "自動牧場機", 3,
 		map[string]int{"wood": 10, "stone": 10, "copper_ore": 5, "gear": 3}, []string{"wood", "stone", "copper_ore", "gear"},
-		"開啟面板時自動收集動物的產物，再用金幣餵食待餵食的動物"},
+		"自動收集動物的產物，再用金幣餵食"},
 	"auto_harvester": {"auto_harvester", "🚜", "自動收割機", 5,
 		map[string]int{"wood": 20, "iron_ore": 10, "gear": 5}, []string{"wood", "iron_ore", "gear"},
-		"開啟面板時自動收成成熟的作物（含成熟後才乾枯的作物）"},
+		"自動收成成熟和乾枯的作物（新鮮收成、大豐收、留種只有手動收成才有）"},
 	"auto_processor": {"auto_processor", "🏭", "自動加工機", 8,
 		map[string]int{"stone": 15, "copper_ore": 15, "iron_ore": 10, "machine_core": 1},
 		[]string{"stone", "copper_ore", "iron_ore", "machine_core"},
-		"開啟面板時自動領取完成的加工品，並用背包原料開始設定的加工項目"},
+		"自動領取加工品，再用倉庫的原料接著做；原料不會被自動販售機賣掉"},
 	// 自動菇房機（Go 版新增，2026-11-29，取代稀有作物培育器：材料、解鎖等級相同）
 	AutoCellar: {AutoCellar, "🍄", "自動菇房機", 12,
 		map[string]int{"wood": 20, "herb": 15, "crystal": 5, "ancient_core": 1},
 		[]string{"wood", "herb", "crystal", "ancient_core"},
-		"開啟面板時自動收成長好的菇床，再用素材背包的木屑把菇床補滿"},
+		"自動收成菇床，再補滿木屑"},
 }
 
 // 機器代碼（Go 版新增的兩台）。

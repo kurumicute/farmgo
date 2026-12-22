@@ -40,7 +40,7 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.AcademyView)
 	c := academy.Current()
 	e := &ui.Embed{Title: p.s("🎓 ✦ 農業學院 ✦"), Color: Teal}
-	intro := p.f("花金幣研究五條路線，每條最高 Lv.%d，效果永久有效。一次只能研究一項；每 %d 級解鎖一個特效，而且要交山洞素材。", academy.MaxLevel, academy.NodeStep)
+	intro := p.f("花金幣研究，每級都是永久加成；每 %d 級多一個特效（要交山洞素材）。一次研究一項。", academy.NodeStep)
 	if v.Level < v.MinLevel {
 		e.Description = intro + "\n\n" + p.f("🔒 農場 Lv.%d 以上才開放（目前 Lv.%d）。", v.MinLevel, v.Level)
 		p.navBack(0)
@@ -54,21 +54,22 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	sel := p.academyBranch
 
+	// 2026-12-22 精簡：五條路線的等級合成一行，加成只寫選取的那一條
 	var summary []string
 	var opts []option
 	for _, b := range academy.BranchOrder {
 		lv := v.Levels.Of(b)
-		format, args := c.LevelText(b, lv)
-		effect := p.s("還沒開始研究")
-		if lv > 0 {
-			effect = p.f(format, args...)
-		}
-		summary = append(summary, p.f("%s **Lv.%d**　%s", p.academyBranchName(b), lv, effect))
+		summary = append(summary, p.f("%s **%d**", p.academyBranchName(b), lv))
 		opts = append(opts, option{p.s(academy.Branches[b].Name), b, p.f("Lv.%d／%d", lv, academy.MaxLevel), academy.Branches[b].Emoji})
 	}
 
 	level := v.Levels.Of(sel)
-	var tree []string
+	effect := p.s("還沒開始研究")
+	if level > 0 {
+		format, args := c.LevelText(sel, level)
+		effect = p.f(format, args...)
+	}
+	tree := []string{p.s("目前：") + effect}
 	for _, n := range c.Nodes(sel) {
 		mark := "🔒"
 		if level >= n.Level {
@@ -76,9 +77,9 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		tree = append(tree, p.f("%s Lv.%d %s", mark, n.Level, services.NodeText(p.lang, n)))
 	}
-	doctor := p.f("👑 種植、畜牧、加工、釣魚全部 Lv.%d：稱號「%s」，技能樹的機率特效 ×%d", academy.MaxLevel, academy.DoctorTitle, c.DoctorMult)
+	doctor := p.f("👑 前四條路線都 Lv.%d：稱號「%s」，機率特效 ×%d", academy.MaxLevel, academy.DoctorTitle, c.DoctorMult)
 	if sel == academy.Breed { // 植物育種家不算在農學博士內，也不加倍（2026-12-18）
-		doctor = p.s("🧬 植物育種家的效果都用在種子實驗室，不受農學博士加倍；要先建造種子實驗室才能研究。")
+		doctor = p.s("🧬 效果都用在種子實驗室（要先建造），不受農學博士加倍。")
 	}
 
 	var next []string
@@ -119,6 +120,13 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 		default:
 			now = append(now, p.f("🎆 豐收祭：可以發動，現在有 %d 格成熟", v.FeastPlots))
 		}
+		switch { // 自動收割機會先把作物收走，豐收祭就沒有東西可以收（2026-12-22）
+		case !v.AutoHarvest || v.Now.Before(v.FeastReady):
+		case v.FeastHold:
+			now = append(now, p.s("🚜 自動收割機先不收，作物留給豐收祭"))
+		default:
+			now = append(now, p.s("⚠️ 自動收割機會先把作物收走，先按「留給豐收祭」"))
+		}
 	}
 	if v.Perks.Tide {
 		switch {
@@ -143,8 +151,8 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 
 	e.Description = runes(sections(
 		intro,
-		Section{Title: p.s("研究路線"), Lines: summary},
-		Section{Title: p.f("%s的技能樹", p.academyBranchName(sel)), Lines: append(tree, doctor)},
+		Section{Title: p.s("研究路線（等級）"), Lines: []string{strings.Join(summary, "　")}},
+		Section{Title: p.f("%s Lv.%d", p.academyBranchName(sel), level), Lines: append(tree, doctor)},
 		Section{Title: p.f("下一級（%s）", p.academyBranchName(sel)), Lines: next},
 		Section{Title: p.s("📌 目前"), Lines: now},
 	), 4000)
@@ -192,9 +200,6 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 			label = p.f("確認發動（%d 格，數量 ×%d）", v.FeastPlots, c.FeastMult)
 			warn := p.f("現在有 **%d** 格成熟，預估收成 **%s** 個，倉庫剩餘空間 **%s**。\n發動後 %d 天才能再用；放不下全部收成時不會發動。",
 				v.FeastPlots, money(v.FeastTotal), money(v.FeastSpace), c.FeastDays)
-			if v.AutoHarvest {
-				warn += "\n" + p.s("⚠️ 自動收割機開著：它會先把成熟的作物收走，想留給豐收祭請先關掉。")
-			}
 			e.AddField(p.s("🎆 確認豐收祭"), warn, false)
 		}
 		p.button(label, func(ctx context.Context, it ui.Interaction) error {
@@ -208,6 +213,19 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "🎆", row: 2, style: ui.Danger})
+	}
+	if v.Perks.Feast && (v.AutoHarvest || v.FeastHold) {
+		on := !v.FeastHold
+		label := p.s("恢復自動收割")
+		if on {
+			label = p.s("留給豐收祭")
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("set_feast_hold", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetFeastHold(ctx, p.playerID, on)
+			}), actOpts{noProgress: true})
+			return nil
+		}, btn{emoji: "🚜", row: 2})
 	}
 	if v.Perks.Tide && v.TideEnd.IsZero() && !v.Now.Before(v.TideReady) {
 		confirming := p.confirm == "academy_tide"

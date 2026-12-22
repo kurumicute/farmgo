@@ -181,7 +181,7 @@ func TestErrorScreenHidesPageAndReturnsWithSelection(t *testing.T) {
 	e.setInventory(pid, "wheat", 3)
 	p.goPage("craft")
 	p.choose("開始加工", "flour")
-	contains(t, p.Text, "現有原料最多可做 **1** 份")
+	contains(t, p.Text, "最多可做 **1** 份")
 	e.setInventory(pid, "wheat", 0) // 選好之後小麥不見了
 	p.modal("自訂數量", "1")            // 沒有小麥：失敗
 	if !strings.HasPrefix(p.Text, "⚠️ 無法完成") || strings.Contains(strings.SplitN(p.Text, "\n", 2)[0], "加工") {
@@ -222,7 +222,7 @@ func TestCaveEntryAreasAndExplore(t *testing.T) {
 		}
 	}
 	p.choose("更多功能", "cave")
-	contains(t, p.Text, "山洞冒險", "Lv 1", "一次只能去一個區域", "🔒 農場 Lv.5 解鎖", "🔒 農場 Lv.10 解鎖", "探險 8 小時")
+	contains(t, p.Text, "山洞冒險", "青青草原（Lv.1）", "一次只能去一個地方", "🔒 農場 Lv.5 解鎖", "🔒 農場 Lv.10 解鎖", "🕒 8 小時")
 	// 可以出發的區域是一鍵出發的按鈕（2026-11-16），未解鎖的區域按鈕進入詳情
 	for _, l := range []string{"出發：青青草原", "古老森林", "神秘礦坑", "探索紀錄", "回總覽"} {
 		if !slices.Contains(p.labels(), l) {
@@ -268,7 +268,7 @@ func TestCaveEntryAreasAndExplore(t *testing.T) {
 		t.Fatal(p.labels())
 	}
 	p.goPage("backpack")
-	contains(t, p.Text, "木材　×**6**")
+	contains(t, p.Text, "木材 ×**6**")
 	p.goPage("cave_log")
 	contains(t, p.Text, "青青草原", "木材 ×6")
 	p.click("回山洞")
@@ -339,7 +339,7 @@ func TestMachinesPageBuildAutoRanch(t *testing.T) {
 	}
 	p.goPage("craft")
 	p.click("機器")
-	contains(t, p.Text, "自動牧場機", "❌齒輪 2/3", "材料不足（還缺 齒輪×1）", "自動菇房機", "🔒 農場 Lv.12 解鎖")
+	contains(t, p.Text, "自動牧場機", "❌齒輪 2/3", "🧺 材料不足", "自動菇房機", "🔒 農場 Lv.12 解鎖")
 	if strings.Contains(p.Text, "種子製造機") || strings.Contains(p.Text, "稀有作物培育器") { // 2026-11-29 移除
 		t.Fatal(p.Text)
 	}
@@ -349,9 +349,9 @@ func TestMachinesPageBuildAutoRanch(t *testing.T) {
 	e.setInventory(pid, "gear", 3)
 	p.goPage("machines")
 	p.choose("製作機器", "auto_ranch")
-	contains(t, p.Text, "自動牧場機製作完成", "✅ 已擁有，啟用中")
+	contains(t, p.Text, "自動牧場機製作完成", "✅ 啟用中")
 	p.click("停用自動牧場機")
-	contains(t, p.Text, "自動牧場機已停用", "✅ 已擁有，已停用")
+	contains(t, p.Text, "自動牧場機已停用", "⏸️ 已停用")
 	p.goPage("plots")
 	if slices.Contains(p.labels(), "種子製造") { // 農田頁沒有種子製造的入口了
 		t.Fatal(p.labels())
@@ -389,17 +389,17 @@ func TestMachinesPageProcessorSettings(t *testing.T) {
 	}
 	p.goPage("machines")
 	p.choose("製作機器", "auto_processor")
-	contains(t, p.Text, "加工項目：不自動開單", "完成的加工品：自動領取")
+	contains(t, p.Text, "加工項目：不自動開單", "📦 自動領取")
 	p.choose("自動加工機要做什麼", "flour")
 	contains(t, p.Text, "還沒建造磨坊")
 	p.click("自動加工機：改成不自動領取")
-	contains(t, p.Text, "加工項目：麵粉", "完成的加工品：不自動領取")
+	contains(t, p.Text, "加工項目：麵粉", "📦 不自動領取")
 	p.click("自動加工機：改成自動領取")
-	contains(t, p.Text, "完成的加工品：自動領取", "做了會賠時：照做")
+	contains(t, p.Text, "📦 自動領取", "📉 賠錢也照做")
 	p.click("自動加工機：改成賠錢時暫停") // 2026-12-22
-	contains(t, p.Text, "做了會賠時：先暫停", "加工項目：麵粉", "完成的加工品：自動領取")
+	contains(t, p.Text, "📉 賠錢時暫停", "加工項目：麵粉", "📦 自動領取")
 	p.click("自動加工機：改成賠錢也照做")
-	contains(t, p.Text, "做了會賠時：照做")
+	contains(t, p.Text, "📉 賠錢也照做")
 }
 
 func TestLogPageListsRecentTransactions(t *testing.T) {
@@ -418,13 +418,53 @@ func TestLogPageListsRecentTransactions(t *testing.T) {
 		p.click("買 1")
 	}
 	p.goPage("main")
-	p.choose("更多功能", "log")
+	p.choose("更多功能", "board") // 2026-12-22 紀錄併進排行榜頁
+	p.click("紀錄")
 	p.button("上一頁（1/2）") // 翻頁按鈕標示目前頁數
 	p.click("下一頁")
 	p.button("上一頁（2/2）")
 	p.goPage("main")
-	p.choose("更多功能", "log") // 從總覽進來時回到第 1 頁
+	p.choose("更多功能", "board")
+	p.click("紀錄") // 重新進來時回到第 1 頁
 	p.button("上一頁（1/2）")
+}
+
+// 2026-12-22「更多功能」依使用量排列，較少用的入口併進相關頁面：每個併走的頁面都要能從選單的入口再按一次就到。
+func TestMoreMenuMergedPagesReachable(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	level, gold := 20, 1_000_000
+	if _, err := e.admin.SetFarmValues(e.ctx, "test", p.panel.playerID, &gold, &level); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("main")
+	if got := p.options("更多功能"); !slices.Equal(got[:3], []string{"cave", "craft", "fishing"}) || len(got) != 17 {
+		t.Fatal(got)
+	}
+	for _, c := range [][3]string{{"orders", "藏寶圖", "treasure"}, {"orders", "群組合作訂單", "group_order"}, {"steal", "防守", "defense"},
+		{"aid", "參觀農場", "visit"}, {"quests", "群組", "group"}, {"boss", "動物競賽", "race"}, {"board", "紀錄", "log"}} {
+		p.goPage("main")
+		p.choose("更多功能", c[0])
+		p.click(c[1])
+		if p.panel.Page != c[2] || strings.Contains(p.Text, "無法顯示") {
+			t.Fatalf("%v → %s\n%s", c, p.panel.Page, p.Text)
+		}
+	}
+	p.goPage("main")
+	p.click("販售")
+	p.click("作物價格")
+	if p.panel.Page != "prices" {
+		t.Fatal(p.panel.Page)
+	}
+	// 完整版（電腦）：最近用過的不到 3 個時，用最多人用的補滿
+	e.cmds.setMainFull(p.panel.ownerID, true)
+	p.panel.recentPages = []string{"town"}
+	p.goPage("main")
+	for _, label := range []string{"群組小鎮", "山洞", "加工"} {
+		if !slices.Contains(p.labels(), label) {
+			t.Fatal(label, p.labels())
+		}
+	}
 }
 
 func fmt64(n int64) string { return fmt.Sprint(n) }
@@ -453,7 +493,7 @@ func TestCraftPriceTable(t *testing.T) {
 	p := e.makePlayer(alice, guildA, "玩家")
 	p.goPage("craft")
 	p.click("售價表")
-	contains(t, p.Text, "加工品售價表", "磨坊", "乳品工坊", "🔒 未建造", "起司", "草莓蛋糕", "綜合果醬", "本期市場消息", "下一波行情") // 售價浮動，📈／📉 不固定
+	contains(t, p.Text, "加工品售價表", "磨坊", "乳品工坊", "🔒 未建造", "起司", "草莓蛋糕", "綜合果醬", "本期市場消息", "售價每 3 天變一次") // 售價浮動，📈／📉 不固定
 	p.click("回加工")
 	contains(t, p.Text, "設施狀態")
 }

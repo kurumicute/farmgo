@@ -45,9 +45,8 @@ func (p *Panel) buildVisit(_ context.Context, data any) (*ui.Embed, error) {
 		list = p.f("🔍 搜尋「%s」：%d 座農場\n", escapeMD(v.Query), v.Total) + list
 	}
 	rules := []string{
-		p.f("👍 讚／🌸 好漂亮／🤩 好強：都算 1 個人氣；每天最多 **%d** 次，同一座農場每天一次，每次你得到 **%d** 金", cfg.LikesPerDay, cfg.LikeGold),
-		p.f("🔒 農場 **Lv.%d** 以上、建立滿 **%d** 天才能按讚；被讚的人只加人氣，不給金幣", cfg.MinLevel, cfg.MinDays),
-		p.f("💖 每週一頒發上週各伺服器人氣第 1 名名牌「人氣王」（至少 %d 人按讚）", cfg.KingMinLikers),
+		p.f("👍 按讚你得 **%d** 金、對方加 1 人氣；每天 **%d** 次，同一座農場一次", cfg.LikeGold, cfg.LikesPerDay),
+		p.f("💖 每週人氣第 1 名拿名牌「人氣王」（至少 %d 人按讚）", cfg.KingMinLikers),
 	}
 	open := p.s("🏡 開放參觀中")
 	if v.Hidden {
@@ -60,7 +59,7 @@ func (p *Panel) buildVisit(_ context.Context, data any) (*ui.Embed, error) {
 		status += p.f("\n👍 今天還能按讚 **%d** 次", v.LikesLeft)
 	}
 	e := &ui.Embed{Title: p.f("🏡 ✦ 參觀農場｜%s ✦", p.groupName), Color: Green,
-		Description: sections(Section{Title: p.s("規則"), Lines: rules}, Section{Title: p.f("清單（第 %d/%d 頁）", v.Page, v.Pages), Lines: []string{list}}),
+		Description: sections(Section{Lines: rules}, Section{Title: p.f("清單（第 %d/%d 頁）", v.Page, v.Pages), Lines: []string{list}}),
 		Footer:      p.s("參觀得到的金幣不算進「淨賺金幣」排行。")}
 	// 自己的狀態（下一步要做什麼）放在最下面，緊貼按鈕
 	e.Description += "\n" + Line + "\n" + status
@@ -104,6 +103,7 @@ func (p *Panel) buildVisit(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, btn{emoji: emoji, row: 1})
 	p.pageButtons("", &p.visitPage, v.Pages, 2, "visit")
+	p.nav(p.s("送禮互助"), "aid", btn{emoji: "🤝", row: 3})
 	p.navBack(3)
 	return e, nil
 }

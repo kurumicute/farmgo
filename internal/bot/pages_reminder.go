@@ -41,22 +41,29 @@ func (p *Panel) updateReminder(ctx context.Context, it ui.Interaction, ch servic
 
 func (p *Panel) buildReminder(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.ReminderView)
-	var kinds []string
+	var picked, others []string // 2026-12-22 精簡：15 個項目分成「會提醒」「不提醒」兩行，勾選看下面的選單
 	for _, k := range reminder.Kinds {
-		mark := "⬜"
+		name := reminder.KindEmoji[k] + " " + p.s(reminder.KindNames[k])
 		if slices.Contains(v.Kinds, k) {
-			mark = "✅"
+			picked = append(picked, name)
+		} else {
+			others = append(others, name)
 		}
-		kinds = append(kinds, fmt.Sprintf("%s %s %s", mark, reminder.KindEmoji[k], p.s(reminder.KindNames[k])))
+	}
+	var kinds []string
+	if len(picked) > 0 {
+		kinds = append(kinds, p.s("✅ 會提醒：")+strings.Join(picked, p.s("、")))
+	}
+	if len(others) > 0 {
+		kinds = append(kinds, p.s("⬜ 不提醒：")+strings.Join(others, p.s("、")))
 	}
 	quiet := p.s("不設定（任何時間都可能收到）")
 	if v.QuietStart != nil && v.QuietEnd != nil {
 		quiet = p.f("%02d:00～%02d:00（台灣時間）", *v.QuietStart, *v.QuietEnd)
 	}
 	rules := []string{
-		p.s("Bot 只在有事時私訊你：同一件事只提醒一次，多件事合併成一則"),
-		p.s("你 10 分鐘內有打開面板就不提醒；兩則私訊至少間隔 1 小時（快乾枯、競賽開跑除外），每天最多 8 則"),
-		p.s("私訊只寫你的農場狀態；不想收時按私訊裡的「暫停 24 小時」或在這裡關閉"),
+		p.s("同一件事只提醒一次；每小時最多 1 則（快乾枯、競賽開跑除外），每天最多 8 則"),
+		p.s("10 分鐘內有打開面板就不提醒"),
 	}
 	var status string
 	switch {

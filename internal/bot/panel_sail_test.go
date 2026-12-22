@@ -1,0 +1,322 @@
+package bot
+
+// 組隊出航的面板（2026-12-22）：出航頁、招募卡、等待出發、出航中、魚艙、結算、商店升級魚艙；繁中與英文都能顯示。
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"farmgm/i18n"
+	"farmgm/internal/bot/ui"
+	"farmgm/internal/bot/ui/uitest"
+	"farmgm/internal/game/boat"
+	"farmgm/internal/game/fishing"
+	"farmgm/internal/services"
+)
+
+// sailorOf 農場 Lv.14、金幣 1,000,000、裝好深海誘餌的玩家（沒有船）。
+func (e *botEnv) sailorOf(user, name string) *player {
+	e.t.Helper()
+	p := e.fisher(user, name)
+	gold, level := 1_000_000, 14
+	must[services.FarmValues](e.t)(e.admin.SetFarmValues(e.ctx, "test", p.panel.playerID, &gold, &level))
+	p.buyGear("bamboo_rod", 0)
+	p.buyGear("basic_line", 0)
+	p.buyGear("deep_sea_bait", 10)
+	return p
+}
+
+func TestCrewTripPanel(t *testing.T) {
+	e := setup(t)
+	a, b := e.sailorOf(alice, "阿明"), e.sailorOf(bob, "小美")
+	// 沒有船、沒有出航券：不能開團，但看得到「出航」
+	a.goPage("fishing")
+	contains(t, a.Text, "沒有船也能組隊出航")
+	a.click("出航")
+	contains(t, a.Text, "招募中的船", "目前沒有", "出航券（外海）")
+	if !a.button("組隊・外海").Disabled {
+		t.Fatal("沒有船和券不能當船長")
+	}
+	// 釣具商店升級魚艙：按兩次才扣錢
+	a.goPage("fish_shop")
+	contains(t, a.Text, "共用魚艙", "200 格")
+	a.click("魚艙升到 250 格")
+	contains(t, a.Text, "再按一次")
+	a.click("確認升級魚艙")
+	contains(t, a.Text, "250 格", "下一級 300 格")
+	e.setInventory(a.panel.playerID, boat.ItemTicketAbyss, 1)
+	a.goPage("sail")
+	contains(t, a.Text, "出航券 外海 **0**・深海 **1**")
+	a.click("組隊・深海")
+	contains(t, a.Text, "👑 阿明", "魚艙 250 格", "會用掉 1 張🎫 出航券（深海）", "按「發招募卡」找人")
+
+	// 招募卡：公開訊息，按「上船」的人開自己的面板
+	it := a.click("發招募卡")
+	var card *ui.Message
+	for _, en := range it.Entries() {
+		if en.Kind == "followup" && en.Message.View != nil {
+			card = &en.Message
+		}
+	}
+	if card == nil || card.Ephemeral {
+		t.Fatal("沒有發出公開的招募卡")
+	}
+	contains(t, uitest.EmbedText(card.Embed), "找人上船", "1/6 人", "農場 Lv.14 以上")
+	id := card.View.Buttons()[0].CustomID()
+	if !strings.HasPrefix(id, PartyJoinPrefix) || e.cmds.Registry.Has(id) {
+		t.Fatal("招募卡要用固定的按鈕編號", id)
+	}
+	var opened *Panel
+	restore := e.cmds.onPanel
+	e.cmds.onPanel = func(p *Panel) { opened = p }
+	join := uitest.New(t, e.cmds.Registry, bob, guildA)
+	e.cmds.JoinFromCard(e.ctx, join, id)
+	if last := join.Last(); opened == nil || opened.Page != "sail" || !last.Message.Ephemeral {
+		t.Fatalf("%+v", last)
+	}
+	contains(t, join.Last().Text(), "上船了", "小美")
+	// 沒有農場、別的伺服器、亂填編號
+	stranger := uitest.New(t, e.cmds.Registry, "900000000000000009", guildA)
+	e.cmds.JoinFromCard(e.ctx, stranger, id)
+	contains(t, stranger.Last().Text(), "你還沒有農場")
+	e.cmds.onPanel = restore
+	c := e.makePlayer("900000000000000003", guildB, "外人")
+	outsider := uitest.New(t, e.cmds.Registry, c.user, c.guild)
+	e.cmds.JoinFromCard(e.ctx, outsider, id)
+	contains(t, outsider.Last().Text(), "只能上自己農場所屬伺服器的船")
+	e.cmds.JoinFromCard(e.ctx, uitest.New(t, e.cmds.Registry, bob, guildA), PartyJoinPrefix+"abc")
+
+	// 等待出發：小美準備好、船長出發
+	b.goPage("sail")
+	contains(t, b.Text, "⏳ 小美", "按「準備好了」")
+	b.click("準備好了")
+	contains(t, b.Text, "✅ 小美", "等船長出發")
+	b.goPage("fishing")
+	contains(t, b.Text, "你在船上等出發")
+	a.goPage("sail")
+	contains(t, a.Text, "大家都準備好了")
+	a.click("出發")
+	contains(t, a.Text, "魚艙 **0/250**", "👑阿明 等上鉤｜小美 沒在釣", "2 人一起出航", "你已經拋出魚竿")
+	b.goPage("sail")
+	contains(t, b.Text, "組隊出航", "按「開始釣魚」拋竿")
+
+	// 隊友的好魚顯示在釣魚畫面上方
+	fish := func(p *player, rarity string, price int) {
+		e.exec(`INSERT INTO farm_fish (farm_id, fish_code, rarity, weight_g, price, caught_at, party_id)
+			SELECT f.id, 'loach', $2, 500, $3, $4, m.party_id FROM farms f JOIN fishing_party_members m ON m.farm_id = f.id AND m.active
+			WHERE f.player_id = $1`, p.panel.playerID, rarity, price, e.clock.Now())
+	}
+	for i := range 28 {
+		fish(b, "common", 100+i)
+	}
+	fish(b, "legendary", 9_000)
+	fish(a, "epic", 2_000)
+	b.click("開始釣魚")
+	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明 釣到")
+	notContains(t, b.Text, "🟡 小美")
+	a.goPage("party_hold")
+	contains(t, a.Text, "共用魚艙 30/250", "目前全部價值", "9,000")
+	a.click("下一頁")
+	contains(t, a.Text, "`26`")
+	a.choose("看誰的魚", fmt.Sprint(e.scalar("SELECT id FROM farms WHERE player_id = $1", a.panel.playerID)))
+	contains(t, a.Text, "` 1`")
+	if n := len(a.options("看魚")); n != 1 {
+		t.Fatal("只看阿明的魚", n)
+	}
+
+	// 都回航：結算、看過以後總覽就不再提醒
+	for _, p := range []*player{a, b} {
+		v := e.fishState(p.panel.playerID)
+		must[services.FishingView](t)(e.admin.GiveUpFishing(e.ctx, p.panel.playerID, v.ID))
+	}
+	e.clock.Advance(31 * 60)
+	a.goPage("fishing")
+	contains(t, a.Text, "組隊出航結算好了")
+	a.goPage("main")
+	contains(t, a.Text, "組隊出航結算好了，還沒看")
+	a.goPage("fishing")
+	a.click("組隊結算")
+	sold := 28*100 + 27*28/2 // 小美的 28 條普通魚
+	contains(t, a.Text, "深海回航結算", "30 條", "普通 **28**", "🏆 最貴：小美", "9,000", fmt.Sprintf("實拿 **%s**", money(2_000+sold/10)),
+		fmt.Sprintf("實拿 **%s**", money(sold-sold/10)))
+	share := a.click("分享結算")
+	contains(t, share.Text(), "深海回航結算")
+	a.goPage("main")
+	notContains(t, a.Text, "組隊出航結算好了，還沒看")
+	b.goPage("fish_basket")
+	contains(t, b.Text, "9,000") // 最貴的那條在小美的魚簍
+	a.goPage("sail")
+	contains(t, a.Text, "整備中")
+}
+
+// TestSoloTripFromSailPage 單人出航搬到出航頁：魚簍快滿先提醒，再按一次才出發。
+func TestSoloTripFromSailPage(t *testing.T) {
+	e := setup(t)
+	a := e.sailorOf(alice, "阿明")
+	must[services.ActionResult](t)(e.admin.UpgradeBoat(e.ctx, a.panel.playerID))
+	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{level}', '3')::json WHERE tool_code = $1", boat.ToolCode)
+	e.exec(`INSERT INTO farm_fish (farm_id, fish_code, rarity, weight_g, price, caught_at) SELECT id, 'loach', 'common', 1, 1, now() FROM farms, generate_series(1, 10)`)
+	a.goPage("fishing")
+	a.click("出航")
+	a.click("單人・外海")
+	contains(t, a.Text, "可能裝不下")
+	a.click("確定出航")
+	contains(t, a.Text, "你已經拋出魚竿", "出航到")
+	notContains(t, a.Text, "魚艙")
+}
+
+// TestCrewPollOnlyWhileWaiting 等出發時才自動更新，換頁就停。
+func TestCrewPollOnlyWhileWaiting(t *testing.T) {
+	e := setup(t)
+	a := e.sailorOf(alice, "阿明")
+	a.panel.fishTimersEnabled = true
+	a.goPage("sail")
+	if a.panel.fishTimer != nil {
+		t.Fatal("沒有在船上不用自動更新")
+	}
+	e.setInventory(a.panel.playerID, boat.ItemTicketOffshore, 1)
+	a.goPage("sail")
+	a.click("組隊・外海")
+	if a.panel.fishTimer == nil || a.panel.crewSignal == "" {
+		t.Fatal("等出發時要自動更新")
+	}
+	a.panel.crewSince = time.Now().Add(-crewPollLimit - time.Second) // 太久沒點：互動憑證快失效，不再更新
+	a.panel.scheduleCrewPoll(a.panel.crewIt)
+	if a.panel.fishTimer != nil {
+		t.Fatal("超過時間要停")
+	}
+	a.goPage("fishing")
+	if a.panel.fishTimer != nil {
+		t.Fatal("離開後要停")
+	}
+}
+
+func TestSailPagesTranslated(t *testing.T) {
+	now := time.Now()
+	later := now.Add(time.Hour)
+	off, abyss := fishing.SpotOffshore, fishing.SpotAbyss
+	members := []services.CrewMember{{Name: "A", Captain: true, State: services.CrewFighting}, {Name: "B", Me: true, Ready: true, State: services.CrewWaiting},
+		{Name: "C", State: services.CrewIdle}, {Name: "D", State: services.CrewBack}, {Name: "E", State: services.CrewLeft}}
+	crew := &services.CrewView{Spot: abyss, EndsAt: &later, Hold: 143, Capacity: 250, Members: members,
+		Recent: []services.CrewCatch{{Name: "C", Fish: "香魚", Emoji: "🐟", Rarity: "legendary", Price: 18_976, At: now}}}
+	full := *crew
+	full.Hold, full.EndsAt = 250, &now
+	party := []services.PartyOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}, {Spot: abyss, Label: fishing.SpotLabel(abyss), Fee: 15_000, Ticket: true, Ready: true}}
+	menu := services.SailView{Now: now, Gold: 100_000, FarmLevel: 14, HasGroup: true, TripsLeft: 2, TripsPerDay: 2, StormToday: true, Free: 10, BasketWarn: 60,
+		Tickets: map[int]int{off: 1, abyss: 2}, Party: party, Solo: []services.TripOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}},
+		Open: []services.OpenParty{{ID: 1, Captain: "A", Spot: abyss, Crew: 3, Capacity: 250, ExpiresAt: later}}, Result: 3, ResultNew: true, ServiceFee: 75_000}
+	noShip := menu
+	noShip.Solo, noShip.Open, noShip.Tickets, noShip.ServiceFee = nil, nil, map[int]int{}, 0
+	noShip.Party = []services.PartyOption{{Spot: off, Reason: "當船長去⛵ 外海要漁船 ⛵ 專業漁船，或 1 張🎫 出航券（外海）。"}, {Spot: abyss, Reason: "去🌀 深海要農場 Lv.14（目前 Lv.12）。"}}
+	var views []services.SailView
+	for _, change := range []func(*services.SailView){func(*services.SailView) {}, func(v *services.SailView) { v.TripsLeft = 0 },
+		func(v *services.SailView) { v.NextTripAt = &later }, func(v *services.SailView) { v.Active = true }, func(v *services.SailView) { v.HasGroup = false },
+		func(v *services.SailView) { v.OnTrip, v.SpotLabel, v.TripEndsAt = true, fishing.SpotLabel(off), later }} {
+		v := menu
+		change(&v)
+		views = append(views, v)
+	}
+	views = append(views, noShip)
+	room := services.PartyRoom{ID: 1, Spot: abyss, Captain: "A", IsCaptain: true, Members: members[:3], MaxCrew: 6, Capacity: 200, Enough: 210, Fee: 15_000, Ticket: true, ExpiresAt: later}
+	for _, change := range []func(*services.PartyRoom){func(*services.PartyRoom) {}, func(r *services.PartyRoom) { r.Members = r.Members[:1] },
+		func(r *services.PartyRoom) { r.Members = r.Members[:2] }, func(r *services.PartyRoom) { r.IsCaptain = false },
+		func(r *services.PartyRoom) { r.IsCaptain, r.Ready = false, true }} {
+		r := room
+		change(&r)
+		views = append(views, services.SailView{Room: &r, Active: r.Ready})
+	}
+	views = append(views, services.SailView{Crew: crew, OnTrip: true}, services.SailView{Crew: crew, OnTrip: true, Active: true},
+		services.SailView{Crew: &full, OnTrip: true}, services.SailView{Crew: &full})
+
+	fish := func(id, farm int64, owner, rarity string, price int, best bool) services.PartyFish {
+		f := services.PartyFish{FarmID: farm, Owner: owner, Best: best}
+		f.ID, f.Name, f.Emoji, f.Rarity, f.RarityName, f.RarityEmoji, f.WeightText, f.Price, f.CaughtAt = id, "香魚", "🐟", rarity, fishing.RarityNames[rarity],
+			fishing.RarityEmoji[rarity], "250 g", price, now
+		return f
+	}
+	report := services.PartyReport{ID: 1, Spot: abyss, Settled: true, Capacity: 250, Counts: map[string]int{"common": 29, "legendary": 1}, Sold: 450_823, SharePct: 10,
+		Members: []services.PartyShare{{FarmID: 1, Name: "A", Captain: true, Counts: map[string]int{"common": 29}, Fish: 29, Sold: 100, Payout: 120},
+			{FarmID: 2, Name: "B", Me: true, Counts: map[string]int{"legendary": 1}, Fish: 1, Sold: 200, Cut: 20, Payout: 180}}}
+	report.Fish = append(report.Fish, fish(1, 2, "B", "legendary", 18_976, true))
+	for i := range 29 {
+		report.Fish = append(report.Fish, fish(int64(i+2), 1, "A", "common", 100, false))
+	}
+	report.Best = &report.Fish[0]
+	sailing := report
+	sailing.Settled, sailing.Best = false, nil
+	empty := services.PartyReport{Spot: off, Settled: true, Capacity: 200, Counts: map[string]int{}, SharePct: 10, Members: report.Members}
+	emptySailing := empty
+	emptySailing.Settled = false
+
+	overviews := []services.FishingOverview{{SailOpen: true}, {SailOpen: true, Waiting: true}, {SailOpen: true, ResultNew: true}, {SailOpen: true, Crew: &full},
+		{SailOpen: true, OnTrip: true, SpotLabel: fishing.SpotLabel(abyss), BoatLabel: boat.Label(5), Spot: abyss, Crew: crew}}
+	notes := []string{"共用魚艙要農場 Lv.12（目前 Lv.10）。", "共用魚艙已經是最高等級了。", "📦 共用魚艙升到 Lv.2：300 格（花費 100,000 金幣），下一次當船長時生效。",
+		"你已經在一艘船上等出發了，要先離開那艘船。", "🚢 開始招募去🌀 深海的船員！20 分鐘內按「⛵ 出發」，時間到會自動解散（不扣出航費）。",
+		"找不到這艘船。只能上自己農場所屬伺服器的船。", "這艘船已經滿了（6 人）。", "🙋 上船了！按「✅ 準備好了」，船長出發時才扣出航費 15,000 金幣。",
+		"⛵ 3 人一起出航到🌀 深海（每人出航費 15,000 金幣）！30 分鐘內釣到的魚都進共用魚艙。", "🏝️ 留在岸上（還沒準備好或條件不符，沒有扣費）：B",
+		"🎫 出航券（深海）用掉了 1 張", "🏝️ 你先下船了。釣到的魚留在魚艙，結算時照樣分錢。", "隊伍解散了，沒有扣出航費。", "✅ 準備好了！等船長出發。",
+		"📦 魚艙滿了（250 格），這趟不能再拋竿，回航後就會結算。", "沒有可以看的組隊出航結算（只保留 7 天）。", "🕸️ 網子纏到魚！可惜魚艙滿了，只好放回海裡"}
+	ctx := context.Background()
+	for _, lang := range []string{i18n.Default, "en"} {
+		for i, v := range views {
+			for _, confirm := range []string{"", "trip_2", "boat_service", "party_leave"} {
+				p := offlinePanel(lang)
+				p.confirm = confirm
+				e, err := p.buildSail(ctx, v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkEnglish(t, lang, fmt.Sprint("出航頁 ", i), pageText(t, p, e))
+			}
+		}
+		for i, r := range []services.PartyReport{report, sailing, empty, emptySailing} {
+			for _, state := range [][2]int64{{0, 0}, {2, 1}, {99, 0}} {
+				p := offlinePanel(lang)
+				p.holdOwner, p.holdFish = state[0], state[1]
+				e, err := p.buildPartyHold(ctx, r)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text := pageText(t, p, e)
+				checkEnglish(t, lang, fmt.Sprint("魚艙 ", i), text)
+				if lang == i18n.Default && i == 0 && state[0] == 0 && !strings.Contains(text, "🏆 最貴：B 🐟 香魚 **18,976** 金") {
+					t.Error(text)
+				}
+			}
+		}
+		p := offlinePanel(lang)
+		card := p.partyCard(&room)
+		checkEnglish(t, lang, "招募卡", pageText(t, p, card.Embed)+card.View.Buttons()[0].Label)
+		for i, o := range overviews {
+			p := offlinePanel(lang)
+			p.sailButton(o, 4)
+			checkEnglish(t, lang, fmt.Sprint("釣魚中心 ", i), pageText(t, p, &ui.Embed{Description: p.spotLine(services.FishingOverview{CoastUnlocked: true, SpotLabel: o.SpotLabel, BoatLabel: o.BoatLabel}) + p.tripLine(o)}))
+		}
+		for _, lv := range []int{0, boat.HoldMax()} {
+			for _, confirm := range []string{"", "hold_upgrade"} {
+				p := offlinePanel(lang)
+				p.confirm = confirm
+				checkEnglish(t, lang, "魚艙升級", pageText(t, p, &ui.Embed{Description: p.holdShop(services.FishingShop{Gold: 1, HoldOpen: true, HoldLevel: lv}, 4)}))
+			}
+		}
+		for _, n := range notes {
+			p := offlinePanel(lang)
+			checkEnglish(t, lang, "訊息", pageText(t, p, &ui.Embed{Description: n}))
+		}
+		for _, v := range []services.FishingView{{Phase: "waiting", Crew: crew}, {Phase: "bite", Crew: crew}, {Phase: "result", Status: "landed", Crew: &full,
+			Fish: &services.FishView{Name: "香魚", Emoji: "🐟", Rarity: "common", RarityName: "普通", RarityEmoji: "⚪", WeightText: "1 g"}}} {
+			p := offlinePanel(lang)
+			e, err := p.buildFishGame(ctx, v)
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := pageText(t, p, e)
+			if lang == i18n.Default && (!strings.HasPrefix(e.Description, "🌀 深海") || strings.Contains(text, "放進魚塘") || strings.Contains(text, "🧺 魚簍")) {
+				t.Errorf("組隊的釣魚畫面不對：\n%s", text)
+			}
+		}
+	}
+}

@@ -16,6 +16,7 @@ import (
 var GameTables = []string{
 	"world_boss_reward_claims", "world_boss_contributions", "world_boss_supplies", "world_boss_events",
 	"fair_votes", "fair_entries", // 品評會（Migration 0048）
+	"group_pot_contribs", "group_pots", // 大鍋菜（Migration 0066）
 	"group_order_contribs", "group_orders", // 群組合作訂單（Migration 0053）
 	"race_bets", "race_entries", "race_heats", "race_meets", "farm_racers", // 動物競賽（Migration 0055；race_fund 只有一列，改成歸零）
 	"market_trades", "market_listing_seeds", "market_listings", "market_shops", "pollen_loans", // 玩家市集與借花粉（Migration 0058）
@@ -32,6 +33,7 @@ var GameTables = []string{
 	"competition_awards", "competition_results", "competition_contributions", "competitions",
 	"quest_claims", "quest_contributions", "quests", "admin_actions",
 	"exploration_logs", "farm_explorations",
+	"fishing_party_members", "fishing_parties", // 組隊出航（Migration 0067）
 	"fish_shares", "farm_fish", "fishing_sessions", "farm_fishing_gear", "fishing_settings", "fishing_guards",
 	"craft_orders", "farm_animals", "farm_buildings", "farm_defenses", "steal_records", "group_members", "groups",
 	"gamble_prizes", "farm_daily_stats", "farm_stats", "farm_effects", "farm_tools", "game_transactions", "inventory_items",

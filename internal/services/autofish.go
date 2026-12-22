@@ -4,7 +4,8 @@ package services
 //
 //   - 不用背景排程：玩家打開釣魚中心、魚簍或拋竿時（settleAutoFish），依上次結算的時間補算這段時間釣到的魚。
 //     結算時間與加速等級記在 farm_tools.settings 的 last_at、speed_level（自動釣魚機那一列）。
-//   - 每次間隔釣 1 條，消耗 BaitPerCatch 個裝備中的魚餌（ConsumeBait）；釣到的魚跟手動釣魚一樣依魚餌決定
+//   - 每次間隔釣 1 條，消耗 BaitPerCatch 個魚餌（ConsumeBait）：預設用裝備中的，也可以在釣魚機頁指定牠自己的魚餌
+//     （settings 的 bait，2026-12-22：手動換上龍涎香餌、假餌時，釣魚機不會跟著吃掉或停下來）；釣到的魚跟手動釣魚一樣依魚餌決定
 //     （稀有度加成、特定魚餌才釣得到的魚），而且是那條魚釣到時的季節與時段有的魚。
 //   - 魚簍滿了或魚餌用完就暫停，結算時間直接推到現在（暫停的期間不會累積）。
 //   - 自動販售機也啟用（且設定允許）時：釣到的魚直接賣掉，最多補算 AutoSellMaxHours 小時。
@@ -59,6 +60,9 @@ type AutoFishStatus struct {
 	BaitSaved   int      // 這次結算省下的魚餌（省餌模組）
 	NeedSeaBait bool     // 在外海但沒有裝深海誘餌以上，暫停中
 	NoFuel      bool     // 金幣不夠付下一條的油錢，暫停中
+	// 魚餌（2026-12-22）
+	Bait     string // 指定給釣魚機的魚餌代碼（"" = 跟著裝備中的魚餌）
+	LureOnly bool   // 跟著裝備，而裝備的是假餌：釣魚機不能用，暫停中
 }
 
 // Note 這次結算的提示（沒有新的魚時為 ""）。
@@ -85,7 +89,24 @@ func (a AutoFishStatus) Note() string {
 const (
 	autoFishLastKey  = "last_at"
 	autoFishSpeedKey = "speed_level"
+	autoFishBaitKey  = "bait" // 指定的魚餌代碼（2026-12-22；沒有或 "" = 跟著裝備）
 )
+
+// autoFishBait 自動釣魚機要用的魚餌：指定的（用完了照樣回傳，數量 0），沒指定時是裝備中的。
+func autoFishBait(ctx context.Context, t *db.Tx, farmID int64, tool *models.FarmTool) (bait fishrepo.Equipped, ok bool, code string, err error) {
+	if code, _ = tool.Settings[autoFishBaitKey].(string); code == "" {
+		equipped, err := fishrepo.EquippedGear(ctx, t, farmID)
+		bait, ok = equipped["bait"]
+		return bait, ok, "", err
+	}
+	list, err := fishrepo.OwnedBaits(ctx, t, farmID)
+	for _, b := range list {
+		if b.Gear.Code == code {
+			return b, true, code, err
+		}
+	}
+	return fishrepo.Equipped{}, false, code, err
+}
 
 func autoFishLast(tool *models.FarmTool) time.Time {
 	if s, ok := tool.Settings[autoFishLastKey].(string); ok {
@@ -165,17 +186,17 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	interval := autofish.SpotInterval(st.Spot, st.SpeedLevel)
 	st.Owned, st.Enabled, st.Interval = true, tool.Enabled, interval
 	st.NextSpeedMinutes, st.NextSpeedPrice, _ = autofish.NextSpeed(st.SpeedLevel)
-	equipped, err := fishrepo.EquippedGear(ctx, t, farm.ID)
+	bait, hasBait, own, err := autoFishBait(ctx, t, farm.ID, tool)
 	if err != nil {
 		return st, err
 	}
-	bait, hasBait := equipped["bait"]
+	st.Bait = own
 	st.BaitLeft = -1
 	if hasBait {
 		st.BaitName = bait.Gear.Name
 	}
 	if hasBait && fishing.IsLure(bait.Gear.Code) { // 假餌只能手動用路亞釣（第 7 批）：釣魚機當作沒有魚餌，不會把假餌用掉
-		hasBait = false
+		hasBait, st.LureOnly = false, cfg.ConsumeBait
 	}
 	if cfg.ConsumeBait {
 		st.BaitLeft = 0

@@ -25,17 +25,20 @@ func (p *Panel) boatLevelLine(l services.BoatLevelInfo) string {
 	if l.Owned {
 		mark = "✅"
 	}
+	if l.Owned { // 2026-12-22 精簡：買過的不再寫價格
+		return p.f("%s **Lv.%d %s**：%s", mark, l.Level, p.s(l.Label), p.s(l.Unlocks))
+	}
 	cost := p.f("💰 %s", money(l.Price))
 	if l.MaterialQty > 0 {
 		cost += p.f("＋%s ×%d", p.s(l.MaterialLabel), l.MaterialQty)
 	}
-	return p.f("%s **Lv.%d %s**（農場 Lv.%d）%s\n　→ %s", mark, l.Level, p.s(l.Label), l.FarmLevel, cost, p.s(l.Unlocks))
+	return p.f("%s **Lv.%d %s**：%s\n　%s（農場 Lv.%d）", mark, l.Level, p.s(l.Label), p.s(l.Unlocks), cost, l.FarmLevel)
 }
 
 func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.BoatView)
 	e := &ui.Embed{Title: p.s("🚤 ✦ 漁船 ✦"), Color: Sea}
-	intro := p.s("有了漁船就能離開小溪：🌊 海岸有 27 種海魚，價格比小溪高很多；升到專業漁船還能出航到外海、深海。")
+	intro := p.s("漁船越好，能去的釣點越多，魚也越貴。")
 	var levels []string
 	for _, l := range v.Levels {
 		levels = append(levels, p.boatLevelLine(l))
@@ -140,7 +143,7 @@ func (p *Panel) spotSelect(o services.FishingOverview, row int) {
 
 // spotLine 釣魚中心第一行：目前的釣點與連竿；還沒有漁船時說明海岸在幾級開放。
 func (p *Panel) spotLine(o services.FishingOverview) string {
-	if !o.CoastUnlocked {
+	if !o.CoastUnlocked && !o.OnTrip { // 沒有船也能搭別人的船出航
 		return p.f("📍 釣點：🏞️ 小溪（農場 Lv.%d 可以到「🚤 漁船」買船去 🌊 海岸）\n", o.BoatFarmLevel)
 	}
 	line := p.f("📍 釣點：**%s**　%s", p.s(o.SpotLabel), p.s(o.BoatLabel))
@@ -160,9 +163,21 @@ func (p *Panel) tripLine(o services.FishingOverview) string {
 		if o.TripStorm {
 			line += p.s("（⛈️ 暴風：傳說魚變多、魚更兇）")
 		}
+		if o.Crew != nil { // 組隊出航（2026-12-22）
+			line = p.crewLines(o.Crew)
+		}
 		return "\n" + line
 	}
-	if len(o.Trips) == 0 {
+	switch {
+	case o.Crew != nil:
+		return p.s("\n⛵ 你回來了，等隊友都回航就會結算")
+	case o.Waiting:
+		return p.s("\n🚢 你在船上等出發，按「等待出發」查看")
+	case o.ResultNew:
+		return p.s("\n📦 組隊出航結算好了，按「組隊結算」查看")
+	case len(o.Trips) == 0 && o.SailOpen:
+		return p.s("\n🚢 沒有船也能組隊出航：按「出航」上別人的船")
+	case len(o.Trips) == 0:
 		return ""
 	}
 	var line string
@@ -190,52 +205,6 @@ func (p *Panel) tripLine(o services.FishingOverview) string {
 		}
 	}
 	return "\n" + line
-}
-
-// tripButtons 出航按鈕（外海、深海）：魚簍空位不夠時先提醒，再按一次才出發；出發前會先做人機確認。
-func (p *Panel) tripButtons(o services.FishingOverview, row int) {
-	if o.Active || o.OnTrip {
-		return
-	}
-	if o.ServiceFee > 0 { // 🔧 要保養（第 9 批）：出航按鈕換成保養按鈕，按兩次確認
-		label, style := p.f("需要保養（%s 金）", money(o.ServiceFee)), ui.Primary
-		if p.confirm == "boat_service" {
-			label, style = p.f("確定花 %s 金幣保養？", money(o.ServiceFee)), ui.Danger
-		}
-		p.button(label, func(ctx context.Context, it ui.Interaction) error {
-			if p.confirm != "boat_service" {
-				p.confirm = "boat_service"
-				p.refresh(ctx, it, p.f("再按一次確定花 %s 金幣保養漁船。", money(o.ServiceFee)), nil, p.s("重繪"), time.Time{})
-				return nil
-			}
-			p.act(ctx, it, p.call("service_boat", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().ServiceBoat(ctx, p.playerID)
-			}), actOpts{})
-			return nil
-		}, btn{emoji: "🔧", style: style, row: row, disabled: o.Gold < o.ServiceFee})
-		return
-	}
-	free := o.BasketCapacity - o.Basket
-	for _, t := range o.Trips {
-		key := "trip_" + strconv.Itoa(t.Spot)
-		label, style := p.f("出航%s（%s 金）", p.s(fishing.SpotNames[t.Spot]), money(t.Fee)), ui.Primary
-		if p.confirm == key {
-			label, style = p.f("⚠️ 魚簍只剩 %d 格，確定出航？", free), ui.Danger
-		}
-		p.button(label, func(ctx context.Context, it ui.Interaction) error {
-			if free < o.BasketWarn && p.confirm != key {
-				p.confirm = key
-				p.refresh(ctx, it, p.f("⚠️ 魚簍只剩 %d 格，出航 %d 分鐘可能裝不下。先賣掉一些魚，或再按一次直接出航。",
-					free, boat.Current().TripMinutes), nil, p.s("重繪"), time.Time{})
-				return nil
-			}
-			spot := t.Spot
-			p.fishCall(ctx, it, "depart_fishing", func(ctx context.Context) (services.FishingView, error) {
-				return p.svc().DepartFishing(ctx, p.playerID, spot)
-			})
-			return nil
-		}, btn{emoji: fishing.SpotEmoji[t.Spot], style: style, row: row, disabled: !t.Ready})
-	}
 }
 
 // ---------- 船上道具（第 3 批） ----------

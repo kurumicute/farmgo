@@ -18,7 +18,7 @@ import (
 )
 
 // fishHelpTopics 主題標題（順序就是選單的值）。
-var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 拉扯", "🐟 魚的個性", "🎯 釣法", "🥅 收尾", "🌊 潮汐", "⛵ 出航與保養", "📜 漁會委託", "🪜 新手逐步開放"}
+var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 拉扯", "🐟 魚的個性", "🎯 釣法", "🥅 收尾", "🌊 潮汐", "⛵ 出航與保養", "👥 組隊出航", "📜 漁會委託", "🪜 新手逐步開放"}
 
 func (p *Panel) loadFishHelp(ctx context.Context) (any, error) {
 	return p.svc().FishingOverview(ctx, p.playerID)
@@ -60,13 +60,9 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		if st.Sessions != 0 {
 			rate = fmt.Sprintf("%d%%", st.Landed*100/st.Sessions)
 		}
-		chances := make([]string, len(fishing.Rarities))
-		for i, r := range fishing.Rarities {
-			chances[i] = fmt.Sprintf("%s%.1f%%", fishing.RarityEmoji[r], o.Chances[r])
-		}
 		return p.f("%s（部分魚只在特定季節或時段出現，見魚類圖鑑）\n🎲 這次魚餌的出現機率：%s\n✅ 基礎成功率 **%d%%**（稀有度只影響拉扯難度）\n"+
 			"📊 釣魚 %d 次｜成功 %d（%s）｜🟡 傳說 %d",
-			seasons.NowTextLang(p.lang, time.Now()), strings.Join(chances, p.s("　")), o.BaseSuccessPct, st.Sessions, st.Landed, rate, st.Legendary)
+			seasons.NowTextLang(p.lang, time.Now()), p.chanceText(o), o.BaseSuccessPct, st.Sessions, st.Landed, rate, st.Legendary)
 	case 1:
 		return p.s("🌊 平靜 → 🎐 浮標動了一下（試探，先別拉）→ 🔻 浮標沉下去 → 馬上按「🎣 拉竿」\n" +
 			"・試探時拉竿會把魚嚇跑，要重等幾秒；同一竿嚇跑 2 次魚就走了\n" +
@@ -112,7 +108,16 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			"・出航要付出航費；回來後要等漁船整備好才能再出航\n"+
 			"・🔧 每出航 %d 次要保養一次（外海／深海：%s 金幣），保養完才能再出航",
 			c.TripMinutes, c.TripsPerDay, c.Upkeep.Every, strings.Join(fees, p.s("／")))
-	case 8:
+	case 8: // 組隊出航（2026-12-22）
+		c := boat.Current()
+		return p.f("🚢 1～%d 人一起出航，限同一個伺服器，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
+			"・船長要有到得了的漁船，或 1 張 🎫 出航券；船員不用有船（外海農場 Lv.%d、深海 Lv.%d）\n"+
+			"・大家釣的魚先放 📦 共用魚艙（用船長的，到釣具商店升級，最多 %d 格）\n"+
+			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n"+
+			"・單人、組隊合計每天 %d 次",
+			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss),
+			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.TripsPerDay)
+	case 9:
 		q := boat.Current().Quests
 		return p.f("📜 漁會每天（台灣時間 00:00）給 %d 個委託，買了漁船才開放；還沒有漁船時先做 📘 教學委託\n"+
 			"・釣魚時自動記進度，完成後到「📜 委託」領金幣或道具\n"+

@@ -16,7 +16,7 @@ func TestDecorPanel(t *testing.T) {
 	e.setGold(pid, 300_000)
 	p.goPage("plots")
 	p.click("庭院擺設")
-	contains(t, p.Text, "✦ 庭院擺設 ✦", "左上：（空）", "已擁有 0／26", "🟡 **稀有**（100,000 金）", "本季限定") // 24 件＋本季限定 2 件
+	contains(t, p.Text, "✦ 庭院擺設 ✦", "空的位置：左上", "已擁有 0／26", "🟡 **稀有**（100,000 金）", "本季限定") // 24 件＋本季限定 2 件
 	p.choose("購買裝飾", "fountain")
 	contains(t, p.Text, "確認購買", "噴水池")
 	p.click("確認購買（100,000 金）")
@@ -28,7 +28,7 @@ func TestDecorPanel(t *testing.T) {
 	p.choose("擺到左下", "fountain")
 	contains(t, p.Text, "擺到庭院的左下")
 	p.goPage("decor")
-	contains(t, p.Text, "左上：（空）", "左下：⛲ 噴水池")
+	contains(t, p.Text, "空的位置：左上", "左下：⛲ 噴水池")
 	// 農田圖片下方多了庭院擺飾區
 	p.goPage("plots")
 	if len(p.panel.files) == 0 {
@@ -137,6 +137,12 @@ func TestAuctionPanel(t *testing.T) {
 	p.goPage("progress")
 	p.click("每週拍賣")
 	contains(t, p.Text, "✦ 每週拍賣 ✦", "本週拍賣品", "還沒有人出價")
+	// 自訂出價太低或超過金幣時馬上說，不會等到按「確認出價」（2026-12-22）
+	for _, x := range [][2]string{{"100", "出價至少要 50,000 金幣"}, {"600000", "你最多能出 500,000 金幣"}} {
+		if got := p.submitModal(p.click("自訂出價"), x[0]).Text(); !strings.Contains(got, x[1]) {
+			t.Fatal(got)
+		}
+	}
 	p.click("出最低價（50,000）")
 	contains(t, p.Text, "確認出價")
 	p.click("確認出價 50,000 金")

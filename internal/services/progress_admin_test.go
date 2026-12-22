@@ -211,7 +211,7 @@ func TestFeatureSettingsView(t *testing.T) {
 			t.Fatal(k.Key)
 		}
 	}
-	if strings.Join(keys, ",") != "checkin,pets,special_shop,achievements,exploration,mushroom,seedlab,autofish,hourglass,aid,expansion,upgrades,cosmetics,reputation,auction,fish_pond,daily_price,fishing_boat,town,freshness,comeback,fishcup,visit,reminder,race,academy,caravan,market" {
+	if strings.Join(keys, ",") != "checkin,pets,special_shop,achievements,exploration,mushroom,seedlab,autofish,hourglass,aid,expansion,upgrades,cosmetics,reputation,auction,fish_pond,daily_price,fishing_boat,town,freshness,comeback,fishcup,visit,reminder,race,academy,caravan,market,stew_pot" {
 		t.Fatal(keys)
 	}
 	if len(view.Achievements) != len(achievements.BaseAchievements) || len(view.Items) != len(balance.Items) {

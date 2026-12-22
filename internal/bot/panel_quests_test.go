@@ -69,7 +69,7 @@ func TestQuestAndCodexPagesTranslated(t *testing.T) {
 		soon.ServiceFee, soon.ServiceLeft, soon.Trips[0].Ready = 0, 2, true
 		cup := &services.CupStatus{Running: true, Fish: services.CupFish{Code: "x", Name: "香魚", Emoji: "🐟"}, Spot: 2, Multiplier: 4}
 		e = &ui.Embed{Description: p.tripLine(sea) + p.tripLine(soon) + p.cupLine(cup)}
-		p.tripButtons(sea, 4)
+		p.serviceButton(sea.ServiceFee, 0, 4)
 		checkEnglish(t, lang, "保養", pageText(t, p, e))
 		if lang == i18n.Default && !strings.Contains(text, "💰 2,000") {
 			t.Fatal(text)

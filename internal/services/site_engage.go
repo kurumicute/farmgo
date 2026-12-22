@@ -46,6 +46,7 @@ func buildEngage() map[string]any {
 			"track_window_days": c.TrackWindowDays, "track_gold": trackGold, "refund_withered": c.RefundWithered, "tiers": tiers},
 		"fishcup": map[string]any{"enabled": cup.Enabled, "prizes": cup.Prizes, "min_participants": cup.MinParticipants,
 			"participation_gold": cup.ParticipationGold, "fragments": cup.Fragments},
+		"stew": stewGuide(), // 大鍋菜（2026-12-22）
 		"visit": map[string]any{"enabled": v.Enabled, "min_level": v.MinLevel, "min_days": v.MinDays, "likes_per_day": v.LikesPerDay,
 			"like_gold": v.LikeGold, "king_min_likers": v.KingMinLikers},
 		"reminder": map[string]any{"enabled": r.Enabled, "kinds": kinds, "daily_max": r.DailyMax,

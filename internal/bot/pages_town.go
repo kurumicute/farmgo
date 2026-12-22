@@ -81,7 +81,7 @@ func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (str
 		lines = append(lines, p.f("維護基金不夠一週，加成暫停；%s降一級", ts(b.DowngradeAt)))
 	}
 	if b.Level > 0 && !b.Paused {
-		lines = append(lines, p.f("🔧 每 7 天從共用維護基金扣 %s", money(b.Upkeep)))
+		lines = append(lines, p.f("🔧 每 7 天扣維護費 %s", money(b.Upkeep)))
 	}
 	if len(b.Voters) > 0 {
 		names := make([]string, len(b.Voters))
@@ -95,15 +95,18 @@ func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (str
 		lines = append(lines, p.f(format, len(b.Voters), v.VotesNeeded, strings.Join(names, p.s("、"))))
 	}
 	if b.Target > 0 {
-		head := p.f("🔨 升級 Lv.%d（%s）", b.Level+1, p.s(b.NextEffectText))
+		head := p.f("⬆️ Lv.%d：%s", b.Level+1, p.s(b.NextEffectText))
 		if b.Level == 0 {
-			head = p.s("🔨 建造 Lv.1")
+			head = ""
 		}
 		locked := ""
 		if b.TargetLocked {
 			locked = p.f("，目標鎖定到 %s", ts(b.TargetUntil))
 		}
-		lines = append(lines, head, p.f("%s %s／%s%s", bar(b.Progress, b.Target, 10), money(b.Progress), money(b.Target), locked))
+		if head != "" {
+			lines = append(lines, head)
+		}
+		lines = append(lines, p.f("🔨 %s %s／%s%s", bar(b.Progress, b.Target, 10), money(b.Progress), money(b.Target), locked))
 	} else {
 		lines = append(lines, p.s("🏆 已是最高等級"))
 	}
@@ -116,7 +119,7 @@ func (p *Panel) townField(v services.TownView, b services.TownBuildingView) (str
 // townFundLines 共用維護基金（2026-12-19 起所有建築共用一份）。
 func (p *Panel) townFundLines(v services.TownView) []string {
 	if v.TotalUpkeep == 0 {
-		return []string{p.s("蓋好第一棟建築後才需要維護；之後所有建築都從這裡扣維護費。")}
+		return []string{p.s("蓋好第一棟建築後才需要維護。")}
 	}
 	lines := []string{p.f("%s %s／%s（所有建築每 7 天合計扣 %s）", bar(v.Fund, v.Fund+v.FundRoom, 10), money(v.Fund), money(v.Fund+v.FundRoom), money(v.TotalUpkeep))}
 	if v.Autopay > 0 {
@@ -133,6 +136,7 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 	switch {
 	case !v.Enabled:
 		e.Description = p.s("群組小鎮目前沒有開放。")
+		p.nav(p.s("大鍋菜"), "stew", btn{emoji: "🍲", row: 0})
 		p.navBack(0)
 		return e, nil
 	case !v.HasGroup:
@@ -166,10 +170,10 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 		logs = append(logs, p.f("%s %s", ts(&l.At), p.townLogLine(l)))
 	}
 	e.Description = runes(sections(
-		p.s("群組的玩家一起捐金幣蓋小鎮建築，蓋好後整個群組都有加成。所有建築共用一份維護基金，每棟每 7 天扣一次；基金不夠就停工，停工太久會降級。用不到的建築可以投票暫停（不扣維護費、不會降級）。捐出的金幣不會退還。"),
+		p.s("大家一起捐金幣蓋建築，整個群組都有加成。捐出的金幣不會退還。"),
 		// 2026-12-21：建造費改看成員昨天的平均收入（每天更新），維護費照舊看本週的作物銷售額
-		p.f("📊 建造費基準：成員昨天平均收入 %s 金（每天更新）\n📊 維護費基準：本週群組作物銷售額 %s 金", money(v.BuildBase), money(v.BaseSales)),
-		Section{Title: p.s("🔧 共用維護基金"), Lines: p.townFundLines(v)},
+		p.f("📊 建造費看成員昨天平均收入（%s 金），維護費看本週作物銷售額（%s 金）", money(v.BuildBase), money(v.BaseSales)),
+		Section{Title: p.s("🔧 共用維護基金（不夠扣就停工，太久會降級）"), Lines: p.townFundLines(v)},
 		Section{Title: p.s("🏆 小鎮繁榮榜（跨群組）"), Lines: []string{rank}},
 		Section{Title: p.s("本週捐款排行"), Lines: donors},
 		Section{Title: p.s("最近動態"), Lines: logs},
@@ -189,6 +193,7 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 
 	sel, ok := p.townBuildingOf(v)
 	if !ok {
+		p.nav(p.s("大鍋菜"), "stew", btn{emoji: "🍲", row: 1})
 		p.navBack(1)
 		return e, nil
 	}
@@ -296,6 +301,7 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🗳️", row: 1, disabled: !canDonate})
 	}
+	p.nav(p.s("大鍋菜"), "stew", btn{emoji: "🍲", row: 2, style: ui.Primary}) // 2026-12-22
 	p.nav(p.s("繁榮榜"), "town_board", btn{emoji: "🏆", row: 2})
 	p.nav(p.s("建設點商店"), "town_shop", btn{emoji: "🎁", row: 2})
 	p.button(p.s("捐獻紀錄"), func(ctx context.Context, it ui.Interaction) error {

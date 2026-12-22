@@ -296,7 +296,7 @@ func TestBackpackContents(t *testing.T) {
 	if p := lines(bp.Produce); len(p) != 1 || p[0] != (nqp{"胡蘿蔔", 3, 25}) {
 		t.Fatal(p)
 	}
-	if c := bp.Consumables; len(c) != 1 || c[0].Name != "化肥" || c[0].Quantity != 2 || !strings.Contains(c[0].Description, "減少 15%") {
+	if c := bp.Consumables; len(c) != 1 || c[0].Name != "化肥" || c[0].Quantity != 2 || !strings.Contains(c[0].Description, "剩餘時間 -15%") {
 		t.Fatalf("%+v", c)
 	}
 	if !bp.Tools[0].Owned || !bp.Tools[0].Enabled || bp.Used != 3 || bp.MaterialUsed != 4 { // 種子與道具放素材背包（2026-11-22）

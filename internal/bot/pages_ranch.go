@@ -70,7 +70,7 @@ func (p *Panel) loadAnimals(ctx context.Context) (any, error) {
 
 // collectAll 收集所有可收集的動物產品；遊戲規則錯誤列在「未完成」，其他錯誤直接回傳。
 func (p *Panel) collectAll(ctx context.Context) (string, error) {
-	list, err := Call(ctx, p.cmds.Runner, "list_animals", func(ctx context.Context) ([]services.AnimalView, error) {
+	list, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "list_animals", func(ctx context.Context) ([]services.AnimalView, error) {
 		return p.svc().ListAnimals(ctx, p.playerID)
 	})
 	if err != nil {
@@ -93,8 +93,8 @@ func (p *Panel) collectAll(ctx context.Context) (string, error) {
 			return p.svc().CollectAnimal(ctx, p.playerID, n)
 		})
 		if err != nil {
-			if ge, isGame := gameerr.As(err); isGame {
-				failed = append(failed, p.f("#%d：%s", n, ge.Error()))
+			if _, isGame := gameerr.As(err); isGame {
+				failed = append(failed, p.f("#%d：%s", n, cleanMessage(p.msg(err))))
 				continue
 			}
 			return "", err
@@ -105,6 +105,9 @@ func (p *Panel) collectAll(ctx context.Context) (string, error) {
 				extra = append(extra, x)
 			}
 		}
+	}
+	if ok == 0 { // 一隻都沒收到（通常是背包滿了）：直接說原因，不顯示成功
+		return "", gameerr.Validationf("沒有收到任何產品：%s", strings.Join(failed[:min(3, len(failed))], p.s("；")))
 	}
 	text := p.f("收集 %d 隻動物的產品。", ok)
 	if len(extra) > 0 {
@@ -127,29 +130,65 @@ func (p *Panel) feedAll(ctx context.Context, it ui.Interaction) error {
 	return nil
 }
 
+// animalLines 我的動物：同一種動物合成一行，寫各種狀態有幾隻（2026-12-22 精簡，原本每隻一行）。
+func (p *Panel) animalLines(animals []services.AnimalView) []string {
+	type group struct {
+		first                  services.AnimalView
+		n, ready, busy, hungry int
+		products               int
+		next                   *time.Time
+	}
+	groups := map[string]*group{}
+	var order []string
+	for _, a := range animals {
+		g := groups[a.Code]
+		if g == nil {
+			g = &group{first: a}
+			groups[a.Code] = g
+			order = append(order, a.Code)
+		}
+		g.n++
+		switch a.State {
+		case "producing":
+			g.busy++
+			if a.ReadyAt != nil && (g.next == nil || a.ReadyAt.Before(*g.next)) {
+				g.next = a.ReadyAt
+			}
+		case "ready":
+			g.ready++
+			g.products += a.ProductQuantity
+		default:
+			g.hungry++
+		}
+	}
+	var lines []string
+	for _, code := range order {
+		g := groups[code]
+		var parts []string
+		if g.ready > 0 {
+			parts = append(parts, p.f("✅ 可收集 %d 隻（%s ×%d）", g.ready, p.s(g.first.ProductName), g.products))
+		}
+		if g.busy > 0 {
+			parts = append(parts, p.f("⏳ 生產中 %d 隻，最快%s", g.busy, ts(g.next)))
+		}
+		if g.hungry > 0 {
+			parts = append(parts, p.f("🍽️ 待餵食 %d 隻（每隻 %s 金）", g.hungry, money(g.first.FeedCost)))
+		}
+		lines = append(lines, p.f("%s **%s** ×%d　%s", animalEmoji(code), p.s(g.first.Name), g.n, strings.Join(parts, "　")))
+	}
+	return lines
+}
+
 func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(animalsData)
 	st := d.status
-	var lines []string
-	for _, a := range d.animals {
-		var tail string
-		switch a.State {
-		case "producing":
-			tail = p.f("⏳ 生產中，%s完成", ts(a.ReadyAt))
-		case "ready":
-			tail = p.f("✅ 可收集 ×%d %s", a.ProductQuantity, p.s(a.ProductName))
-		default:
-			tail = p.f("🍽️ 待餵食（%s 金）", money(a.FeedCost))
-		}
-		lines = append(lines, p.f("%s `#%2d` **%s**　%s", animalEmoji(a.Code), a.AnimalNo, p.s(a.Name), tail))
-	}
+	lines := p.animalLines(d.animals)
 	barns := d.workshop.Counts["barn"]
 	barn := balance.BuildingOf("barn")
 	var shop []string
 	for _, t := range d.types {
-		shop = append(shop, p.f("%s **%s**　💰 **%s** 金\n　🍽️ 餵食 %s 金　⏱️ %s　🥚 產 ×%d %s（%s 金／個）",
-			animalEmoji(t.Code), p.s(t.Name), money(t.Price), money(t.FeedCost), p.dur(true, t.CycleSeconds), t.ProductQuantity,
-			p.s(t.ProductName), money(t.ProductPrice)))
+		shop = append(shop, p.f("%s **%s**　餵 %s 金，%s後產 %s ×%d（每個賣 %s 金）",
+			animalEmoji(t.Code), p.s(t.Name), money(t.FeedCost), p.dur(true, t.CycleSeconds), p.s(t.ProductName), t.ProductQuantity, money(t.ProductPrice)))
 	}
 	var mine any = p.s("還沒有動物，從下方選單購買。")
 	if barns == 0 {
@@ -158,22 +197,29 @@ func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 	if len(lines) > 0 {
 		mine = Section{Title: p.s("我的動物"), Lines: lines}
 	}
-	petLines := make([]string, len(d.pets))
-	for i, x := range d.pets {
-		petLines[i] = petLine(x)
+	var petNames []string // 效果與升級在「🐾 寵物」頁
+	for _, x := range d.pets {
+		if x.Owned {
+			petNames = append(petNames, fmt.Sprintf("%s %s Lv%d", x.Emoji, p.s(x.Name), *x.Level))
+		}
+	}
+	petsLine := ""
+	if len(petNames) > 0 {
+		petsLine = p.s("🐾 寵物：") + strings.Join(petNames, "　")
 	}
 	e := &ui.Embed{Title: p.f("🐔 ✦ 動物（%d/%d）✦", st.Used, st.Capacity), Color: Green, Description: sections(
-		p.f("🏚️ %s **%d/%d** 座（每座 %d 個欄位，%s 金）", p.s(barn.Name), barns, barn.MaxPerFarm, d.workshop.BarnSlots, money(barn.Price)),
+		Section{Title: p.s("🛒 動物商店"), Lines: shop},
+		p.f("🏚️ %s **%d/%d** 座（每座養 %d 隻）", p.s(barn.Name), barns, barn.MaxPerFarm, d.workshop.BarnSlots),
+		petsLine,
 		mine,
-		Section{Title: p.s("🐾 寵物（顯示在農場上，不佔畜舍）"), Lines: petLines},
-		Section{Title: p.s("🛒 動物商店"), Lines: shop, Sep: "\n\n"},
 	)}
 	if p.picker != nil {
 		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n👇 按下方的數量按鈕購買", p.picker.Label), false)
 	}
 	c := st.Counts
 
-	p.button(p.f("全部餵食（%s 金）", money(st.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", row: 0, disabled: c["hungry"] == 0, style: ui.Primary})
+	p.button(p.f("全部餵食（%s 金）", money(st.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", row: 0, disabled: c["hungry"] == 0, style: ui.Primary,
+		short: p.f("餵食 %s 金", money(st.FeedCostAll))})
 	p.button(p.s("收集全部"), func(ctx context.Context, it ui.Interaction) error {
 		p.act(ctx, it, p.collectAll, actOpts{})
 		return nil
@@ -183,7 +229,7 @@ func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 			return p.svc().Build(ctx, p.playerID, "barn")
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "🏚️", row: 0, disabled: barns >= barn.MaxPerFarm})
+	}, btn{emoji: "🏚️", row: 0, disabled: barns >= barn.MaxPerFarm || st.Gold < barn.Price, short: p.f("畜舍 %s 金", money(barn.Price))})
 	p.nav(p.s("寵物"), "pets", btn{emoji: "🐾", row: 0, style: ui.Primary})
 
 	pick := func(ctx context.Context, it ui.Interaction, code string) error {
@@ -228,6 +274,11 @@ func (p *Panel) buildAnimals(_ context.Context, data any) (*ui.Embed, error) {
 			return gameerr.NotFoundf("找不到這個項目。")
 		}
 		a := d.animals[i]
+		if a.State == "ready" { // 按了確認也不能放生：直接說要先收集
+			p.confirm = ""
+			p.refresh(ctx, it, p.f("⚠️ %s#%s 還有%s沒收集，先收集再放生。", p.s(a.Name), value, p.s(a.ProductName)), nil, p.s("重繪"), time.Time{})
+			return nil
+		}
 		p.picker, p.confirm = nil, "release:"+value
 		warn := ""
 		if a.State == "producing" {
@@ -314,23 +365,16 @@ func (p *Panel) buildPets(_ context.Context, data any) (*ui.Embed, error) {
 		default:
 			step = p.f("⬆️ 升到 Lv%d：**%s** 金 → %d%%", *x.Level+1, money(*x.NextPrice), x.NextPct)
 		}
-		block := p.f("%s\n　📝 %s\n　%s", petLine(x), p.s(x.Role), step)
+		block := petLine(x) + "\n　" + step
+		if !x.Owned { // 還沒領養才寫牠會做什麼；領養後第一行就有效果
+			block = petLine(x) + "\n　📝 " + p.s(x.Role) + "\n　" + step
+		}
 		if o := x.Odds; o != nil {
-			when := p.f("領養後（+%d%%）", o.Pct)
-			if o.Current {
-				when = p.f("目前 +%d%%", o.Pct)
+			// 2026-11-16 加成明細只列前 3 種作物；2026-12-22 只舉第一種當例子
+			if len(o.Crops) > 0 {
+				c := o.Crops[0]
+				block += p.f("\n　🎲 例如 %s %s每格 %d 個：%s", cropEmoji(c.Code), p.s(c.Name), c.Quantity, c.Text)
 			}
-			// 2026-11-16 加成明細只列前 3 種作物（原本每種作物一行，字太多）
-			shown := o.Crops[:min(3, len(o.Crops))]
-			crops := make([]string, len(shown))
-			for i, c := range shown {
-				crops[i] = p.f("　　%s %s（每格 %d 個）：%s", cropEmoji(c.Code), p.s(c.Name), c.Quantity, c.Text)
-			}
-			more := ""
-			if len(o.Crops) > len(shown) {
-				more = p.f("\n　　…另外 %d 種作物", len(o.Crops)-len(shown))
-			}
-			block += p.f("\n　🎲 **每格實際多收**（%s）：\n", when) + strings.Join(crops, "\n") + more
 		}
 		blocks = append(blocks, block)
 	}
@@ -343,11 +387,11 @@ func (p *Panel) buildPets(_ context.Context, data any) (*ui.Embed, error) {
 	// 價格階梯與加成規則已寫在每隻寵物與說明頁，不再整段重複；金幣放最後，貼近領養／升級按鈕
 	e := &ui.Embed{Title: p.s("🐾 ✦ 寵物 ✦"), Color: Green, Description: sections(
 		Section{Lines: blocks, Sep: "\n\n"},
-		p.s("寵物會出現在農場圖上方的草地，不佔畜舍欄位。"),
 		treat,
 		p.f("💰 你的金幣：**%s**", money(d.gold)),
 	)}
 	pending, hasPending := strings.CutPrefix(p.confirm, "pet:")
+	p.foldHolder = p.s("🐾 選擇要領養或升級的寵物…")
 	for _, x := range d.pets {
 		if x.NextPrice == nil {
 			continue
@@ -376,7 +420,7 @@ func (p *Panel) buildPets(_ context.Context, data any) (*ui.Embed, error) {
 				p.confirm = "pet:" + x.Code
 				p.refresh(ctx, it, p.f("%s 確定要花 %s 金幣%s%s嗎？再按一次「確認」。", x.Emoji, price, verb, p.s(x.Name)), nil, p.s("重繪"), time.Time{})
 				return nil
-			}, btn{emoji: x.Emoji, row: 0, disabled: d.gold < *x.NextPrice})
+			}, btn{emoji: x.Emoji, row: 0, disabled: d.gold < *x.NextPrice, fold: 1})
 		}
 	}
 	p.button(p.f("餵寵物零食（持有 %d）", d.treat.Have), func(ctx context.Context, it ui.Interaction) error {
@@ -429,7 +473,7 @@ func (p *Panel) loadBuild(ctx context.Context) (any, error) { return p.loadWorks
 
 // collectCrafts 領取所有已完成的加工訂單。
 func (p *Panel) collectCrafts(ctx context.Context) (string, error) {
-	orders, err := Call(ctx, p.cmds.Runner, "craft_orders", func(ctx context.Context) ([]services.OrderView, error) {
+	orders, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "craft_orders", func(ctx context.Context) ([]services.OrderView, error) {
 		return p.svc().CraftOrders(ctx, p.playerID, false, 20)
 	})
 	if err != nil {
@@ -440,9 +484,12 @@ func (p *Panel) collectCrafts(ctx context.Context) (string, error) {
 		if o.State != "ready" {
 			continue
 		}
-		r, err := Call(ctx, p.cmds.Runner, "collect_craft", func(ctx context.Context) (services.ActionResult, error) {
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "collect_craft", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().CollectCraft(ctx, p.playerID, o.OrderID)
 		})
+		if _, isGame := gameerr.As(err); isGame && len(msgs) > 0 { // 前面的已經領到了：保留結果，說明剩下的為什麼沒領
+			return strings.Join(msgs, " ") + "\n" + p.f("⚠️ %s：%s", p.s("領取加工品"), cleanMessage(p.msg(err))), nil
+		}
 		if err != nil {
 			return "", err
 		}
@@ -501,7 +548,7 @@ func canMake(r services.RecipeView) int {
 func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(craftData)
 	ws := d.workshop
-	var facilities []string
+	var facilities, idle, notBuilt []string // 2026-12-22 精簡：閒置與未建造的各合成一行
 	for _, code := range balance.BuildingOrder {
 		if code == "barn" {
 			continue
@@ -511,7 +558,8 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		var state string
 		switch {
 		case ws.Counts[code] == 0:
-			state = p.f("🔒 未建造（%s 金）", money(b.Price))
+			notBuilt = append(notBuilt, p.s(b.Name))
+			continue
 		case busy != nil && busy.State == "in_progress":
 			ready := busy.ReadyAt
 			state = p.f("⚙️ 加工中：%s ×%d，%s完成", p.s(busy.RecipeName), busy.OutputQuantity, ts(&ready))
@@ -525,9 +573,16 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		case busy != nil:
 			state = p.f("✅ %s 完成，可以領取", p.s(busy.RecipeName))
 		default:
-			state = p.s("💤 閒置中")
+			idle = append(idle, p.s(b.Name)+levelTag(ws, code))
+			continue
 		}
 		facilities = append(facilities, p.f("🏭 **%s**%s　%s", p.s(b.Name), levelTag(ws, code), state))
+	}
+	if len(idle) > 0 {
+		facilities = append(facilities, p.s("💤 閒置：")+strings.Join(idle, p.s("、")))
+	}
+	if len(notBuilt) > 0 {
+		facilities = append(facilities, p.s("🔒 還沒建造：")+strings.Join(notBuilt, p.s("、")))
 	}
 	// 只列出「設施已建造、現有原料至少做得出 1 份」的配方（配方很多，全部列出太長；2026-11-13 使用者要求）
 	var recipes []string
@@ -554,21 +609,26 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		return y - x
 	})
+	// 2026-12-22 精簡：每個配方一行（原本 5 行）；做了會賠的只列名字，選了之後才顯示完整的賺賠
+	var losing []string
 	for _, r := range makeable {
+		gain, ok := craftGain(r)
+		if ok && gain < 0 {
+			losing = append(losing, p.f("%s %d%%", p.s(r.Name), gain))
+			continue
+		}
 		inputs := make([]string, len(r.InputOrder))
 		for i, name := range r.InputOrder {
-			inputs[i] = fmt.Sprintf("×%d %s", r.Inputs[name], name)
+			inputs[i] = fmt.Sprintf("%s ×%d", p.s(name), r.Inputs[name])
 		}
-		line := p.f("✅ **%s**（%s）\n　📥 %s　➡️ 📤 ×%d %s\n　⏱️ %s／份", p.s(r.Name), p.s(r.BuildingName),
-			strings.Join(inputs, p.s("、")), r.OutputQuantity, p.s(r.OutputName), p.dur(true, r.Seconds))
-		if r.SellPrice != nil && *r.SellPrice != 0 {
-			line += p.f("　🏷️ 售價 %d", *r.SellPrice)
+		line := p.f("**%s**　可做 **%d** 份　📥 %s", p.s(r.Name), canMake(r), strings.Join(inputs, p.s("、")))
+		if ok {
+			line = fmt.Sprintf("📈 +%d%%　", gain) + line
 		}
-		if t := craftProfit(r); t != "" {
-			line += p.s("\n　") + t
-		}
-		line += p.f("\n　🧮 現有原料可做 **%d** 份", canMake(r))
 		recipes = append(recipes, line)
+	}
+	if len(losing) > 0 {
+		recipes = append(recipes, p.s("📉 現在做會賠：")+strings.Join(losing, p.s("、")))
 	}
 	var others []string
 	if lacking > 0 {
@@ -578,8 +638,8 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		others = append(others, p.f("%d 個需要先建造設施", unbuilt))
 	}
 	othersNote := ""
-	if len(others) > 0 {
-		othersNote = p.s("📋 另外還有 ") + strings.Join(others, p.s("、")) + p.s("的配方沒有列出（各設施能做的配方在「🏗️ 建造設施」頁）。巨型、快速生長、水晶作物也能當原料；先用普通品質，不夠時才用有品質的。")
+	if len(others) > 0 && len(built) > 0 {
+		othersNote = p.s("📋 沒列出的配方：") + strings.Join(others, p.s("、")) + p.s("（原料看「📋 售價表」）")
 	}
 	if len(recipes) == 0 && len(built) > 0 {
 		recipes = []string{p.s("目前的原料一份都做不了，先去收成或購買原料吧。")}
@@ -604,7 +664,7 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e := &ui.Embed{Title: p.s("🏭 ✦ 加工 ✦"), Color: Blue, Description: sections(
 		Section{Title: p.s("設施狀態"), Lines: facilities},
-		Section{Title: p.s("📖 現在可以加工的配方"), Lines: recipes, Sep: "\n\n"},
+		Section{Title: p.s("📖 現在可以做的（和原料直接賣掉相比）"), Lines: recipes},
 		othersNote,
 		hint,
 	)}
@@ -612,12 +672,12 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		most := p.picker.Most
 		h := p.s("⚠️ 原料不足，一份都做不了")
 		if most != 0 {
-			h = p.f("現有原料最多可做 **%d** 份（單張上限 %d 份），👇 按下方的數量按鈕開始加工", most, balance.CraftMaxQuantity)
+			h = p.f("最多可做 **%d** 份（一次上限 %d 份）👇 按數量開始加工", most, balance.CraftMaxQuantity)
 		}
 		if p.picker.PriceText != "" {
 			h = p.picker.PriceText + "\n" + h
 		}
-		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n%s\n設施忙碌時新訂單會排隊，完成後自動接著加工（每種設施最多 %d 張）",
+		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n%s\n設施忙碌時會排隊（最多 %d 張）；先用普通品質的作物，不夠才用高品質的",
 			p.picker.Label, h, ws.QueueMax), false)
 	}
 	ready := 0
@@ -701,9 +761,9 @@ func (p *Panel) buildBuild(_ context.Context, data any) (*ui.Embed, error) {
 			use = p.s("可加工：") + strings.Join(names, p.s("、"))
 		}
 		owned := ws.Counts[code]
-		state := p.f("🏗️ 可建造（%d/%d）", owned, b.MaxPerFarm)
+		state := p.f("💰 **%s** 金（已有 %d/%d）", money(b.Price), owned, b.MaxPerFarm)
 		if owned >= b.MaxPerFarm {
-			state = p.s("✅ 已達上限")
+			state = p.s("✅ 已建造")
 		} else {
 			options = append(options, option{p.f("%s（%s 金）", p.s(b.Name), money(b.Price)), code, p.f("已有 %d/%d", owned, b.MaxPerFarm), "🏗️"})
 		}
@@ -718,7 +778,7 @@ func (p *Panel) buildBuild(_ context.Context, data any) (*ui.Embed, error) {
 					code, p.f("加工時間 -%d%% → -%d%%", upgrades.BuildingCutPct(lv), upgrades.BuildingCutPct(lv+1)), "⬆️"})
 			}
 		}
-		lines = append(lines, p.f("🏭 **%s**%s　💰 **%s** 金　%s\n　📝 %s", p.s(b.Name), levelTag(ws, code), money(b.Price), state, use))
+		lines = append(lines, p.f("🏭 **%s**%s　%s\n　%s", p.s(b.Name), levelTag(ws, code), state, use))
 	}
 	e := &ui.Embed{Title: p.s("🏗️ ✦ 建造設施 ✦"), Color: Blue, Description: sections(
 		p.f("💰 你的金幣：**%s**", money(ws.Gold)),
@@ -793,9 +853,18 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		devices = append(devices, p.f("🛡️ **%s #%d**　守護%s", p.s(x.Name), x.Slot, where))
 	}
-	chances := make([]string, len(st.Plots))
-	for i, pl := range st.Plots {
-		chances[i] = fmt.Sprintf("`#%d` %s", pl.PlotNumber, percent(pl.Chance))
+	var chances []string // 2026-12-22 精簡：機率一樣的連續農田合成一段（原本每格一個數字）
+	for i := 0; i < len(st.Plots); {
+		j := i
+		for j+1 < len(st.Plots) && percent(st.Plots[j+1].Chance) == percent(st.Plots[i].Chance) {
+			j++
+		}
+		no := fmt.Sprintf("`#%d`", st.Plots[i].PlotNumber)
+		if j > i {
+			no = fmt.Sprintf("`#%d–%d`", st.Plots[i].PlotNumber, st.Plots[j].PlotNumber)
+		}
+		chances = append(chances, no+" **"+percent(st.Plots[i].Chance)+"**")
+		i = j + 1
 	}
 	var shop []string
 	for _, code := range balance.DefenseOrder {
@@ -804,7 +873,7 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		if x.Range != nil {
 			where = p.f("守護連續 %d 格（可調整）", *x.Range)
 		}
-		shop = append(shop, p.f("🛡️ **%s**　💰 **%s** 金　上限 %d\n　🚫 阻止機率 %s　📍 %s", p.s(x.Name), money(x.Price), x.MaxPerFarm, percent(x.BlockChance), where))
+		shop = append(shop, p.f("🛡️ **%s**　擋下 %s　%s", p.s(x.Name), percent(x.BlockChance), where))
 	}
 	var installed any = p.s("還沒有防守設施。")
 	if len(devices) > 0 {
@@ -812,15 +881,18 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e := &ui.Embed{Title: p.s("🛡️ ✦ 防守 ✦"), Color: Blue, Description: sections(
 		installed,
-		Section{Title: p.s("各農田阻止機率"), Lines: []string{strings.Join(chances, p.s("　"))}},
-		Section{Title: p.s("🛒 防守商店"), Lines: shop, Sep: "\n\n"},
-		p.f("🔦 巡查券：**%d** 張（可查看近 %d 天誰來偷過菜）", d.tickets, balance.PatrolDays),
+		Section{Title: p.s("擋下小偷的機率"), Lines: []string{strings.Join(chances, p.s("　"))}},
+		Section{Title: p.s("🛒 防守商店"), Lines: shop},
+		p.f("🔦 巡查券：查看近 %d 天誰來偷過菜", balance.PatrolDays),
 	)}
 
 	ticket := balance.ItemOf(balance.ItemPatrolTicket)
 	var options []option
 	for _, code := range balance.DefenseOrder {
 		x := balance.DefenseOf(code)
+		if st.Owned[code] >= x.MaxPerFarm { // 已經買滿的不列（2026-12-22；上面的「已設置的設施」看得到）
+			continue
+		}
 		options = append(options, option{p.f("%s（%s 金）", p.s(x.Name), money(x.Price)), code, p.f("持有 %d/%d", st.Owned[code], x.MaxPerFarm), "🛡️"})
 	}
 	options = append(options, option{p.f("%s（%s 金）", p.s(ticket.Name), money(ticket.Price)), balance.ItemPatrolTicket, p.s("買 1 張"), "🔦"})
@@ -865,6 +937,7 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		p.report(ctx, it, p.s("📋 防守紀錄"), false)
 		return nil
 	}, btn{emoji: "📋", row: 2})
+	p.nav(p.s("偷菜"), "steal", btn{emoji: "🥷", row: 4})
 	p.navBack(4)
 	return e, nil
 }
@@ -905,7 +978,7 @@ func blockerName(code *string) string {
 
 // defenseLogText 防守紀錄（Python CMD「defense log」的輸出）。
 func (p *Panel) defenseLogText(ctx context.Context) (string, error) {
-	rows, err := Call(ctx, p.cmds.Runner, "defense_log", func(ctx context.Context) ([]services.DefenseLogRow, error) {
+	rows, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "defense_log", func(ctx context.Context) ([]services.DefenseLogRow, error) {
 		return p.svc().DefenseLog(ctx, p.playerID, 20)
 	})
 	if err != nil {
@@ -917,14 +990,14 @@ func (p *Panel) defenseLogText(ctx context.Context) (string, error) {
 	lines := []string{p.s("**🛡️ 被阻止的偷菜**（想知道是誰，請使用巡查券）")}
 	for _, r := range rows {
 		lines = append(lines, p.f("• %s　第 %d 格 %s：有人想偷 %d 個，被**%s**阻止",
-			ts(&r.CreatedAt), r.PlotNumber, p.s(r.CropName), r.Quantity, blockerName(r.BlockedBy)))
+			ts(&r.CreatedAt), r.PlotNumber, p.s(r.CropName), r.Quantity, p.s(blockerName(r.BlockedBy))))
 	}
 	return strings.Join(lines, "\n"), nil
 }
 
 // patrolText 巡查報告（Python CMD「patrol」的輸出）：消耗 1 張巡查券。
 func (p *Panel) patrolText(ctx context.Context) (string, error) {
-	rows, err := Call(ctx, p.cmds.Runner, "patrol", func(ctx context.Context) ([]steals.SearchRow, error) {
+	rows, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "patrol", func(ctx context.Context) ([]steals.SearchRow, error) {
 		return p.svc().Patrol(ctx, p.playerID)
 	})
 	if err != nil {
@@ -937,7 +1010,7 @@ func (p *Panel) patrolText(ctx context.Context) (string, error) {
 	for _, r := range rows {
 		result := p.f("🥷 偷走 %d 個", r.Quantity)
 		if r.Outcome != "success" {
-			result = p.f("🛡️ 想偷 %d 個，被%s阻止", r.Quantity, blockerName(r.BlockedBy))
+			result = p.f("🛡️ 想偷 %d 個，被%s阻止", r.Quantity, p.s(blockerName(r.BlockedBy)))
 		}
 		lines = append(lines, p.f("• %s　**%s**（%s）第 %d 格 %s：%s",
 			ts(&r.CreatedAt), escapeMD(r.ThiefName), escapeMD(r.GroupName), r.PlotNumber, p.s(r.CropName), result))

@@ -280,7 +280,7 @@ func (f *FishingService) SetFishingMethod(ctx context.Context, playerID int64, m
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if boat.NoviceEnabled && st.Level < boat.LevelCoast { // 新手逐步開放（第 9 批）
+		if boat.NoviceEnabled && st.ShipLevelNow(now) < boat.LevelCoast { // 新手逐步開放（第 9 批）；搭別人的船出航時也可以換
 			return ActionResult{}, gameerr.Validationf("買了 🚤 漁船之後才能換釣法。")
 		}
 		st.Method = method
@@ -295,12 +295,13 @@ func (f *FishingService) SetFishingMethod(ctx context.Context, playerID int64, m
 
 // boatInfo 拋竿時記在這一竿 state 的漁船資訊（舊的 Session 沒有：小溪、0 級、連竿 0）。
 type boatInfo struct {
-	Spot    int  `json:"spot"`
-	Level   int  `json:"boat_level"`
-	Streak  int  `json:"streak"`
-	IcePct  int  `json:"ice_pct,omitempty"` // 🧊 冰鮮箱（第 3 批；漁市大盤商也加在這裡）
-	Trident bool `json:"trident,omitempty"` // 🪝 三叉鉤
-	Rainbow bool `json:"rainbow,omitempty"` // 🌈 彩虹（隨機事件）：品相 ⭐⭐⭐
+	Spot    int   `json:"spot"`
+	Level   int   `json:"boat_level"`
+	Streak  int   `json:"streak"`
+	IcePct  int   `json:"ice_pct,omitempty"` // 🧊 冰鮮箱（第 3 批；漁市大盤商也加在這裡）
+	Trident bool  `json:"trident,omitempty"` // 🪝 三叉鉤
+	Rainbow bool  `json:"rainbow,omitempty"` // 🌈 彩虹（隨機事件）：品相 ⭐⭐⭐
+	Party   int64 `json:"party,omitempty"`   // 組隊出航：魚進哪一隊的魚艙（0 = 自己的魚簍，2026-12-22）
 }
 
 // landedFish 剛釣到、已經寫進魚簍的魚（隨機事件用）。
@@ -404,7 +405,7 @@ func (f *FishingService) boatLanded(ctx context.Context, t *db.Tx, farm *models.
 		text += "\n" + txf(ctx, "%s 撿到 1 個（共 %d 個，組裝釣魚機組件用）", autofish.PartLabel(code), have)
 	}
 	if event != "" { // 🎲 隨機事件（第 5-1 批）
-		note, err := f.boatEvent(ctx, t, farm, &st, info.Spot, fish, event, now)
+		note, err := f.boatEvent(ctx, t, farm, &st, info, fish, event, now)
 		if err != nil {
 			return "", err
 		}
@@ -465,6 +466,11 @@ func (f *FishingService) DepartFishing(ctx context.Context, playerID int64, spot
 		if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
 			return FishingView{}, err
 		}
+		if p, err := lockedParty(ctx, t, farm.ID, now); err != nil { // 組隊出航（2026-12-22）：在船上等出發、或上一趟還沒結算
+			return FishingView{}, err
+		} else if p != nil {
+			return FishingView{}, partyBusy(p)
+		}
 		if _, err := f.settleAutoFish(ctx, t, farm); err != nil {
 			return FishingView{}, err
 		}
@@ -489,7 +495,7 @@ func (f *FishingService) DepartFishing(ctx context.Context, playerID int64, spot
 		if guard.LockedUntil != nil && now.Before(*guard.LockedUntil) {
 			return FishingView{}, gameerr.Validationf("人機確認沒有通過，釣魚暫停中，請稍後再試。")
 		}
-		st.PendingTrip = spot
+		st.PendingTrip, st.PendingParty = spot, 0
 		if err := saveBoat(ctx, t, farm.ID, tool, st, now); err != nil {
 			return FishingView{}, err
 		}

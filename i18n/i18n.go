@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -287,7 +288,8 @@ func Fallback(lang, text string) string {
 	// 先換長的完整句子（5 個字以上），再比對帶參數的樣板，最後才換短詞：短詞先換會讓樣板比對不到
 	text = fallbackFormats(lang, text, false) // 開頭是固定文字的樣板：不會吃到前面的文字，最先比對
 	text = phrases(fallbackLong[lang], text)
-	text = fallbackFormats(lang, text, true) // 開頭是參數的樣板
+	text = fallbackFormats(lang, text, true)      // 開頭是參數的樣板
+	text = phrases(fallbackUnitNames[lang], text) // 「1 個金針菇」的「金」不是單位，先換名稱
 	text = fallbackUnits(text)
 	text = phrases(re, text)
 	return punct.Replace(text)
@@ -326,11 +328,11 @@ var unitRules = []struct {
 	{regexp.MustCompile(`(\d+) ?小時`), "${1}h"},
 	{regexp.MustCompile(`(\d+) ?分鐘`), "${1}m"},
 	{regexp.MustCompile(`(\d+) ?秒`), "${1}s"},
-	{regexp.MustCompile(`([\d,]+) ?金幣`), "${1} Gold"},
-	{regexp.MustCompile(`([\d,]+) ?金`), "${1} Gold"},
+	{regexp.MustCompile(`(\d[\d,]*) ?金幣`), "${1} Gold"},
+	{regexp.MustCompile(`(\d[\d,]*) ?金`), "${1} Gold"},
 	{regexp.MustCompile(`第 ?(\d+) ?代`), "Gen ${1}"},
-	{regexp.MustCompile(`([\d,]+) ?格`), "${1} plots"},
-	{regexp.MustCompile(`([\d,]+) ?(個|隻|顆|份|朵|座|場|種|次|級|位|張|條|項)`), "${1}"},
+	{regexp.MustCompile(`(\d[\d,]*) ?格`), "${1} plots"},
+	{regexp.MustCompile(`(\d[\d,]*) ?(個|隻|顆|份|朵|座|場|種|次|級|位|張|條|項)`), "${1}"},
 }
 
 func fallbackUnits(text string) string {
@@ -347,6 +349,8 @@ var punct = strings.NewReplacer("、", ", ", "，", ", ", "。", ". ", "：", ":
 var (
 	fallbackPairs = map[string]map[string]string{}
 	fallbackLong  = map[string]*strings.Replacer{}
+	// 開頭和單位同字的名稱（金針菇、金魚、種子庫…；兩個字的只收「金」開頭，其他的可能真的是單位，例如「3 個人」）
+	fallbackUnitNames = map[string]*strings.Replacer{}
 )
 
 func buildFallback() {
@@ -376,15 +380,22 @@ func buildFallback() {
 			continue
 		}
 		all := make([]string, 0, 2*len(keys))
-		var long []string
+		var long, unit []string
 		for _, k := range keys {
 			all = append(all, k, pairs[k])
+			if first, _ := utf8.DecodeRuneInString(k); strings.ContainsRune("金個隻顆份朵座場種次級位張條項格分天秒小", first) &&
+				(utf8.RuneCountInString(k) >= 3 || first == '金' && k != "金幣") {
+				unit = append(unit, k, pairs[k])
+			}
 			if utf8.RuneCountInString(k) >= 5 {
 				long = append(long, k, pairs[k])
 			}
 		}
 		fallbackRe[lang] = strings.NewReplacer(all...)
 		fallbackPairs[lang] = pairs
+		if len(unit) > 0 {
+			fallbackUnitNames[lang] = strings.NewReplacer(unit...)
+		}
 		if len(long) > 0 {
 			fallbackLong[lang] = strings.NewReplacer(long...)
 		}
@@ -394,6 +405,7 @@ func buildFallback() {
 // fmtPattern 帶參數的中文原文（例如「🧭 探險中，%s回來」）反向比對用的樣板。
 type fmtPattern struct {
 	leading bool           // 開頭是參數（例如「%s 達到…」）
+	short   bool           // 中文字面只有 2～4 個字（例如「使用%s」）：前面還接著中文字時不比對，不會把句子從中間拆開
 	anchor  string         // 最長的一段中文字面文字（先用 strings.Contains 篩選，比對才快）
 	re      *regexp.Regexp // 把參數換成擷取群組的正規表示式
 	en      string         // 翻譯，參數一律改成 %s（保留 %[n] 位置）
@@ -468,7 +480,9 @@ func buildFormats() {
 				}
 				return "%s"
 			})
-			list = append(list, fmtPattern{len(locs) > 0 && locs[0][0] == 0 && zh[0:2] != "%%", anchor, re, en})
+			first, _ := utf8.DecodeRuneInString(zh)
+			short := unicode.Is(unicode.Han, first) && len(han.FindAllString(zh, -1)) <= 4
+			list = append(list, fmtPattern{len(locs) > 0 && locs[0][0] == 0 && zh[0:2] != "%%", short, anchor, re, en})
 		}
 		sort.Slice(list, func(i, j int) bool {
 			a, b := utf8.RuneCountInString(list[i].anchor), utf8.RuneCountInString(list[j].anchor)
@@ -488,17 +502,32 @@ func fallbackFormats(lang, text string, leading bool) string {
 		if p.leading != leading || !strings.Contains(text, p.anchor) {
 			continue
 		}
-		text = p.re.ReplaceAllStringFunc(text, func(s string) string {
-			sub := p.re.FindStringSubmatch(s)
-			args := make([]any, len(sub)-1)
-			for i, a := range sub[1:] {
-				if tr, ok := fallbackPairs[lang][strings.TrimSpace(a)]; ok {
-					a = strings.Replace(a, strings.TrimSpace(a), tr, 1)
+		var b strings.Builder
+		last := 0
+		for _, m := range p.re.FindAllStringSubmatchIndex(text, -1) {
+			if p.short {
+				if prev, _ := utf8.DecodeLastRuneInString(text[:m[0]]); unicode.Is(unicode.Han, prev) {
+					continue
+				}
+			}
+			args := make([]any, len(m)/2-1)
+			for i := range args {
+				a := text[m[2*i+2]:m[2*i+3]]
+				k := strings.TrimSpace(a)
+				if tr, ok := fallbackPairs[lang][k]; ok {
+					a = strings.Replace(a, k, tr, 1)
+				} else if tr := texts[lang][k]; tr != "" && utf8.RuneCountInString(k) == 1 { // 一個字的名稱（牛、雞、羊）
+					a = strings.Replace(a, k, tr, 1)
 				}
 				args[i] = a
 			}
-			return fmt.Sprintf(p.en, args...)
-		})
+			b.WriteString(text[last:m[0]])
+			fmt.Fprintf(&b, p.en, args...)
+			last = m[1]
+		}
+		if last > 0 {
+			text = b.String() + text[last:]
+		}
 	}
 	return text
 }

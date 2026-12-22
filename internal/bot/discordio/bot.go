@@ -304,6 +304,10 @@ func (b *Bot) onInteraction(s *discordgo.Session, ic *discordgo.InteractionCreat
 			b.onReminderPause(ctx, it)
 			return
 		}
+		if strings.HasPrefix(d.CustomID, bot.PartyJoinPrefix) && b.Cmds != nil { // 組隊出航招募卡的「上船」（固定按鈕，2026-12-22）
+			b.Cmds.JoinFromCard(ctx, it, d.CustomID)
+			return
+		}
 		// 找不到元件（Bot 重新啟動、面板已逾時）：私密的農場面板直接重開，其他訊息回覆按鈕已失效；
 		// 原本不回應，Discord 會顯示「交互失敗」（2026-11-17）
 		if !b.Reg.DispatchComponent(ctx, it, d.CustomID, d.Values) {

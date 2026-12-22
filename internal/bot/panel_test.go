@@ -60,6 +60,7 @@ func setup(t *testing.T) *botEnv {
 	e := &botEnv{t: t, ctx: context.Background(), d: d, clock: c, admin: admin}
 	e.cmds = NewCommands(admin, NewRunner(4), reg)
 	e.cmds.AutoCheckin = false // Python conftest no_auto_checkin
+	e.cmds.PhoneButtons = false
 	e.cmds.onPanel = func(p *Panel) { e.last = p }
 	return e
 }
@@ -468,7 +469,7 @@ func TestFarmingLoopWithButtons(t *testing.T) {
 	p.click("全部收成")
 	contains(t, p.Text, "收成 4 格")
 	p.goPage("sell")
-	contains(t, p.Text, "**小麥**　×**8**")
+	contains(t, p.Text, "**小麥** ×8")
 	p.click("全部賣出")
 	contains(t, p.Text, "再按一次確認")
 	p.click("確認全部賣出")

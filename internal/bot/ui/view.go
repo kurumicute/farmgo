@@ -132,6 +132,22 @@ func (v *View) Rows() [][]Item {
 	return rows
 }
 
+// SetRows 重新安排元件：每個 row 一列，由上到下（呼叫端要確認不超過 MaxRows 列、每列放得下）；沒有列出的元件會移除。
+func (v *View) SetRows(rows [][]Item) {
+	v.items = nil
+	for r, row := range rows {
+		for _, it := range row {
+			switch x := it.(type) {
+			case *Button:
+				x.Row = r
+			case *Select:
+				x.Row = r
+			}
+			v.items = append(v.items, it)
+		}
+	}
+}
+
 // DisableAll 停用所有元件（逾時時使用）。
 func (v *View) DisableAll() {
 	for _, it := range v.items {
@@ -232,6 +248,10 @@ func (r *Registry) Bind(v *View) {
 		switch x := it.(type) {
 		case *Button:
 			if x.URL != "" {
+				continue
+			}
+			if x.FixedID != "" {
+				x.customID = x.FixedID
 				continue
 			}
 			x.customID = id

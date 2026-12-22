@@ -22,7 +22,7 @@ func (p *Panel) loadCraftPrices(ctx context.Context) (any, error) {
 	return p.svc().Recipes(ctx, &p.playerID)
 }
 
-// craftPriceLine 售價表的一行：成品、售價、損益，下一行是原料與時間。
+// craftPriceLine 售價表的一行：成品、售價、損益、原料。
 func craftPriceLine(r services.RecipeView) string {
 	price := "—"
 	if r.SellPrice != nil && *r.SellPrice != 0 {
@@ -35,10 +35,7 @@ func craftPriceLine(r services.RecipeView) string {
 		if diff < 0 {
 			mark = "📉"
 		}
-		gain = fmt.Sprintf("　%s %+d%%", mark, diff*100/r.InputValue)
-	}
-	if r.PriceHigh > r.PriceLow {
-		gain += fmt.Sprintf("　（%s～%s）", money(r.PriceLow*r.OutputQuantity), money(r.PriceHigh*r.OutputQuantity))
+		gain = fmt.Sprintf(" %s%+d%%", mark, diff*100/r.InputValue)
 	}
 	out := ""
 	if r.OutputQuantity > 1 {
@@ -48,8 +45,8 @@ func craftPriceLine(r services.RecipeView) string {
 	for i, name := range r.InputOrder {
 		inputs[i] = fmt.Sprintf("%s ×%d", name, r.Inputs[name])
 	}
-	return fmt.Sprintf("**%s**%s　🏷️ **%s**%s\n　📥 %s　⏱️ %s", r.OutputName, out, price, gain,
-		strings.Join(inputs, "＋"), services.LongDuration(r.Seconds))
+	// 2026-12-22 精簡成一行；所需時間在加工頁選了配方時就會看到
+	return fmt.Sprintf("**%s**%s　%s%s　📥 %s", r.OutputName, out, price, gain, strings.Join(inputs, "＋"))
 }
 
 func (p *Panel) buildCraftPrices(_ context.Context, data any) (*ui.Embed, error) {
@@ -70,12 +67,12 @@ func (p *Panel) buildCraftPrices(_ context.Context, data any) (*ui.Embed, error)
 		}
 		parts = append(parts, Section{Title: title, Lines: lines})
 	}
-	parts = append(parts, p.s("📈／📉 是和「原料直接賣掉」相比的損益（普通品質、目前季節的價格）；售價是一份成品的價格。"))
+	parts = append(parts, p.s("📈／📉 是和「原料直接賣掉」相比的賺賠。"))
 	for _, r := range recipes {
 		if !r.PriceUntil.IsZero() {
 			n := craftprice.NewsOf(craftprice.Period(r.PriceUntil.Add(-time.Minute)))
 			parts = append(parts, p.f("📰 **本期市場消息：%s**\n%s", p.s(n.Title), p.s(n.Body)),
-				p.f("🎲 行情每 %d 天變一次（括號內是可能的範圍），下一波行情：%s（台灣時間）。",
+				p.f("🎲 售價每 %d 天變一次，下次 %s（台灣時間）。",
 					craftprice.PeriodDays, r.PriceUntil.In(clock.TaipeiTZ).Format("01-02 15:04")))
 			break
 		}

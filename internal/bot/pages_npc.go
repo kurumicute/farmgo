@@ -25,7 +25,7 @@ func (p *Panel) loadOrders(ctx context.Context) (any, error) {
 func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.NpcOrdersView)
 	e := &ui.Embed{Title: p.s("🧑‍🌾 ✦ NPC 訂單 ✦"), Color: Teal}
-	parts := []any{p.f("客人會來下單，期限內交貨就能拿到比市價高的報酬（%d%%～%d%%），還有機會撿到🧩藏寶圖碎片。",
+	parts := []any{p.f("期限內交貨，報酬是市價的 %d%%～%d%%，還可能撿到🧩藏寶圖碎片。",
 		npcorder.MultMin, npcorder.MultMax)}
 	var codes []string
 	for i, o := range v.Orders {
@@ -49,16 +49,16 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	if len(v.Orders) == 0 {
 		parts = append(parts, p.s("目前沒有客人。"))
 	}
-	streak := p.f("🔥 連續完成 %d／%d 張（第 %d 張多 %d%% 報酬；有訂單過期就重新計算）",
+	streak := p.f("🔥 連續完成 %d／%d 張（滿 %d 張多 %d%% 報酬，訂單過期就重算）",
 		v.Streak, npcorder.StreakTarget, npcorder.StreakTarget, npcorder.StreakBonusPct)
-	refill := p.f("🕓 每 %d 小時補到 %d 張，下次補單 %s", npcorder.RefillSeconds/3600, npcorder.Slots, tsv(v.RefillAt))
-	parts = append(parts, streak, refill)
+	refill := p.f("🕓 下次補單 %s（補到 %d 張）", tsv(v.RefillAt), npcorder.Slots)
+	parts = append(parts, streak+"\n"+refill)
 	e.Description = runes(sections(parts...), 4096)
 	fee := p.s("今天的免費換單還沒用")
 	if v.RerollFee > 0 {
 		fee = p.f("換單費 %d 金幣", v.RerollFee)
 	}
-	e.Footer = p.f("交貨時先交品質最低的作物；黃金、珍稀變種不會被交出去。%s。", fee)
+	e.Footer = p.f("先交品質最低的作物，黃金、珍稀變種不會交出去。%s。", fee)
 	if v.Rainbow {
 		e.Footer += "\n" + p.s("🌈 彩虹日：藏寶圖碎片掉率加倍")
 	}

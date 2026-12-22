@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
@@ -26,7 +27,7 @@ import (
 func areaStatus(a services.AreaView, trip *services.TripView) string {
 	if !a.Unlocked {
 		if a.NeedsRuins && !a.RuinsOpen {
-			return fmt.Sprintf("🔒 所屬群組修復遺跡後開放（Lv.%d 起）", a.UnlockLevel)
+			return fmt.Sprintf("🔒 群組修好遺跡後開放（Lv.%d 起）", a.UnlockLevel)
 		}
 		return fmt.Sprintf("🔒 農場 Lv.%d 解鎖", a.UnlockLevel)
 	}
@@ -94,20 +95,18 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(caveData)
 	trip := d.ov.Trip
 	e := &ui.Embed{Title: p.s("⛰️ ✦ 山洞冒險 ✦"), Color: Gold, Description: sections(
-		p.f("👨‍🌾 **%s**　⭐ 農場 **Lv %d**", d.ov.PlayerName, d.ov.Level),
-		p.s("探險帶回素材、稀有種子與假幣（放素材背包），素材可以在「🔧 機器」做自動化機器。\n")+
-			p.s("一次只能去一個區域，回來領取獎勵後才能再出發；🏛️ 古代遺跡由群組一起修復，修好後每天可額外探索一次。"),
+		p.s("帶回素材、稀有種子與假幣；素材可以做「🔧 機器」。一次只能去一個地方。"),
 	)}
 	for _, a := range d.ov.Areas {
-		when := p.s("探險 ") + p.dur(true, a.DurationSeconds)
+		when := p.dur(true, a.DurationSeconds)
 		if d.ov.DogPct > 0 {
 			when += p.f("（🐶 -%d%%）", d.ov.DogPct)
 		}
 		if a.NeedsRuins {
-			when = p.s("每天一次、立即拿到獎勵")
+			when = p.s("每天一次，立即拿獎勵")
 		}
 		e.AddField(p.f("%s %s（Lv.%d）", a.Emoji, p.s(a.Name), a.UnlockLevel),
-			p.f("%s　🕒 %s\n🪨 主要素材：%s", areaStatus(a, trip), when, strings.Join(a.Common[:min(3, len(a.Common))], p.s("、"))), false)
+			p.f("%s　🕒 %s\n🪨 %s", areaStatus(a, trip), when, strings.Join(a.Common[:min(3, len(a.Common))], p.s("、"))), false)
 	}
 	e.AddField(p.s("🧭 目前探險"), tripText(trip), false) // 目前狀態放在最後一個欄位，貼近出發／領取按鈕
 	// 2026-11-16 可以出發的區域按一下就出發（原本要先進區域頁再按「出發探險」）；其他狀態（探險中、未解鎖…）打開區域頁。
@@ -125,7 +124,7 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 				p.caveArea = code
 				p.act(ctx, it, func(ctx context.Context) (string, error) { return p.explore(ctx, code) }, actOpts{page: target})
 				return nil
-			}, btn{emoji: "🧭", row: 0, style: ui.Success})
+			}, btn{emoji: "🧭", row: 0, style: ui.Success, short: p.s(a.Name)})
 			continue
 		}
 		style := ui.Secondary
@@ -144,11 +143,12 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, 2, "")
 	p.claimButton(trip, 1)
-	p.nav(p.s("探索紀錄"), "cave_log", btn{emoji: "📖", row: 1})
-	p.nav(p.s("機器"), "machines", btn{emoji: "🔧", row: 1})
-	p.nav(p.s("修復遺跡"), "ruins", btn{emoji: "🏛️", row: 1})
+	p.foldHolder = p.s("📂 更多：探索紀錄、修復遺跡、機器、商隊…")
+	p.nav(p.s("探索紀錄"), "cave_log", btn{emoji: "📖", row: 1, fold: 1})
+	p.nav(p.s("機器"), "machines", btn{emoji: "🔧", row: 1, fold: 2})
+	p.nav(p.s("修復遺跡"), "ruins", btn{emoji: "🏛️", row: 1, fold: 1})
 	p.navBack(1)
-	p.nav(p.s("商隊貿易"), "caravan", btn{emoji: "🐫", row: 3}) // 2026-12-11
+	p.nav(p.s("商隊貿易"), "caravan", btn{emoji: "🐫", row: 3, fold: 3}) // 2026-12-11
 	p.attachImage(e, d.image)
 	return e, nil
 }
@@ -254,7 +254,7 @@ func (p *Panel) buildCaveArea(_ context.Context, data any) (*ui.Embed, error) {
 
 func (p *Panel) explore(ctx context.Context, code string) (string, error) {
 	if exploration.AreaOf(code).NeedsRuins { // 古代遺跡：立即拿到獎勵，直接顯示探索結果
-		r, err := Call(ctx, p.cmds.Runner, "explore_ruins", func(ctx context.Context) (services.ExploreReward, error) {
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "explore_ruins", func(ctx context.Context) (services.ExploreReward, error) {
 			return p.svc().ExploreRuins(ctx, p.playerID)
 		})
 		if err != nil {
@@ -263,7 +263,7 @@ func (p *Panel) explore(ctx context.Context, code string) (string, error) {
 		p.caveResult = &r
 		return p.f("%s 探索了%s！", r.Emoji, p.s(r.AreaName)), nil
 	}
-	out, err := Call(ctx, p.cmds.Runner, "explore", func(ctx context.Context) (services.ExploreOutcome, error) {
+	out, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "explore", func(ctx context.Context) (services.ExploreOutcome, error) {
 		return p.svc().Explore(ctx, p.playerID, code)
 	})
 	if err != nil {
@@ -273,11 +273,15 @@ func (p *Panel) explore(ctx context.Context, code string) (string, error) {
 		return "", fmt.Errorf("探險沒有回傳行程")
 	}
 	r := out.Trip
-	return p.f("%s 出發前往%s！探險 %s，%s回來後記得領取獎勵。", r.Emoji, p.s(r.AreaName), p.dur(true, r.DurationSeconds), tsv(r.EndsAt)), nil
+	msg := p.f("%s 出發前往%s！探險 %s，%s回來後記得領取獎勵。", r.Emoji, p.s(r.AreaName), p.dur(true, r.DurationSeconds), tsv(r.EndsAt))
+	if r.StewRolls > 0 {
+		msg += p.f("（🥘 山珍鍋：多抽 %d 份）", r.StewRolls)
+	}
+	return msg, nil
 }
 
 func (p *Panel) claimExploration(ctx context.Context) (string, error) {
-	r, err := Call(ctx, p.cmds.Runner, "claim_exploration", func(ctx context.Context) (services.ExploreReward, error) {
+	r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "claim_exploration", func(ctx context.Context) (services.ExploreReward, error) {
 		return p.svc().ClaimExploration(ctx, p.playerID)
 	})
 	if err != nil {
@@ -340,6 +344,9 @@ func (p *Panel) buildCaveResult(_ context.Context, data any) (*ui.Embed, error) 
 		tail = p.f("🏛️ 遺跡裡多找到 %d 份", r.ExtraRolls)
 		if r.BonusRolls != 0 {
 			tail += p.f("，守護者已被打倒再多 %d 份", r.BonusRolls)
+		}
+		if r.StewRolls != 0 {
+			tail += p.f("（🥘 山珍鍋：多抽 %d 份）", r.StewRolls)
 		}
 		tail += p.f("！獎勵已放進背包，%s可再探索遺跡（一般探險不受影響）。", ts(r.NextAt))
 	}
@@ -407,17 +414,6 @@ func (p *Panel) loadMachines(ctx context.Context) (any, error) {
 	return d, err
 }
 
-// missingText 缺少的素材，依材料清單的順序（Python dict 的順序）。
-func missingText(m services.MachineView, sep string) []string {
-	var out []string
-	for _, mat := range m.Materials {
-		if n, ok := m.Missing[mat.Name]; ok {
-			out = append(out, fmt.Sprintf("%s%s%d", mat.Name, sep, n))
-		}
-	}
-	return out
-}
-
 func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(machinesData)
 	st := d.status
@@ -428,14 +424,14 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		var state string
 		switch {
 		case m.Owned:
-			state = p.s("✅ 已擁有，已停用")
+			state = p.s("⏸️ 已停用")
 			if m.Enabled {
-				state = p.s("✅ 已擁有，啟用中")
+				state = p.s("✅ 啟用中")
 			}
 		case !m.Unlocked:
 			state = p.f("🔒 農場 Lv.%d 解鎖", m.UnlockLevel)
 		case len(m.Missing) > 0:
-			state = p.s("🧺 材料不足（還缺 ") + strings.Join(missingText(m, "×"), p.s("、")) + p.s("）")
+			state = p.s("🧺 材料不足")
 		default:
 			state = p.s("🛠️ 可以製作")
 		}
@@ -447,8 +443,8 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			}
 			mats[i] = fmt.Sprintf("%s%s %d/%d", mark, p.s(mat.Name), mat.Have, mat.Need)
 		}
-		block := p.f("%s **%s**（Lv.%d）　%s\n　📝 %s", m.Emoji, p.s(m.Name), m.UnlockLevel, state, p.s(m.Description))
-		if !m.Owned {
+		block := p.f("%s **%s**　%s\n　%s", m.Emoji, p.s(m.Name), state, p.s(m.Description))
+		if !m.Owned && m.Unlocked {
 			block += p.s("\n　🧱 ") + strings.Join(mats, p.s("、"))
 		}
 		if m.Code == "auto_processor" && m.Owned {
@@ -458,15 +454,15 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 					name = p.s(r.Name) + p.processorStatus(m, code, d.recipes)
 				}
 			}
-			collect := p.s("自動領取")
+			collect := p.s("📦 自動領取")
 			if !processorCollects(m) {
-				collect = p.s("不自動領取")
+				collect = p.s("📦 不自動領取")
 			}
-			loss := p.s("照做")
+			loss := p.s("📉 賠錢也照做")
 			if processorSkipsLoss(m) {
-				loss = p.s("先暫停")
+				loss = p.s("📉 賠錢時暫停")
 			}
-			block += p.s("\n　⚙️ 加工項目：") + name + p.s("\n　📦 完成的加工品：") + collect + p.s("\n　📉 做了會賠時：") + loss
+			block += p.s("\n　⚙️ 加工項目：") + name + "\n　" + collect + "　" + loss
 		}
 		if m.Code == exploration.AutoCellar && m.Owned {
 			block += p.s("\n　⚙️ 木屑：") + p.s(cellarSawdustLabel(m))
@@ -474,8 +470,8 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		blocks = append(blocks, block)
 	}
 	e := &ui.Embed{Title: p.s("🔧 ✦ 機器 ✦"), Color: Blue, Description: sections(
-		p.f("⭐ 農場 Lv %d　素材從「⛰️ 山洞」探索取得", st.Level),
-		Section{Title: p.s("機器"), Lines: blocks, Sep: "\n\n"},
+		p.s("機器在你打開面板時自動執行；素材從「⛰️ 山洞」探險取得。"),
+		Section{Lines: blocks, Sep: "\n\n"},
 	)}
 	// 2026-11-16 選單整理：
 	//   - 「製作機器」只列現在做得出來的機器（等級不足、缺素材的原因已寫在上方清單，以前選了才進錯誤畫面）
@@ -506,7 +502,7 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SetCellarSawdust(ctx, p.playerID, use)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🪵", row: 1})
+		}, btn{emoji: "🪵", row: 1, fold: 1})
 	}
 	if m := machines["auto_processor"]; m.Owned {
 		on := !processorCollects(m) // 2026-12-08 使用者要求：自動領取與自動加工分開設定
@@ -519,7 +515,7 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SetProcessorCollect(ctx, p.playerID, on)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "📦", row: 1})
+		}, btn{emoji: "📦", row: 1, fold: 1})
 		skip := !processorSkipsLoss(m) // 2026-12-22：成品比原料便宜的那幾天先不做
 		lossLabel := p.s("自動加工機：改成賠錢也照做")
 		if skip {
@@ -530,7 +526,7 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SetProcessorSkipLoss(ctx, p.playerID, skip)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "📉", row: 1})
+		}, btn{emoji: "📉", row: 1, fold: 1})
 		current, _ := m.Settings["recipe"].(string)
 		procs := []option{{p.s("不自動開單"), "none", p.s("不自動開始加工，自動領取另外設定"), "⏸️"}}
 		for _, r := range d.recipes {
@@ -554,18 +550,19 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 		if !m.Owned {
 			continue
 		}
-		verb := p.s("啟用")
+		label := p.f("啟用%s", p.s(m.Name))
 		if m.Enabled {
-			verb = p.s("停用")
+			label = p.f("停用%s", p.s(m.Name))
 		}
 		code, enable := m.Code, !m.Enabled
-		p.button(verb+p.s(m.Name), func(ctx context.Context, it ui.Interaction) error {
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, p.call("set_machine_enabled", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().SetMachineEnabled(ctx, p.playerID, code, enable)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: m.Emoji, row: 3})
+		}, btn{emoji: m.Emoji, row: 3, fold: 1})
 	}
+	p.foldHolder = p.s("⚙️ 機器開關與設定…")
 	p.nav(p.s("加工"), "craft", btn{emoji: "🏭", row: 4})
 	p.nav(p.s("山洞"), "cave", btn{emoji: "⛰️", row: 4})
 	p.navBack(4)
@@ -610,6 +607,7 @@ func (p *Panel) buildLog(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		lines = append(lines, p.f("🕒 %s　**%s** %s\n　%s", tsv(t.CreatedAt), label, delta, cut(p.s(t.Description), 120)))
 	}
+	p.nav(p.s("排行榜"), "board", btn{emoji: "🏆", row: 0})
 	p.navBack(0)
 	p.pageButtons("", &p.logPage, pages, 0, "log")
 	e := &ui.Embed{Title: p.s("🧾 ✦ 最近的操作紀錄 ✦"), Color: Grey, Description: p.s("目前沒有紀錄。")}

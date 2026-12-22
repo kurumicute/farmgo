@@ -16,24 +16,28 @@ func (p *Panel) buildBoosts(_ context.Context, data any) (*ui.Embed, error) {
 	list := data.([]services.BoostView)
 	blocks := make([]string, len(list))
 	for i, b := range list {
-		from := p.f("🏪 道具商店 %s 金", money(b.Price))
-		if b.Recipe != "" {
-			from = "🏭 " + b.Recipe
+		// 2026-12-22 精簡：沒有的才寫怎麼取得，有的才寫現在適不適合用
+		blocks[i] = p.f("%s **%s**　持有 **%d**\n　%s", b.Emoji, p.s(b.Name), b.Have, p.s(b.Desc))
+		switch {
+		case b.ActiveUntil != nil:
+			blocks[i] += "\n　" + p.s("✨ 效果中，") + ts(b.ActiveUntil) + p.s("結束")
+		case b.Have > 0 && b.Tip != "":
+			blocks[i] += "\n　" + b.Tip
+		case b.Have > 0:
+		case b.Recipe != "":
+			blocks[i] += "\n　🏭 " + b.Recipe
+		default:
+			blocks[i] += "\n　" + p.f("🏪 道具商店 %s 金", money(b.Price))
 		}
-		state := p.s("💤 未使用")
-		if b.ActiveUntil != nil {
-			state = p.s("✨ 效果中，") + ts(b.ActiveUntil) + p.s("結束")
-		}
-		blocks[i] = p.f("%s **%s**　持有 **%d**\n　📝 %s\n　%s\n　%s", b.Emoji, p.s(b.Name), b.Have, p.s(b.Desc), from, state)
 	}
 	e := &ui.Embed{Title: p.s("✨ ✦ 增益道具 ✦"), Color: Blue, Description: sections(
 		Section{Lines: blocks, Sep: "\n\n"},
-		p.s("效果期間再使用一次可以延長時間。"),
+		p.s("效果中再用一次可以延長。"),
 	)}
 	for _, b := range list {
-		label := p.s("使用") + p.s(b.Name)
+		label := p.f("使用%s", p.s(b.Name))
 		if b.ActiveUntil != nil {
-			label = p.s("延長") + p.s(b.Name)
+			label = p.f("延長%s", p.s(b.Name))
 		}
 		p.button(p.f("%s（%d）", label, b.Have), func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, p.call("use_boost", func(ctx context.Context) (services.ActionResult, error) {

@@ -31,6 +31,28 @@ type BoostView struct {
 	Price                   int        // 道具商店的價格；用加工做的為 0
 	Recipe                  string     // 用加工做的：在哪裡、用什麼做（商店販售的為空）
 	ActiveUntil             *time.Time // 效果中時的結束時間
+	Tip                     string     // 看天氣才有用的道具：現在適不適合用（2026-12-22）
+}
+
+// boostTip 雨衣稻草人、灑水器只在特定天氣有效：依今天、明天的天氣提示現在適不適合用，避免白白用掉。
+func boostTip(ctx context.Context, code string, now time.Time) string {
+	today, tomorrow := weather.On(now, 0), weather.On(now, 1)
+	switch code {
+	case balance.ItemStormGuard:
+		switch {
+		case today.Code == weather.Storm:
+			return txt(ctx, "👍 今天有暴風，現在用正好")
+		case tomorrow.Code == weather.Storm:
+			return txt(ctx, "👍 明天有暴風，收成前再用")
+		}
+		return txt(ctx, "💡 今天和明天都沒有暴風，先留著")
+	case balance.ItemSprinkler:
+		if today.Code == weather.Sunny {
+			return txt(ctx, "💡 今天是晴天，本來就有加速，先留著")
+		}
+		return txt(ctx, "👍 今天不是晴天，現在用正好")
+	}
+	return ""
 }
 
 // Boosts 增益道具的持有數量與效果狀態（只讀取不鎖）。
@@ -52,7 +74,7 @@ func (s *GameService) Boosts(ctx context.Context, playerID int64) ([]BoostView, 
 		out := make([]BoostView, 0, len(balance.BoostOrder))
 		for _, code := range balance.BoostOrder {
 			b := balance.Boosts[code]
-			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc, Have: have[code]}
+			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc, Have: have[code], Tip: boostTip(ctx, code, now)}
 			if _, ok := balance.Items[code]; ok {
 				v.Price = balance.ItemPrice(code)
 			} else if rc, ok := balance.Recipes[code]; ok {

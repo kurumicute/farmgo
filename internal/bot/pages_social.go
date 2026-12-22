@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
@@ -89,7 +90,7 @@ func (p *Panel) stealAction(victim int64, value string) func(ctx context.Context
 		if perr != nil {
 			return "", gameerr.Validationf("找不到這個項目。")
 		}
-		r, err := Call(ctx, p.cmds.Runner, "steal_crop", func(ctx context.Context) (services.ActionResult, error) {
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "steal_crop", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().StealCrop(ctx, *p.groupID, p.playerID, victim, plot, qty)
 		})
 		return r.Message, err
@@ -212,6 +213,7 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	}, 2, "")
 	p.pageButtons(p.s("作物"), &p.stealPage, pages, 3, "steal")
 	p.nav(p.s("重新整理"), "steal", btn{emoji: "🔄", row: 3})
+	p.nav(p.t("ui.more.defense"), "defense", btn{emoji: "🛡️", row: 4}) // 2026-12-22 從「更多功能」併進來
 	p.nav(p.s("送禮互助"), "aid", btn{emoji: "🤝", row: 4})
 	p.navBack(4)
 	return e, nil
@@ -275,7 +277,7 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	// 2026-11-16 能不能偷、還能偷幾格放在最下面：說明最後一段＋footer（大圖排在欄位之後，footer 才緊貼按鈕）；規則留在偷菜頁與說明頁
 	e := &ui.Embed{Title: p.f("🥷 ✦ %s 的農田 ✦", v.PlayerName), Color: Red, Description: sections(
-		p.f("🏡 **%s**　%s", v.FarmName, summaryCounts(p.lang, v.Plots)),
+		p.f("🏡 **%s**　%s", escapeMD(v.FarmName), summaryCounts(p.lang, v.Plots)),
 		Section{Title: p.s("農田"), Lines: lines},
 		status,
 	), Footer: plainText(status)}
@@ -472,6 +474,7 @@ func (p *Panel) buildBoard(_ context.Context, data any) (*ui.Embed, error) {
 		p.selectMenu(p.s("期間：")+PeriodNames[b.period], opts(periodOrder, PeriodNames), setValue(func(v string) { p.board.period = v }), 2, "")
 	}
 	p.nav(p.s("排名獎勵"), "rewards", btn{emoji: "🎁", row: 3})
+	p.navFirstPage(p.t("ui.more.log"), "log", &p.logPage, btn{emoji: "🧾", row: 3}) // 2026-12-22 從「更多功能」併進來
 	p.navBack(4)
 	return e, nil
 }
@@ -575,7 +578,7 @@ func (p *Panel) buildQuests(_ context.Context, data any) (*ui.Embed, error) {
 			reward = p.f("✅ 已領取：%s", services.RewardLabel(q.MyClaim.RewardType, q.MyClaim.Amount))
 		}
 		questLines = append(questLines, p.f("%s **%s**［%s］\n　%s　%d/%d（%d%%）\n　🙋 我的貢獻 %d　⏰ %s截止\n　%s",
-			mark, p.s(q.Name), q.GroupName, bar(q.Progress, q.Target, 10), q.Progress, q.Target, q.Percent, q.MyContribution, tsv(q.EndsAt), reward))
+			mark, p.s(q.Name), escapeMD(q.GroupName), bar(q.Progress, q.Target, 10), q.Progress, q.Target, q.Percent, q.MyContribution, tsv(q.EndsAt), reward))
 	}
 	for _, c := range d.competitions {
 		compLines = append(compLines, p.f("⚔️ **%s**（%s）\n　%s　⏰ %s結束", p.s(c.Name), c.TypeName, c.StateLabel, tsv(c.EndsAt)))
@@ -625,6 +628,7 @@ func (p *Panel) buildQuests(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, 1, "")
 	p.nav(p.s("已結算的競賽"), "history", btn{emoji: "📚", row: 2})
+	p.nav(p.t("ui.more.group"), "group", btn{emoji: "👥", row: 2, disabled: p.groupID == nil}) // 2026-12-22 從「更多功能」併進來
 	p.navBack(4)
 	return e, nil
 }
@@ -792,14 +796,17 @@ func (p *Panel) buildGroup(_ context.Context, data any) (*ui.Embed, error) {
 		if m.Farm.RankedInGroup {
 			mark = "🏠"
 		}
-		lines = append(lines, p.f("%s **%s**　⭐ Lv %d\n　💰 %s 金　✅ 可收成 %d 格", mark, escapeMD(m.PlayerName), m.Farm.Level, money(m.Farm.Gold), m.Farm.Ready))
+		lines = append(lines, p.f("%s **%s** Lv %d　💰 %s 金", mark, escapeMD(m.PlayerName), m.Farm.Level, money(m.Farm.Gold)))
+		if m.Farm.Ready > 0 {
+			lines[len(lines)-1] += p.f("　✅ 可收成 %d 格", m.Farm.Ready)
+		}
 	}
 	e := &ui.Embed{Title: fmt.Sprintf("👥 ✦ %s ✦", p.s(g.Name)), Color: Blue, Description: sections(
 		p.f("👥 成員 **%d** 人", g.MemberCount),
-		Section{Title: p.s("成員（依金幣）"), Lines: lines, Sep: "\n\n"},
+		Section{Title: p.s("成員（依金幣）"), Lines: lines},
 	)}
 	here := t.HomeGroupID != nil && *t.HomeGroupID == *p.groupID
-	home := deref(t.HomeGroupName)
+	home := escapeMD(deref(t.HomeGroupName))
 	var note string
 	switch {
 	case here:
@@ -810,7 +817,7 @@ func (p *Panel) buildGroup(_ context.Context, data any) (*ui.Embed, error) {
 		note = p.f("你的農場屬於「%s」；轉移冷卻中，%s可再轉移。", home, ts(t.NextTransferAt))
 	}
 	e.AddField(p.s("🏠 我的所屬群組"), note, false)
-	e.Footer = p.s("🏠 = 農場屬於此群組（列入群組排行）。轉移後需等 7 天才能再轉移。")
+	e.Footer = p.s("🏠 = 農場屬於此群組（列入群組排行）。")
 
 	if !here {
 		confirming := p.confirm == "transfer"
@@ -832,6 +839,7 @@ func (p *Panel) buildGroup(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🔁", row: 0, disabled: !t.CanTransfer, style: style})
 	}
+	p.nav(p.s("任務競賽"), "quests", btn{emoji: "📜", row: 4})
 	p.navBack(4)
 	return e, nil
 }

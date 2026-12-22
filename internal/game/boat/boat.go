@@ -115,6 +115,7 @@ type Config struct {
 	Habits HabitConfig  // 魚的習性（第 6 批）
 	Quests QuestConfig  // 漁會委託（第 8 批）
 	Upkeep UpkeepConfig // 漁船保養（第 9 批）
+	Party  PartyConfig  // 組隊出航（2026-12-22，party.go）
 }
 
 // SeaBaits 出航要裝的魚餌（深海誘餌以上；鐵板假餌是路亞用的出航魚餌）。
@@ -194,6 +195,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		merged[k] = v
 	}
 	for k, v := range upkeepDefaults() {
+		merged[k] = v
+	}
+	for k, v := range partyDefaults() {
 		merged[k] = v
 	}
 	for k, v := range questDefaults() {
@@ -310,6 +314,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	if c.Upkeep, err = parseUpkeep(merged); err != nil {
 		return nil, err
 	}
+	if c.Party, err = parseParty(merged); err != nil {
+		return nil, err
+	}
 	if c.Quests, err = parseQuests(merged); err != nil {
 		return nil, err
 	}
@@ -342,6 +349,7 @@ func encode(c *Config) featurecfg.Value {
 	encodeHabits(c.Habits, out)
 	encodeQuests(c.Quests, out)
 	encodeUpkeep(c.Upkeep, out)
+	encodeParty(c.Party, out)
 	return out
 }
 
@@ -387,7 +395,16 @@ func Current() *Config {
 }
 
 func init() {
-	featurecfg.Register(ConfigKey, "釣魚深化（漁船與釣點）", defaults, ValidateConfig)
+	featurecfg.Register(ConfigKey, "釣魚深化（漁船與釣點）", fullDefaults, ValidateConfig)
+}
+
+// fullDefaults 補齊事件、委託、組隊等另外定義的欄位，沒改過設定時管理網站的卡片才不會空白（2026-12-22）。
+func fullDefaults() featurecfg.Value {
+	v, err := ValidateConfig(defaults())
+	if err != nil {
+		panic(err)
+	}
+	return v
 }
 
 // ---------- 等級 ----------
@@ -614,6 +631,12 @@ type State struct {
 	TailwindTrip time.Time `json:"tailwind_trip,omitzero"`  // ⛵ 順風用在哪一次出航（= 那次的 TripStart）
 	TouristFish  int64     `json:"tourist_fish,omitempty"`  // 🛥️ 觀光客想買的魚（下一竿前有效）
 	TouristPrice int       `json:"tourist_price,omitempty"` // 觀光客的出價
+	// 組隊出航（2026-12-22，party.go）：沒有船的人也會有一列 Level 0 的狀態
+	Party        int64     `json:"party,omitempty"`         // 最近一次出航是哪一隊（0 = 單人）
+	ShipLevel    int       `json:"ship_level,omitempty"`    // 那一隊的船的等級（出航券算 Lv.3、Lv.5）
+	LeftTrip     time.Time `json:"left_trip,omitzero"`      // 提早下船的那一次出航（= 那次的 TripStart）
+	PendingParty int64     `json:"pending_party,omitempty"` // 按了準備好了、正在做人機確認的隊伍
+	HoldLevel    int       `json:"hold_level,omitempty"`    // 📦 共用魚艙等級（自己當船長時用）
 }
 
 // DropParts 釣到魚時擲釣魚機零件（只有手動釣魚；need 是還用得到的零件，用不到的不掉也不累積保底）：回傳掉落的零件代碼。
@@ -758,7 +781,7 @@ func (s State) NextTripAt() time.Time {
 
 // OnTrip 現在是不是出航中（出航時間內拋的竿都在外海、深海）。
 func (s State) OnTrip(now time.Time) bool {
-	return IsSea(s.TripSpot) && !s.TripStart.IsZero() && now.Before(s.TripEnd())
+	return IsSea(s.TripSpot) && !s.TripStart.IsZero() && now.Before(s.TripEnd()) && !s.LeftTrip.Equal(s.TripStart)
 }
 
 // SpotAt 現在拋竿的釣點：出航中是外海、深海，其他時候是小溪或海岸。
@@ -793,11 +816,16 @@ func (s State) DepartError(spot int, bait string, gold int, now time.Time) error
 		}
 		return gameerr.Validationf("出航到%s要漁船 %s（目前：%s）。", fishing.SpotLabel(spot), Label(need), Label(s.Level))
 	}
+	if s.NeedsService() && !s.OnTrip(now) { // 🔧 保養（第 9 批）
+		return gameerr.Validationf("🔧 漁船出航 %d 次了，要先保養（%s 金幣）才能再出航。", s.TripsSinceService, numfmt.Comma(s.ServiceFee()))
+	}
+	return s.tripError(spot, bait, gold, now)
+}
+
+// tripError 單人、組隊共同的條件：不在出航中、今天的次數、冷卻、魚餌、出航費。
+func (s State) tripError(spot int, bait string, gold int, now time.Time) error {
 	if s.OnTrip(now) {
 		return gameerr.Validationf("已經在%s了，回來後才能再出航。", fishing.SpotLabel(s.TripSpot))
-	}
-	if s.NeedsService() { // 🔧 保養（第 9 批）
-		return gameerr.Validationf("🔧 漁船出航 %d 次了，要先保養（%s 金幣）才能再出航。", s.TripsSinceService, numfmt.Comma(s.ServiceFee()))
 	}
 	if s.TripsLeft(now) <= 0 {
 		return gameerr.Validationf("今天已經出航 %d 次了，台灣時間 00:00 重置。", Current().TripsPerDay)
@@ -824,6 +852,7 @@ func (s *State) Depart(spot int, storm bool, now time.Time) {
 	s.TripsToday++
 	s.TripsSinceService++
 	s.TripSpot, s.TripStart, s.TripStorm, s.PendingTrip = spot, now, storm, 0
+	s.Party, s.ShipLevel, s.PendingParty = 0, 0, 0 // 單人；組隊由 DepartParty 填
 	s.Spot, s.Streak = fishing.SpotCoast, 0
 }
 

@@ -96,6 +96,8 @@ var EventTypes = []string{
 	"market_purchase",
 	"pollen_fee",
 	"pollen_reward",
+	// 0067 組隊出航（Go 版新增）
+	"crew_share",
 }
 
 // QualityCodes 作物品質代碼（inventory_items／farm_plots 等的 quality CHECK）。

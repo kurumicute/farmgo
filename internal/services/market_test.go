@@ -159,7 +159,9 @@ func TestMarketShopListAndBuy(t *testing.T) {
 	e.ok(e.s.ToggleMarketShop(e.ctx, seller))
 	_, err = e.s.BuyFromMarket(e.ctx, buyer, id, 1)
 	wantMsg(t, err, gameerr.Validation, "休息中")
-	e.ok(e.s.CancelListing(e.ctx, seller, id))
+	if r := e.ok(e.s.CancelListing(e.ctx, seller, id)); strings.Contains(r.Message, "擺攤費") { // 沒付過就不提
+		t.Fatal(r.Message)
+	}
 	if e.qty(seller, "crystal") != 2 {
 		t.Fatal("下架取回")
 	}

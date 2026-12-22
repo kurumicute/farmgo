@@ -26,7 +26,7 @@ func (p *Panel) loadPond(ctx context.Context) (any, error) {
 
 // pondRule 這個等級的數值說明。
 func (p *Panel) pondRule(level int) string {
-	s := p.f("容量 **%d** 隻（史詩魚最多 %d 隻）　每 %d 小時成長 **%s%%**（佔重量區間，晴天）　池養極品 **×%s**",
+	s := p.f("容量 **%d** 隻（史詩魚最多 %d 隻）　每 %d 小時長大 **%s%%**　極品賣 **×%s**",
 		pond.Capacity(level), pond.EpicLimit(level), pond.PeriodHours, num(pond.GrowPctOf(level)), num(float64(pond.PremiumPct(level))/100))
 	if n := pond.RareLimit(level); n > 0 { // 🌟 珍稀魚（2026-12-21 釣魚深化）
 		s += "\n" + p.f("🌟 珍稀魚（傳說魚、外海與深海的魚）最多 **%d** 隻，極品 **×%s**，不會繁殖", n, num(float64(pond.RarePremiumPct(level))/100))

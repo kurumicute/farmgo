@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/gameerr"
@@ -230,6 +231,7 @@ func (p *Panel) buildBoss(_ context.Context, data any) (*ui.Embed, error) {
 		p.attachImage(e, p.bossImage())
 		p.button(p.s("活動說明"), p.bossGoto("boss_help", false), btn{emoji: "📖", row: 0})
 		p.button(p.s("更新狀態"), p.bossGoto("boss", true), btn{emoji: "🔄", row: 0})
+		p.nav(p.t("ui.more.race"), "race", btn{emoji: "🏇", row: 0}) // 2026-12-22 從「更多功能」併進來
 		p.navBack(0)
 		return e, nil
 	}
@@ -253,6 +255,7 @@ func (p *Panel) buildBoss(_ context.Context, data any) (*ui.Embed, error) {
 	p.button(p.s("活動說明"), p.bossGoto("boss_help", false), btn{emoji: "📖", row: 0})
 	p.bossClaimButton(v, 0)
 	p.button(p.s("更新狀態"), p.bossGoto("boss", true), btn{emoji: "🔄", row: 4})
+	p.nav(p.t("ui.more.race"), "race", btn{emoji: "🏇", row: 4})
 
 	var claimable []option
 	for _, c := range v.Claimable {
@@ -327,7 +330,7 @@ func (p *Panel) buildBossBattle(_ context.Context, data any) (*ui.Embed, error) 
 	e.AddField(p.f("🚚 %s後勤補給進度", scope), supplyLines(v), false)
 	e.AddField(p.s("⚔️ 前線戰況"), p.f("攻擊倍率 ×%s\n出勤率 %s%%\n每小時傷害 %s", pyFloat(v.AttackMult), pyFloat(v.UptimePct), money(v.DamagePerHour)), true)
 	e.AddField(p.f("👥 %s參與", scope), p.f("參與人數 %d\n捐獻總數 %s\n總積分 %s", v.Participants, money(v.TotalQuantity), money(v.TotalPoints)), true)
-	mine := p.f("👤 **%s**\n🏅 貢獻積分 **%s**\n📦 捐獻總數 %s\n📊 個人排名 %s\n🎁 獎勵：%s", me.PlayerName, money(me.Points),
+	mine := p.f("👤 **%s**\n🏅 貢獻積分 **%s**\n📦 捐獻總數 %s\n📊 個人排名 %s\n🎁 獎勵：%s", escapeMD(me.PlayerName), money(me.Points),
 		money(me.Quantity), bossRank(me), claimLabels[me.ClaimState])
 	e.AddField(p.s("🙋 個人貢獻"), mine+bossMineExtra(v), false)
 	e.Footer = p.s("捐獻會立即造成傷害並推進補給；前線依補給自動作戰。")
@@ -534,8 +537,8 @@ func (p *Panel) bossFishMulti(options []services.BossDonationOption, perAction i
 		o services.BossDonationOption
 	}
 	var shown []shownOpt
-	for i, o := range options[:min(len(options), ui.MaxOptions)] {
-		if min(o.Held, o.Remaining, perAction) > 0 {
+	for i, o := range options { // 先略過捐到上限的，選單才不會被它們佔滿（最多 25 項）
+		if len(shown) < ui.MaxOptions && min(o.Held, o.Remaining, perAction) > 0 {
 			shown = append(shown, shownOpt{i, o})
 		}
 	}
@@ -629,7 +632,7 @@ func (p *Panel) bossOpenDonate(ctx context.Context, it ui.Interaction) error {
 }
 
 func (p *Panel) bossDonate(ctx context.Context, eventID int64, x bossDonation) (string, error) {
-	r, err := Call(ctx, p.cmds.Runner, "boss_donate", func(ctx context.Context) (services.BossDonateResult, error) {
+	r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "boss_donate", func(ctx context.Context) (services.BossDonateResult, error) {
 		return p.svc().BossDonate(ctx, p.groupID, p.playerID, eventID, x.item.Category, x.item.Code, x.quantity, x.requestID,
 			x.item.Quality, x.item.Mutation)
 	})
@@ -747,7 +750,7 @@ func (p *Panel) buildBossLiveBoard(_ context.Context, data any) (*ui.Embed, erro
 func (p *Panel) boardEmbed(b *services.BossLeaderboard, tags nameTags, title, head string, image bool) *ui.Embed {
 	var lines []string
 	for _, r := range b.Rows {
-		name := r.FarmName
+		name := escapeMD(r.FarmName)
 		if t := tags.titles[r.PlayerID]; t != "" {
 			name = p.f("%s〔%s〕", name, t)
 		}
@@ -789,10 +792,10 @@ func (p *Panel) buildBossHelp(_ context.Context, data any) (*ui.Embed, error) {
 		x := wb.SupplyInfos[code]
 		supply[i] = p.f("%s **%s** → %s：%s", x.Emoji, p.s(x.Name), p.s(x.Effect), p.s(x.Desc))
 	}
-	how := p.s("1️⃣ 世界 Boss 分成🌏 **全服**（所有伺服器的玩家一起打，例如固定出現的深淵魔龍）與🏠 **伺服器**活動，大家一起當**農場後勤**。\n") +
-		p.s("2️⃣ 在介紹區按「⚔️ 進入（Boss 名稱）」到戰鬥區，再按「📦 捐獻物資」，從背包選農作物、漁獲、素材或加工品捐給前線（確認後才扣除）。\n") +
-		p.s("3️⃣ 前線依四種補給的達成率**自動作戰**，每小時扣 Boss HP；每次捐獻也會立即造成一次傷害。\n") +
-		p.s("4️⃣ 活動結束（擊敗 Boss 或時間到）後，按「🎁 領取獎勵」。每人每場只能領一次。")
+	how := p.s("1️⃣ 按「⚔️ 進入」到戰鬥區，再按「📦 捐獻物資」捐作物、魚、素材或加工品。\n") +
+		p.s("2️⃣ 每次捐獻馬上打一次 Boss；補給越滿，前線每小時自動打得越痛。\n") +
+		p.s("3️⃣ 結束後按「🎁 領取獎勵」，每人每場一次。\n") +
+		p.s("🌏 **全服** Boss 是所有伺服器一起打，🏠 **伺服器** Boss 只有這個群組。")
 	rules := p.f("🌾 作物與 🐟 魚：每 %s 金幣售價換 1 積分（無條件進位）\n"+
 		"🧬 特殊作物（雜交作物、夜光／豐收／水晶突變）：每 %s 金幣售價換 1 積分\n"+
 		"⚙️ 素材、🍲 加工品與 🧪 特殊材料：依活動指定的固定積分\n"+

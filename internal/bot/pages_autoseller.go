@@ -38,6 +38,13 @@ func (p *Panel) autoSellerSummary(sv services.AutoSellerView) string {
 	if keep := p.keepLines(sv); len(keep) > 0 {
 		text += "\n" + p.s("保留：") + runes(strings.Join(keep, p.s("；")), 300)
 	}
+	if len(sv.Processor) > 0 { // 自動加工機要用的原料先留著（2026-12-22）
+		names := make([]string, len(sv.Processor))
+		for i, k := range sv.Processor {
+			names[i] = p.f("%s（最多 %d 個）", p.s(k.Name), k.Max)
+		}
+		text += "\n" + p.s("🏭 先留給自動加工機：") + strings.Join(names, p.s("、"))
+	}
 	return text
 }
 
@@ -68,8 +75,7 @@ func (p *Panel) keepLines(sv services.AutoSellerView) []string {
 func (p *Panel) buildAutoSeller(_ context.Context, data any) (*ui.Embed, error) {
 	sv := data.(services.AutoSellerView)
 	e := &ui.Embed{Title: p.s("🏧 ✦ 自動販售機設定 ✦"), Color: Blue,
-		Description: p.s("有勾選販售的作物收成時直接賣掉；符合**保留條件**的放進倉庫（例如小麥只保留可以加工的）。\n沒勾選的作物、魚放進倉庫與魚簍。") +
-			"\n" + p.s("🐟 自動釣魚機的魚可以依稀有度保留，留下來放進魚塘。")}
+		Description: p.s("勾選的作物、魚一收到就賣掉；符合**保留條件**的和沒勾選的放進倉庫、魚簍。")}
 	if !sv.Owned {
 		e.AddField(p.s("🏧 自動販售機"), p.s("你還沒有自動販售機，可以到商店購買。"), false)
 		p.nav(p.s("返回背包"), "backpack", btn{emoji: "↩️", row: 0})
@@ -102,7 +108,7 @@ func (p *Panel) buildAutoSeller(_ context.Context, data any) (*ui.Embed, error) 
 	if !own && key != services.AutoSellKeepAll && !fish {
 		cur += p.s("（跟著所有作物）")
 	}
-	e.AddField(p.f("🔒 %s的保留條件", keyName), cur+p.s("\n👇 第 2 個選單選作物或魚，第 3 個選單勾選要保留的（可複選）"), false)
+	e.AddField(p.f("🔒 %s的保留條件", keyName), cur+p.s("\n👇 第 2 個選單選作物或魚，第 3 個選單勾選要保留的"), false)
 
 	// 第 1 列：販售項目
 	opts := sv.Options[:min(len(sv.Options), ui.MaxOptions)]

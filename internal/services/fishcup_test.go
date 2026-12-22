@@ -3,6 +3,7 @@ package services
 // 週末釣魚大賽（Go 版新增，2026-12-04）：只算比賽期間、在伺服器裡手動釣到的指定魚，成績只往上；週一結算可以重跑。
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -155,5 +156,30 @@ func TestFishingCupCoastWeekDoubles(t *testing.T) {
 	code := e.text(`SELECT fish_code FROM fishing_cups WHERE week_start = $1::date`, fishcup.WeekKey(week))
 	if spot := e.scalar(`SELECT spot FROM fish_types WHERE code = $1`, code); spot != fishing.SpotCoast {
 		t.Fatal(code, spot)
+	}
+}
+
+// 參加的人超過一頁時，每一頁都看得到自己的名次（2026-12-22 修正：原本要翻到自己那一頁才有）。
+func TestFishingCupBoardMineOnEveryPage(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	var last int64
+	for i := range fishcup.PageSize + 1 {
+		last = e.farmer(fmt.Sprintf("玩家%d", i), g)
+	}
+	week := time.Date(2026, 12, 5, 0, 0, 0, 0, clock.TaipeiTZ)
+	e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
+		SELECT $2::date, $1, id, 10000 - id, $3 FROM farms`, g, fishcup.WeekKey(week), week.Add(10*time.Hour))
+	e.clock.Set(week.Add(12 * time.Hour))
+	gf := e.f.InGroupContext(&g)
+	for page := 1; page <= 2; page++ {
+		b := must[CupBoard](t)(gf.FishingCupBoard(e.ctx, last, page))
+		if b.Pages != 2 || b.Mine == nil || b.Mine.Rank != fishcup.PageSize+1 {
+			t.Fatalf("第 %d 頁：%+v", page, b.Mine)
+		}
+	}
+	out := e.farmer("沒參加", g)
+	if b := must[CupBoard](t)(gf.FishingCupBoard(e.ctx, out, 1)); b.Mine != nil {
+		t.Fatalf("%+v", b.Mine)
 	}
 }

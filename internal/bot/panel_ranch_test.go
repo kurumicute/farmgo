@@ -4,6 +4,7 @@ package bot
 // （第 5 階段第 5 批）；防守頁（巡查、防守紀錄、守護範圍）另外補上面板測試（Python 只有 CMD 的測試）。
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ func (e *botEnv) withOptions(opt services.Options) {
 	reg.DirectReply = -1
 	e.cmds = NewCommands(e.admin, NewRunner(2), reg)
 	e.cmds.AutoCheckin = false
+	e.cmds.PhoneButtons = false
 	e.cmds.onPanel = func(p *Panel) { e.last = p }
 }
 
@@ -82,7 +84,7 @@ func TestAnimalsAndCraftPages(t *testing.T) {
 	p.goPage("build")
 	p.choose("選擇要建造的設施", "mill")
 	p.goPage("craft")
-	contains(t, p.Text, "閒置中")
+	contains(t, p.Text, "💤 閒置：磨坊")
 	notContains(t, p.Text, "無法完成")
 }
 
@@ -116,8 +118,8 @@ func TestCraftButtonsFollowIngredientsAndQueue(t *testing.T) {
 	p.choose("選擇要建造的設施", "mill")
 	e.setInventory(pid, "wheat", 21) // 夠做 7 份
 	p.goPage("craft")
-	contains(t, p.Text, "現有原料可做 **7** 份")
 	p.choose("開始加工", "flour")
+	contains(t, p.Text, "最多可做 **7** 份")
 	var made []string
 	for _, l := range p.labels() {
 		if strings.HasPrefix(l, "做 ") {
@@ -147,7 +149,7 @@ func TestCraftCollectFinishedOrders(t *testing.T) {
 	e.setInventory(pid, "wheat", 3)
 	p.goPage("craft")
 	p.choose("開始加工", "flour")
-	contains(t, p.Text, "現有原料最多可做 **1** 份")
+	contains(t, p.Text, "最多可做 **1** 份")
 	p.click("做 1")
 	if !p.button("領取完成品（0）").Disabled {
 		t.Fatal("沒有完成品時應停用")
@@ -170,9 +172,8 @@ func TestPanelAdoptAndUpgradePet(t *testing.T) {
 	pid := p.panel.playerID
 	e.setGold(pid, 100_000)
 	p.goPage("animals")
-	contains(t, p.Text, "寵物", "還沒有領養")
 	p.click("寵物")
-	contains(t, p.Text, "🐾", "領養", "每格實際多收", "領養後（+5%）", "小麥（每格 2 個）：10% 機率 +1")
+	contains(t, p.Text, "🐾", "領養", "Lv0 就有 5%", "小麥每格 2 個：10% 機率 +1")
 	p.click("領養狗狗")
 	contains(t, p.Text, "再按一次")
 	p.click("確認領養狗狗")
@@ -196,7 +197,7 @@ func TestDefensePageShopPatrolAndLog(t *testing.T) {
 	pid := p.panel.playerID
 	e.setGold(pid, 50_000)
 	p.goPage("defense")
-	contains(t, p.Text, "還沒有防守設施。", "稻草人", "巡查券：**0** 張")
+	contains(t, p.Text, "還沒有防守設施。", "稻草人", "🔦 巡查券")
 	if strings.Contains(p.Text, "狗狗") { // 2026-11-23 起狗狗改成縮短探險時間，防守頁不再列出
 		t.Fatal(p.Text)
 	}
@@ -204,9 +205,15 @@ func TestDefensePageShopPatrolAndLog(t *testing.T) {
 		t.Fatal("沒有巡查券時應停用")
 	}
 	p.choose("購買防守設施或巡查券", "patrol_ticket")
-	contains(t, p.Text, "巡查券：**1** 張")
+	if p.button("巡查（消耗 1 張，持有 1）").Disabled {
+		t.Fatal("買了巡查券就可以巡查")
+	}
 	p.choose("購買防守設施或巡查券", "scarecrow")
-	contains(t, p.Text, "稻草人 #1", "守護第 1–3 格", "`#1` 25%", "`#4` 0%")
+	contains(t, p.Text, "稻草人 #1", "守護第 1–3 格", "`#1–3` **25%**", "`#4` **0%**")
+	p.choose("購買防守設施或巡查券", "guard_dog") // 警戒犬每座農場只能 1 隻：買了就不再列出
+	if opts := p.options("購買防守設施或巡查券"); slices.Contains(opts, "guard_dog") || !slices.Contains(opts, "scarecrow") {
+		t.Fatal(opts)
+	}
 
 	// 調整守護範圍：選設施後填起始農田編號
 	p.submitModal(p.choose("調整稻草人／圍欄的守護範圍", "scarecrow|1"), "2")
@@ -217,7 +224,9 @@ func TestDefensePageShopPatrolAndLog(t *testing.T) {
 	contains(t, followupText(t, it), "目前沒有被阻止的偷菜紀錄。")
 	it = p.click("巡查（消耗 1 張，持有 1）")
 	contains(t, followupText(t, it), "🔦 巡查報告", "已消耗 1 張巡查券", "近期沒有任何偷菜嘗試。")
-	contains(t, p.Text, "巡查券：**0** 張")
+	if !p.button("巡查（消耗 1 張，持有 0）").Disabled {
+		t.Fatal("巡查券用完了")
+	}
 	e.checkLedger()
 }
 
@@ -264,7 +273,33 @@ func TestOverviewFeedAndCollectEverything(t *testing.T) {
 	e.checkLedger()
 }
 
-// 連續 3 格以上內容相同時合成一行；不同、不連號或跨到第二塊農田時分開。
+// 背包滿了：收集全部要說明原因，不能顯示「✅ 收集 0 隻」；待收集的動物選了放生時直接說要先收集（2026-12-22）。
+func TestCollectAllWithFullBackpack(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	e.setGold(pid, 50_000)
+	p.goPage("animals")
+	p.click("建造畜舍")
+	p.choose("購買動物", "chicken")
+	p.click("買 2")
+	p.click("全部餵食")
+	e.clock.Advance(7 * 24 * 3600)
+	e.setInventory(pid, "wheat", 50)
+	p.goPage("animals")
+	p.click("收集全部")
+	contains(t, p.Text, "沒有收到任何產品", "背包空間不足")
+	notContains(t, p.Text, "收集 0 隻")
+	p.goPage("animals")
+	p.choose("放生動物", "1")
+	contains(t, p.Text, "先收集再放生")
+	if slices.ContainsFunc(p.labels(), func(l string) bool { return strings.Contains(l, "確認放生") }) {
+		t.Fatal(p.labels())
+	}
+	e.checkLedger()
+}
+
+// 相鄰的土地作物、品質、突變、狀態相同時合成一行；不同、不連號或跨到第二塊農田時分開。
 func TestPlotLinesMergeSameRuns(t *testing.T) {
 	wheat, ready := "wheat", time.Unix(1_800_000_000, 0)
 	plot := func(n int, crop *string) services.PlotInfo {
@@ -279,7 +314,7 @@ func TestPlotLinesMergeSameRuns(t *testing.T) {
 	}
 	plots[4] = plot(5, nil)
 	got := plotLines(i18n.Default, plots, true)
-	want := []string{"`#1–4`", "`# 5`", "`#6–16`", "第二塊農田", "`#17`", "`#18`"}
+	want := []string{"`#1–4`", "`# 5`", "`#6–16`", "第二塊農田", "`#17–18`"}
 	if len(got) != len(want) {
 		t.Fatal(got)
 	}
@@ -287,6 +322,44 @@ func TestPlotLinesMergeSameRuns(t *testing.T) {
 		if !strings.Contains(got[i], w) {
 			t.Fatalf("第 %d 行要有 %s：%s", i+1, w, got[i])
 		}
+	}
+}
+
+// 2026-12-22 玩家反映：同品質的田只有一部分合成「1–3」「5–7」。成熟時間、數量、施肥不一樣也要合併，寫成範圍；品質或突變不同才分開。
+func TestPlotLinesMergeSameQuality(t *testing.T) {
+	wheat, base := "wheat", time.Unix(1_800_000_000, 0)
+	plot := func(n int, state rules.PlotState, quality, mutation string, minutes, left int) services.PlotInfo {
+		at := base.Add(time.Duration(minutes) * time.Minute)
+		return services.PlotInfo{PlotNumber: n, State: state, CropCode: &wheat, CropName: &wheat, Quality: &quality, Mutation: &mutation,
+			ReadyAt: &at, RemainingQuantity: &left}
+	}
+	grow, ready := rules.PlotGrowing, rules.PlotReady
+	plots := []services.PlotInfo{
+		plot(1, grow, "excellent", "none", 9, 0), plot(2, grow, "excellent", "none", 5, 0), plot(3, grow, "excellent", "none", 7, 0),
+		plot(4, grow, "normal", "none", 5, 0),
+		plot(5, grow, "normal", "golden", 5, 0), plot(6, grow, "normal", "golden", 5, 0),
+		plot(7, ready, "excellent", "none", 0, 4), plot(8, ready, "excellent", "none", -3, 2), plot(9, ready, "excellent", "none", 0, 5),
+	}
+	plots[1].Fertilized = true
+	got := plotLines(i18n.Default, plots, true)
+	stamp := func(minutes int) string {
+		return fmt.Sprintf("<t:%d:R>", base.Add(time.Duration(minutes)*time.Minute).Unix())
+	}
+	wither := rules.WitherTime(base.Add(-3 * time.Minute))
+	want := [][]string{
+		{"`#1–3`", "成熟 " + stamp(5) + "～" + stamp(9), "🧪×1"},
+		{"`# 4`", "成熟 " + stamp(5)},
+		{"`#5–6`", "成熟 " + stamp(5)},
+		{"`#7–9`", "每格可收成 ×2～5", ts(&wither)},
+	}
+	if len(got) != len(want) {
+		t.Fatal(strings.Join(got, "\n"))
+	}
+	for i, parts := range want {
+		contains(t, got[i], parts...)
+	}
+	if strings.Contains(got[2], "～") {
+		t.Fatal("時間相同時不寫範圍：", got[2])
 	}
 }
 

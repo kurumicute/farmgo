@@ -11,7 +11,7 @@ import (
 )
 
 // AlembicHead Go 版程式對應的 Alembic 版本。
-const AlembicHead = "0065" // 0062：第二隻全服世界 Boss 遠古泰坦；0063：釣魚深化（四個釣點、100 種魚）；0064：魚的習性與假餌；0065：鈦合金魚線、深海魚竿、高級魚餌漲價（2026-12-21）
+const AlembicHead = "0067" // 0062：第二隻全服世界 Boss 遠古泰坦；0063：釣魚深化（四個釣點、100 種魚）；0064：魚的習性與假餌；0065：鈦合金魚線、深海魚竿、高級魚餌漲價（2026-12-21）；0066：大鍋菜；0067：組隊出航（2026-12-22）
 
 // StartupCheckError 啟動檢查失敗。
 type StartupCheckError struct{ Msg string }

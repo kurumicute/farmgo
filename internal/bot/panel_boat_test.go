@@ -142,7 +142,7 @@ func TestBoatPagesTranslated(t *testing.T) {
 			p := offlinePanel(lang)
 			e := &ui.Embed{Description: p.spotLine(o) + p.tripLine(o) + p.itemsLine(o.Items)}
 			p.spotSelect(o, 3)
-			p.tripButtons(o, 4)
+			p.sailButton(o, 4)
 			checkEnglish(t, lang, fmt.Sprint("釣點 ", i), pageText(t, p, e))
 		}
 		for _, n := range notes {

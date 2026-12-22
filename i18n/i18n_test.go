@@ -130,3 +130,13 @@ func TestFallbackFormats(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// 短樣板不可以從句子中間把詞拆開；名稱裡的單位字（金針菇的「金」）不翻成單位（2026-12-22）。
+func TestFallbackKeepsWordsWhole(t *testing.T) {
+	if got := Fallback("en", "金針菇 ×5"); strings.Contains(got, "Gold") {
+		t.Fatal(got)
+	}
+	if got := Fallback("en", "農場升級"); strings.Contains(got, "農場") {
+		t.Fatal(got)
+	}
+}

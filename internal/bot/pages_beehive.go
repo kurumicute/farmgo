@@ -66,9 +66,8 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 	canAdd := len(hives) < v.Fields
 	if len(hives) == 0 {
 		e.Description = sections(
-			p.f("選一格空地放蜂箱（**%s** 金幣）。那一格不能種植，但周圍的作物比較容易突變，還會產蜂蜜、幫忙叮跑小偷。", money(beehive.Price(1))),
-			Section{Title: p.s("Lv.1 效果"), Lines: []string{p.hiveEffects(1)}},
-			p.honeyRule(),
+			p.f("選一格空地放蜂箱（**%s** 金幣），那一格就不能種植。", money(beehive.Price(1))),
+			p.hiveEffects(1)+"\n"+p.honeyRule(),
 		)
 	} else {
 		var parts []any
@@ -101,7 +100,7 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 		parts = append(parts, p.honeyRule())
 		e.Description = sections(parts...)
 	}
-	e.Footer = p.f("💰 持有 %s 金幣。蜂蜜可以直接賣，或做成蜂蜜蛋糕（烘焙坊）、蜂蜜牛奶（乳品工坊）。", money(v.Gold))
+	e.Footer = p.f("💰 持有 %s 金幣。蜂蜜可以直接賣，或拿去加工。", money(v.Gold))
 	p.attachImage(e, p.farmImage(d.status))
 
 	if len(hives) > 0 {

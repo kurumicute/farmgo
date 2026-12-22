@@ -46,7 +46,7 @@ func TestGroupOrder(t *testing.T) {
 		t.Fatal("訂單數量太少", l0.Qty)
 	}
 	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 2))
-	if r.GoldDelta != grouporder.Pay(l0.Price, 2) || e.qty(a, l0.Code) != l0.Qty-3 {
+	if r.GoldDelta != grouporder.Pay(l0.Price, 2) || e.qty(a, l0.Code) != l0.Qty-3 || strings.Contains(r.Message, "只差") {
 		t.Fatal(r.Message, r.GoldDelta)
 	}
 	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0))

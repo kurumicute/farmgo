@@ -129,8 +129,12 @@ func (p *Panel) pageButtons(label string, page *int, pages, row int, target stri
 			return nil
 		}
 	}
-	p.button(p.f("%s上一頁（%d/%d）", label, *page+1, pages), move(-1), btn{emoji: "◀️", row: row})
-	p.button(label+p.s("下一頁"), move(1), btn{emoji: "▶️", row: row})
+	prev, next := p.f("上一頁（%d/%d）", *page+1, pages), p.s("下一頁")
+	if label != "" {
+		prev, next = p.f("%s上一頁（%d/%d）", label, *page+1, pages), p.f("%s下一頁", label)
+	}
+	p.button(prev, move(-1), btn{emoji: "◀️", row: row})
+	p.button(next, move(1), btn{emoji: "▶️", row: row})
 }
 
 func (p *Panel) loadLab(ctx context.Context) (any, error) {
@@ -179,7 +183,7 @@ func (p *Panel) labCodexButtons(row int) {
 			p.codexCategory = key
 			p.goTo(ctx, it, "codex", "")
 			return nil
-		}, btn{emoji: c.emoji, row: row})
+		}, btn{emoji: c.emoji, row: row, fold: 1})
 	}
 }
 
@@ -233,7 +237,7 @@ func findSeed(v services.SeedLabView, id int64) *services.LabSeedView {
 }
 
 func (p *Panel) labNav(row int) {
-	p.nav(p.s("回實驗室"), "lab", btn{emoji: "🧪", row: row})
+	p.nav(p.s("回實驗室"), "lab", btn{emoji: "🧪", row: row, short: p.s("返回")})
 }
 
 // ---------- 實驗室主頁 ----------
@@ -342,7 +346,7 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 	p.button(p.s("重新整理"), func(ctx context.Context, it ui.Interaction) error {
 		p.goTo(ctx, it, "lab", "")
 		return nil
-	}, btn{emoji: "🔄", row: 0})
+	}, btn{emoji: "🔄", row: 0, fold: 2})
 	// 研究槽擴充（2026-11-15）：研究 Lv.3 後才能買，按兩次確認
 	if v.NextSlotPrice > 0 {
 		label, style := p.f("研究槽擴充（%s 金）", money(v.NextSlotPrice)), ui.Secondary
@@ -360,12 +364,13 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().BuyLabSlot(ctx, p.playerID)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🔬", row: 0, style: style, disabled: v.Gold < v.NextSlotPrice})
+		}, btn{emoji: "🔬", row: 0, style: style, disabled: v.Gold < v.NextSlotPrice, fold: 1})
 	}
 	p.hourglassSelect(v, 4)
 	p.nav(p.f("種子庫（%d）", stored), "lab_seeds", btn{emoji: "🌰", style: ui.Primary, row: 1})
 	p.nav(p.s("雜交培育"), "lab_cross", btn{emoji: "🧬", style: ui.Primary, row: 1, disabled: stored < 2 || v.FreeSlots == 0})
-	p.navFirstPage(p.s("培育紀錄"), "lab_records", &p.labRecordPage, btn{emoji: "📜", row: 1})
+	p.navFirstPage(p.s("培育紀錄"), "lab_records", &p.labRecordPage, btn{emoji: "📜", row: 1, fold: 1})
+	p.foldHolder = p.s("📂 更多：培育紀錄、圖鑑、借花粉、說明…")
 	p.labCodexButtons(1)
 
 	// 2026-11-19 批量鑑定：選了作物後跳出數量對話框，預填這次最多能鑑定的顆數（種子數、種子庫空位、金幣、單次上限取最小）
@@ -411,16 +416,16 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 			})
 		}, 2, "")
 	}
-	p.nav(p.s("實驗室說明"), "lab_help", btn{emoji: "📖", row: 3})
+	p.nav(p.s("實驗室說明"), "lab_help", btn{emoji: "📖", row: 3, fold: 1})
 	// 取消研究（2026-12-16 使用者要求）：只有還在計時的研究槽可以取消
 	running := slices.ContainsFunc(v.Jobs, func(j services.LabJobView) bool { return !j.Ready })
 	p.button(p.s("取消研究"), func(ctx context.Context, it ui.Interaction) error {
 		p.lab.cancelSlot = 0
 		p.goTo(ctx, it, "lab_cancel", "")
 		return nil
-	}, btn{emoji: "↩️", row: 3, disabled: !running})
-	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 3, disabled: v.FreeSlots == 0 || stored == 0}) // 2026-12-18
-	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 3})
+	}, btn{emoji: "↩️", row: 3, disabled: !running, fold: 1})
+	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 3, disabled: v.FreeSlots == 0 || stored == 0, fold: 1}) // 2026-12-18
+	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 3, short: p.s("農田")})
 	p.navBack(3)
 	return e, nil
 }
@@ -741,7 +746,8 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			p.lab.seed = 0
 			p.goTo(ctx, it, "lab_seeds", "")
 			return nil
-		}, btn{emoji: "🔎", row: 4})
+		}, btn{emoji: "🔎", row: 4, fold: 2, short: p.s("取消選取")})
+		p.foldHolder = p.s("📂 更多：借花粉、播種機、丟棄、擴充種子庫…") // 窄螢幕（layout.go）
 	}
 	if sel != nil {
 		seedID := sel.ID
@@ -811,10 +817,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		free := v.Built && v.FreeSlots > 0
 		crystals := v.Materials[seedlab.MatCrystal] >= cfg.MutateCrystal
 		// 突變研究要按兩次確認（2026-12-10 使用者要求：選好種子後誤按就直接開始）
-		mutateButton := func(label, confirmLabel, emoji string, core bool, style ui.Style, disabled bool) {
+		mutateButton := func(label, confirmLabel, emoji string, core bool, style ui.Style, disabled bool, fold int, short string) {
 			key := fmt.Sprintf("mutate:%d:%v", seedID, core)
 			if p.confirm == key {
-				label, style = confirmLabel, ui.Danger
+				label, style, short = confirmLabel, ui.Danger, ""
 			}
 			p.button(label, func(ctx context.Context, it ui.Interaction) error {
 				if p.confirm != key {
@@ -827,11 +833,11 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 					return p.svc().StartMutation(ctx, p.playerID, seedID, core)
 				}), actOpts{page: "lab", noProgress: true})
 				return nil
-			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled})
+			}, btn{emoji: emoji, style: style, row: 3, disabled: disabled, fold: fold, short: short})
 		}
-		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals || sel.NoClone)
+		mutateButton(p.s("突變研究"), p.s("確認突變研究"), "☢️", false, ui.Primary, !free || !crystals || sel.NoClone, 0, p.s("突變"))
 		mutateButton(p.s("突變研究＋古木核心"), p.s("確認突變＋古木核心"), "🌳", true, ui.Secondary,
-			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0 || sel.NoClone)
+			!free || !crystals || v.Materials[seedlab.MatAncientCore] == 0 || sel.NoClone, 1, "")
 		p.button(p.s("育苗"), func(ctx context.Context, it ui.Interaction) error {
 			p.lab.cloneSeed, p.lab.cloneBatches, p.lab.cloneHerb, p.lab.cloneBatchPage = seedID, 1, false, 0
 			p.goTo(ctx, it, "lab_clone", "")
@@ -844,7 +850,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 					return p.svc().SetPollen(ctx, p.playerID, seedID, false, 0)
 				}), actOpts{noProgress: true})
 				return nil
-			}, btn{emoji: "🌸", row: 3})
+			}, btn{emoji: "🌸", row: 3, fold: 1})
 		} else {
 			mcfg := market.Current()
 			maxFee := mcfg.PollenMaxFee(sel.SellPrice)
@@ -864,7 +870,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 						return nil
 					},
 				})
-			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.NoClone})
+			}, btn{emoji: "🌸", row: 3, disabled: !mcfg.Enabled || sel.NoClone, fold: 1})
 		}
 		// 自動播種機-改（2026-12-19）：鎖定這顆種子不被自動種下，留著育苗、雜交
 		if v.PlanterPlus {
@@ -877,7 +883,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 					return p.svc().SetAutoPlanterSeedLock(ctx, p.playerID, []int64{seedID}, !sel.PlanterKept)
 				}), actOpts{noProgress: true})
 				return nil
-			}, btn{emoji: emoji, row: 3})
+			}, btn{emoji: emoji, row: 3, fold: 1})
 		}
 	}
 	// 丟棄不要的種子（2026-11-20）：沒選種子時放在空著的第 3 列；選了種子時放在最後一列，並預先勾選這顆
@@ -892,10 +898,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			p.lab.seed = 0
 			p.goTo(ctx, it, "lab_discard", "")
 			return nil
-		}, btn{emoji: "🗑️", row: row})
+		}, btn{emoji: "🗑️", row: row, fold: 1})
 	}
 	p.labNav(4)
-	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4})
+	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4, fold: 2, short: p.s("農田")})
 	// 種子庫擴充（2026-11-15）：按兩次確認
 	if v.Built && v.NextLibraryPrice > 0 {
 		step := seedlab.Current().LibraryStep
@@ -914,7 +920,7 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 				return p.svc().ExpandSeedLibrary(ctx, p.playerID)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🌰", row: 4, style: style, disabled: v.Gold < v.NextLibraryPrice})
+		}, btn{emoji: "🌰", row: 4, style: style, disabled: v.Gold < v.NextLibraryPrice, fold: 1})
 	}
 	return e, nil
 }
@@ -1216,7 +1222,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			*on = !*on
 			p.goTo(ctx, it, "lab_cross", "")
 			return nil
-		}, btn{emoji: emoji, style: style, row: 4, disabled: have == 0 && !*on})
+		}, btn{emoji: emoji, style: style, row: 4, disabled: have == 0 && !*on, short: emojiOnly}) // 用了什麼材料寫在內文
 	}
 	toggle(p.f("樹脂（%d）", v.Materials[seedlab.MatResin]), "🍯", &st.resin, v.Materials[seedlab.MatResin])
 	toggle(p.f("藥草（%d）", v.Materials[seedlab.MatHerb]), "🌿", &st.herb, v.Materials[seedlab.MatHerb])
@@ -1230,7 +1236,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			st.catalyst = nextCatalyst(st.catalyst)
 			p.goTo(ctx, it, "lab_cross", "")
 			return nil
-		}, btn{emoji: "💎", style: style, row: 4})
+		}, btn{emoji: "💎", style: style, row: 4, short: emojiOnly})
 	}
 	p.button(p.s("開始培育"), func(ctx context.Context, it ui.Interaction) error {
 		m, f, resin, herb, cat := st.mother, st.father, st.resin, st.herb, st.catalyst
@@ -1240,7 +1246,7 @@ func (p *Panel) buildLabCross(ctx context.Context, data any) (*ui.Embed, error) 
 			return p.svc().StartCross(ctx, p.playerID, m, f, resin, herb, cat)
 		}), actOpts{page: "lab_cross", noProgress: true})
 		return nil
-	}, btn{emoji: "🧬", style: ui.Success, row: 4, disabled: mother == nil || father == nil || v.FreeSlots == 0})
+	}, btn{emoji: "🧬", style: ui.Success, row: 4, short: p.t("ui.short.start"), disabled: mother == nil || father == nil || v.FreeSlots == 0})
 	p.labNav(4)
 	return e, nil
 }

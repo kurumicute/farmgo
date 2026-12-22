@@ -18,7 +18,7 @@ func TestTownPanel(t *testing.T) {
 		t.Fatal(p.options("更多功能"))
 	}
 	p.choose("更多功能", "town")
-	contains(t, p.Text, "✦ 群組小鎮 ✦", "🟫 空地", "🔨 建造 Lv.1", "🔒 農場 Lv.2 以上才能捐款")
+	contains(t, p.Text, "✦ 群組小鎮 ✦", "🟫 空地", "🔨 ▱", "🔒 農場 Lv.2 以上才能捐款")
 	if len(p.panel.files) == 0 {
 		t.Fatal("小鎮頁要有圖片")
 	}

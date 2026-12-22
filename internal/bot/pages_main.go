@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"farmgm/internal/bot/ui"
+	"farmgm/internal/clock"
 	"farmgm/internal/config"
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/achievements"
@@ -41,6 +42,7 @@ func (p *Panel) registerPages() {
 		"cellar":          {p.loadCellar, p.buildCellar},
 		"orders":          {p.loadOrders, p.buildOrders},
 		"group_order":     {p.loadGroupOrder, p.buildGroupOrder},
+		"stew":            {p.loadStew, p.buildStew},
 		"beehive":         {p.loadBeehive, p.buildBeehive},
 		"uproot":          {p.loadUproot, p.buildUproot},
 		"fertilize":       {p.loadFertilize, p.buildFertilize},
@@ -117,6 +119,8 @@ func (p *Panel) registerPages() {
 		"fish_basket":     {p.loadFishBasket, p.buildFishBasket},
 		"pond":            {p.loadPond, p.buildPond},             // 魚塘（2026-11-24）
 		"boat":            {p.loadBoat, p.buildBoat},             // 漁船（2026-12-21）
+		"sail":            {p.loadSail, p.buildSail},             // 出航：單人、組隊（2026-12-22）
+		"party_hold":      {p.loadPartyHold, p.buildPartyHold},   // 組隊出航的共用魚艙與結算（2026-12-22）
 		"fish_quests":     {p.loadFishQuests, p.buildFishQuests}, // 漁會委託（2026-12-21 第 8 批）
 		"autofisher":      {p.loadAutoFisher, p.buildAutoFisher}, // 自動釣魚機組件（2026-12-21）
 		"fish_detail":     {p.loadFishDetail, p.buildFishDetail},
@@ -151,12 +155,12 @@ func (p *Panel) buildWelcome(_ context.Context, _ any) (*ui.Embed, error) {
 		var created services.FarmStatus
 		err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
 			var err error
-			if created, err = Call(ctx, p.cmds.Runner, "start_external_farm", func(ctx context.Context) (services.FarmStatus, error) {
+			if created, err = Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "start_external_farm", func(ctx context.Context) (services.FarmStatus, error) {
 				return p.cmds.Service.StartExternalFarm(ctx, Platform, w.UserID, w.UserName, w.GuildID, w.GuildName, name)
 			}); err != nil {
 				return err
 			}
-			ec, err := Call(ctx, p.cmds.Runner, "external_context", func(ctx context.Context) (services.ExternalContext, error) {
+			ec, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "external_context", func(ctx context.Context) (services.ExternalContext, error) {
 				return p.cmds.Service.ExternalContext(ctx, Platform, w.UserID, w.guildPtr(), w.GuildName)
 			})
 			if err != nil {
@@ -406,7 +410,9 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		events = append(events, line)
 	}
-	e.AddField(p.t("ui.main.events"), linesOr(events, p.t("ui.main.no_events"), 1024), false)
+	if len(events) > 0 || full { // 2026-12-22 精簡：沒有活動時不佔一個欄位
+		e.AddField(p.t("ui.main.events"), linesOr(events, p.t("ui.main.no_events"), 1024), false)
+	}
 	var hints []string
 	if ready > 0 {
 		hints = append(hints, p.t("ui.main.hint_ready", "n", ready))
@@ -453,23 +459,27 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		footer += "\n" + p.f("🤝 合作訂單增益（交齊後 %d 小時）：%s", grouporder.BuffHours, strings.Join(buffs, p.s("、")))
 	}
+	if dish, until := d.todo.StewBuff, d.todo.StewUntil; dish != nil && until != nil { // 大鍋菜增益（2026-12-22）；footer 不能用 Discord 的時間標記
+		footer += "\n" + p.f("%s %s：%s（到台灣時間 %s）", dish.Emoji, p.s(dish.Name), p.stewEffect(*dish), until.In(clock.TaipeiTZ).Format("01-02 15:04"))
+	}
 	e.Footer = strings.TrimSuffix(footer+"\n"+e.Footer, "\n")
 	if g := guideHint(p.lang, p.marks); g != "" { // 新手引導（2026-11-18）：footer 最後一行，緊貼按鈕
 		e.Footer += "\n" + g
 	}
 
-	p.button(p.t("ui.btn.water_all"), p.waterAll, btn{emoji: "💧", style: ui.Primary, row: 0, disabled: waiting == 0})
-	p.button(p.t("ui.btn.harvest_all"), p.harvestAll, btn{emoji: "🧺", style: ui.Success, row: 0, disabled: ready == 0})
+	p.foldHolder = p.s("📂 前往待辦、最近用過、分享、說明…") // 窄螢幕放不下時（layout.go）
+	p.button(p.t("ui.btn.water_all"), p.waterAll, btn{emoji: "💧", style: ui.Primary, row: 0, disabled: waiting == 0, short: p.s("澆水")})
+	p.button(p.t("ui.btn.harvest_all"), p.harvestAll, btn{emoji: "🧺", style: ui.Success, row: 0, disabled: ready == 0, short: p.s("收成")})
 	p.button(p.t("ui.btn.refresh"), func(ctx context.Context, it ui.Interaction) error {
 		p.goTo(ctx, it, "main", "")
 		return nil
-	}, btn{emoji: "🔄", row: 0})
-	p.button(p.t("ui.btn.share"), p.share, btn{emoji: "📢", row: 0, disabled: p.groupID == nil})
+	}, btn{emoji: "🔄", row: 0, fold: 1, short: emojiOnly})
+	p.button(p.t("ui.btn.share"), p.share, btn{emoji: "📢", row: 0, fold: 1, short: p.t("ui.short.share"), disabled: p.groupID == nil})
 	p.button(p.t("ui.btn.help"), func(ctx context.Context, it ui.Interaction) error {
 		p.helpTopic = "" // 從總覽進來先看主題清單
 		p.goTo(ctx, it, "help", "")
 		return nil
-	}, btn{emoji: "❓", row: 0})
+	}, btn{emoji: "❓", row: 0, fold: 1})
 	// 2026-11-16 總覽只留兩列按鈕：第 1 列操作、第 2 列最常用的入口；其他功能收進「更多功能」選單
 	// （原本 21 顆按鈕排滿 5 列，再加入口就沒有空位）。顏色規則：綠色＝主要操作、藍色＝次要操作，入口一律灰色，紅色只用在確認破壞性操作。
 	p.nav(p.t("ui.btn.plots"), "plots", btn{emoji: "🌱", row: 1})
@@ -488,7 +498,7 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	slots := 5
 	if ready > 0 {
-		p.button(p.t("ui.btn.harvest_replant"), p.harvestReplant, btn{emoji: "🔁", style: ui.Success, row: 4})
+		p.button(p.t("ui.btn.harvest_replant"), p.harvestReplant, btn{emoji: "🔁", style: ui.Success, row: 4, short: p.t("ui.short.replant")})
 		slots--
 	}
 	cellarReady := d.todo.CellarReady
@@ -499,22 +509,22 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 				return p.collectEverything(ctx, cellarReady > 0, ready > 0, animalsReady > 0, craftsReady > 0)
 			}, actOpts{})
 			return nil
-		}, btn{emoji: "🧺", style: ui.Success, row: 4})
+		}, btn{emoji: "🧺", style: ui.Success, row: 4, short: p.t("ui.short.collect")})
 		slots--
 	}
 	for _, g := range goes[:min(len(goes), slots)] {
 		if g.page == "animals" { // 上面已經有「動物」入口：這裡直接做事，不用先換頁（2026-12-22）
 			if d.animals.Counts["hungry"] > 0 {
-				p.button(p.f("全部餵食（%s 金）", money(d.animals.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", style: ui.Primary, row: 4})
+				p.button(p.f("全部餵食（%s 金）", money(d.animals.FeedCostAll)), p.feedAll, btn{emoji: "🍽️", style: ui.Primary, row: 4, fold: 2, short: p.t("ui.short.feed")})
 			} else if kinds < 2 { // 2 種以上時已經有「一鍵收齊」
 				p.button(p.s("收集動物產品"), func(ctx context.Context, it ui.Interaction) error {
 					p.act(ctx, it, p.collectAll, actOpts{})
 					return nil
-				}, btn{emoji: "🧺", style: ui.Success, row: 4})
+				}, btn{emoji: "🧺", style: ui.Success, row: 4, fold: 2})
 			}
 			continue
 		}
-		p.nav(g.label, g.page, btn{emoji: g.emoji, row: 4})
+		p.nav(g.label, g.page, btn{emoji: g.emoji, row: 4, fold: 2})
 	}
 	return e, nil
 }
@@ -558,11 +568,11 @@ func (p *Panel) harvestReplant(ctx context.Context, it ui.Interaction) error {
 // collectEverything 一鍵收齊（2026-11-18）：依序收成菇床、農田、收集動物產品、領取加工品（各自一筆交易）。
 // 菇床要在農田之前收：長出什麼菇看收成當下上方農田的作物（2026-12-22 加入菇床）。某一項失敗（例如倉庫滿了）時，已完成的項目保留，失敗原因列在結果裡。
 func (p *Panel) collectEverything(ctx context.Context, cellar, plots, animals, crafts bool) (string, error) {
-	var parts []string
+	var parts, failed []string // 成功的排前面（結果前面會加 ✅），失敗的排後面
 	run := func(label string, fn func(ctx context.Context) (string, error)) error {
 		msg, err := fn(ctx)
-		if ge, ok := gameerr.As(err); ok {
-			parts = append(parts, p.f("⚠️ %s：%s", label, ge.Error()))
+		if _, ok := gameerr.As(err); ok {
+			failed = append(failed, p.f("⚠️ %s：%s", label, cleanMessage(p.msg(err))))
 			return nil
 		}
 		if err != nil {
@@ -593,7 +603,10 @@ func (p *Panel) collectEverything(ctx context.Context, cellar, plots, animals, c
 			return "", err
 		}
 	}
-	return strings.Join(parts, "\n"), nil
+	if len(parts) == 0 && len(failed) > 0 { // 全部都沒收成功：當成失敗顯示原因
+		return "", gameerr.Validationf("%s", strings.Join(failed, "\n"))
+	}
+	return strings.Join(append(parts, failed...), "\n"), nil
 }
 
 // todoGo 待辦區的「前往」按鈕（收蜂蜜 2026-11-22 移到農田頁）。
@@ -715,6 +728,14 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 		hints = append(hints, t("orders_open", "n", td.OrdersOpen, "time", ts(td.OrdersNextExpire)))
 		add(todoGo{label: t("go_orders"), page: "orders", emoji: "🧑‍🌾"})
 	}
+	if td.StewBowl { // 大鍋菜（2026-12-22）：24 小時就收走
+		hints = append(hints, t("stew_bowl"))
+		add(todoGo{label: t("go_stew"), page: "stew", emoji: "🍲"})
+	}
+	if td.PartyResult { // 組隊出航結算了、還沒看過（2026-12-22）
+		hints = append(hints, t("party_result"))
+		add(todoGo{label: t("go_party"), page: "party_hold", emoji: "📦"})
+	}
 	if td.RainbowClaimable { // 限時：放在最後、貼近按鈕
 		hints = append(hints, t("rainbow"))
 		add(todoGo{label: t("go_treasure"), page: "treasure", emoji: "🌈"})
@@ -724,8 +745,20 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 
 // recentButtons 「更多功能」裡最近用過的入口（最多 3 個）放在最下面一列，常用的功能不用每次都打開選單。
 // 依 Discord 使用者記在 Bot 記憶體中（重新輸入 /farm 也保留，Bot 重新啟動後清空）。
+// 完整版（電腦）不到 3 個時，用最多人用的功能補滿（2026-12-22）；精簡版沒有空位，選單的前幾項就是最多人用的。
 func (p *Panel) recentButtons(row int) {
-	for _, page := range p.recentPages {
+	pages := slices.Clone(p.recentPages)
+	if p.cmds.mainFullOf(p.ownerID) {
+		for _, m := range moreEntries {
+			if len(pages) >= 3 {
+				break
+			}
+			if !slices.Contains(pages, m.page) {
+				pages = append(pages, m.page)
+			}
+		}
+	}
+	for _, page := range pages {
 		i := slices.IndexFunc(moreEntries, func(m struct{ page, label, desc, emoji string }) bool { return m.page == page })
 		if i < 0 {
 			continue
@@ -734,52 +767,40 @@ func (p *Panel) recentButtons(row int) {
 		p.button(p.t("ui.more."+m.page), func(ctx context.Context, it ui.Interaction) error {
 			p.openMore(ctx, it, m.page)
 			return nil
-		}, btn{emoji: m.emoji, row: row})
+		}, btn{emoji: m.emoji, row: row, fold: 1})
 	}
 }
 
-// openMore 開啟「更多功能」的入口並記為最近使用（作物價格、紀錄從第 1 頁開始）。
+// openMore 開啟「更多功能」的入口並記為最近使用。
 func (p *Panel) openMore(ctx context.Context, it ui.Interaction, page string) {
-	switch page {
-	case "prices":
-		p.pricePage = 0
-	case "log":
-		p.logPage = 0
-	}
 	p.recentPages = append([]string{page}, slices.DeleteFunc(slices.Clone(p.recentPages), func(x string) bool { return x == page })...)
 	p.recentPages = p.recentPages[:min(len(p.recentPages), 3)]
 	p.cmds.setRecentPages(p.ownerID, p.recentPages)
 	p.goTo(ctx, it, page, "")
 }
 
-// moreEntries 總覽「更多功能」選單的入口（依類型排列：生產 → 冒險 → 社交 → 紀錄）。
-// Discord 下拉選單沒有分隔線，分組標在說明的開頭（【生產】等；2026-11-18）；最近用過的入口另外放在最下面一列。
+// moreEntries 總覽「更多功能」選單的入口。2026-12-22 使用者要求依使用量排列（正式環境 7 天內每天有用到的人次，由多到少），
+// 並把較少用的入口併進相關頁面：藏寶圖→NPC 訂單、防守→偷菜、參觀農場→送禮互助、群組→任務競賽、動物競賽→世界Boss、
+// 紀錄→排行榜、作物價格→販售，各頁都有按鈕可以進去。類型標在說明的開頭（【生產】等；2026-11-18）。
 var moreEntries = []struct{ page, label, desc, emoji string }{
+	{"cave", "山洞", "【冒險】探險收集素材、商隊、遺跡、機器", "⛰️"},
 	{"craft", "加工", "【生產】磨坊、烘焙坊、果醬工坊、乳品工坊", "🏭"},
-	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"},      // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
-	{"academy", "農業學院", "【生產】花金幣研究，五條路線永久加成", "🎓"}, // 2026-12-11
-	{"defense", "防守", "【生產】稻草人、警戒犬、巡查券", "🛡️"},
-	{"prices", "作物價格", "【生產】今天的市場價格", "📈"},
-	{"orders", "NPC 訂單", "【生產】客人的限時訂單，報酬比市價高", "🧑‍🌾"}, // 2026-11-20
-	{"cave", "山洞", "【冒險】探險收集素材、機器", "⛰️"},
-	{"treasure", "藏寶圖", "【冒險】集碎片，每週到不同地點挖寶", "🗺️"}, // 2026-11-20
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
-	{"boss", "世界Boss", "【冒險】伺服器共同活動、捐獻物資", "🐉"},
-	{"race", "動物競賽", "【冒險】養選手、報名比賽、押前三名", "🏇"}, // 2026-12-10
-	{"steal", "偷菜", "【社交】偷同伺服器玩家成熟的作物", "🥷"},
-	{"aid", "送禮互助", "【社交】送朋友作物、幫忙拔草，雙方都有獎勵", "🤝"},
-	{"market", "玩家市集", "【社交】開賣場賣東西、逛所有群組的賣場、借花粉", "🏪"}, // 2026-12-18
-	{"visit", "參觀農場", "【社交】看別人的農場、按讚，每週人氣王", "🏡"},      // 2026-12-04
-	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"},     // 2026-11-29
-	{"quests", "任務競賽", "【社交】群組任務與競賽", "📜"},
-	{"group", "群組", "【社交】所屬群組、轉移農場", "👥"},
-	{"board", "排行榜", "【紀錄】個人、伺服器、群組排行", "🏆"},
+	{"orders", "NPC 訂單・藏寶圖", "【生產】限時訂單、群組合作訂單、挖寶", "🧑‍🌾"},
+	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"}, // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
+	{"steal", "偷菜・防守", "【社交】偷成熟的作物、買設施擋小偷", "🥷"},
+	{"academy", "農業學院", "【生產】花金幣研究，五條路線永久加成", "🎓"},
 	{"progress", "成就圖鑑", "【紀錄】成就、稱號、簽到、圖鑑", "🏅"},
-	{"log", "紀錄", "【紀錄】最近的操作紀錄", "🧾"},
-	{"reminder", "提醒設定", "【紀錄】作物成熟、探險回來時私訊提醒你", "🔔"}, // 2026-12-04
+	{"aid", "送禮互助・參觀", "【社交】送作物、幫忙拔草、參觀別人的農場", "🤝"},
+	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"},
+	{"quests", "任務競賽・群組", "【社交】群組任務與競賽、成員、轉移農場", "📜"},
+	{"market", "玩家市集", "【社交】開賣場賣東西、逛所有群組的賣場、借花粉", "🏪"},
+	{"boss", "世界Boss・動物競賽", "【冒險】捐物資打 Boss、養選手比賽", "🐉"},
+	{"board", "排行榜・紀錄", "【紀錄】個人、伺服器、群組排行、最近的操作紀錄", "🏆"},
+	{"reminder", "提醒設定", "【紀錄】作物成熟、探險回來時私訊提醒你", "🔔"},
 }
 
-// moreMenu 「更多功能」選單：選了就換頁（作物價格、紀錄從第 1 頁開始）。
+// moreMenu 「更多功能」選單：選了就換頁。
 func (p *Panel) moreMenu(row int) {
 	options := make([]option, 0, len(moreEntries)+1)
 	for _, m := range moreEntries {
@@ -789,9 +810,9 @@ func (p *Panel) moreMenu(row int) {
 	options = append(options, option{p.t("ui.lang.option"), langToggle, p.t("ui.lang.option_desc"), "🌐"})
 	// 2026-11-22 總覽精簡／完整切換（手機上完整版太長）
 	if p.cmds.mainFullOf(p.ownerID) {
-		options = append(options, option{p.s("總覽：精簡版"), mainModeToggle, p.s("不列每塊土地、狀態合成一欄（適合手機）"), "📱"})
+		options = append(options, option{p.s("總覽：精簡版"), mainModeToggle, p.s("不列每塊土地；按鈕一列 2～3 顆，文字不會被截斷（適合手機）"), "📱"})
 	} else {
-		options = append(options, option{p.s("總覽：完整版"), mainModeToggle, p.s("列出每塊土地、完整日報與活動說明"), "🖥️"})
+		options = append(options, option{p.s("總覽：完整版"), mainModeToggle, p.s("列出每塊土地、完整日報；按鈕一列最多 5 顆（適合電腦）"), "🖥️"})
 	}
 	p.selectMenu(p.t("ui.more.placeholder"), options, func(ctx context.Context, it ui.Interaction, page string) error {
 		if page == langToggle {
@@ -852,7 +873,7 @@ func (p *Panel) share(ctx context.Context, it ui.Interaction) error {
 	var png []byte
 	err := p.cmds.Runner.Do(ctx, func(ctx context.Context) error {
 		var err error
-		status, err = Call(ctx, p.cmds.Runner, "get_farm_status", func(ctx context.Context) (services.FarmStatus, error) {
+		status, err = Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "get_farm_status", func(ctx context.Context) (services.FarmStatus, error) {
 			return p.svc().GetFarmStatus(ctx, p.playerID)
 		})
 		if err == nil {
@@ -1008,12 +1029,16 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, 0, "")
 	}
-	p.button(p.t("ui.btn.water_all"), p.waterAll, btn{emoji: "💧", style: ui.Primary, row: 1, disabled: countState(s.Plots, rules.PlotWaitingWater) == 0})
-	p.button(p.t("ui.btn.harvest_all"), p.harvestAll, btn{emoji: "🧺", style: ui.Success, row: 1, disabled: countState(s.Plots, rules.PlotReady) == 0})
+	// 窄螢幕：其他頁面與次要操作收進「更多」選單（layout.go）
+	p.foldHolder = p.s("📂 更多：實驗室、菇房、蜂箱、施肥、擴建…")
+	p.button(p.t("ui.btn.water_all"), p.waterAll, btn{emoji: "💧", style: ui.Primary, row: 1, short: p.s("澆水"),
+		disabled: countState(s.Plots, rules.PlotWaitingWater) == 0})
+	p.button(p.t("ui.btn.harvest_all"), p.harvestAll, btn{emoji: "🧺", style: ui.Success, row: 1, short: p.s("收成"),
+		disabled: countState(s.Plots, rules.PlotReady) == 0})
 	if countState(s.Plots, rules.PlotWithered) > 0 {
-		p.button(p.t("ui.btn.clear_withered"), p.clearAll, btn{emoji: "🥀", row: 1})
+		p.button(p.t("ui.btn.clear_withered"), p.clearAll, btn{emoji: "🥀", row: 1, fold: 2})
 	} else { // 2026-12-06 沒有乾枯作物時換成「剷除作物」入口（第 1 列已滿，不另外加按鈕）
-		p.nav(p.s("剷除作物"), "uproot", btn{emoji: "🪓", row: 1, disabled: countState(s.Plots, rules.PlotEmpty) == len(s.Plots)})
+		p.nav(p.s("剷除作物"), "uproot", btn{emoji: "🪓", row: 1, fold: 1, disabled: countState(s.Plots, rules.PlotEmpty) == len(s.Plots)})
 	}
 	price, ok := expansion.LandPrice(len(s.Plots))
 	confirming := p.confirm == "upgrade"
@@ -1036,18 +1061,18 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 			return p.svc().UpgradeFarm(ctx, p.playerID)
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "⬆️", row: 1, disabled: !ok, style: style})
+	}, btn{emoji: "⬆️", row: 1, disabled: !ok, style: style, fold: 1})
 	// 2026-12-15 化肥改成獨立的「🧪 施肥」頁（可以全部施肥），不再在這裡放化肥選單：原本的選單佔第 2 列，
 	// 和特殊種子選單、作物篩選搶元件列。第 1 列只剩一個位置，化肥可用時蚯蚓也一起放進施肥頁。
 	fertUsable := len(fertilizable(s.Plots)) > 0 && lineQty(bp.Consumables, balance.ItemFertilizer) > 0
 	worms := lineQty(bp.Consumables, balance.ItemEarthworm)
 	switch {
 	case fertUsable && worms > 0:
-		p.nav(p.s("施肥／蚯蚓"), "fertilize", btn{emoji: "🧪", row: 1})
+		p.nav(p.s("施肥／蚯蚓"), "fertilize", btn{emoji: "🧪", row: 1, fold: 1})
 	case fertUsable:
-		p.nav(p.s("施肥"), "fertilize", btn{emoji: "🧪", row: 1})
+		p.nav(p.s("施肥"), "fertilize", btn{emoji: "🧪", row: 1, fold: 1})
 	case worms > 0:
-		p.button(p.t("ui.plots.earthworm", "n", worms), p.useEarthworm, btn{emoji: "🪱", row: 1})
+		p.button(p.t("ui.plots.earthworm", "n", worms), p.useEarthworm, btn{emoji: "🪱", row: 1, fold: 1})
 	}
 	if empty := countState(s.Plots, rules.PlotEmpty); empty > 0 && len(d.labSeeds) > 0 {
 		// 種子實驗室的特殊種子（2026-11-15）：勾選要種的種子，每顆依序種到一格空地；沒有可種的特殊種子時不顯示
@@ -1163,17 +1188,17 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 	navs := 3 + btoi(hiveOpen) // 菇房、實驗室、擺設、蜂箱；回總覽另外算
 	honeyAlone := honey && p.freeButtonSlots() >= navs+2
 	if honeyAlone {
-		p.button(honeyLabel, collectHoney, btn{emoji: "🍯", style: ui.Success, row: 1})
+		p.button(honeyLabel, collectHoney, btn{emoji: "🍯", style: ui.Success, row: p.freeRow(1), fold: 2})
 	}
-	p.nav(p.t("ui.btn.cellar"), "cellar", btn{emoji: "🍄", row: 4, style: ui.Primary})
-	p.nav(p.t("ui.btn.lab"), "lab", btn{emoji: "🧪", row: 4, style: ui.Primary})
+	p.nav(p.t("ui.btn.cellar"), "cellar", btn{emoji: "🍄", row: 4, style: ui.Primary, fold: 1})
+	p.nav(p.t("ui.btn.lab"), "lab", btn{emoji: "🧪", row: 4, style: ui.Primary, fold: 1})
 	switch {
 	case honey && !honeyAlone:
-		p.button(honeyLabel, collectHoney, btn{emoji: "🍯", style: ui.Success, row: 4})
+		p.button(honeyLabel, collectHoney, btn{emoji: "🍯", style: ui.Success, row: 4, fold: 2})
 	case hiveOpen:
-		p.nav(p.t("ui.more.beehive"), "beehive", btn{emoji: "🐝", row: 4, style: ui.Primary})
+		p.nav(p.t("ui.more.beehive"), "beehive", btn{emoji: "🐝", row: 4, style: ui.Primary, fold: 1})
 	}
-	p.nav(p.t("ui.btn.decor"), "decor", btn{emoji: "🎨", row: 4})
+	p.nav(p.t("ui.btn.decor"), "decor", btn{emoji: "🎨", row: 4, fold: 1})
 	p.navBack(4)
 	return e, nil
 }
@@ -1209,16 +1234,14 @@ func (p *Panel) loadBackpack(ctx context.Context) (any, error) {
 func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(backpackData)
 	bp, basket := d.backpack, d.fish
-	var tools, effects, seeds, produce, goods, consumables, prizes, materials, fish []string
-	for _, t := range bp.Tools {
-		switch {
-		case !t.Owned:
-			tools = append(tools, p.f("🔒 %s（未購買）", p.s(t.Name)))
-		case t.Enabled:
-			tools = append(tools, p.f("✅ %s（啟用中）", p.s(t.Name)))
-		default:
-			tools = append(tools, p.f("⏸️ %s（已停用）", p.s(t.Name)))
+	// 2026-12-22 精簡：同一類的東西排在一起、不再一樣一行（原本 40 多行）；單價看「💰 前往販售」，
+	// 用途看「🔍 查詢」選單，工具開關看下面的按鈕，都不在內文重複
+	var effects, seeds, produce, goods, consumables, prizes, materials, fish []string
+	flow := func(items []string) []string {
+		if len(items) == 0 {
+			return nil
 		}
+		return []string{strings.Join(items, "　")}
 	}
 	for _, x := range bp.Effects {
 		if x.Status == "active" {
@@ -1226,24 +1249,23 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	for _, x := range bp.Seeds {
-		line := p.f("%s %s　×**%d**", cropEmoji(x.Code), p.s(x.Name), x.Quantity)
-		seeds = append(seeds, line)
+		seeds = append(seeds, p.f("%s %s ×**%d**", cropEmoji(x.Code), strings.TrimSuffix(p.s(x.Name), "種子"), x.Quantity))
 	}
 	for _, x := range bp.Produce {
-		produce = append(produce, p.f("%s %s%s　×**%d**　（%s 金／個）", cropEmoji(x.Code), p.s(x.Name),
-			services.GeneticsLabel(x.Quality, x.Mutation), x.Quantity, money(x.Price)))
+		produce = append(produce, p.f("%s %s%s ×**%d**", cropEmoji(x.Code), p.s(x.Name),
+			services.GeneticsLabel(x.Quality, x.Mutation), x.Quantity))
 	}
 	for _, x := range bp.Goods {
-		goods = append(goods, p.f("🥚 %s　×**%d**　（%s 金／個）", p.s(x.Name), x.Quantity, money(x.Price)))
+		goods = append(goods, p.f("%s ×**%d**", p.s(x.Name), x.Quantity))
 	}
 	for _, x := range bp.Consumables {
-		consumables = append(consumables, p.f("%s %s　×**%d**", lookupOr(ItemEmoji, x.Code, "🎁"), p.s(x.Name), x.Quantity))
+		consumables = append(consumables, p.f("%s %s ×**%d**", lookupOr(ItemEmoji, x.Code, "🎁"), p.s(x.Name), x.Quantity))
 	}
 	for _, x := range bp.Prizes {
 		prizes = append(prizes, p.f("🏆 %s　×**%d**　（價值 ×%d，%s 金／個）", p.s(x.Name), x.Quantity, x.Multiplier, money(x.UnitPrice)))
 	}
 	for _, x := range bp.Materials {
-		materials = append(materials, p.f("%s %s　×**%d**　（%s）", lookupOr(MaterialEmoji, x.Code, "🪨"), p.s(x.Name), x.Quantity, p.s(x.Description)))
+		materials = append(materials, p.f("%s %s ×**%d**", lookupOr(MaterialEmoji, x.Code, "🪨"), p.s(x.Name), x.Quantity))
 	}
 	for _, f := range basket.Fish[:min(8, len(basket.Fish))] {
 		fish = append(fish, fishLine(f, 0))
@@ -1253,18 +1275,18 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	// 三種容量集中在第一行：倉庫（農產品、動物產品…）、素材背包（素材、種子與消耗型道具）、魚簍
 	e := &ui.Embed{Title: p.s("🎒 ✦ 背包 ✦"), Color: Blue, Description: sections(
-		p.f("📦 倉庫 **%d/%d**　⛰️ 素材背包 **%d/%d**（含種子、道具）　🎣 魚簍 **%d/%d**\n%s",
-			bp.Used, bp.Capacity, bp.MaterialUsed, bp.MaterialCapacity, len(basket.Fish), basket.Capacity, bar(bp.Used, bp.Capacity, 16)),
-		Section{Title: p.s("🌰 種子"), Lines: seeds},
-		Section{Title: p.s("🧺 農產品"), Lines: produce},
-		Section{Title: p.s("🥚 動物產品與加工品"), Lines: goods},
-		Section{Title: p.s("🧪 道具"), Lines: consumables},
+		p.f("📦 倉庫 **%d/%d**　⛰️ 素材背包 **%d/%d**　🎣 魚簍 **%d/%d**",
+			bp.Used, bp.Capacity, bp.MaterialUsed, bp.MaterialCapacity, len(basket.Fish), basket.Capacity),
+		Section{Title: p.s("🌰 種子"), Lines: flow(seeds)},
+		Section{Title: p.s("🧺 農產品"), Lines: flow(produce)},
+		Section{Title: p.s("🥚 動物產品與加工品"), Lines: flow(goods)},
+		Section{Title: p.s("🧪 道具"), Lines: flow(consumables)},
 		Section{Title: p.s("🏆 賭場獎品"), Lines: prizes},
-		Section{Title: p.s("⛰️ 素材"), Lines: materials},
-		Section{Title: p.s("🔧 工具（按下方按鈕切換開關）"), Lines: tools},
+		Section{Title: p.s("⛰️ 素材"), Lines: flow(materials)},
 		Section{Title: p.s("✨ 生效中的效果"), Lines: effects},
 		Section{Title: p.f("🎣 魚簍（全部價值 %s 金）", money(basket.TotalValue)), Lines: fish},
 	)}
+	p.foldHolder = p.s("🔧 自動工具：開關與設定…") // 窄螢幕放不下時收成選單（layout.go）
 	// 工具開關：按鈕顯示「目前狀態」，開＝綠色 ✅、關＝灰色 ⏸️，按下切換
 	for _, t := range bp.Tools {
 		if !t.Owned {
@@ -1279,7 +1301,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SetToolEnabled(ctx, p.playerID, t.Code, !t.Enabled)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: emoji, style: style, row: toolRow(t.Code)})
+		}, btn{emoji: emoji, style: style, row: toolRow(t.Code), fold: 1})
 	}
 	p.nav(p.s("前往販售"), "sell", btn{emoji: "💰", row: 1})
 	p.nav(p.s("商店"), "shop", btn{emoji: "🏪", row: 1})
@@ -1294,7 +1316,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 				})}
 			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 			return nil
-		}, btn{emoji: "💱", row: 1, style: ui.Success})
+		}, btn{emoji: "💱", row: 1, style: ui.Success, short: p.f("假幣（%d）", coins)})
 		if p.picker != nil && p.picker.Key == "fake_coin" {
 			p.picker.Max = coins
 			e.AddField(p.s("💱 兌換假幣"), p.f("持有 **%d** 個，1 個 = **%s** 金\n👇 選擇兌換數量", coins, money(exploration.FakeCoinRate())), false)
@@ -1307,11 +1329,11 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 	if sv := d.seller; sv.Owned {
 		// 自動販售機（2026-11-22 販售項目與保留條件移到獨立的設定頁，背包頁只留摘要）
 		e.AddField(p.s("🏧 自動販售機"), p.autoSellerSummary(sv), false)
-		p.nav(p.s("自動販售機設定"), "auto_seller", btn{emoji: "🏧", row: 3})
+		p.nav(p.s("自動販售機設定"), "auto_seller", btn{emoji: "🏧", row: 3, fold: 1})
 	}
 	for _, t := range bp.Tools { // 自動播種機-改設定（2026-12-19）
 		if t.Code == balance.ToolAutoPlanterPlus && t.Owned {
-			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3})
+			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3, fold: 1})
 		}
 	}
 	p.navBack(4)
@@ -1401,7 +1423,7 @@ func HelpEmbed() *ui.Embed {
 	e.AddField("🥷 偷菜與防守", fmt.Sprintf("• 「🥷 偷菜」選一位同伺服器玩家 → 打開他的農田 → 選要偷哪一格\n"+
 		"• 每天每位玩家最多偷 %d 格、最多試 %d 次（被防守設施擋下也算）；每人每天最多被 %d 人偷；每次最多偷 %d 個（小麥 1 個）\n"+
 		"• 商店的「傳說扒手手套」不受每日限制\n"+
-		"• 「🛡️ 防守」買稻草人、警戒犬、防盜圍欄擋小偷；巡查券可以查是誰偷的",
+		"• 「🥷 偷菜」→「🛡️ 防守」買稻草人、警戒犬、防盜圍欄擋小偷；巡查券可以查是誰偷的",
 		balance.StealPlotsPerVictimPerDay, balance.StealAttemptsPerVictimPerDay, balance.StealThievesPerVictimPerDay, balance.StealMaxPerAction), false)
 	e.AddField("🍄 地下菇房", fmt.Sprintf("• 農場 Lv.%d 開放：「🌱 農田」→「🍄 地下菇房」，不用建造\n"+
 		"• 長出什麼菇由上方農田種的作物決定；不用種、不用澆水，約 %s長好一批\n"+
@@ -1423,7 +1445,7 @@ func HelpEmbed() *ui.Embed {
 	e.AddField("💰 訂單、市集與尋寶", fmt.Sprintf("• 「🧑‍🌾 NPC 訂單」：在期限內交貨，報酬比市價高；每天有免費換單\n"+
 		"• 「🏪 玩家市集」：開自己的賣場定價賣東西，也能逛所有群組的賣場\n"+
 		"• 「⛰️ 山洞」→「🐫 商隊貿易」（Lv.%d）：載貨到遠方，過一段時間換回獎勵\n"+
-		"• 「🗺️ 藏寶圖」：東南西北 4 種碎片各 1 片就能去挖寶；「🏇 動物競賽」：養選手比賽、押前三名",
+		"• 「🧑‍🌾 NPC 訂單」→「🗺️ 藏寶圖」：東南西北 4 種碎片各 1 片就能去挖寶；「🐉 世界Boss」→「🏇 動物競賽」：養選手比賽、押前三名",
 		caravan.Current().MinLevel), false)
 	e.AddField("🐉 世界 Boss", "• 伺服器共同活動：「🐉 世界Boss」→「📦 捐獻物資」\n"+
 		"• 捐農作物、漁獲、素材或加工品，補充糧食／醫療／戰鬥／裝備四種補給\n"+
@@ -1434,7 +1456,7 @@ func HelpEmbed() *ui.Embed {
 		"• 稱號會顯示在總覽、排行榜與世界 Boss 排行", false)
 	e.AddField("👥 群組", "• 每個 Discord 伺服器是一個群組；農場屬於建立時的伺服器\n"+
 		"• 只有在所屬群組的操作才計入群組任務與競賽\n"+
-		"• 「👥 群組」可以把農場轉移到目前的伺服器（每 7 天一次）\n"+
+		"• 「📜 任務競賽」→「👥 群組」可以把農場轉移到目前的伺服器（每 7 天一次）\n"+
 		"• 「🏘️ 群組小鎮」一起捐款蓋建築，全群組都有加成；「🤝 送禮互助」送作物、幫忙拔草，雙方都有獎勵", false)
 	e.AddField("🏆 排行與獎勵", "• 「🏆 排行榜」有個人、本伺服器、群組總排行\n"+
 		"• 可以切換金幣、農產品販售、商品總販售與期間；排名獎勵自動發放", false)

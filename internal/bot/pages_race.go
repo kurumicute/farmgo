@@ -351,6 +351,7 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 		return nil
 	}, btn{emoji: "🔄", row: 4})
+	p.nav(p.s("世界Boss"), "boss", btn{emoji: "🐉", row: 4})
 	p.navBack(4)
 	return e, nil
 }

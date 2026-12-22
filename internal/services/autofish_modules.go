@@ -16,6 +16,7 @@ import (
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/numfmt"
+	fishrepo "farmgm/internal/repositories/fishing"
 	"farmgm/internal/repositories/inventory"
 	"farmgm/internal/repositories/items"
 )
@@ -88,6 +89,14 @@ type AutoFisherView struct {
 	Modules []AutoFishModuleView
 	Parts   []AutoFishPart
 	Spots   []AutoFishSpotOption
+	Baits   []AutoFishBaitOption // 可以指定給釣魚機的魚餌（2026-12-22；不含假餌）
+}
+
+// AutoFishBaitOption 釣魚機可以用的一種魚餌。
+type AutoFishBaitOption struct {
+	Code, Name, Emoji string
+	Have              int
+	Current           bool // 目前指定的就是這種
 }
 
 // partQuantities 零件的持有數量。
@@ -143,6 +152,18 @@ func (s *GameService) AutoFisher(ctx context.Context, playerID int64) (AutoFishe
 		for _, spot := range []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotOffshore} {
 			v.Spots = append(v.Spots, AutoFishSpotOption{Spot: spot, Label: fishing.SpotLabel(spot),
 				Unlocked: autofish.SpotUnlocked(st.Modules, spot), Current: st.Owned && st.Spot == spot})
+		}
+		if !st.Owned || !autofish.Current().ConsumeBait {
+			return v, nil
+		}
+		baits, err := fishrepo.OwnedBaits(ctx, t, farm.ID)
+		if err != nil {
+			return v, err
+		}
+		for _, b := range baits {
+			if cur := b.Gear.Code == st.Bait; !fishing.IsLure(b.Gear.Code) && (cur || b.Owned.Quantity > 0) {
+				v.Baits = append(v.Baits, AutoFishBaitOption{b.Gear.Code, b.Gear.Name, b.Gear.Emoji, b.Owned.Quantity, cur})
+			}
 		}
 		return v, nil
 	})
@@ -221,6 +242,41 @@ func (s *GameService) AssembleAutoFishModule(ctx context.Context, playerID int64
 			msg += txt(ctx, "\n用「📍 釣魚機的釣點」選單切換到 ⛵ 外海（要裝 🦑 深海誘餌以上）。")
 		}
 		return result(msg, farm.Gold, -price, "", 0), nil
+	})
+}
+
+// SetAutoFishBait 指定自動釣魚機用哪種魚餌（"" = 跟著裝備中的魚餌）；先用原本的魚餌結算到現在，再從現在開始算。
+func (s *GameService) SetAutoFishBait(ctx context.Context, playerID int64, code string) (ActionResult, error) {
+	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
+		farm, tool, err := s.lockedAutoFisher(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "🤖 釣魚機改成跟著你裝備的魚餌。")
+		if code != "" {
+			if fishing.IsLure(code) {
+				return ActionResult{}, gameerr.Validationf("假餌只能自己用路亞釣，釣魚機不能用。")
+			}
+			owned, err := fishrepo.GetOwned(ctx, t, farm.ID, code, false)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if owned == nil || owned.Kind != "bait" {
+				return ActionResult{}, gameerr.Validationf("你沒有這種魚餌，請先到「🛒 釣具商店」購買。")
+			}
+			gear, err := fishrepo.GetGear(ctx, t, code, false)
+			if err != nil || gear == nil {
+				return ActionResult{}, err
+			}
+			msg = txf(ctx, "🤖 釣魚機固定用%s，不會用到你裝備的其他魚餌。", txt(ctx, gear.Name))
+		}
+		if err := setAutoFishSetting(ctx, t, tool, autoFishBaitKey, code); err != nil {
+			return ActionResult{}, err
+		}
+		if err := setAutoFishLast(ctx, t, tool, s.now()); err != nil {
+			return ActionResult{}, err
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
 	})
 }
 

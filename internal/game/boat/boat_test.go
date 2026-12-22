@@ -27,3 +27,17 @@ func TestNextTripAt(t *testing.T) {
 		t.Fatal("次數用完：隔天", s.NextTripAt())
 	}
 }
+
+// 幸運浮標已經保證史詩：海鷗指路留到下一竿，不會同一竿一起用掉（2026-12-22）。
+func TestFloatKeepsGull(t *testing.T) {
+	featurecfg.Reset()
+	defer featurecfg.Reset()
+	now := time.Date(2026, 12, 22, 10, 0, 0, 0, clock.TaipeiTZ)
+	s := State{LuckyFloat: true, GullNext: true}
+	if c := s.Cast(fishing.SpotCoast, now); !c.Float || c.Gull || !s.GullNext {
+		t.Fatalf("第 1 竿只用幸運浮標：%+v", c)
+	}
+	if c := s.Cast(fishing.SpotCoast, now); c.Float || !c.Gull || s.GullNext {
+		t.Fatalf("第 2 竿用海鷗指路：%+v", c)
+	}
+}
