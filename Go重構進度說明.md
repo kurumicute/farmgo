@@ -659,6 +659,7 @@
   - **生長加速改成兩組相乘**（`growBoosts.seconds`；早上先上線過「全部合計最多 75%」，同一天使用者決定改成相乘，讓疊滿的玩家升級仍然有用）：永久的（溫室＋生長基因＋風車，上限 75% `balance.MaxPermanentGrowPct`）相加，臨時的（天氣、限時活動、灑水器、委託增益，上限 75%）相加，兩組相乘。沉睡巨瓜全滿（不含蚯蚓）：平常 13.9 小時、及時雨 10.6 小時。蚯蚓、快速生長突變另計。之後澆水的作物才套用。
   - **⏳ 加速沙漏**：種子實驗室的研究槽（雜交、突變研究、育苗）不能再用，只剩地下菇房與農業學院；實驗室頁拿掉選單，舊面板送出時說明原因、不扣沙漏。
   - 測試：`TestGrowBoostsMultiply`，更新 `TestHourglassOnLabAndCellar`、`TestHourglassAndLabExpansionPanel`。
+- **2026-12-23（使用者決定，不用 Migration）生長加速出錯的回收工具**：`AdminService.ClawbackGrowthExcess`（`services/growth_clawback.go`），由 `cmd/farmgm-tool growth-clawback [-notice 時間] [-apply]` 執行，不加 `-apply` 只試算。對象是農場 112、116、117：退回 12/23 當天擴建的土地（農場等級跟著降，因為擴建一格等級 +1）與學院研究（金幣、素材退還，土地上的作物退還種子）；超過前 7 天最好一天的販售用負的 `sell` 扣回，每日統計（排行榜、小鎮建造費）一起修正；多賺的部分留 10%（`admin_adjust`），當天買的其他東西都保留（正的 `buy_item` 抵銷）。給了 `-notice` 時，通知之後的花費玩家自己負擔。只能在 12/23（台灣時間）執行、只能執行一次（`admin_actions` 的 `growth_clawback_20261223`）。測試：`TestClawbackGrowthExcess`。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -1065,7 +1066,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 687 列（2026-12-23 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 689 列（2026-12-23 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1073,7 +1074,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
 | `Dockerfile` | `e183be482a0e542f490e216f581bdeda06b5909d1e4c209794b62277fe53bc15` |
-| `README.md` | `ffc11cb28307971316d74ebf35a4e2f9fb47b160f6ec9cfef7df02b1a1d37ed4` |
+| `README.md` | `f6eafa4cab4cff4722f3b5003290e3d5d7196acfb2a84782680ee0afb9611af1` |
 | `cmd/farmgm-bot/main.go` | `d95b73f26e086742063bc6a6acb898f37d4f5b9a762f26e73dff5e5c7cfdba04` |
 | `cmd/farmgm-bot/main_test.go` | `857646c725d083c0075aade2272e386f86ac915f61e37c75bb3c9e8849b9ccc6` |
 | `cmd/farmgm-hash-password/echo_linux.go` | `c5bf2bd0fe6941167625dd003fdabf2a4225cbe1b784f00a50dbd6994d0a53a0` |
@@ -1083,7 +1084,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `cmd/farmgm-hash-password/main_test.go` | `73c4c45e4e63da6179d55a8ce2be03639f5829b0ca09685b68ad96a609bed64f` |
 | `cmd/farmgm-site/main.go` | `51026fbeb0474de788b1ff182f453a9ff026bbb8cc541b084294d527acec6275` |
 | `cmd/farmgm-site/main_test.go` | `33876694f04134175628c59d76dc2f75b73bf4f950d1ccd9d2bd45849bd3f1d6` |
-| `cmd/farmgm-tool/main.go` | `18f05c028d9c06340b9ec0e2007392272d0c8b4b06216e74797cef67d4992499` |
+| `cmd/farmgm-tool/main.go` | `613896d9d2c215b7b8a1361b54cdbd683807d69e93a548d5dc3443f461060c00` |
 | `cmd/farmgm-web/main.go` | `b8d65e59b311521dee9d8d9907442415931de99b1fee1f441614e23737efe138` |
 | `cmd/farmgm-web/main_test.go` | `e0307c4968dd7ccb9147632e7bc8a11ca91d81b36b073dc3fa47871a4661f1e0` |
 | `deploy/docker-compose.go-bot.yml` | `7b2a3564635d9f3d850d4ab66187bb85987c2970951ece4eace2bca7ba617cc7` |
@@ -1545,6 +1546,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/group_test.go` | `d3ef99ebc8ac4ec2929755c137f76a8f2d2840e9765861badb2e06107acb3f3a` |
 | `internal/services/grouporder.go` | `ffd3d604b827aa99897047275721c64c8b811558a16f20d9ecbdc4047df00cb6` |
 | `internal/services/grouporder_test.go` | `c58c198e81a95de1e84fea6a7e06611e2eacdee2c37f20fa86a261ecb67d64b9` |
+| `internal/services/growth_clawback.go` | `f96fddd22295e7f0fc22908a5d4edd55c7a9ee31a79eea7bcdd439cb0fa4bfea` |
+| `internal/services/growth_clawback_test.go` | `817a15338214a30fede1fadc0a98e14de25489a0fdc8a767d9886e4f286b73fe` |
 | `internal/services/helpers_test.go` | `51bdcba9ae26e2bffc8ac309dadcdc8f4ae05880bb4ad7a8565227c87888165c` |
 | `internal/services/hourglass.go` | `40101bb383671b3aab2d48a4c637a4977d417d07e6f493654a4b6715a2417825` |
 | `internal/services/income_sim_test.go` | `255886ec6fba4a37a54bfb3c1ad7c1e0298d356c0cf0ba80153c70dacfc9ce8a` |
