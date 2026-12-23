@@ -9,10 +9,12 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/boat"
+	eventrules "farmgm/internal/game/events"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/town"
 	"farmgm/internal/game/weather"
 )
 
@@ -253,16 +255,34 @@ func TestSprinklerSharesEventCap(t *testing.T) {
 	}
 }
 
-// 溫室、生長基因、活動類加速加起來有總上限（2026-12-23：原本會加到 100%，48 小時的作物 1 分鐘就成熟）。
-func TestGrowBoostsShareTotalCap(t *testing.T) {
+// 永久加速（溫室＋生長基因＋風車）和活動類加速相乘（2026-12-23：原本相加到 100%，48 小時的作物 1 分鐘就成熟）。
+func TestGrowBoostsMultiply(t *testing.T) {
+	mill, _ := town.Find(town.Windmill)
 	crop := &models.CropType{GrowSeconds: 172_800}
-	g := growBoosts{sprinkler: 60, greenhouse: 25}
-	if got, _ := g.seconds(crop, "none", 24); got != crop.GrowSeconds*(100-balance.MaxGrowReductionPct)/100 {
-		t.Fatalf("超過總上限：%d", got)
+	event := func(id int64, pct int) *eventrules.Event {
+		return &eventrules.Event{ID: id, SellPricePct: 100, GrowReductionPct: pct}
 	}
-	g.sprinkler = 10 // 沒超過時照加：10 + 25 + 24 = 59
-	if got, _ := g.seconds(crop, "none", 24); got != crop.GrowSeconds*41/100 {
-		t.Fatalf("沒超過總上限：%d", got)
+	for _, c := range []struct {
+		name                    string
+		green, gene, wind, temp int
+		want                    int
+	}{
+		{"只有永久：照樣相加", 25, 24, 17, 0, 172_800 * 34 / 100},
+		{"平常全滿", 25, 24, 17, 15, 172_800 * 34 * 85 / 10_000},
+		{"及時雨全滿", 25, 24, 17, 35, 172_800 * 34 * 65 / 10_000},
+		{"兩組都到上限", 60, 24, 17, 90, 172_800 * 25 * 25 / 10_000},
+	} {
+		g := growBoosts{greenhouse: c.green, active: []*eventrules.Event{event(mill.EventID, c.wind), event(3, c.temp)}}
+		if got, _ := g.seconds(crop, "none", c.gene); got != c.want {
+			t.Errorf("%s：%d，應該是 %d", c.name, got, c.want)
+		}
+	}
+	// 已經疊滿活動時，溫室再升一級仍然更快
+	g := growBoosts{greenhouse: 20, sprinkler: 35, active: []*eventrules.Event{event(mill.EventID, 17)}}
+	before, _ := g.seconds(crop, "none", 24)
+	g.greenhouse = 25
+	if after, _ := g.seconds(crop, "none", 24); after >= before {
+		t.Errorf("升級溫室沒有變快：%d → %d", before, after)
 	}
 }
 

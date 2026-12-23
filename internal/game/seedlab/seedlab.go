@@ -171,7 +171,7 @@ func (g Genes) Stars() string {
 
 // ---------- 基因在種植時的效果（1 級沒有加成） ----------
 
-// GrowthReductionPct 生長基因：生長時間減少的百分比（與溫室、限時活動相加；下限沿用 balance.MinGrowSeconds）。
+// GrowthReductionPct 生長基因：生長時間減少的百分比（與溫室、風車相加，再和活動類加速相乘；下限沿用 balance.MinGrowSeconds）。
 func GrowthReductionPct(level int) int { return Current().GrowthPctPerLevel * max(0, level-1) }
 
 // YieldBonus 產量基因：每次收成增加的數量 = 作物原本收成數量 × 每級 % × (等級 − 1)，無條件進位

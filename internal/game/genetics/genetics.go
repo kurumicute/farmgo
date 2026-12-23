@@ -254,12 +254,19 @@ func HarvestQuantity(baseQuantity int, mutation string, s balance.GeneticsSettin
 }
 
 // GrowSeconds 生長時間依序套用：蚯蚓 → 限時事件（減少 %）→ 快速生長（減少固定秒數）→ 最短時間。不會變成 0 或負數。
-func GrowSeconds(baseSeconds int, mutation string, earthwormActive bool, s balance.GeneticsSettings, eventReductionPct int) int {
+// 可以傳多組減少 %，各組相乘（2026-12-23 Go 版新增：永久加速 × 活動類加速），全部乘完才捨去小數。
+func GrowSeconds(baseSeconds int, mutation string, earthwormActive bool, s balance.GeneticsSettings, reductionPcts ...int) int {
 	seconds := rules.GrowSecondsWithEffects(baseSeconds, earthwormActive)
 	// 加速後的下限：最短生長時間；若蚯蚓後已低於最短時間，事件不會反而拉長時間
 	floor := min(balance.MinGrowSeconds, seconds)
-	if eventReductionPct > 0 {
-		seconds = max(floor, numfmt.FloorDiv(seconds*(100-min(eventReductionPct, 100)), 100))
+	left, scale := 1, 1
+	for _, pct := range reductionPcts {
+		if pct > 0 {
+			left, scale = left*(100-min(pct, 100)), scale*100
+		}
+	}
+	if scale > 1 {
+		seconds = max(floor, numfmt.FloorDiv(seconds*left, scale))
 	}
 	if mutation == "fast" {
 		seconds = max(balance.MinGrowSeconds, seconds-s.FastReductionSeconds)

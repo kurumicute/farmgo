@@ -62,7 +62,7 @@
  "% 機率直接繼承": "% chance to inherit directly from ",
  "% 機率遺傳。可以加入選用材料：🍯 樹脂（成功率 +": "% chance to inherit it. Optional materials: 🍯 Resin (success rate +",
  "% 退化；世代會一代代往上加。雙親有突變時，子代有": "% chance to Degrade, and the Generation goes up by one each time. If a parent has a mutation, the offspring has a",
- "% （與限時活動、生長基因的加速相加，合計最多減少 75%；和蚯蚓、化肥可以一起用）。價格：": "% (adds to the speed-ups from limited-time events and Growth Genes, up to 75% in total; also works with Earthworms and Fertilizer). Price: ",
+ "% （與生長基因、風車的加速相加，再和天氣、活動、灑水器、委託增益的加速相乘；和蚯蚓、化肥可以一起用）。價格：": "% (adds to Growth Genes and the Windmill, then multiplies with weather, event, Sprinkler and commission buff speed-ups; also works with Earthworms and Fertilizer). Price: ",
  "%、3 顆": "%, 3 seeds",
  "%。": "%.",
  "%。建議保持 100%（播放最順），在 Discord 對 Bot 按右鍵調整「使用者音量」；也可以用": "%. We recommend keeping it at 100% (smoothest playback) and right-clicking the bot in Discord to adjust \"User Volume\"; you can also use ",

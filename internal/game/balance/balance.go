@@ -636,7 +636,7 @@ var (
 const (
 	EventMaxSellBonusPct     = 200 // 最多 ×3
 	EventMaxGrowReductionPct = 75
-	MaxGrowReductionPct      = 75 // 溫室＋生長基因＋活動類加速的總上限（2026-12-23：原本沒有總上限，加到 100% 時 48 小時的作物 1 分鐘就成熟）
+	MaxPermanentGrowPct      = 75 // 永久加速（溫室＋生長基因＋風車）相加的上限；再和活動類加速相乘，不會到 100%（2026-12-23）
 	EventMaxQualityBonusBP   = 3000
 	EventMaxMutationBonusBP  = 3000
 	EventMaxHarvestBonusPct  = 200

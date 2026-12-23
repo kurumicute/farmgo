@@ -511,7 +511,7 @@ type growBoosts struct {
 	earthworm  bool
 	active     []*eventrules.Event
 	settings   balance.GeneticsSettings
-	greenhouse int // 溫室的減少 %（與限時活動相加）
+	greenhouse int // 溫室的減少 %（與生長基因、風車相加，再和活動類相乘）
 	sprinkler  int // 灑水器（2026-11-18）：效果期間不是晴天時，也有晴天的生長加速
 }
 
@@ -545,11 +545,20 @@ func (s *GameService) growBoostsOf(ctx context.Context, t *db.Tx, farm *models.F
 // seconds 這種作物澆水後的生長秒數（mutation：快速生長突變；labPct：特殊種子的生長基因）。
 func (g growBoosts) seconds(crop *models.CropType, mutation string, labPct int) (int, eventrules.Bonus) {
 	grow := eventrules.BonusOf(g.active, "grow_reduction_pct", &crop.ID)
+	// 兩組相乘（2026-12-23）：永久的（溫室＋生長基因＋群組小鎮的風車）相加，臨時的（天氣、限時活動、灑水器、委託增益）相加。
+	// 原本全部相加會到 100%，48 小時的作物 1 分鐘就成熟。
+	mill, _ := town.Find(town.Windmill)
+	temp := eventrules.BonusOf(withoutEvent(g.active, mill.EventID), "grow_reduction_pct", &crop.ID).Value
+	windmill := 0
+	for _, e := range g.active {
+		if e.ID == mill.EventID {
+			windmill = eventrules.BonusOf([]*eventrules.Event{e}, "grow_reduction_pct", &crop.ID).Value
+		}
+	}
+	permanent := min(balance.MaxPermanentGrowPct, g.greenhouse+labPct+windmill)
 	// 灑水器和晴天一樣算進活動加成的上限（2026-12-22）：陰雨天用灑水器不會比真的晴天更快
-	eventPct := min(balance.EventMaxGrowReductionPct, grow.Value+g.sprinkler)
-	// 溫室、生長基因和活動類加起來也有上限（2026-12-23）
-	total := min(balance.MaxGrowReductionPct, eventPct+g.greenhouse+labPct)
-	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, total), grow
+	temp = min(balance.EventMaxGrowReductionPct, temp+g.sprinkler)
+	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, permanent, temp), grow
 }
 
 // GrowTimes 種植選單用：每種作物種下並澆水後實際需要的生長秒數（限時活動、溫室、蚯蚓、灑水器、天氣等加速都算進去；
