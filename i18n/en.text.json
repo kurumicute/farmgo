@@ -1912,7 +1912,7 @@
  "生長時間 -%d%%": "Growth time -%d%%",
  "生長時間必須在 %d–%d 秒之間。": "Growth time must be between %d and %d seconds.",
  "生長時間減少": "Growth time reduction",
- "生長時間減少 %s（最短 %s，仍需澆水）": "Growth time reduced by %s (minimum %s, still needs watering)",
+ "基本生長時間減少 %s（最短 %s，仍需澆水）": "Base growth time reduced by %s (minimum %s, still needs watering)",
  "生長時間（秒）": "Growth time (seconds)",
  "產品未收集，要先收集": "Product not collected — collect it first",
  "產量": "Yield",

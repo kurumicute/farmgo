@@ -386,7 +386,7 @@ func (s *GameService) MutationTable(ctx context.Context) ([]MutationRow, error) 
 	effects := map[string]string{
 		"giant":  txf(ctx, "收成數量 ×%d", settings.GiantMultiplier),
 		"golden": txf(ctx, "基本售價 ×%s", pyG(float64(settings.GoldenPricePct)/100)),
-		"fast": txf(ctx, "生長時間減少 %s（最短 %s，仍需澆水）", rules.FormatDuration(settings.FastReductionSeconds),
+		"fast": txf(ctx, "基本生長時間減少 %s（最短 %s，仍需澆水）", rules.FormatDuration(settings.FastReductionSeconds),
 			rules.FormatDuration(balance.MinGrowSeconds)),
 		"variant": txf(ctx, "長成獨立的珍稀變種作物，基本售價 = 原作物 ×%s", pyG(float64(settings.VariantPricePct)/100)),
 	}

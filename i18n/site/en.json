@@ -720,7 +720,7 @@
  "生長時間": "Growth Time",
  "生長時間 -${l.growth_pct}%": "Growth time -${l.growth_pct}%",
  "生長時間 -6%": "Growth time -6%",
- "生長時間減少 2 小時（最短 1 分鐘，仍需澆水）": "Growth time -2h (minimum 1m, still needs water)",
+ "基本生長時間減少 2 小時（最短 1 分鐘，仍需澆水）": "Base growth time -2h (minimum 1m, still needs water)",
  "產品": "Product",
  "用探索素材打造": "Use expedition materials to build ",
  "用途": "Use",

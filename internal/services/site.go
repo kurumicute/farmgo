@@ -312,7 +312,7 @@ var guideKeys = []guideKey{
 		effects := map[string]string{
 			"giant":  fmt.Sprintf("收成數量 ×%d", gs.GiantMultiplier),
 			"golden": fmt.Sprintf("售價 ×%s", pyG(float64(gs.GoldenPricePct)/100)),
-			"fast": fmt.Sprintf("生長時間減少 %s（最短 %s，仍需澆水）", siteDuration(gs.FastReductionSeconds),
+			"fast": fmt.Sprintf("基本生長時間減少 %s（最短 %s，仍需澆水）", siteDuration(gs.FastReductionSeconds),
 				siteDuration(balance.MinGrowSeconds)),
 			"variant": fmt.Sprintf("長成獨立的稀有作物，售價 ×%s", pyG(float64(gs.VariantPricePct)/100)),
 		}

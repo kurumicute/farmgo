@@ -1161,7 +1161,7 @@ if (typeof document !== "undefined") {
       const effects = {
         giant: `收成數量 ×${s.giant_multiplier}`,
         golden: `基本售價 ${mulText(s.golden_price_pct)}`,
-        fast: `生長時間減少 ${fmtDuration(s.fast_reduction_seconds)}（最短 ${fmtDuration(d.min_grow_seconds)}，仍需澆水）`,
+        fast: `基本生長時間減少 ${fmtDuration(s.fast_reduction_seconds)}（最短 ${fmtDuration(d.min_grow_seconds)}，仍需澆水）`,
         variant: `獨立的珍稀作物，基本售價 = 原作物 ${mulText(s.variant_price_pct)}`,
       };
       $("gen-mutation-rows").replaceChildren(...["giant", "golden", "fast", "variant"].map((code) => el("tr", {}, [

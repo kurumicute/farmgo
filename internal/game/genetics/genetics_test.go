@@ -152,6 +152,11 @@ func TestGeneticsEventFormulas(t *testing.T) {
 		{GrowSeconds(7200, "none", false, s, 50), 3600},
 		{GrowSeconds(7200, "fast", false, s, 50), balance.MinGrowSeconds},
 		{GrowSeconds(60, "none", true, s, 50), 51},
+		// 快速生長先扣 2 小時再乘加速（2026-12-23）：溫室＋生長基因＋風車 66%、活動類 15%／35%、蚯蚓
+		{GrowSeconds(28_800, "fast", false, s, 0), 21_600},
+		{GrowSeconds(28_800, "fast", true, s, 66, 15), 5306},
+		{GrowSeconds(172_800, "fast", true, s, 66, 35), 31_107},
+		{GrowSeconds(7200, "fast", true, s, 66, 35), balance.MinGrowSeconds},
 	}
 	for i, c := range checks {
 		if c.got != c.want {
