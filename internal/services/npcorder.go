@@ -9,6 +9,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/autofish"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
@@ -17,10 +18,12 @@ import (
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/game/treasure"
 	"farmgm/internal/game/weather"
+	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/animals"
 	"farmgm/internal/repositories/catalog"
 	"farmgm/internal/repositories/crops"
 	"farmgm/internal/repositories/inventory"
+	"farmgm/internal/repositories/items"
 	"farmgm/internal/repositories/ranch"
 )
 
@@ -126,10 +129,14 @@ func (r *RanchService) saveOrders(ctx context.Context, t *db.Tx, farmID int64, t
 	return saveSettingsTool(ctx, t, farmID, tool, npcorder.ToolCode, st.Encode(), r.now())
 }
 
-// NpcOrderLine 訂單需要的一種物品。
+// NpcOrderLine 訂單需要的一種物品。條件是價值（2026-12-23）：Need = 數量 × 普通品質的單價，品質越好每個算越多。
 type NpcOrderLine struct {
 	Code, Name string
-	Qty, Have  int
+	Qty, Have  int  // 普通品質要幾個、持有幾個（所有品質）
+	Need       int  // 需要的價值（金幣，依目前單價）
+	HaveValue  int  // 持有的價值
+	Use        int  // 現在交貨會交出幾個
+	Enough     bool // 價值夠了
 }
 
 // NpcOrderView 一張訂單。
@@ -178,7 +185,13 @@ func (r *RanchService) NpcOrders(ctx context.Context, playerID int64) (NpcOrders
 				return NpcOrdersView{}, err
 			}
 		}
-		stock, err := orderStock(ctx, t, farm.ID)
+		var codes []string
+		for _, o := range st.Orders {
+			for _, l := range o.Items {
+				codes = append(codes, l.Code)
+			}
+		}
+		piles, err := r.orderPiles(ctx, t, farm.ID, codes)
 		if err != nil {
 			return NpcOrdersView{}, err
 		}
@@ -196,10 +209,11 @@ func (r *RanchService) NpcOrders(ctx context.Context, playerID int64) (NpcOrders
 			ov := NpcOrderView{ID: o.ID, NPC: npcorder.NPCs[o.NPC], Reward: o.Reward, Expires: o.Expires, Ready: true,
 				Value: npcorder.Value(o.Items, prices)}
 			for _, l := range o.Items {
-				ov.Items = append(ov.Items, NpcOrderLine{Code: l.Code, Name: ItemName(l.Code, names), Qty: l.Qty, Have: stock[l.Code]})
-				if stock[l.Code] < l.Qty {
-					ov.Ready = false
-				}
+				pile, price := piles[l.Code], prices[l.Code]
+				line := NpcOrderLine{Code: l.Code, Name: ItemName(l.Code, names), Qty: l.Qty, Have: pile.count(), Need: l.Qty * price,
+					HaveValue: pile.points() * price / 100, Use: pile.unitsFor(l.Qty * 100), Enough: pile.points() >= l.Qty*100}
+				ov.Items = append(ov.Items, line)
+				ov.Ready = ov.Ready && line.Enough
 			}
 			v.Orders = append(v.Orders, ov)
 		}
@@ -225,7 +239,15 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 		}
 		o := st.Orders[i]
 		npc := npcorder.NPCs[o.NPC]
-		stock, err := orderStock(ctx, t, farm.ID)
+		codes := make([]string, len(o.Items))
+		for i, l := range o.Items {
+			codes[i] = l.Code
+		}
+		piles, err := r.orderPiles(ctx, t, farm.ID, codes)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		prices, err := r.unitSellPrices(ctx, t)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -234,17 +256,21 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 			return ActionResult{}, err
 		}
 		var lacking, parts []string
-		for _, l := range o.Items {
-			if stock[l.Code] < l.Qty {
-				lacking = append(lacking, txf(ctx, "%s 需要 %d、只有 %d", ItemName(l.Code, names), l.Qty, stock[l.Code]))
+		used := make([]int, len(o.Items)) // 每種實際交出幾個（品質越好，需要的越少）
+		for i, l := range o.Items {
+			pile, price := piles[l.Code], prices[l.Code]
+			if pile.points() < l.Qty*100 {
+				lacking = append(lacking, txf(ctx, "%s 需要價值 %s、只有 %s", ItemName(l.Code, names),
+					numfmt.Comma(l.Qty*price), numfmt.Comma(pile.points()*price/100)))
 			}
-			parts = append(parts, fmt.Sprintf("%s ×%d", ItemName(l.Code, names), l.Qty))
+			used[i] = pile.unitsFor(l.Qty * 100)
+			parts = append(parts, fmt.Sprintf("%s ×%d", ItemName(l.Code, names), used[i]))
 		}
 		if len(lacking) > 0 {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "物品不足：%s。", strings.Join(lacking, "；"))
 		}
-		for _, l := range o.Items {
-			ok, err := removeOrderStock(ctx, t, farm.ID, l.Code, l.Qty)
+		for i, l := range o.Items {
+			_, ok, err := removeStacks(ctx, t, farm.ID, piles[l.Code].stacks, used[i])
 			if err != nil {
 				return ActionResult{}, err
 			}
@@ -267,7 +293,7 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 		first := o.Items[0]
 		if err := r.record(ctx, t, farm, rules.EvSell,
 			truncRunes(fmt.Sprintf("NPC 訂單 #%d：交給%s %s，金幣 +%d", o.ID, npc.Name, got, total), 200),
-			rec{ItemCode: first.Code, Quantity: first.Qty, GoldDelta: total}); err != nil {
+			rec{ItemCode: first.Code, Quantity: used[0], GoldDelta: total}); err != nil {
 			return ActionResult{}, err
 		}
 		st.Orders = slices.Delete(st.Orders, i, i+1)
@@ -282,8 +308,33 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 		if bonus > 0 {
 			msg += txf(ctx, "\n🔥 連續完成 %d 張訂單，額外獎勵 %d 金幣！", npcorder.StreakTarget, bonus)
 		}
-		return result(msg+piece, farm.Gold, total, first.Code, first.Qty), nil
+		part, err := r.orderPart(ctx, t, farm)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		return result(msg+piece+part, farm.Gold, total, first.Code, used[0]), nil
 	})
+}
+
+// orderPart 交貨時有機會多拿釣魚機組件的零件（2026-12-23 使用者要求；規則見 autofish.OrderParts）。
+// 還沒買自動釣魚機也會給（和手動釣魚撿到的一樣，可以先收集）。
+func (r *RanchService) orderPart(ctx context.Context, t *db.Tx, farm *models.Farm) (string, error) {
+	machine, err := items.GetTool(ctx, t, farm.ID, balance.ToolAutoFisher)
+	if err != nil {
+		return "", err
+	}
+	have, err := partQuantities(ctx, t, farm.ID)
+	if err != nil {
+		return "", err
+	}
+	code, n := autofish.OrderParts(autoFishModules(machine), have, r.PartRng)
+	if n == 0 {
+		return "", nil
+	}
+	if err := inventory.Add(ctx, t, farm.ID, code, n, "normal", "none"); err != nil {
+		return "", err
+	}
+	return "\n" + txf(ctx, "🎁 還送你 %s ×%d（共 %d 個，組裝釣魚機組件用）", txt(ctx, autofish.PartLabel(code)), n, have[code]+n), nil
 }
 
 // RerollNpcOrder 換掉一張訂單：每天免費 FreeRerolls 次，之後每次 RerollFee 金幣。

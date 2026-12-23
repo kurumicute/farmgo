@@ -545,6 +545,30 @@ func canMake(r services.RecipeView) int {
 	return *r.CanMake
 }
 
+// craftChoice 加工頁選單的一項：配方＋品質（2026-12-23）。
+type craftChoice struct {
+	services.RecipeView
+	quality string
+	label   string // 名稱（優良以上加上【品質】）
+}
+
+// key 選單的值：普通品質是配方代碼，其他是「配方|品質」。
+func (c craftChoice) key() string {
+	if c.quality == "normal" {
+		return c.Code
+	}
+	return c.Code + "|" + c.quality
+}
+
+// craftChoices 這個配方現在可以做的各個品質。
+func (p *Panel) craftChoices(r services.RecipeView) []craftChoice {
+	var out []craftChoice
+	for _, q := range r.Qualities {
+		out = append(out, craftChoice{r.ForQuality(q), q.Quality, p.s(r.Name) + services.GeneticsLabelLang(p.lang, q.Quality, "")})
+	}
+	return out
+}
+
 func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(craftData)
 	ws := d.workshop
@@ -562,16 +586,16 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 			continue
 		case busy != nil && busy.State == "in_progress":
 			ready := busy.ReadyAt
-			state = p.f("⚙️ 加工中：%s ×%d，%s完成", p.s(busy.RecipeName), busy.OutputQuantity, ts(&ready))
+			state = p.f("⚙️ 加工中：%s ×%d，%s完成", p.orderName(*busy), busy.OutputQuantity, ts(&ready))
 			if q := ws.Queued[code]; q != 0 {
 				state += p.f("\n　⏳ 排隊 %d 張（最多 %d 張）", q, ws.QueueMax)
 			}
 			if x := ws.Second[code]; x != nil && x.State == "in_progress" { // 學院「雙生產線」（2026-12-11）
 				ready := x.ReadyAt
-				state += p.f("\n　⚙️ 第二條線：%s ×%d，%s完成", p.s(x.RecipeName), x.OutputQuantity, ts(&ready))
+				state += p.f("\n　⚙️ 第二條線：%s ×%d，%s完成", p.orderName(*x), x.OutputQuantity, ts(&ready))
 			}
 		case busy != nil:
-			state = p.f("✅ %s 完成，可以領取", p.s(busy.RecipeName))
+			state = p.f("✅ %s 完成，可以領取", p.orderName(*busy))
 		default:
 			idle = append(idle, p.s(b.Name)+levelTag(ws, code))
 			continue
@@ -621,7 +645,16 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		for i, name := range r.InputOrder {
 			inputs[i] = fmt.Sprintf("%s ×%d", p.s(name), r.Inputs[name])
 		}
-		line := p.f("**%s**　可做 **%d** 份　📥 %s", p.s(r.Name), canMake(r), strings.Join(inputs, p.s("、")))
+		// 有優良以上的原料時，列出各品質可以做幾份（2026-12-23）
+		amount := p.f("可做 **%d** 份", canMake(r))
+		if n := len(r.Qualities); n > 1 || (n == 1 && r.Qualities[0].Quality != "normal") {
+			var each []string
+			for _, q := range r.Qualities {
+				each = append(each, p.f("%s **%d** 份", p.s(balance.Qualities[q.Quality]), q.CanMake))
+			}
+			amount = p.s("可做 ") + strings.Join(each, p.s("、"))
+		}
+		line := p.f("**%s**　%s　📥 %s", p.s(r.Name), amount, strings.Join(inputs, p.s("、")))
 		if ok {
 			line = fmt.Sprintf("📈 +%d%%　", gain) + line
 		}
@@ -644,10 +677,14 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	if len(recipes) == 0 && len(built) > 0 {
 		recipes = []string{p.s("目前的原料一份都做不了，先去收成或購買原料吧。")}
 	}
+	var choices []craftChoice
+	for _, r := range makeable {
+		choices = append(choices, p.craftChoices(r)...)
+	}
 	if p.picker != nil { // 每次重繪依最新的原料重算份數按鈕
 		most := 0
-		if i := slices.IndexFunc(built, func(r services.RecipeView) bool { return r.Code == p.picker.Key }); i >= 0 {
-			most = canMake(built[i])
+		if i := slices.IndexFunc(choices, func(c craftChoice) bool { return c.key() == p.picker.Key }); i >= 0 {
+			most = canMake(choices[i].RecipeView)
 		}
 		p.picker.Max, p.picker.Most = max(1, most), most
 		p.picker.Presets = nil
@@ -677,7 +714,7 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		if p.picker.PriceText != "" {
 			h = p.picker.PriceText + "\n" + h
 		}
-		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n%s\n設施忙碌時會排隊（最多 %d 張）；先用普通品質的作物，不夠才用高品質的",
+		e.AddField(p.s("🛒 已選擇"), p.f("**%s**\n%s\n設施忙碌時會排隊（最多 %d 張）；成品的品質和選的相同，品質越好賣越貴",
 			p.picker.Label, h, ws.QueueMax), false)
 	}
 	ready := 0
@@ -687,32 +724,40 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 
-	pick := func(ctx context.Context, it ui.Interaction, code string) error {
-		i := slices.IndexFunc(d.recipes, func(r services.RecipeView) bool { return r.Code == code })
+	pick := func(ctx context.Context, it ui.Interaction, key string) error {
+		if turnPage(key, &p.craftPage, pageCount(len(choices), ui.MaxOptions-2)) {
+			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+			return nil
+		}
+		i := slices.IndexFunc(choices, func(c craftChoice) bool { return c.key() == key })
 		if i < 0 {
 			return gameerr.NotFoundf("找不到這個項目。")
 		}
-		r := d.recipes[i]
+		r, quality := choices[i], choices[i].quality
 		// 份數按鈕（Max／Most／Presets）在 buildCraft 依最新原料計算，只顯示做得出來的份數
-		p.picker = &Picker{Key: code, Label: p.f("🏭 %s（%s）", p.s(r.Name), p.s(r.BuildingName)), Verb: p.s("做"), Max: 1, PriceText: craftProfit(r),
+		p.picker = &Picker{Key: key, Label: p.f("🏭 %s（%s）", r.label, p.s(r.BuildingName)), Verb: p.s("做"), Max: 1, PriceText: craftProfit(r.RecipeView),
 			Run: p.callQty("start_craft", func(ctx context.Context, q int) (services.ActionResult, error) {
-				return p.svc().StartCraft(ctx, p.playerID, code, q)
+				return p.svc().StartCraftQuality(ctx, p.playerID, r.Code, q, quality)
 			})}
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 		return nil
 	}
-	options := make([]option, len(makeable))
-	for i, r := range makeable {
+	options := make([]option, len(choices))
+	for i, r := range choices {
 		desc := p.f("%s｜%s／份", p.s(r.BuildingName), p.dur(true, r.Seconds))
-		if pct, ok := craftGain(r); ok {
+		if pct, ok := craftGain(r.RecipeView); ok {
 			mark := "📈"
 			if pct < 0 {
 				mark = "📉"
 			}
 			desc += fmt.Sprintf("｜%s %+d%%", mark, pct)
 		}
-		options[i] = option{p.s(r.Name), r.Code, desc, "🏭"}
+		if len(r.Qualities) > 1 || r.quality != "normal" {
+			desc = p.f("可做 %d 份｜", canMake(r.RecipeView)) + desc
+		}
+		options[i] = option{r.label, r.key(), desc, "🏭"}
 	}
+	options, p.craftPage, _ = pagedOptions(options, p.craftPage)
 	selected := ""
 	if p.picker != nil {
 		selected = p.picker.Key
@@ -730,6 +775,11 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	p.navBack(4)
 	p.attachImage(e, p.yardImage(d.workshop, d.animals)) // 圖片在交易外產生
 	return e, nil
+}
+
+// orderName 加工訂單的成品名稱（優良以上加上【品質】）。
+func (p *Panel) orderName(o services.OrderView) string {
+	return p.s(o.RecipeName) + services.GeneticsLabelLang(p.lang, o.Quality, "")
 }
 
 // levelTag 加工設施的等級標示（已建造且升級過才顯示），例如「 Lv.2（加工時間 -40%）」。
@@ -1027,7 +1077,7 @@ func (p *Panel) cancelCraftControls(orders []services.OrderView) {
 		if o.State != "in_progress" {
 			continue
 		}
-		options = append(options, option{fmt.Sprintf("%s ×%d", p.s(o.RecipeName), o.OutputQuantity), fmt.Sprint(o.OrderID),
+		options = append(options, option{fmt.Sprintf("%s ×%d", p.orderName(o), o.OutputQuantity), fmt.Sprint(o.OrderID),
 			p.f("%s｜還要 %s｜取消後退回原料", p.s(o.BuildingName), p.dur(true, o.RemainingSeconds)), "❌"})
 	}
 	p.selectMenu(p.s("❌ 取消加工訂單（退回原料）…"), options, func(ctx context.Context, it ui.Interaction, value string) error {
@@ -1038,7 +1088,7 @@ func (p *Panel) cancelCraftControls(orders []services.OrderView) {
 		o := orders[i]
 		p.picker, p.confirm = nil, "cancel_craft:"+value
 		p.refresh(ctx, it, p.f("⚠️ 確定要取消加工訂單（%d 份%s）嗎？原料會全部退回，後面排隊的訂單會往前遞補。再按一次「確認取消」。",
-			o.OutputQuantity, p.s(o.RecipeName)), nil, p.s("重繪"), time.Time{})
+			o.OutputQuantity, p.orderName(o)), nil, p.s("重繪"), time.Time{})
 		return nil
 	}, 3, pending)
 	if hasPending {

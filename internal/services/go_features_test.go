@@ -202,7 +202,7 @@ func TestCraftUsesGiantCrops(t *testing.T) {
 		t.Fatal(stock("none", "normal"), stock("giant", "normal"), stock("none", "good"))
 	}
 	r := e.ok(e.r.StartCraft(e.ctx, f, "flour", 1)) // 只剩 1 個巨型小麥：再用 2 個優良的
-	if stock("giant", "normal") != 0 || stock("none", "good") != 7 || !strings.Contains(r.Message, "用了 2 個有品質的") {
+	if stock("giant", "normal") != 0 || stock("none", "good") != 7 || !strings.Contains(r.Message, "用了 2 個更好的") {
 		t.Fatal(stock("giant", "normal"), stock("none", "good"), r.Message)
 	}
 }

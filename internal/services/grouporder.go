@@ -105,9 +105,22 @@ type GroupOrderLine struct {
 	Code      string
 	Name      string
 	Qty       int
-	Delivered int
-	Have      int // 自己可以交的數量
-	Price     int // 基準售價
+	Delivered int // 大家已經交了幾個（所有品質）
+	Have      int // 自己可以交的數量（所有品質）
+	Price     int // 基準售價（普通品質）
+	// 條件是價值（2026-12-23）：需要、已交、自己持有的價值（金幣，依目前單價）；Most 是最多還能交幾個（交齊就停）
+	Need, Done, HaveValue int
+	Most                  int
+	Full                  bool // 交齊了
+	pile                  orderPile
+}
+
+// PayFor 交 units 個馬上拿到的金幣（先交品質低的）。
+func (l GroupOrderLine) PayFor(units int) int { return grouporder.Pay(l.Price, l.pile.pointsOf(units)) }
+
+// ValueOf 交 units 個的價值。
+func (l GroupOrderLine) ValueOf(units int) int {
+	return grouporder.Value(l.Price, l.pile.pointsOf(units))
 }
 
 // GroupOrderContrib 貢獻排行的一列。
@@ -175,7 +188,11 @@ func (r *RanchService) GroupOrder(ctx context.Context, groupID, playerID int64) 
 				v.BuffTier, v.BuffUntil = grouporder.BuffTier(o.ID), until
 			}
 		}
-		stock, err := orderStock(ctx, t, farm.ID)
+		var codes []string
+		for _, l := range o.lines() {
+			codes = append(codes, l.Code)
+		}
+		piles, err := r.orderPiles(ctx, t, farm.ID, codes)
 		if err != nil {
 			return v, err
 		}
@@ -188,8 +205,10 @@ func (r *RanchService) GroupOrder(ctx context.Context, groupID, playerID int64) 
 			return v, err
 		}
 		for _, l := range o.lines() {
+			pile, price := piles[l.Code], prices[l.Code]
 			v.Lines = append(v.Lines, GroupOrderLine{Code: l.Code, Name: ItemName(l.Code, names), Qty: l.Qty, Delivered: l.Delivered,
-				Have: stock[l.Code], Price: prices[l.Code]})
+				Have: pile.count(), Price: price, Need: l.Qty * price, Done: min(l.Qty*price, grouporder.Value(price, l.Progress())),
+				HaveValue: grouporder.Value(price, pile.points()), Most: pile.unitsFor(l.Left()), Full: l.Left() == 0, pile: pile})
 		}
 		all, err := db.QueryStructs[GroupOrderContrib](ctx, t, `SELECT c.player_id, coalesce(f.name, p.display_name) AS name,
 			c.quantity, c.value FROM group_order_contribs c JOIN players p ON p.id = c.player_id
@@ -223,7 +242,7 @@ func (r *RanchService) claimableGroupOrders(ctx context.Context, t *db.Tx, group
 	return total, err
 }
 
-// DeliverGroupOrder 交貨：把 code 交到還差的數量（最多交到持有的數量；qty > 0 時最多交 qty 個，2026-12-19），馬上拿 PayPct% 的基準售價。
+// DeliverGroupOrder 交貨：把 code 交到還差的價值（最多交到持有的數量；qty > 0 時最多交 qty 個，2026-12-19），馬上拿價值的 PayPct%。
 func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID, orderID int64, code string, qty int) (ActionResult, error) {
 	if qty < 0 {
 		return ActionResult{}, gameerr.Validationf("數量必須大於 0。")
@@ -259,18 +278,20 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 		if left == 0 {
 			return ActionResult{}, gameerr.Validationf("%s已經交齊了，交別的物品吧。", name)
 		}
-		stock, err := orderStock(ctx, t, farm.ID)
+		piles, err := r.orderPiles(ctx, t, farm.ID, []string{code})
 		if err != nil {
 			return ActionResult{}, err
 		}
-		take := min(left, stock[code])
+		pile := piles[code]
+		take := pile.unitsFor(left)
 		if qty > 0 { // 指定數量（2026-12-19 使用者要求）；0 = 交到還差的數量
 			take = min(take, qty)
 		}
 		if take <= 0 {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "你沒有可以交的%s（黃金、珍稀變種不會被交出去）。", name)
 		}
-		ok, err := removeOrderStock(ctx, t, farm.ID, code, take)
+		points := pile.pointsOf(take)
+		_, ok, err := removeStacks(ctx, t, farm.ID, pile.stacks, take)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -281,7 +302,7 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 		if err != nil {
 			return ActionResult{}, err
 		}
-		value, pay := prices[code]*take, grouporder.Pay(prices[code], take)
+		value, pay := grouporder.Value(prices[code], points), grouporder.Pay(prices[code], points)
 		farm.Gold += pay
 		if err := r.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 			return ActionResult{}, err
@@ -292,7 +313,7 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 			rec{ItemCode: code, Quantity: take, GoldDelta: pay}); err != nil {
 			return ActionResult{}, err
 		}
-		lines[i].Delivered += take
+		lines[i].Add(take, points)
 		done := grouporder.Done(lines)
 		raw, err := json.Marshal(lines)
 		if err != nil {
@@ -314,8 +335,8 @@ func (r *RanchService) DeliverGroupOrder(ctx context.Context, groupID, playerID,
 			return ActionResult{}, err
 		}
 		msg := txf(ctx, "%s %s：「謝謝！」交出 %s ×%d，得到 💰 %d 金幣。", client.Emoji, txt(ctx, client.Name), name, take, pay)
-		if take == left && take < stock[code] { // 自己指定數量時不是「只差」這些
-			msg += txf(ctx, "（%s只差 %d 個，剩下的留在倉庫）", name, take)
+		if points >= left && take < pile.count() { // 自己指定數量時不是「只差」這些
+			msg += txf(ctx, "（%s已經交齊，剩下的留在倉庫）", name)
 		}
 		if done {
 			msg += "\n" + txf(ctx, "🎉 合作訂單交齊了！有交貨的人可以領完成獎勵（交的價值 ×%d%%，交滿 %d 金幣的價值再加 %d 金幣）。",

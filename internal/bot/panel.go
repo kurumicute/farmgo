@@ -91,10 +91,11 @@ type Panel struct {
 	pages     map[string]pageDef
 
 	// 頁面狀態
-	picker   *Picker
-	sellKeys []string   // 販售頁勾選的項目
-	sellPage int        // 販售頁選單的頁碼（超過 25 項時分頁）
-	board    boardState // 排行榜條件
+	picker    *Picker
+	sellKeys  []string   // 販售頁勾選的項目
+	sellPage  int        // 販售頁選單的頁碼（超過 25 項時分頁）
+	craftPage int        // 加工頁選單的頁碼（配方 × 品質超過 25 項時分頁，2026-12-23）
+	board     boardState // 排行榜條件
 	// 偷菜：作物與玩家選單的頁數、正在查看農田的玩家
 	stealPage       int
 	stealPlayerPage int

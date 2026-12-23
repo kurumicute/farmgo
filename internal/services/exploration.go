@@ -1343,6 +1343,59 @@ func (x *ExplorationService) SetProcessorCollect(ctx context.Context, playerID i
 // ProcessorSkipLoss 自動加工機的設定（2026-12-22）：true 表示這一期的成品售價低於原料直接賣的價值時不開單（預設照做）。
 const ProcessorSkipLoss = "skip_loss"
 
+// ProcessorQuality 自動加工機的設定（2026-12-23）：true 表示優良以上的作物也拿來加工（成品同品質）；預設只用普通品質，
+// 不會自動用掉玩家留著的高品質作物。
+const ProcessorQuality = "use_quality"
+
+func processorUsesQuality(tool *models.FarmTool) bool {
+	on, _ := tool.Settings[ProcessorQuality].(bool)
+	return on
+}
+
+// SetProcessorQuality 設定自動加工機要不要用優良以上的原料；不影響加工項目。
+func (x *ExplorationService) SetProcessorQuality(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
+	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := x.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		tool, err := x.machine(ctx, t, farm, "auto_processor", false)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		settings := map[string]any{}
+		maps.Copy(settings, tool.Settings)
+		settings[ProcessorQuality] = on
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+			return ActionResult{}, err
+		}
+		msg := txt(ctx, "自動加工機只用普通品質的作物。")
+		if on {
+			msg = txt(ctx, "自動加工機各品質都會加工，成品的品質和原料相同。")
+		}
+		return result(msg, farm.Gold, 0, "", 0), nil
+	})
+}
+
+// processorPick 自動加工機下一張訂單做哪個品質、幾份：每種品質各自湊（不會拿更好的來補），做得出最多份的先做，一樣多時先做低的。
+func processorPick(ctx context.Context, t *db.Tx, farmID int64, tool *models.FarmTool, rc balance.Recipe) (string, int, error) {
+	qualities := []string{"normal"}
+	if processorUsesQuality(tool) && GoodHasQuality(rc.Output) {
+		qualities = models.QualityCodes
+	}
+	stacks, err := itemStacks(ctx, t, farmID, rc.InputOrder, qualities, CraftMutations) // 巨型、快速生長、水晶作物也能加工
+	if err != nil {
+		return "", 0, err
+	}
+	best, most := "normal", 0
+	for _, q := range qualities {
+		if n := min(balance.CraftMaxQuantity, recipeCount(rc, stacksOnly(stacks, q))); n > most {
+			best, most = q, n
+		}
+	}
+	return best, most, nil
+}
+
 // SetProcessorSkipLoss 設定自動加工機在「做了會賠」時要不要暫停；不影響加工項目與自動領取。
 func (x *ExplorationService) SetProcessorSkipLoss(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
 	return inTx(ctx, x.GameService, func(t *db.Tx) (ActionResult, error) {
@@ -1525,14 +1578,8 @@ func (x *ExplorationService) machinesHaveWork(ctx context.Context, t *db.Tx, far
 	if !built { // 提示要先建造設施
 		return true, nil
 	}
-	stacks, err := craftStacks(ctx, t, farm.ID, recipe.InputOrder)
-	if err != nil {
+	if _, n, err := processorPick(ctx, t, farm.ID, processor, recipe); err != nil || n == 0 {
 		return false, err
-	}
-	for _, item := range recipe.InputOrder {
-		if stackTotal(stacks[item]) < recipe.Inputs[item] {
-			return false, nil
-		}
 	}
 	paused, err := x.processorPaused(ctx, t, processor, recipe)
 	return !paused, err
@@ -1720,22 +1767,18 @@ func (x *ExplorationService) autoProcess(ctx context.Context, t *db.Tx, farm *mo
 			}
 		}
 		for ; free > 0; free-- {
-			quantity := balance.CraftMaxQuantity
-			stacks, err := craftStacks(ctx, t, farm.ID, rc.InputOrder) // 巨型、快速生長、水晶作物也能加工
+			quality, quantity, err := processorPick(ctx, t, farm.ID, tool, rc)
 			if err != nil {
 				return "", err
-			}
-			for _, item := range rc.InputOrder {
-				quantity = min(quantity, stackTotal(stacks[item])/rc.Inputs[item])
 			}
 			if quantity < 1 {
 				break
 			}
 			if _, err := x.startOrder(ctx, t, farm, craftSpec{code, rc.Name, rc.Building, rc.Inputs, rc.InputOrder,
-				rc.Output, rc.OutputQty, rc.Seconds}, quantity, "自動加工機："); err != nil {
+				rc.Output, rc.OutputQty, rc.Seconds}, quantity, quality, "自動加工機："); err != nil {
 				return "", err
 			}
-			notes = append(notes, txf(ctx, "🏭 自動加工機開始加工 %d 份%s。", rc.OutputQty*quantity, rc.Name))
+			notes = append(notes, txf(ctx, "🏭 自動加工機開始加工 %d 份%s。", rc.OutputQty*quantity, txt(ctx, rc.Name)+GeneticsLabel(quality, "")))
 		}
 	}
 	return strings.Join(notes, " "), nil

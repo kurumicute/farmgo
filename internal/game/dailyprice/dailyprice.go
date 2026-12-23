@@ -2,12 +2,14 @@
 // （featurecfg key = ConfigKey）。
 //
 //   - 每種列在 Free 裡的道具，每座農場每天（台灣時間）前 Free[code] 個用原價，之後每多買 1 個，單價多 StepPct% 的原價，
-//     最多到原價的 MaxPct%。例如原價 500、免加價 5 個、每個 +10%、最多 300%：第 6 個 550、第 7 個 600…第 25 個起 1,500。
+//     最多到原價的 MaxPct%。例如原價 500、免加價 5 個、每個 +10%、最多 300%：第 6 個 550、第 7 個 600…第 25 個起 1,500（沒有上限時第 26 個 1,550）。
+//   - 列在 Uncapped 裡的道具（預設加速沙漏，2026-12-23 使用者要求）沒有 MaxPct 上限，會一直往上加。
 //   - 沒有列在 Free 裡的道具不加價（例如魚飼料）。永久工具一次只能買 1 個，也不在這裡。
 //   - 「今天買了幾個」由服務層從交易紀錄（buy_item）算出，不需要 Migration；台灣時間 00:00 歸零。
 package dailyprice
 
 import (
+	"slices"
 	"sync"
 
 	"farmgm/internal/game/balance"
@@ -23,6 +25,8 @@ type Config struct {
 	StepPct int            // 超過免加價數量後，每多 1 個加原價的幾 %
 	MaxPct  int            // 單價最多是原價的幾 %
 	Free    map[string]int // 道具代碼 → 每天用原價的數量（沒列出的道具不加價）
+	// Uncapped 單價沒有 MaxPct 上限的道具（2026-12-23；之前存的快照沒有這個欄位時用預設值）
+	Uncapped []string
 }
 
 // Codes 可以設定加價的道具：道具商店裡的消耗品。
@@ -36,6 +40,8 @@ func Codes() []string {
 	return out
 }
 
+func defaultUncapped() []string { return []string{balance.ItemHourglass} }
+
 func defaults() featurecfg.Value {
 	free := map[string]int{}
 	for code, n := range map[string]int{
@@ -46,7 +52,7 @@ func defaults() featurecfg.Value {
 			free[code] = n
 		}
 	}
-	return featurecfg.Value{"step_pct": 10, "max_pct": 300, "free": free}
+	return featurecfg.Value{"step_pct": 10, "max_pct": 300, "free": free, "uncapped": defaultUncapped()}
 }
 
 func parse(raw featurecfg.Value) (*Config, error) {
@@ -76,7 +82,42 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		}
 		c.Free[code] = n
 	}
+	c.Uncapped = defaultUncapped()
+	if v, ok := raw["uncapped"]; ok {
+		list, ok := toList(v)
+		if !ok {
+			return nil, gameerr.Validationf("沒有單價上限的道具格式不正確。")
+		}
+		c.Uncapped = []string{}
+		for _, code := range list {
+			if !allowed[code] {
+				return nil, gameerr.Validationf("沒有單價上限的道具沒有「%s」這個道具。", code)
+			}
+			if !slices.Contains(c.Uncapped, code) {
+				c.Uncapped = append(c.Uncapped, code)
+			}
+		}
+	}
 	return c, nil
+}
+
+// toList 設定值的字串清單（JSON 解出來是 []any）。
+func toList(v any) ([]string, bool) {
+	switch x := v.(type) {
+	case []string:
+		return x, true
+	case []any:
+		out := make([]string, 0, len(x))
+		for _, e := range x {
+			s, ok := e.(string)
+			if !ok {
+				return nil, false
+			}
+			out = append(out, s)
+		}
+		return out, true
+	}
+	return nil, false
 }
 
 // ValidateConfig 驗證並正規化設定。
@@ -85,7 +126,7 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 	if err != nil {
 		return nil, err
 	}
-	return featurecfg.Value{"step_pct": c.StepPct, "max_pct": c.MaxPct, "free": c.Free}, nil
+	return featurecfg.Value{"step_pct": c.StepPct, "max_pct": c.MaxPct, "free": c.Free, "uncapped": c.Uncapped}, nil
 }
 
 var (
@@ -129,7 +170,10 @@ func UnitPrice(code string, base, nth int) int {
 	if !ok || nth <= free || base <= 0 {
 		return base
 	}
-	pct := min(c.MaxPct, 100+c.StepPct*(nth-free))
+	pct := 100 + c.StepPct*(nth-free)
+	if !slices.Contains(c.Uncapped, code) {
+		pct = min(c.MaxPct, pct)
+	}
 	return max(base, numfmt.Round(float64(base)*float64(pct)/100))
 }
 

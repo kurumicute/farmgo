@@ -619,7 +619,7 @@ func TestGuideHasRuinsNewsSeasonsAndFishLimits(t *testing.T) {
 		t.Fatal(bt["spots"])
 	}
 	if fees := list(bt["trip_fees"]); len(fees) != 2 || num(fees[1]) != 15_000 || num(bt["trip_minutes"]) != 30 ||
-		num(bt["trips_per_day"]) != 2 || num(bt["sea_legend_bp"]) != 100 { // 出航（第 2 批）
+		num(bt["trips_per_day"]) != 3 || num(bt["sea_legend_bp"]) != 100 { // 出航（第 2 批）
 		t.Fatal(bt)
 	}
 	if num(bt["gear_pity"]) != 150 || num(bt["core_bp"]) != 500 { // 釣魚機零件（第 4 批）
@@ -939,7 +939,7 @@ func TestStaticGuideNumbersMatchRules(t *testing.T) {
 		fmt.Sprintf("基本售價的 %v～%v 倍", float64(npcorder.MultMin)/100, float64(npcorder.MultMax)/100),
 		fmt.Sprintf("報酬 %v 倍", float64(npcorder.VIPMultPct)/100),
 		fmt.Sprintf("免費換單 %d 次，之後每次 %d 金幣。連續完成 %d 張時，那一張多 %d%% 報酬", npcorder.FreeRerolls, npcorder.RerollFee, npcorder.StreakTarget, npcorder.StreakBonusPct),
-		fmt.Sprintf("交 %d 種作物，期限 %d 小時。每交一個馬上拿到基本售價的 %d%%", grouporder.Lines, grouporder.DurationHours, grouporder.PayPct),
+		fmt.Sprintf("交 %d 種作物，期限 %d 小時。同樣看價值，馬上拿到交出價值的 %d%%", grouporder.Lines, grouporder.DurationHours, grouporder.PayPct),
 		fmt.Sprintf("再領 %d%% 的完成獎勵（%d 天內領取），全伺服器還有 %d 小時的增益", grouporder.BonusPct, grouporder.ClaimDays, grouporder.BuffHours),
 		fmt.Sprintf("%d 小時後回來開箱", treasure.HuntSeconds/3600),
 		fmt.Sprintf("%d 片相同的碎片加 %d 金幣", treasure.ExchangeCost, treasure.ExchangeFee),

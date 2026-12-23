@@ -10,12 +10,15 @@ import (
 func TestDefaultsEscalate(t *testing.T) {
 	featurecfg.Reset()
 	defer featurecfg.Reset()
-	// 加速沙漏：原價 500，前 5 個原價，之後每個 +10%，最多 300%
+	// 加速沙漏：原價 500，前 5 個原價，之後每個 +10%，沒有上限（2026-12-23）
 	h := balance.ItemHourglass
-	for _, x := range []struct{ nth, want int }{{1, 500}, {5, 500}, {6, 550}, {7, 600}, {24, 1450}, {25, 1500}, {40, 1500}} {
+	for _, x := range []struct{ nth, want int }{{1, 500}, {5, 500}, {6, 550}, {7, 600}, {24, 1450}, {25, 1500}, {26, 1550}, {40, 2250}, {105, 5500}} {
 		if got := UnitPrice(h, 500, x.nth); got != x.want {
 			t.Errorf("第 %d 個：%d，應該是 %d", x.nth, got, x.want)
 		}
+	}
+	if got := UnitPrice(balance.ItemEarthworm, 300, 100); got != 900 { // 其他道具照舊最多 300%
+		t.Fatalf("蚯蚓上限：%d", got)
 	}
 	if got := Total(h, 500, 3, 4); got != 500+500+550+600 {
 		t.Fatalf("已買 3 個再買 4 個：%d", got)
@@ -49,6 +52,7 @@ func TestValidate(t *testing.T) {
 	raw["free"] = map[string]any{balance.ItemHourglass: 1}
 	raw["step_pct"] = 50
 	raw["max_pct"] = 200
+	raw["uncapped"] = []any{}
 	v, err := featurecfg.Validate(ConfigKey, raw)
 	if err != nil {
 		t.Fatal(err)
@@ -67,6 +71,7 @@ func TestValidate(t *testing.T) {
 		{"step_pct": 10, "max_pct": 50, "free": map[string]any{}},                           // 上限低於原價
 		{"step_pct": 10, "max_pct": 300, "free": map[string]any{"auto_fisher": 1}},          // 永久工具
 		{"step_pct": 10, "max_pct": 300, "free": map[string]any{balance.ItemHourglass: -1}}, // 負數
+		{"step_pct": 10, "max_pct": 300, "free": map[string]any{}, "uncapped": []any{"auto_fisher"}},
 		{"step_pct": -1, "max_pct": 300, "free": map[string]any{}},
 	} {
 		if _, err := featurecfg.Validate(ConfigKey, bad); err == nil {

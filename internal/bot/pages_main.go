@@ -787,6 +787,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"craft", "加工", "【生產】磨坊、烘焙坊、果醬工坊、乳品工坊", "🏭"},
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
 	{"orders", "NPC 訂單・藏寶圖", "【生產】限時訂單、群組合作訂單、挖寶", "🧑‍🌾"},
+	{"prices", "作物價格", "【生產】今天的市場價格", "📈"},    // 2026-12-23 使用者找不到：從販售頁放回來（販售頁的按鈕保留）
 	{"lab", "種子實驗室", "【生產】鑑定、雜交、改良特殊種子", "🧪"}, // 2026-11-19 使用者要求：總覽也能直接進種子實驗室（農田頁的按鈕保留）
 	{"steal", "偷菜・防守", "【社交】偷成熟的作物、買設施擋小偷", "🥷"},
 	{"academy", "農業學院", "【生產】花金幣研究，五條路線永久加成", "🎓"},
@@ -1261,7 +1262,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 			services.GeneticsLabel(x.Quality, x.Mutation), x.Quantity))
 	}
 	for _, x := range bp.Goods {
-		goods = append(goods, p.f("%s ×**%d**", p.s(x.Name), x.Quantity))
+		goods = append(goods, p.f("%s%s ×**%d**", p.s(x.Name), services.GeneticsLabel(x.Quality, ""), x.Quantity))
 	}
 	for _, x := range bp.Consumables {
 		consumables = append(consumables, p.f("%s %s ×**%d**", lookupOr(ItemEmoji, x.Code, "🎁"), p.s(x.Name), x.Quantity))

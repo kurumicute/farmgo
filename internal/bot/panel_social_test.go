@@ -400,6 +400,9 @@ func TestMachinesPageProcessorSettings(t *testing.T) {
 	contains(t, p.Text, "📉 賠錢時暫停", "加工項目：麵粉", "📦 自動領取")
 	p.click("自動加工機：改成賠錢也照做")
 	contains(t, p.Text, "📉 賠錢也照做")
+	contains(t, p.Text, "⭐ 只用普通品質")
+	p.click("自動加工機：改成各品質都做") // 2026-12-23
+	contains(t, p.Text, "⭐ 各品質都做", "加工項目：麵粉")
 }
 
 func TestLogPageListsRecentTransactions(t *testing.T) {
@@ -438,7 +441,7 @@ func TestMoreMenuMergedPagesReachable(t *testing.T) {
 		t.Fatal(err)
 	}
 	p.goPage("main")
-	if got := p.options("更多功能"); !slices.Equal(got[:3], []string{"cave", "craft", "fishing"}) || len(got) != 18 { // 2026-12-22 +庭院擺設（從農田頁搬過來）
+	if got := p.options("更多功能"); !slices.Equal(got[:3], []string{"cave", "craft", "fishing"}) || len(got) != 19 { // 2026-12-22 +庭院擺設（從農田頁搬過來）；2026-12-23 +作物價格（從販售頁放回來）
 		t.Fatal(got)
 	}
 	for _, c := range [][3]string{{"orders", "藏寶圖", "treasure"}, {"orders", "群組合作訂單", "group_order"}, {"steal", "防守", "defense"},

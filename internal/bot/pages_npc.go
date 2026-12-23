@@ -25,7 +25,7 @@ func (p *Panel) loadOrders(ctx context.Context) (any, error) {
 func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.NpcOrdersView)
 	e := &ui.Embed{Title: p.s("🧑‍🌾 ✦ NPC 訂單 ✦"), Color: Teal}
-	parts := []any{p.f("期限內交貨，報酬是市價的 %d%%～%d%%，還可能撿到🧩藏寶圖碎片。",
+	parts := []any{p.f("期限內交貨，報酬是市價的 %d%%～%d%%，還可能拿到🧩藏寶圖碎片和🔩釣魚機零件。",
 		npcorder.MultMin, npcorder.MultMax)}
 	var codes []string
 	for i, o := range v.Orders {
@@ -33,11 +33,13 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 		var lines []string
 		lines = append(lines, "> "+p.s(o.NPC.Line))
 		for _, l := range o.Items {
-			mark := "✅"
-			if l.Have < l.Qty {
-				mark = "❌"
+			// 條件是價值（2026-12-23）：品質越好每個算越多，需要的個數越少
+			if l.Enough {
+				lines = append(lines, p.f("✅ %s 價值 **%s**（會交出 %d 個，持有 %d 個）", p.s(l.Name), money(l.Need), l.Use, l.Have))
+			} else {
+				lines = append(lines, p.f("❌ %s 價值 **%s**，約普通品質 %d 個（持有 %d 個，價值 %s）", p.s(l.Name), money(l.Need), l.Qty,
+					l.Have, money(l.HaveValue)))
 			}
-			lines = append(lines, p.f("%s %s ×%d（持有 %d）", mark, p.s(l.Name), l.Qty, l.Have))
 		}
 		lines = append(lines, p.f("💰 報酬 **%s** 金（直接賣約 %s）　⏰ %s到期", money(o.Reward), money(o.Value), tsv(o.Expires)))
 		title := p.f("#%d %s %s", i+1, o.NPC.Emoji, p.s(o.NPC.Name))
@@ -58,7 +60,7 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	if v.RerollFee > 0 {
 		fee = p.f("換單費 %d 金幣", v.RerollFee)
 	}
-	e.Footer = p.f("先交品質最低的作物，黃金、珍稀變種不會交出去。%s。", fee)
+	e.Footer = p.f("價值夠就能交，品質越好需要的數量越少；先交品質最低的，黃金、珍稀變種不會交出去。%s。", fee)
 	if v.Rainbow {
 		e.Footer += "\n" + p.s("🌈 彩虹日：藏寶圖碎片掉率加倍")
 	}

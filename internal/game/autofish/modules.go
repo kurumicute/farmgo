@@ -2,7 +2,7 @@ package autofish
 
 // 自動釣魚機組件（2026-12-21 釣魚深化第 4 批，設計見「釣魚深化_流程圖.md」第 7 節）。
 //
-//   - 組件用零件（🔩 防鏽齒輪、⚙️ 防水馬達、💠 深海晶核，手動釣魚掉）＋金幣組裝，裝上就是永久的。
+//   - 組件用零件（🔩 防鏽齒輪、⚙️ 防水馬達、💠 深海晶核，手動釣魚掉；有釣魚機時 NPC 訂單也會給，2026-12-23）＋金幣組裝，裝上就是永久的。
 //   - 🧭 導航 I：可以去 🌊 海岸（速度照加速等級）；🧭 導航 II（要先有導航 I）：可以去 ⛵ 外海（固定 OffshoreMinutes 分鐘 1 條、
 //     每條油錢 Fuel，不受出航冷卻限制，要裝深海誘餌以上）。釣魚機到不了深海。
 //   - 海上（海岸、外海）釣到的魚售價只有 SeaPricePct%，❄️ 冷藏模組改成 ColdPricePct%；小溪照舊 100%。
@@ -116,6 +116,39 @@ func NeededParts(installed []string) map[string]bool {
 		}
 	}
 	return need
+}
+
+// OrderParts NPC 訂單給的零件（2026-12-23）：機率 OrderPartPct%，一次 OrderPartMin～OrderPartMax 個同一種零件。
+// 只給還沒裝的組件用得到、而且還沒湊齊的（have：持有數量），缺越多的越容易給；都湊齊了就不再給。沒給時回傳 ""。
+func OrderParts(installed []string, have map[string]int, rng func() float64) (string, int) {
+	c := Current()
+	lack := map[string]int{}
+	total := 0
+	for _, m := range ModuleOrder {
+		if slices.Contains(installed, m) {
+			continue
+		}
+		_, parts := ModuleCost(m)
+		for p, n := range parts {
+			lack[p] += n
+		}
+	}
+	for _, p := range PartOrder {
+		lack[p] = max(0, lack[p]-have[p])
+		total += lack[p]
+	}
+	if total == 0 || int(rng()*100) >= c.OrderPartPct {
+		return "", 0
+	}
+	n := c.OrderPartMin + min(c.OrderPartMax-c.OrderPartMin, int(rng()*float64(c.OrderPartMax-c.OrderPartMin+1)))
+	at := min(total-1, int(rng()*float64(total)))
+	for _, p := range PartOrder {
+		if at < lack[p] {
+			return p, min(n, lack[p])
+		}
+		at -= lack[p]
+	}
+	return "", 0
 }
 
 // SpotUnlocked 這些組件能不能讓釣魚機去這個釣點（小溪一定可以；深海不行）。

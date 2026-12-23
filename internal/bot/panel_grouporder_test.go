@@ -31,19 +31,21 @@ func TestGroupOrderPanel(t *testing.T) {
 		}
 		lines = append(lines, line{code, int(qty)})
 	}
+	price, _ := e.scalar("SELECT sell_price FROM crop_types WHERE code = '" + lines[0].code + "'").(int32)
+	progress := func(n int) string { return "**" + money(n*int(price)) + "／" + money(lines[0].qty*int(price)) + "**" } // 價值
 	e.setInventory(a.panel.playerID, lines[0].code, lines[0].qty)
 	a.click("重新整理")
 	// 選物品後再選數量（2026-12-19）：先交 1 個，再全部交
 	a.choose("選要交的物品", lines[0].code)
 	contains(t, a.Text, "選擇要交的數量", fmt.Sprintf("最多交 **%d** 個", lines[0].qty))
 	a.click("交 1")
-	contains(t, a.Text, "謝謝！", fmt.Sprintf("**1／%d**", lines[0].qty))
+	contains(t, a.Text, "謝謝！", progress(1))
 	if n, _ := e.scalar("SELECT COALESCE(SUM(quantity), 0)::int FROM inventory_items i JOIN farms f ON f.id = i.farm_id WHERE f.player_id = $1 AND item_code = $2", a.panel.playerID, lines[0].code).(int32); int(n) != lines[0].qty-1 {
 		t.Fatal("只交 1 個")
 	}
 	a.choose("選要交的物品", lines[0].code)
 	a.click("全部交")
-	contains(t, a.Text, "謝謝！", fmt.Sprintf("**%d／%d**", lines[0].qty, lines[0].qty))
+	contains(t, a.Text, "謝謝！", progress(lines[0].qty))
 	for _, l := range lines[1:] {
 		e.setInventory(b.panel.playerID, l.code, l.qty)
 	}

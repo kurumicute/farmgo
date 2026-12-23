@@ -627,7 +627,11 @@ func sellables(bp services.Backpack) []sellRow {
 			emoji: cropEmoji(x.Code), note: x.PriceNote})
 	}
 	for _, x := range bp.Goods {
-		rows = append(rows, sellRow{key: "g|" + x.Code, code: x.Code, quality: "normal", mutation: "none", name: x.Name,
+		key := "g|" + x.Code
+		if x.Quality != "normal" { // 用作物做的加工品有品質（2026-12-23）
+			key += "|" + x.Quality
+		}
+		rows = append(rows, sellRow{key: key, code: x.Code, quality: x.Quality, mutation: "none", name: x.Name + services.GeneticsLabel(x.Quality, ""),
 			quantity: x.Quantity, price: x.Price, emoji: "🥚", cost: x.PriceCost, low: x.PriceLow, high: x.PriceHigh, until: x.PriceUntil})
 	}
 	return rows

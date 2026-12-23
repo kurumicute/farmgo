@@ -340,7 +340,8 @@ func (s *GameService) autoSellsLot(ctx context.Context, t *db.Tx, farmID int64, 
 // 留到每條生產線各一張滿單（CraftMaxQuantity 份）為止，超過的照賣。不留的情況：
 //   - 加工機沒設定配方、還沒蓋設施、或設定「賠錢時暫停」而這一期會賠；
 //   - 這種作物自己的保留條件設成「不保留」（玩家明確要全部賣掉）；
-//   - 不是普通品質、或突變不能加工（加工機本來就不會用）；倉庫放不下（照舊直接賣掉，不會擋住收成）。
+//   - 突變不能加工，或加工機沒有設定「各品質都做」時不是普通品質的（加工機本來就不會用）；
+//     設定各品質都做時，每種品質各自留到上限（2026-12-23）；倉庫放不下（照舊直接賣掉，不會擋住收成）。
 
 type processorNeedKey struct{ farmID int64 }
 
@@ -386,7 +387,10 @@ func (s *GameService) processorCaps(ctx context.Context, t *db.Tx, farm *models.
 // keepForProcessor 這批本來要自動賣掉的收成，要不要先留給自動加工機當原料。
 func (s *GameService) keepForProcessor(ctx context.Context, t *db.Tx, farm *models.Farm, cropCode, quality, mutation string,
 	quantity int) (bool, error) {
-	if !keepMatches([]string{KeepCraftable}, quality, mutation) {
+	if quality == "" {
+		quality = "normal"
+	}
+	if !keepMatches([]string{KeepCraftable}, "normal", mutation) {
 		return false, nil
 	}
 	// 還缺多少（一鍵收成時只查一次，留一批扣一批）
@@ -395,16 +399,31 @@ func (s *GameService) keepForProcessor(ctx context.Context, t *db.Tx, farm *mode
 		if err != nil || len(order) == 0 {
 			return map[string]int{}, err
 		}
-		stacks, err := craftStacks(ctx, t, farm.ID, order)
+		qualities := []string{"normal"}
+		tool, err := items.GetTool(ctx, t, farm.ID, "auto_processor")
 		if err != nil {
 			return nil, err
 		}
-		for _, item := range order {
-			caps[item] -= stackTotal(stacks[item])
+		if tool != nil && processorUsesQuality(tool) {
+			qualities = models.QualityCodes
 		}
-		return caps, nil
+		stacks, err := itemStacks(ctx, t, farm.ID, order, qualities, CraftMutations)
+		if err != nil {
+			return nil, err
+		}
+		left := map[string]int{} // 「作物|品質」→ 還缺多少
+		for _, item := range order {
+			for _, q := range qualities {
+				left[item+"|"+q] = caps[item]
+			}
+			for _, st := range stacks[item] {
+				left[item+"|"+st.Quality] -= st.Quantity
+			}
+		}
+		return left, nil
 	})
-	if err != nil || need[cropCode] <= 0 {
+	key := cropCode + "|" + quality
+	if err != nil || need[key] <= 0 {
 		return false, err
 	}
 	if err := s.ensureSpace(ctx, t, farm, quantity); err != nil {
@@ -413,7 +432,7 @@ func (s *GameService) keepForProcessor(ctx context.Context, t *db.Tx, farm *mode
 		}
 		return false, err
 	}
-	need[cropCode] -= quantity
+	need[key] -= quantity
 	return true, nil
 }
 

@@ -665,10 +665,17 @@ func cropsByProduce(ctx context.Context, t *db.Tx) (map[string]models.CropType, 
 	return out, err
 }
 
-// pointsPerUnit 每個物品的積分：指定物品用固定積分；作物依售價（含品質與突變）換算；其他物品不能捐（0）。
+// pointsPerUnit 每個物品的積分：指定物品用固定積分（有品質的加工品再乘品質倍率）；作物依售價（含品質與突變）換算；其他物品不能捐（0）。
 func pointsPerUnit(ctx context.Context, t *db.Tx, s wb.Settings, category, code, quality, mutation string, crop *models.CropType) (int, error) {
 	if fixed, ok := s.Items[code]; ok {
-		return fixed.Points, nil
+		if quality == "normal" || !GoodHasQuality(code) {
+			return fixed.Points, nil
+		}
+		_, gs, err := generepo.Current(ctx, t) // 有品質的加工品依品質倍率加分（2026-12-23）
+		if err != nil {
+			return 0, err
+		}
+		return QualityPrice(fixed.Points, quality, gs), nil
 	}
 	if category == "crop" && crop != nil {
 		_, gs, err := generepo.Current(ctx, t)

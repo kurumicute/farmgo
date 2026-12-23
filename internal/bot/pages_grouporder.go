@@ -24,7 +24,7 @@ func (p *Panel) loadGroupOrder(ctx context.Context) (any, error) {
 
 func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.s("🤝 ✦ 群組合作訂單 ✦"), Color: Teal}
-	intro := p.f("整個伺服器一起交貨：每個馬上拿市價的 %d%%。\n🎉 交齊後再領自己交的價值 ×%d%%（交滿 %d 金再加 %d 金），全伺服器還有 %d 小時的隨機增益。",
+	intro := p.f("整個伺服器一起交貨：馬上拿交出價值的 %d%%，品質越好價值越高、需要的數量越少。\n🎉 交齊後再領自己交的價值 ×%d%%（交滿 %d 金再加 %d 金），全伺服器還有 %d 小時的隨機增益。",
 		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus, grouporder.BuffHours)
 	v, ok := data.(services.GroupOrderView)
 	if !ok || p.groupID == nil {
@@ -58,10 +58,11 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		var items []string
 		for _, l := range v.Lines {
 			mark := "📦"
-			if l.Delivered >= l.Qty {
+			if l.Full {
 				mark = "✅"
 			}
-			items = append(items, p.f("%s %s %s **%d／%d**（你有 %d）", mark, cropEmoji(l.Code), p.s(l.Name), l.Delivered, l.Qty, l.Have))
+			items = append(items, p.f("%s %s %s 價值 **%s／%s**（你有 %d 個，價值 %s）", mark, cropEmoji(l.Code), p.s(l.Name),
+				money(l.Done), money(l.Need), l.Have, money(l.HaveValue)))
 		}
 		parts = append(parts, Section{Title: p.s("需要的物品"), Lines: items})
 		if len(v.Top) > 0 {
@@ -100,16 +101,15 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		var options []option
 		var picked *services.GroupOrderLine
 		for i, l := range v.Lines {
-			left := l.Qty - l.Delivered
-			if left <= 0 || l.Have <= 0 {
+			n := l.Most
+			if l.Full || n <= 0 {
 				continue
 			}
-			n := min(left, l.Have)
 			if l.Code == selected {
 				picked = &v.Lines[i]
 			}
-			options = append(options, option{p.f("交 %s（最多 %d，還差 %d）", p.s(l.Name), n, left), l.Code,
-				p.f("全部交馬上拿 %s 金幣", money(grouporder.Pay(l.Price, n))), cropEmoji(l.Code)})
+			options = append(options, option{p.f("交 %s（最多 %d 個，還差價值 %s）", p.s(l.Name), n, money(l.Need-l.Done)), l.Code,
+				p.f("全部交馬上拿 %s 金幣", money(l.PayFor(n))), cropEmoji(l.Code)})
 		}
 		if picked == nil { // 選的物品已經交齊或沒有了
 			selected = ""
@@ -122,7 +122,7 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 				if l.Code != code {
 					continue
 				}
-				most := min(l.Qty-l.Delivered, l.Have)
+				most := l.Most
 				if most <= 1 { // 只能交 1 個時直接交
 					p.act(ctx, it, func(ctx context.Context) (string, error) { return deliver(code)(ctx, 1) }, actOpts{})
 					return nil
@@ -136,7 +136,7 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 			e.Footer = p.s("你身上沒有這張訂單要的物品，去種一些再來交吧！") + "\n" + e.Footer
 		}
 		if picked != nil && p.picker != nil {
-			most := min(picked.Qty-picked.Delivered, picked.Have)
+			most := picked.Most
 			p.picker.Max = most
 			p.picker.Presets = presetsUpTo([]int{1, 10, 50}, most)
 			p.picker.LabelFor = func(q int) string {
@@ -145,8 +145,8 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 				}
 				return p.f("交 %d", q)
 			}
-			e.AddField(p.f("📦 交 %s", p.s(picked.Name)), p.f("還差 **%d** 個，你有 **%d** 個，最多交 **%d** 個（每個馬上拿 %s 金幣）\n👇 選擇要交的數量",
-				picked.Qty-picked.Delivered, picked.Have, most, money(grouporder.Pay(picked.Price, 1))), false)
+			e.AddField(p.f("📦 交 %s", p.s(picked.Name)), p.f("還差價值 **%s**，你有 **%d** 個，最多交 **%d** 個（全部交馬上拿 %s 金幣）\n👇 選擇要交的數量",
+				money(picked.Need-picked.Done), picked.Have, most, money(picked.PayFor(most))), false)
 			p.quantityButtons(1)
 		}
 	}

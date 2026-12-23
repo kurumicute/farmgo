@@ -84,13 +84,18 @@ func academyAnimals(farm *models.Farm, types map[string]models.AnimalType) map[s
 
 // giveExtra 特效送的 1 個物品：放不下時不給（回傳 false），不影響原本的操作。
 func (s *GameService) giveExtra(ctx context.Context, t *db.Tx, farm *models.Farm, code string, qty int) (bool, error) {
+	return s.giveExtraQ(ctx, t, farm, code, qty, "normal")
+}
+
+// giveExtraQ 同 giveExtra，指定品質（加工品與退回的原料，2026-12-23）。
+func (s *GameService) giveExtraQ(ctx context.Context, t *db.Tx, farm *models.Farm, code string, qty int, quality string) (bool, error) {
 	if err := s.ensureItemSpace(ctx, t, farm, code, qty); err != nil {
 		if gameerr.Is(err, gameerr.WarehouseFull) {
 			return false, nil
 		}
 		return false, err
 	}
-	if err := inventory.Add(ctx, t, farm.ID, code, qty, "normal", "none"); err != nil {
+	if err := inventory.Add(ctx, t, farm.ID, code, qty, quality, "none"); err != nil {
 		return false, err
 	}
 	if !inventory.IsMaterial(code) {
@@ -581,7 +586,7 @@ func (r *RanchService) craftExtras(ctx context.Context, t *db.Tx, farm *models.F
 		}
 	}
 	if bonus > 0 {
-		ok, err := r.giveExtra(ctx, t, farm, order.OutputCode, bonus)
+		ok, err := r.giveExtraQ(ctx, t, farm, order.OutputCode, bonus, order.Quality)
 		if err != nil {
 			return 0, nil, err
 		}
@@ -598,7 +603,7 @@ func (r *RanchService) craftExtras(ctx context.Context, t *db.Tx, farm *models.F
 		}
 		slices.Sort(codes)
 		code := codes[min(len(codes)-1, int(r.AcademyRng()*float64(len(codes))))]
-		if ok, err := r.giveExtra(ctx, t, farm, code, 1); err != nil {
+		if ok, err := r.giveExtraQ(ctx, t, farm, code, 1, inputQuality(code, order.Quality)); err != nil {
 			return 0, nil, err
 		} else if ok {
 			extra = append(extra, txf(ctx, "退回原料 %s +1", txt(ctx, ItemName(code, names))))

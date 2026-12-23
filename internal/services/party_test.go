@@ -357,7 +357,7 @@ func TestPartyTicketAndHoldUpgrade(t *testing.T) {
 		t.Fatalf("%+v %d", v.Crew, e.itemQty(cap1, boat.ItemTicketAbyss))
 	}
 	st := e.boatState(cap1)
-	if st.ShipLevel != 5 || st.Level != 0 || st.TripsSinceService != 0 || st.TripsLeft(e.clock.Now()) != 1 {
+	if st.ShipLevel != 5 || st.Level != 0 || st.TripsSinceService != 0 || st.TripsLeft(e.clock.Now()) != boat.Current().TripsPerDay-1 {
 		t.Fatalf("%+v", st)
 	}
 	if v.Method != fishing.MethodBottom { // 深海不能浮釣：自動換成底釣
@@ -613,10 +613,10 @@ func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "整備")
 	e.ok(e.f.JoinParty(e.ctx, a, id))
 	e.ok(e.f.LeaveParty(e.ctx, a))
-	// 今天已經出航 2 次：還是不能上船
-	setTrips(a, now.Add(-90*time.Minute), 2)
+	// 今天已經出航 3 次：還是不能上船
+	setTrips(a, now.Add(-90*time.Minute), 3)
 	_, err = e.f.JoinParty(e.ctx, a, id)
-	wantMsg(t, err, gameerr.Validation, "已經出航 2 次")
+	wantMsg(t, err, gameerr.Validation, "已經出航 3 次")
 	// 出發時：整備中的船員照樣上船、算 1 次
 	setTrips(a, now.Add(-90*time.Minute), 1)
 	e.ok(e.f.JoinParty(e.ctx, a, id))
@@ -627,7 +627,7 @@ func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	if v.Crew == nil || len(v.Crew.Members) != 3 {
 		t.Fatalf("%+v", v.Crew)
 	}
-	if st := e.boatState(a); st.TripsToday != 2 || st.TripsLeft(e.clock.Now()) != 0 {
+	if st := e.boatState(a); st.TripsToday != 2 || st.TripsLeft(e.clock.Now()) != boat.Current().TripsPerDay-2 {
 		t.Fatalf("%+v", st)
 	}
 }

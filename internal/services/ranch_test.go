@@ -702,7 +702,7 @@ func TestCraftUsesQualityIngredients(t *testing.T) {
 	_, err := e.r.StartCraft(e.ctx, f, "flour", 3) // 需要 9 個、只有 7 個
 	wantMsg(t, err, gameerr.InsufficientItems, "小麥 需要 9、只有 7")
 	r := e.ok(e.r.StartCraft(e.ctx, f, "flour", 2)) // 6 個：普通 2 → 優良 2 → 稀有 2
-	if !strings.Contains(r.Message, "用了 4 個有品質的") {
+	if !strings.Contains(r.Message, "用了 4 個更好的") {
 		t.Fatal(r.Message)
 	}
 	if left("normal") != 0 || left("good") != 0 || left("rare") != 1 {

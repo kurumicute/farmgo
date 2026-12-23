@@ -47,7 +47,7 @@ func (p *Panel) buildAutoFisher(_ context.Context, data any) (*ui.Embed, error) 
 	for _, m := range v.Modules {
 		mods = append(mods, p.autoModuleLine(m))
 	}
-	sec := []any{intro, Section{Title: p.s("🔧 組件（零件要自己在海岸、出航釣魚時撿）"), Lines: mods}}
+	sec := []any{intro, Section{Title: p.s("🔧 組件（零件：自己在海岸、出航釣魚時撿，或完成 NPC 訂單拿）"), Lines: mods}}
 	if !a.Owned {
 		sec = append(sec, p.f("⚠️ 還沒有自動釣魚機：到「🛒 商店」買（%s 金），零件可以先收集。", money(balance.ItemPrice(balance.ToolAutoFisher))))
 	} else {

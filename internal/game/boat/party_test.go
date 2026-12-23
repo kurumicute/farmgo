@@ -89,7 +89,7 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	}
 	s.DepartParty(off, false, now, 7, 3, false)
 	in := now.Add(10 * time.Minute)
-	if s.OnParty(in) != 7 || s.SpotAt(in) != off || s.ShipLevelNow(in) != 3 || s.TripsSinceService != 0 || s.TripsLeft(in) != 1 {
+	if s.OnParty(in) != 7 || s.SpotAt(in) != off || s.ShipLevelNow(in) != 3 || s.TripsSinceService != 0 || s.TripsLeft(in) != 2 {
 		t.Fatalf("%+v", s)
 	}
 	if got := Parse(s.Encode()); got.OnParty(in) != 7 || got.ShipLevel != 3 {
@@ -106,8 +106,10 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	}
 	twice := left
 	twice.DepartParty(off, false, in, 8, 3, false)
-	if err := twice.CrewError(off, 12, "deep_sea_bait", 5_000, in.Add(time.Hour), false); err == nil || !strings.Contains(err.Error(), "已經出航 2 次") {
-		t.Fatal("一天最多 2 次", err)
+	twice.LeaveTrip()
+	twice.DepartParty(off, false, in, 9, 3, false)
+	if err := twice.CrewError(off, 12, "deep_sea_bait", 5_000, in.Add(time.Hour), false); err == nil || !strings.Contains(err.Error(), "已經出航 3 次") {
+		t.Fatal("一天最多 3 次", err)
 	}
 	after := now.Add(31 * time.Minute)
 	if s.OnParty(after) != 0 || s.ShipLevelNow(after) != 0 {

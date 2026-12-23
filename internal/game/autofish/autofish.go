@@ -51,6 +51,8 @@ type Config struct {
 	Fuel            int   // 外海：每條的油錢
 	FuelSaverPct    int   // 省油模組：油錢 −%
 	BaitSaverPct    int   // 省餌模組：每條不消耗魚餌的機率 %
+	// NPC 訂單也會給零件（2026-12-23）：每張的機率 %、一次幾個（最少～最多）
+	OrderPartPct, OrderPartMin, OrderPartMax int
 }
 
 func defaults() featurecfg.Value {
@@ -78,6 +80,10 @@ func defaults() featurecfg.Value {
 		"fuel":             100,
 		"fuel_saver_pct":   50,
 		"bait_saver_pct":   20,
+		// 全部組件共要 109 個零件：每張 80%、平均 5 個，一天交 4 張約 7 天收齊
+		"order_part_pct": 80,
+		"order_part_min": 4,
+		"order_part_max": 6,
 	}
 }
 
@@ -162,10 +168,16 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"fuel", "外海每條油錢", 0, 1_000_000, &c.Fuel},
 		{"fuel_saver_pct", "省油模組油錢 −%", 0, 100, &c.FuelSaverPct},
 		{"bait_saver_pct", "省餌模組不消耗魚餌的機率 %", 0, 100, &c.BaitSaverPct},
+		{"order_part_pct", "NPC 訂單掉零件的機率 %", 0, 100, &c.OrderPartPct},
+		{"order_part_min", "NPC 訂單一次最少幾個零件", 1, 99, &c.OrderPartMin},
+		{"order_part_max", "NPC 訂單一次最多幾個零件", 1, 99, &c.OrderPartMax},
 	} {
 		if *f.ptr, err = featurecfg.IntValue(get(f.key), f.label, f.low, f.high); err != nil {
 			return nil, err
 		}
+	}
+	if c.OrderPartMax < c.OrderPartMin {
+		return nil, gameerr.Validationf("NPC 訂單一次最多的零件數（%d）不能比最少（%d）少。", c.OrderPartMax, c.OrderPartMin)
 	}
 	if c.BasketCapacities, err = featurecfg.IntList(raw["basket_capacities"], "魚簍各級容量", 5, 500, 0, MaxBasketLevel); err != nil {
 		return nil, err
@@ -199,7 +211,8 @@ func encode(c *Config) featurecfg.Value {
 		"consume_bait": bait, "bait_per_catch": c.BaitPerCatch, "speed_intervals": c.SpeedIntervals, "speed_prices": c.SpeedPrices,
 		"module_prices": c.ModulePrices, "module_gears": c.ModuleGears, "module_motors": c.ModuleMotors, "module_cores": c.ModuleCores,
 		"sea_price_pct": c.SeaPricePct, "cold_price_pct": c.ColdPricePct, "offshore_minutes": c.OffshoreMinutes, "fuel": c.Fuel,
-		"fuel_saver_pct": c.FuelSaverPct, "bait_saver_pct": c.BaitSaverPct}
+		"fuel_saver_pct": c.FuelSaverPct, "bait_saver_pct": c.BaitSaverPct, "order_part_pct": c.OrderPartPct,
+		"order_part_min": c.OrderPartMin, "order_part_max": c.OrderPartMax}
 }
 
 // ValidateConfig 驗證並正規化設定。

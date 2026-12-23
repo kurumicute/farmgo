@@ -75,6 +75,8 @@ type GameService struct {
 	AutoFishRng func() float64
 	// 藏寶圖碎片掉落與寶箱、NPC 訂單的擲骰（Go 版新增，2026-11-20）；測試可直接指定
 	TreasureRng func() float64
+	// PartRng NPC 訂單給不給釣魚機零件（2026-12-23）；測試會換成固定值
+	PartRng func() float64
 	// 魚塘的繁殖（Go 版新增，2026-11-24）；測試可直接指定
 	PondRng func() float64
 	// 新鮮收成的品質提升擲骰（Go 版新增，2026-12-04）；測試可直接指定
@@ -101,6 +103,7 @@ func NewGameService(d *db.DB, opt Options) *GameService {
 		LabRng:      rand.Float64,
 		AutoFishRng: rand.Float64,
 		TreasureRng: rand.Float64,
+		PartRng:     rand.Float64,
 		PondRng:     rand.Float64,
 		FreshRng:    rand.Float64,
 		AcademyRng:  rand.Float64,

@@ -205,6 +205,7 @@ type OrderView struct {
 	ReadyAt          time.Time      `json:"ready_at"`
 	CollectedAt      *time.Time     `json:"collected_at"`
 	RemainingSeconds int            `json:"remaining_seconds"`
+	Quality          string         `json:"quality"` // 成品品質（2026-12-23）
 }
 
 func NewOrderView(o models.CraftOrder, now time.Time, names map[string]string) OrderView {
@@ -218,7 +219,7 @@ func NewOrderView(o models.CraftOrder, now time.Time, names map[string]string) O
 		BuildingCode: o.BuildingCode, BuildingName: FacilityName(o.BuildingCode), Quantity: o.Quantity,
 		Inputs: inputs, InputCodes: codes, OutputCode: o.OutputCode, OutputName: ItemName(o.OutputCode, names),
 		OutputQuantity: o.OutputQuantity, Status: o.Status, State: string(state), StateLabel: rules.CraftStateLabels[state],
-		StartedAt: o.StartedAt, ReadyAt: o.ReadyAt, CollectedAt: o.CollectedAt}
+		StartedAt: o.StartedAt, ReadyAt: o.ReadyAt, CollectedAt: o.CollectedAt, Quality: o.Quality}
 	if state == rules.CraftInProgress {
 		ready := o.ReadyAt
 		v.RemainingSeconds = rules.RemainingSeconds(&ready, now)
@@ -267,6 +268,26 @@ type RecipeView struct {
 	CanMake             *int      // 現有原料最多能做幾份（單張訂單上限內）；沒有指定玩家時為 nil
 	// InputValue 每份原料直接賣掉的價值（普通品質、目前季節的單價；2026-11-18 確認畫面顯示損益）
 	InputValue int
+	// Qualities 現在可以做的品質（2026-12-23）；沒有指定玩家或原料不足時為空
+	Qualities []RecipeQuality
+	// QualityValue 有品質的原料占 InputValue 多少（算各品質的賺賠用，見 ForQuality）
+	QualityValue int
+}
+
+// ForQuality 換成某個品質的售價、浮動範圍與原料價值（算賺賠、顯示用）。
+func (v RecipeView) ForQuality(q RecipeQuality) RecipeView {
+	n := q.CanMake
+	v.CanMake = &n
+	if q.Pct == 100 {
+		return v
+	}
+	v.InputValue += v.QualityValue * (q.Pct - 100) / 100
+	if v.SellPrice != nil {
+		price := *v.SellPrice * q.Pct / 100
+		v.SellPrice = &price
+	}
+	v.PriceLow, v.PriceHigh = v.PriceLow*q.Pct/100, v.PriceHigh*q.Pct/100
+	return v
 }
 
 type PetCropOdds struct {
@@ -903,6 +924,8 @@ func (r *RanchService) ReleaseAnimal(ctx context.Context, playerID int64, animal
 // Recipes playerID 為 nil 時不標示是否已建造設施。
 func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeView, error) {
 	counts, have, levels := map[string]int{}, map[string]int{}, map[string]int{}
+	var stocks map[string][]inventory.Stack
+	var settings balance.GeneticsSettings
 	var prices map[string]int
 	stewCut := 0
 	var quotes map[string]craftprice.Quote
@@ -940,6 +963,10 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 		for item, list := range stacks {
 			have[item] = stackTotal(list)
 		}
+		stocks = stacks
+		if settings, err = r.geneticsSettings(ctx, t); err != nil {
+			return nil, err
+		}
 		stewCut, err = r.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectStew, r.now()) // 大鍋菜・奶油燉菜：顯示縮短後的時間
 		if err != nil {
 			return nil, err
@@ -961,6 +988,9 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 			v.Inputs[n] = rc.Inputs[item]
 			v.InputOrder = append(v.InputOrder, n)
 			v.InputValue += prices[item] * rc.Inputs[item]
+			if inputHasQuality(item) {
+				v.QualityValue += prices[item] * rc.Inputs[item]
+			}
 		}
 		if _, ok := balance.Goods[rc.Output]; ok {
 			price := prices[rc.Output] // 這一期的浮動售價
@@ -975,13 +1005,20 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 				can = min(can, have[item]/rc.Inputs[item])
 			}
 			v.CanMake = &can
+			v.Qualities = recipeQualities(rc, stocks, settings)
 		}
 		rows = append(rows, v)
 	}
 	return rows, nil
 }
 
+// StartCraft 做普通品質（普通品質的原料不夠時用更好的補）。
 func (r *RanchService) StartCraft(ctx context.Context, playerID int64, key string, quantity int) (ActionResult, error) {
+	return r.StartCraftQuality(ctx, playerID, key, quantity, "normal")
+}
+
+// StartCraftQuality 做指定的品質（2026-12-23）：有品質的原料用這個品質以上的，成品就是這個品質。
+func (r *RanchService) StartCraftQuality(ctx context.Context, playerID int64, key string, quantity int, quality string) (ActionResult, error) {
 	code := FindRecipe(key)
 	if code == "" {
 		names := make([]string, len(balance.RecipeOrder))
@@ -997,6 +1034,12 @@ func (r *RanchService) StartCraft(ctx context.Context, playerID int64, key strin
 		return ActionResult{}, gameerr.Validationf("單張訂單最多 %d 份。", balance.CraftMaxQuantity)
 	}
 	rc := balance.Recipes[code]
+	if !slices.Contains(models.QualityCodes, quality) {
+		return ActionResult{}, gameerr.Validationf("品質或突變不正確。")
+	}
+	if quality != "normal" && !GoodHasQuality(rc.Output) {
+		return ActionResult{}, gameerr.Validationf("%s的原料沒有品質之分，只能做普通品質。", rc.Name)
+	}
 	buildingName := balance.BuildingOf(rc.Building).Name
 	return inTx(ctx, r.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := r.lockedFarm(ctx, t, playerID)
@@ -1011,7 +1054,7 @@ func (r *RanchService) StartCraft(ctx context.Context, playerID int64, key strin
 			return ActionResult{}, gameerr.Validationf("需要先建造%s才能加工%s（workshop build %s）。", buildingName, rc.Name, buildingName)
 		}
 		return r.startOrder(ctx, t, farm, craftSpec{code, rc.Name, rc.Building, rc.Inputs, rc.InputOrder, rc.Output,
-			rc.OutputQty, rc.Seconds}, quantity, "")
+			rc.OutputQty, rc.Seconds}, quantity, quality, "")
 	})
 }
 
@@ -1053,7 +1096,7 @@ type craftSpec struct {
 }
 
 // startOrder 在已鎖定的農場開一張加工訂單（設施檢查由呼叫端負責）；原料扣除與訂單建立在同一筆交易中。
-func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Farm, sp craftSpec, quantity int, source string) (ActionResult, error) {
+func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Farm, sp craftSpec, quantity int, quality, source string) (ActionResult, error) {
 	buildingName := FacilityName(sp.Building)
 	now := r.now()
 	// 設施忙碌時新訂單排在最後一張之後（開始時間 = 前一張的完成時間），最多 CraftQueueMax 張未完成的訂單。
@@ -1088,11 +1131,12 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	if err != nil {
 		return ActionResult{}, err
 	}
+	stacks = stacksFrom(stacks, quality) // 2026-12-23：做優良以上時，作物只用這個品質以上的
 	for _, item := range sp.InputOrder {
 		amount := sp.Inputs[item] * quantity
 		needed[item] = amount
 		if have := stackTotal(stacks[item]); have < amount {
-			lacking = append(lacking, txf(ctx, "%s 需要 %d、只有 %d", ItemName(item, names), amount, have))
+			lacking = append(lacking, txf(ctx, "%s 需要 %d、只有 %d", ItemName(item, names)+GeneticsLabel(inputQuality(item, quality), ""), amount, have))
 		}
 	}
 	if len(lacking) > 0 {
@@ -1101,15 +1145,16 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	// 扣除原料與建立訂單在同一筆交易中完成
 	qualityUsed := 0
 	for _, item := range sp.InputOrder {
-		q, ok, err := removeStacks(ctx, t, farm.ID, stacks[item], needed[item])
+		qualityUsed += usedAbove(stacks[item], needed[item], quality)
+		_, ok, err := removeStacks(ctx, t, farm.ID, stacks[item], needed[item])
 		if err != nil {
 			return ActionResult{}, err
 		}
 		if !ok {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "原料不足：%s。", ItemName(item, names))
 		}
-		qualityUsed += q
 	}
+	label := GeneticsLabel(quality, "")
 	out := sp.OutputQty * quantity
 	seconds := upgrades.CraftSeconds(sp.Seconds*quantity, levels[sp.Building])
 	// 大鍋菜・奶油燉菜（2026-12-22）：開始的加工時間 -X%（培育器不是加工設施，不算）
@@ -1121,7 +1166,7 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 		seconds = seconds * (100 - stewCut) / 100
 	}
 	order, err := addOrder(ctx, t, ranch.NewOrder{FarmID: farm.ID, RecipeCode: sp.Code, BuildingCode: sp.Building,
-		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress", Line: line,
+		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress", Line: line, Quality: quality,
 		StartedAt: start, ReadyAt: start.Add(time.Duration(seconds) * time.Second)})
 	if err != nil {
 		return ActionResult{}, err
@@ -1132,21 +1177,21 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	}
 	used := strings.Join(parts, "、")
 	if err := r.record(ctx, t, farm, rules.EvCraftStart,
-		fmt.Sprintf("%s訂單 #%d：以 %s 開始加工 %d 份%s", source, order.ID, used, out, sp.Name),
-		rec{ItemCode: sp.Output, Quantity: out}); err != nil {
+		fmt.Sprintf("%s訂單 #%d：以 %s 開始加工 %d 份%s", source, order.ID, used, out, sp.Name+label),
+		rec{ItemCode: sp.Output, Quantity: out, Quality: recQuality(quality)}); err != nil {
 		return ActionResult{}, err
 	}
 	wait := ""
 	if after != nil {
 		wait = txf(ctx, "排在訂單 #%d 之後，", after.ID)
 	}
-	msg := txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name,
+	msg := txf(ctx, "已建立加工訂單 #%d：%s加工 %d 份%s，扣除原料 %s，%s%s後完成。", order.ID, buildingName, out, sp.Name+label,
 		used, wait, rules.FormatDuration(rules.RemainingSeconds(&order.ReadyAt, now)))
 	if stewCut > 0 {
 		msg += txf(ctx, "（🍛 奶油燉菜：加工時間 -%d%%）", stewCut)
 	}
 	if qualityUsed > 0 {
-		msg += txf(ctx, "\n（普通品質的原料不夠，用了 %d 個有品質的；加工品不分品質，取消訂單時退回普通品質）", qualityUsed)
+		msg += txf(ctx, "\n（%s品質的原料不夠，用了 %d 個更好的；成品和取消時退回的原料都算%s品質）", txt(ctx, balance.Qualities[quality]), qualityUsed, txt(ctx, balance.Qualities[quality]))
 	}
 	return result(msg, farm.Gold, 0, sp.Output, out), nil
 }
@@ -1213,7 +1258,7 @@ func (r *RanchService) CancelCraft(ctx context.Context, playerID, orderID int64)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		outName := ItemName(order.OutputCode, names)
+		outName := ItemName(order.OutputCode, names) + GeneticsLabel(order.Quality, "")
 		switch rules.CraftStateAt(order.Status, order.ReadyAt, now) {
 		case rules.CraftCollected:
 			return ActionResult{}, gameerr.Validationf("訂單 #%d 的%s已經領取過了，不能取消。", order.ID, outName)
@@ -1246,10 +1291,11 @@ func (r *RanchService) CancelCraft(ctx context.Context, playerID, orderID int64)
 		}
 		parts := make([]string, len(codes))
 		for i, code := range codes {
-			if err := inventory.Add(ctx, t, farm.ID, code, order.Inputs[code], "normal", "none"); err != nil {
+			q := inputQuality(code, order.Quality)
+			if err := inventory.Add(ctx, t, farm.ID, code, order.Inputs[code], q, "none"); err != nil {
 				return ActionResult{}, err
 			}
-			parts[i] = fmt.Sprintf("%s x%d", ItemName(code, names), order.Inputs[code])
+			parts[i] = fmt.Sprintf("%s x%d", ItemName(code, names)+GeneticsLabel(q, ""), order.Inputs[code])
 		}
 		// 後面的訂單往前遞補：提早的時間 = 這張訂單還沒用掉的加工時間
 		shift := order.ReadyAt.Sub(maxTime(order.StartedAt, now))
@@ -1287,7 +1333,7 @@ func (r *RanchService) collectOrder(ctx context.Context, t *db.Tx, farm *models.
 	if err != nil {
 		return ActionResult{}, err
 	}
-	outName := ItemName(order.OutputCode, names)
+	outName := ItemName(order.OutputCode, names) + GeneticsLabel(order.Quality, "")
 	switch state {
 	case rules.CraftCollected:
 		return ActionResult{}, gameerr.Validationf("訂單 #%d 的%s已經領取過了。", order.ID, outName)
@@ -1303,7 +1349,7 @@ func (r *RanchService) collectOrder(ctx context.Context, t *db.Tx, farm *models.
 		}
 		return ActionResult{}, err
 	}
-	if err := inventory.Add(ctx, t, farm.ID, order.OutputCode, order.OutputQuantity, "normal", "none"); err != nil {
+	if err := inventory.Add(ctx, t, farm.ID, order.OutputCode, order.OutputQuantity, order.Quality, "none"); err != nil {
 		return ActionResult{}, err
 	}
 	bonus, extra, err := r.craftExtras(ctx, t, farm, order, names, source != "", now) // 農業學院・加工（2026-12-11）；source 有值 = 自動加工機
@@ -1318,7 +1364,7 @@ func (r *RanchService) collectOrder(ctx context.Context, t *db.Tx, farm *models.
 	}
 	if err := r.record(ctx, t, farm, rules.EvCraftCollect,
 		truncRunes(fmt.Sprintf("%s領取訂單 #%d：%d 份%s", source, order.ID, got, outName)+extraNote(ctx, extra), 200),
-		rec{ItemCode: order.OutputCode, Quantity: got}); err != nil {
+		rec{ItemCode: order.OutputCode, Quantity: got, Quality: recQuality(order.Quality)}); err != nil {
 		return ActionResult{}, err
 	}
 	res := result(txf(ctx, "已領取訂單 #%d：%d 份%s。", order.ID, got, outName)+extraNote(ctx, extra),
@@ -1329,7 +1375,21 @@ func (r *RanchService) collectOrder(ctx context.Context, t *db.Tx, farm *models.
 
 // ---------- 商品販售 ----------
 
+// recQuality 交易紀錄的品質：普通品質不寫（和以前的加工紀錄相同）。
+func recQuality(quality string) string {
+	if quality == "normal" {
+		return ""
+	}
+	return quality
+}
+
+// SellGoods 賣動物產品或加工品（普通品質）。
 func (r *RanchService) SellGoods(ctx context.Context, playerID int64, key string, quantity int) (ActionResult, error) {
+	return r.SellGoodsQuality(ctx, playerID, key, quantity, "normal")
+}
+
+// SellGoodsQuality 賣指定品質的加工品（2026-12-23）；動物產品、菇類只有普通品質。
+func (r *RanchService) SellGoodsQuality(ctx context.Context, playerID int64, key string, quantity int, quality string) (ActionResult, error) {
 	quantity, err := rules.ValidateQuantity(quantity)
 	if err != nil {
 		return ActionResult{}, err
@@ -1342,16 +1402,24 @@ func (r *RanchService) SellGoods(ctx context.Context, playerID int64, key string
 		if g == nil {
 			return ActionResult{}, gameerr.NotFoundf("沒有「%s」這種商品。", key)
 		}
+		if quality != "normal" {
+			settings, err := r.geneticsSettings(ctx, t)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			g.price = QualityPrice(g.price, quality, settings)
+			g.name += GeneticsLabel(quality, "")
+		}
 		farm, err := r.lockedFarm(ctx, t, playerID)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		ok, err := inventory.Remove(ctx, t, farm.ID, g.code, quantity, "normal", "none")
+		ok, err := inventory.Remove(ctx, t, farm.ID, g.code, quantity, quality, "none")
 		if err != nil {
 			return ActionResult{}, err
 		}
 		if !ok {
-			have, err := inventory.GetQuantity(ctx, t, farm.ID, g.code, "normal", "none")
+			have, err := inventory.GetQuantity(ctx, t, farm.ID, g.code, quality, "none")
 			if err != nil {
 				return ActionResult{}, err
 			}
@@ -1364,7 +1432,7 @@ func (r *RanchService) SellGoods(ctx context.Context, playerID int64, key string
 		}
 		price := g.price
 		if err := r.record(ctx, t, farm, rules.EvSell, fmt.Sprintf("出售 %d 個%s（單價 %d），金幣 +%d", quantity, g.name, price, income),
-			rec{ItemCode: g.code, Quantity: quantity, GoldDelta: income, UnitPrice: &price}); err != nil {
+			rec{ItemCode: g.code, Quantity: quantity, GoldDelta: income, UnitPrice: &price, Quality: recQuality(quality)}); err != nil {
 			return ActionResult{}, err
 		}
 		return result(txf(ctx, "已出售 %d 個%s，獲得 %d 金幣。%s", quantity, g.name, income, GoldChange(farm.Gold, income)),
@@ -1372,20 +1440,23 @@ func (r *RanchService) SellGoods(ctx context.Context, playerID int64, key string
 	})
 }
 
-// Sell 販售入口：作物（可指定品質與突變）或動物產品／加工品（只有普通品質）。quality 預設 "normal"，mutation 預設 "none"。
+// Sell 販售入口：作物（可指定品質與突變）或動物產品／加工品（用作物做的加工品可指定品質，2026-12-23）。quality 預設 "normal"，mutation 預設 "none"。
 func (r *RanchService) Sell(ctx context.Context, playerID int64, key string, quantity int, quality, mutation string) (ActionResult, error) {
+	var hasQuality bool
 	isGoods, err := inTx(ctx, r.GameService, func(t *db.Tx) (bool, error) {
 		g, err := r.goods(ctx, t, key)
+		hasQuality = g != nil && GoodHasQuality(g.code)
 		return g != nil, err
 	})
 	if err != nil {
 		return ActionResult{}, err
 	}
 	if isGoods {
-		if genetics.ParseQuality(quality) != "normal" || genetics.ParseMutation(mutation) != "none" {
+		q := genetics.ParseQuality(quality)
+		if genetics.ParseMutation(mutation) != "none" || q == "" || (q != "normal" && !hasQuality) {
 			return ActionResult{}, gameerr.Validationf("動物產品與加工品沒有品質或突變，不需要指定。")
 		}
-		return r.SellGoods(ctx, playerID, key, quantity)
+		return r.SellGoodsQuality(ctx, playerID, key, quantity, q)
 	}
 	return r.SellCrop(ctx, playerID, key, quantity, quality, mutation)
 }
@@ -1545,7 +1616,8 @@ func (r *RanchService) UpgradePet(ctx context.Context, playerID int64, petCode s
 // 水晶作物只在收成時多給水晶，售價都和普通的一樣，所以也能拿來加工
 // （巨型 2026-11-12、快速生長 2026-11-14、水晶 2026-11-21 使用者要求）。退回原料時退成普通、無突變。
 // 手動加工從 2026-12-19 起也收有品質的原料（craftStacksAll：先扣普通品質，不夠才依優良 → 稀有 → 傳說補）；
-// 自動加工機、商隊、自動販售機「保留可加工的」仍只算普通品質（craftStacks），不會自動用掉有品質的作物。
+// 2026-12-23 起成品的品質和原料相同（craftquality.go）。
+// 商隊、自動販售機「保留可加工的」仍只算普通品質（craftStacks）；自動加工機預設也是，玩家可以改成各品質都做。
 var CraftMutations = []string{"none", "giant", "fast", "crystal"}
 
 // itemStacks 一次讀出多種物品的庫存（只含 qualities、mutations 列出的），依扣除順序排好：先依品質、同品質再依突變。

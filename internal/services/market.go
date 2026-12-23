@@ -248,7 +248,11 @@ func (c *marketCatalog) item(kind, code, quality, mutation string) (name string,
 			if q, has := c.quotes[code]; has {
 				price = q.Price
 			}
-			return g.Name, price, true
+			name = g.Name
+			if quality != "" && quality != "normal" { // 用作物做的加工品有品質（2026-12-23）
+				name += "（" + balance.Qualities[quality] + "）"
+			}
+			return name, QualityPrice(price, quality, c.settings), true
 		}
 		if a, found := c.animal[code]; found {
 			return a[0].(string), a[1].(int), true

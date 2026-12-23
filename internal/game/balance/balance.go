@@ -244,7 +244,7 @@ var Items = map[string]Item{
 	ItemFertilizer: {"化肥", 30, "consumable",
 		fmt.Sprintf("生長中的作物剩餘時間 -%d%%（每次種植限用一次）", FertilizerPct), []string{"化肥"}},
 	ItemHourglass: {"加速沙漏", 500, "consumable",
-		"在地下菇房、農業學院使用，剩餘時間減半（種子實驗室不能用）", []string{"沙漏", "加速沙漏"}},
+		"在種子實驗室、地下菇房、農業學院使用，剩餘時間減半", []string{"沙漏", "加速沙漏"}},
 	ItemEarthworm: {"人工養殖蚯蚓", 300, "consumable",
 		fmt.Sprintf("生長中的作物剩餘時間 ×%v，之後 3 天內澆水的作物也 ×%v（再用可延長 3 天）",
 			EarthwormGrowMultiplier, EarthwormGrowMultiplier),

@@ -1357,6 +1357,7 @@ func (a *AdminService) AdjustInventory(ctx context.Context, actor string, player
 			if mutation != "variant" {
 				return InventoryChange{}, gameerr.Validationf("珍稀變種物品的突變固定為「珍稀變種」。")
 			}
+		case mutation == "none" && GoodHasQuality(itemCode): // 用作物做的加工品有品質（2026-12-23）
 		case quality != "normal" || mutation != "none":
 			return InventoryChange{}, gameerr.Validationf("%s沒有品質或突變。", entry.Name)
 		}

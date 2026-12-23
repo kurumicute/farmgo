@@ -454,7 +454,8 @@ type CraftOrder struct {
 	StartedAt      time.Time      `db:"started_at"`
 	ReadyAt        time.Time      `db:"ready_at"`
 	CollectedAt    *time.Time     `db:"collected_at"`
-	Line           int            `db:"line"` // 生產線 1／2（Migration 0056，加工學院 Lv.30「雙生產線」）
+	Line           int            `db:"line"`    // 生產線 1／2（Migration 0056，加工學院 Lv.30「雙生產線」）
+	Quality        string         `db:"quality"` // 成品品質（Migration 0068，2026-12-23）
 }
 
 func (CraftOrder) TableName() string { return TableCraftOrder }

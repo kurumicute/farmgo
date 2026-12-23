@@ -237,7 +237,8 @@ type LabRecordView struct {
 }
 
 // labMaterialOrder 實驗室用到的素材（畫面顯示順序）。
-var labMaterialOrder = []string{seedlab.MatCrystal, seedlab.MatResin, seedlab.MatHerb, seedlab.MatAncientCore}
+// 加速沙漏（2026-11-15）也一起讀，實驗室頁的研究槽可以直接使用。
+var labMaterialOrder = []string{seedlab.MatCrystal, seedlab.MatResin, seedlab.MatHerb, seedlab.MatAncientCore, balance.ItemHourglass}
 
 func labLocked(farm *models.Farm) error {
 	return gameerr.Validationf("種子實驗室在農場 Lv.%d 開放（目前 Lv.%d）。", seedlab.Unlock(), farm.Level)

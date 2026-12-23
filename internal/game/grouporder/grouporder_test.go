@@ -50,17 +50,21 @@ func TestGenerate(t *testing.T) {
 }
 
 func TestPayBonusDone(t *testing.T) {
-	if Pay(10, 7) != 84 {
-		t.Fatal(Pay(10, 7))
+	if Pay(10, 700) != 84 || Value(10, 240) != 24 {
+		t.Fatal(Pay(10, 700))
 	}
 	if Bonus(0) != 0 || Bonus(100) != 50 || Bonus(FlatMinValue) != FlatMinValue/2+FlatBonus {
 		t.Fatal(Bonus(100), Bonus(FlatMinValue))
 	}
-	lines := []Line{{"wheat", 10, 10}, {"carrot", 5, 4}}
-	if Done(lines) || Find(lines, "carrot") != 1 || lines[1].Left() != 1 {
-		t.Fatal()
+	lines := []Line{{Code: "wheat", Qty: 10, Delivered: 10}, {Code: "carrot", Qty: 5, Delivered: 3}} // 之前交的沒有記價值
+	if Done(lines) || Find(lines, "carrot") != 1 || lines[1].Left() != 200 {
+		t.Fatal(lines[1].Left())
 	}
-	lines[1].Delivered = 5
+	lines[1].Add(1, 120) // 一個優良
+	if lines[1].Left() != 80 || lines[1].Delivered != 4 {
+		t.Fatal(lines[1])
+	}
+	lines[1].Add(1, 200) // 一個傳說：超過也算交齊
 	if !Done(lines) || Done(nil) {
 		t.Fatal()
 	}

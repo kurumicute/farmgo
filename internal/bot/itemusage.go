@@ -46,7 +46,10 @@ func usageItems(bp services.Backpack) []usageItem {
 		}
 		add(usageItem{"c|" + x.Code, x.Code, x.Name, cropEmoji(x.Code), true, price})
 	}
-	for _, x := range bp.Goods {
+	for _, x := range bp.Goods { // 同一種加工品只列一次；單價以普通品質為準
+		if x.Quality != "normal" {
+			x.Price = 0
+		}
 		add(usageItem{"i|" + x.Code, x.Code, x.Name, "🥚", false, x.Price})
 	}
 	for _, x := range bp.Consumables {

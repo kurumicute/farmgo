@@ -462,7 +462,11 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			if processorSkipsLoss(m) {
 				loss = p.s("📉 賠錢時暫停")
 			}
-			block += p.s("\n　⚙️ 加工項目：") + name + "\n　" + collect + "　" + loss
+			grade := p.s("⭐ 只用普通品質")
+			if processorQuality(m) {
+				grade = p.s("⭐ 各品質都做")
+			}
+			block += p.s("\n　⚙️ 加工項目：") + name + "\n　" + collect + "　" + loss + "　" + grade
 		}
 		if m.Code == exploration.AutoCellar && m.Owned {
 			block += p.s("\n　⚙️ 木屑：") + p.s(cellarSawdustLabel(m))
@@ -527,6 +531,17 @@ func (p *Panel) buildMachines(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "📉", row: 1, fold: 1})
+		quality := !processorQuality(m) // 2026-12-23：優良以上的作物也拿來加工
+		gradeLabel := p.s("自動加工機：改成只用普通品質")
+		if quality {
+			gradeLabel = p.s("自動加工機：改成各品質都做")
+		}
+		p.button(gradeLabel, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("set_processor_quality", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetProcessorQuality(ctx, p.playerID, quality)
+			}), actOpts{})
+			return nil
+		}, btn{emoji: "⭐", row: 1, fold: 1})
 		current, _ := m.Settings["recipe"].(string)
 		procs := []option{{p.s("不自動開單"), "none", p.s("不自動開始加工，自動領取另外設定"), "⏸️"}}
 		for _, r := range d.recipes {
@@ -652,6 +667,12 @@ func processorSkipsLoss(m services.MachineView) bool {
 	return on
 }
 
+// processorQuality 自動加工機是否也加工優良以上的作物（預設不會）。
+func processorQuality(m services.MachineView) bool {
+	on, _ := m.Settings[services.ProcessorQuality].(bool)
+	return on
+}
+
 // processorStatus 自動加工機目前沒有開單的原因（機器在讀取頁面前已經執行過，做得出來卻沒開單就是設施正在忙）。
 func (p *Panel) processorStatus(m services.MachineView, code string, recipes []services.RecipeView) string {
 	for _, r := range recipes {
@@ -665,6 +686,9 @@ func (p *Panel) processorStatus(m services.MachineView, code string, recipes []s
 			need := make([]string, len(r.InputOrder))
 			for i, n := range r.InputOrder {
 				need[i] = fmt.Sprintf("%s ×%d", p.s(n), r.Inputs[n])
+			}
+			if processorQuality(m) {
+				return p.f("（⚠️ 原料不夠 1 份：%s，要同一種品質）", strings.Join(need, p.s("、")))
 			}
 			return p.f("（⚠️ 原料不夠 1 份：%s，作物只用普通品質）", strings.Join(need, p.s("、")))
 		case processorSkipsLoss(m) && recipeLoses(r):

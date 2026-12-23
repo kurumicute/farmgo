@@ -4,7 +4,8 @@
 //     CooldownHours 小時，有人打開頁面時才產生下一張（不需要背景工作）。
 //   - 物品從「大家都種得出來」的東西挑：當季、商店買得到種子的作物（呼叫端傳入 eligible：代碼 → 基準售價）。
 //   - 總量依群組人數：每人 ValuePerMember 金幣的物品（人數以 MinMembers～MaxMembers 計），平均分給每一種。
-//   - 交貨：每交一個馬上拿 PayPct% 的基準售價（記成 sell，和 NPC 訂單相同）。
+//   - 交貨的條件是價值（2026-12-23 使用者要求）：優良以上的每個算比較多，馬上拿的金幣也比較多。
+//   - 交貨：每交一個馬上拿它的價值 × PayPct%（記成 sell，和 NPC 訂單相同）。
 //   - 交齊：有交貨的人各自領完成獎勵 = 自己交的基準價值 × BonusPct%，交的價值達 FlatMinValue 再加 FlatBonus
 //     （記成 quest_reward，不算「淨賺金幣」）。ClaimDays 天內可以領。逾時沒交齊只有交貨時已拿的金幣。
 //   - 只交自己的東西，不會把金幣或物品轉給別人，小號沒辦法拿來洗錢。
@@ -63,15 +64,32 @@ var Clients = map[string]Client{
 	"festival": {"festival", "🎪", "市集主辦人 小晴", "週末大市集的攤位都在等貨，一起把它填滿！"},
 }
 
-// Line 一種物品：要多少、已經交了多少。
+// Line 一種物品：要多少（以普通品質計的數量）、已經交了多少。
 type Line struct {
 	Code      string `json:"code"`
 	Qty       int    `json:"qty"`
-	Delivered int    `json:"delivered"`
+	Delivered int    `json:"delivered"` // 實際交了幾個（所有品質）
+	// Points 已經交的價值，以「百分之一個普通品質」計（普通 100、優良 120…；2026-12-23 條件從數量改成價值）。
+	// 之前交的沒有記，讀取用 Progress。
+	Points int `json:"points,omitempty"`
 }
 
-// Left 還差多少。
-func (l Line) Left() int { return max(0, l.Qty-l.Delivered) }
+// Progress 已經交的價值（百分之一個普通品質）；2026-12-23 之前交的每個以普通品質計。
+func (l Line) Progress() int {
+	if l.Points == 0 {
+		return l.Delivered * 100
+	}
+	return l.Points
+}
+
+// Left 還差多少價值（百分之一個普通品質）。
+func (l Line) Left() int { return max(0, l.Qty*100-l.Progress()) }
+
+// Add 交了 units 個、價值 points。
+func (l *Line) Add(units, points int) {
+	l.Points = l.Progress() + points
+	l.Delivered += units
+}
 
 // Done 全部交齊。
 func Done(lines []Line) bool {
@@ -113,8 +131,11 @@ func Generate(eligible map[string]int, members int, rng func() float64) (string,
 	return client, lines, true
 }
 
-// Pay 交 qty 個（基準售價 price）馬上拿到的金幣。
-func Pay(price, qty int) int { return price * qty * PayPct / 100 }
+// Value 價值 points（百分之一個普通品質）換算成金幣。
+func Value(price, points int) int { return price * points / 100 }
+
+// Pay 交出價值 points（百分之一個普通品質；基準售價 price）馬上拿到的金幣。
+func Pay(price, points int) int { return price * points * PayPct / 10_000 }
 
 // Bonus 交齊後的完成獎勵（value = 自己交的基準價值）。
 func Bonus(value int) int {

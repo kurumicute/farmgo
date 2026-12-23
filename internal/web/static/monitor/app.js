@@ -1984,7 +1984,7 @@ if (typeof document !== "undefined") {
       ])));
       replaceRows($("animal-rows"), animalRows, "目前沒有動物", 9);
       const orderRows = orders.map((o) => el("tr", {}, [
-        td(`#${o.order_id}`, "num"), td(o.player_name), td(o.building_name), td(`${o.recipe_name} ×${o.quantity}`),
+        td(`#${o.order_id}`, "num"), td(o.player_name), td(o.building_name), td(`${o.recipe_name}${qualityTag(o.quality)} ×${o.quantity}`),
         td(Object.entries(o.inputs).map(([n, q]) => `${n}×${q}`).join("、")),
         td(`${o.output_quantity} ${o.output_name}`, "num"), td(fmtTime(o.started_at)), td(fmtTime(o.ready_at)),
         td(o.state === "in_progress" ? leftText(o.ready_at, "待領取") : "—"), statusTd(o.state_label),
@@ -2010,6 +2010,9 @@ if (typeof document !== "undefined") {
       replaceRows($("def-rows"), [], `防守資料載入失敗：${err.message}`, 6);
     }
   }
+
+  // 加工品的品質標示（普通不標）
+  function qualityTag(q) { return { good: "【優良】", rare: "【稀有】", legendary: "【傳說】" }[q] || ""; }
 
   function bpSection(title, lines) {
     return el("div", {}, [
@@ -2049,7 +2052,7 @@ if (typeof document !== "undefined") {
               ? { giant: "巨型作物", golden: "黃金作物", fast: "快速生長" }[x.mutation] : ""].filter(Boolean);
           return `${x.name}${tags.length ? `【${tags.join("・")}】` : ""} × ${x.quantity}（單價 ${x.price}）`;
         })),
-        bpSection("動物產品與加工品", (bp.goods || []).map((x) => `${x.name} × ${x.quantity}（售價 ${x.price}）`)),
+        bpSection("動物產品與加工品", (bp.goods || []).map((x) => `${x.name}${qualityTag(x.quality)} × ${x.quantity}（售價 ${x.price}）`)),
         bpSection("消耗型道具", bp.consumables.map((x) => `${x.name} × ${x.quantity}：${x.description}`)),
         bpSection("永久工具", bp.tools.map(toolLine)),
         bpSection("限時效果", bp.effects.map(effectLine)),
@@ -5102,7 +5105,8 @@ if (typeof document !== "undefined") {
       ["module_cores", "各組件 💠 深海晶核", 0, 999, "例如 0, 0, 0, 5, 13"]]
       .map(([key, label, min, max, hint]) => ({ key, label, min, max, input: textInput((c[key] || []).join(", "), 200, hint) }));
     modLists.forEach((l) => l.input.classList.add("reason-input"));
-    const modFields = [["sea_price_pct", "海上售價 %", 1, 100], ["cold_price_pct", "冷藏模組售價 %", 1, 100],
+    const modFields = [["order_part_pct", "NPC 訂單掉零件的機率 %", 0, 100], ["order_part_min", "NPC 訂單一次最少幾個零件", 1, 99],
+      ["order_part_max", "NPC 訂單一次最多幾個零件", 1, 99], ["sea_price_pct", "海上售價 %", 1, 100], ["cold_price_pct", "冷藏模組售價 %", 1, 100],
       ["offshore_minutes", "外海幾分鐘 1 條", 1, 1440], ["fuel", "外海每條油錢", 0, 1000000], ["fuel_saver_pct", "省油模組油錢 −%", 0, 100],
       ["bait_saver_pct", "省餌模組不耗餌機率 %", 0, 100]];
     const modInputs = modFields.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
@@ -5251,7 +5255,7 @@ if (typeof document !== "undefined") {
         el("label", { className: "inline", text: "剩餘時間減少 % " }, [cut]),
         el("label", { className: "inline", text: "剩餘少於幾秒不能用 " }, [minSec]),
       ]),
-      el("p", { className: "muted small", text: "在地下菇房或農業學院的研究使用（種子實驗室不能用）；菇房一次對所有生長中的菇床生效。" }),
+      el("p", { className: "muted small", text: "在種子實驗室的研究槽（雜交、突變研究、育苗）、地下菇房或農業學院的研究使用；菇房一次對所有生長中的菇床生效。" }),
     ]);
     return featureCard("hourglass", "道具商店的消耗品「⏳ 加速沙漏」", body, () => {
       const value = { price: intIn(price, "價格", 1, 100000000), cut_pct: intIn(cut, "剩餘時間減少", 1, 99), min_seconds: intIn(minSec, "最短剩餘時間", 0, 86400) };
@@ -5649,24 +5653,30 @@ if (typeof document !== "undefined") {
       on.type = "checkbox";
       on.checked = Object.prototype.hasOwnProperty.call(c.free || {}, code);
       const free = numInput(null, (c.free || {})[code] ?? (k.defaults.free || {})[code] ?? 10, 0, 100000);
-      return { code, on, free };
+      const open = el("input");
+      open.type = "checkbox";
+      open.checked = (c.uncapped || []).includes(code);
+      return { code, on, free, open };
     });
     const body = el("div", {}, [
       el("div", { className: "controls" }, [labeled("超過後每多買 1 個加原價的 %", step), labeled("單價最多是原價的 %", cap)]),
       el("div", { className: "table-wrap" }, [el("table", {}, [
-        el("thead", {}, [el("tr", {}, ["道具", "加價", "每天用原價的數量"].map((t) => el("th", { text: t })))]),
-        el("tbody", {}, rows.map((r) => el("tr", {}, [td(itemName(r.code)), el("td", {}, [r.on]), el("td", {}, [r.free])]))),
+        el("thead", {}, [el("tr", {}, ["道具", "加價", "每天用原價的數量", "單價沒有上限"].map((t) => el("th", { text: t })))]),
+        el("tbody", {}, rows.map((r) => el("tr", {}, [td(itemName(r.code)), el("td", {}, [r.on]), el("td", {}, [r.free]), el("td", {}, [r.open])]))),
       ])]),
       el("p", { className: "muted small", text: "每座農場每天（台灣時間 00:00 歸零）在道具商店買超過免加價數量後，單價逐個提高。例如原價 500、前 5 個原價、每個 +10%：第 6 個 550、第 7 個 600。" }),
     ]);
     return featureCard("daily_price", "道具商店消耗品的當天逐次加價（金幣回收）", body, () => {
-      const value = { step_pct: intIn(step, "每多買 1 個加價", 0, 1000), max_pct: intIn(cap, "單價上限", 100, 10000), free: {} };
+      const value = { step_pct: intIn(step, "每多買 1 個加價", 0, 1000), max_pct: intIn(cap, "單價上限", 100, 10000), free: {},
+        uncapped: rows.filter((r) => r.open.checked).map((r) => r.code) };
+      const openText = (list) => (list || []).map(itemName).join("、") || "（沒有）";
       rows.forEach((r) => { if (r.on.checked) value.free[r.code] = intIn(r.free, `${itemName(r.code)}每天用原價的數量`, 0, 100000); });
       const freeText = (m) => Object.entries(m || {}).map(([code, n]) => `${itemName(code)} ${fmtNum(n)}`).join("、") || "（不加價）";
       return [value, [
         diffRow("每多買 1 個加價", `${c.step_pct}%`, `${value.step_pct}%`),
         diffRow("單價上限", `${c.max_pct}%`, `${value.max_pct}%`),
         diffRow("每天用原價的數量", freeText(c.free), freeText(value.free)),
+        diffRow("單價沒有上限的道具", openText(c.uncapped), openText(value.uncapped)),
       ].filter(Boolean)];
     });
   }

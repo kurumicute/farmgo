@@ -150,7 +150,7 @@ func defaults() featurecfg.Value {
 		"trip_fees":          []int{5_000, 15_000},
 		"trip_minutes":       30,
 		"cooldown_minutes":   240,
-		"trips_per_day":      2, // 2026-12-21 3 → 2：重度玩家一天的上限從約 103 萬降到約 70 萬
+		"trips_per_day":      3, // 2026-12-21 3 → 2；2026-12-23 使用者要求改回 3
 		"basket_warn":        60,
 		"storm_legend_bp":    150,
 		"storm_strong_pct":   10,

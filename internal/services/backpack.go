@@ -77,7 +77,7 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 	if err != nil {
 		return Backpack{}, err
 	}
-	// 種子、道具、商品只有普通品質；農產品依 (代碼, 品質, 突變) 分開顯示
+	// 種子、道具、動物產品只有普通品質；農產品依 (代碼, 品質, 突變) 分開顯示
 	quantities := map[string]int{}
 	for _, i := range stacks {
 		if i.Quality == "normal" && i.Mutation == "none" {
@@ -177,11 +177,23 @@ func BuildBackpack(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Ti
 		return Backpack{}, err
 	}
 	until := craftprice.PeriodEnd(now)
+	crafted := map[[2]string]int{} // 加工品（代碼、品質）→ 數量（2026-12-23 起有品質）
+	for _, i := range stacks {
+		if i.Mutation == "none" {
+			crafted[[2]string{i.ItemCode, i.Quality}] = i.Quantity
+		}
+	}
 	for _, code := range balance.GoodOrder {
-		if n := quantities[code]; n != 0 {
-			l := line(code, balance.Goods[code].Name, n, balance.Goods[code].SellPrice, "")
+		for _, quality := range balance.QualityOrder {
+			n := crafted[[2]string{code, quality}]
+			if n == 0 {
+				continue
+			}
+			l := line(code, balance.Goods[code].Name, n, QualityPrice(balance.Goods[code].SellPrice, quality, settings), "")
+			l.Quality = quality
 			if q, ok := quotes[code]; ok {
-				l.Price, l.PriceCost, l.PriceLow, l.PriceHigh, l.PriceUntil = q.Price, q.Cost, q.Low, q.High, until
+				up := func(price int) int { return QualityPrice(price, quality, settings) }
+				l.Price, l.PriceCost, l.PriceLow, l.PriceHigh, l.PriceUntil = up(q.Price), up(q.Cost), up(q.Low), up(q.High), until
 			}
 			bp.Goods = append(bp.Goods, l)
 		}

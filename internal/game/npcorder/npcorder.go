@@ -2,6 +2,8 @@
 //
 //   - 同時最多 Slots 張訂單；每 RefillSeconds 補到 Slots 張。逾時的訂單直接消失（連續完成次數歸零），沒有其他懲罰。
 //   - 訂單只要求玩家「做得出來」的東西（呼叫端傳入 eligible：當季作物、已蓋設施的加工品、有養的動物產品、已開放的菇類）。
+//   - 交貨的條件是價值（2026-12-23 使用者要求）：Line.Qty 是「普通品質要幾個」，優良以上的每個算比較多，需要的個數就比較少
+//     （services/craftquality.go 的 orderPile）。
 //   - 報酬 = 物品基準售價 × MultMin～MultMax%；VIP（美食評論家）要高價加工品，報酬 VIPMultPct%。
 //   - 每天可以免費換單 FreeRerolls 次，之後每次 RerollFee 金幣。連續完成 StreakTarget 張時那一張多 StreakBonusPct%。
 //   - 狀態存在 farm_tools（ToolCode）的 settings JSON，不需要新表與 Migration。
@@ -50,7 +52,7 @@ var NPCs = map[string]NPC{
 	"critic":    {"critic", "🎩", "美食評論家", "讓我看看你的真本事。", nil, true},
 }
 
-// Line 訂單需要的一種物品。
+// Line 訂單需要的一種物品；Qty 是以普通品質計的數量（價值 = Qty × 普通品質的單價）。
 type Line struct {
 	Code string
 	Qty  int

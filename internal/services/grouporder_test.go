@@ -46,16 +46,16 @@ func TestGroupOrder(t *testing.T) {
 		t.Fatal("訂單數量太少", l0.Qty)
 	}
 	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 2))
-	if r.GoldDelta != grouporder.Pay(l0.Price, 2) || e.qty(a, l0.Code) != l0.Qty-3 || strings.Contains(r.Message, "只差") {
+	if r.GoldDelta != grouporder.Pay(l0.Price, 200) || e.qty(a, l0.Code) != l0.Qty-3 || strings.Contains(r.Message, "已經交齊") {
 		t.Fatal(r.Message, r.GoldDelta)
 	}
 	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0))
-	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty-3) || e.qty(a, l0.Code) != 0 {
+	if r.GoldDelta != grouporder.Pay(l0.Price, (l0.Qty-3)*100) || e.qty(a, l0.Code) != 0 {
 		t.Fatal(r.Message, r.GoldDelta)
 	}
 	e.setInv(b, l0.Code, "normal", "none", 5)
 	r = e.ok(e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code, 0))
-	if r.GoldDelta != grouporder.Pay(l0.Price, 1) || !strings.Contains(r.Message, "只差 1 個") || e.qty(b, l0.Code) != 4 {
+	if r.GoldDelta != grouporder.Pay(l0.Price, 100) || !strings.Contains(r.Message, "已經交齊") || e.qty(b, l0.Code) != 4 {
 		t.Fatal(r.Message)
 	}
 	_, err = e.r.DeliverGroupOrder(e.ctx, g, b, v.ID, l0.Code, 0)
@@ -156,7 +156,7 @@ func TestGroupOrder(t *testing.T) {
 }
 
 // TestGroupOrderQualityCrops 有品質的作物也能交合作訂單（2026-12-19 確認）：先交普通品質，不夠才交優良以上；
-// 報酬、貢獻價值都照基準售價算，不因品質變高。
+// 條件、報酬、貢獻都看價值（2026-12-23）：優良算 1.2 個普通品質，需要的個數比較少。
 func TestGroupOrderQualityCrops(t *testing.T) {
 	e := setup(t)
 	g := e.group("主群組")
@@ -172,15 +172,16 @@ func TestGroupOrderQualityCrops(t *testing.T) {
 		t.Fatal("持有數量要含有品質的", v.Lines[0].Have)
 	}
 	r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0))
-	if r.GoldDelta != grouporder.Pay(l0.Price, l0.Qty) {
+	need := (l0.Qty*100 - 100 + 119) / 120 // 普通 1 個之後還要幾個優良
+	if r.GoldDelta != grouporder.Pay(l0.Price, 100+need*120) || need >= l0.Qty-1 {
 		t.Fatal(r.Message, r.GoldDelta)
 	}
 	left := func(q string) int {
 		return e.scalar(`SELECT coalesce(sum(i.quantity), 0)::int FROM inventory_items i JOIN farms f ON f.id = i.farm_id
 			WHERE f.player_id = $1 AND i.item_code = $2 AND i.quality = $3`, a, l0.Code, q)
 	}
-	// 先扣普通 1 個、再扣優良 Qty-1 個；剩優良 1 個、傳說 1 個
-	if left("normal") != 0 || left("good") != 1 || left("legendary") != 1 {
+	// 先扣普通 1 個、再扣優良 need 個；傳說不動
+	if left("normal") != 0 || left("good") != l0.Qty-need || left("legendary") != 1 {
 		t.Fatal(left("normal"), left("good"), left("legendary"))
 	}
 }
