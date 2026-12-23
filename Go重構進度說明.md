@@ -667,6 +667,7 @@
   - **NPC 訂單給釣魚機零件**（`autofish.OrderParts`）：每張 80% 機率給 4～6 個同一種零件，只給沒裝的組件還缺的，缺越多越容易給。全部共 109 個，模擬平均 28.8 張收齊，一天 4 張約 7.2 天。三個數字在管理網站「自動釣魚機」卡片（`order_part_pct／min／max`）。
   - **每天最多出航 2 → 3 次**；**加速沙漏的逐次加價沒有 300%（1,500 金）上限**（`daily_price.uncapped`，其他消耗品照舊最多 3 倍）；**沙漏恢復可以用在種子實驗室**（雜交、突變研究、育苗）；**「作物價格」放回「更多功能」**（12/22 移到販售頁，販售頁的按鈕保留）。
   - 測試：`craftquality_test.go`、`orderparts_test.go`、`panel_craftquality_test.go`，Migration 升降版都實際跑過。
+  - 2026-12-23 晚上已部署正式環境（Migration 0068，部署前備份 `/opt/backup/pre_0068_20261223.dump`，舊映像 `farmgm-go:pre-0068`）並發更新日誌。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
