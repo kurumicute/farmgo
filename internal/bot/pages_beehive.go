@@ -32,15 +32,15 @@ func (p *Panel) loadBeehive(ctx context.Context) (any, error) {
 	return beehiveData{v, st}, err
 }
 
-// hiveEffects 某個等級的效果說明（產蜜不分等級，寫在 honeyRule）。
+// hiveEffects 某個等級的效果說明（2026-12-24：加上收成加成，產蜜隨等級增加）。
 func (p *Panel) hiveEffects(level int) string {
-	return p.f("🌸 周圍 8 格種下的作物突變 +%s%%　🐝 叮小偷 %s%%", bpPct(beehive.MutationBP(level)), bpPct(beehive.StingBP(level)))
+	return p.f("🌾 收成 +%d%%　🌸 突變 +%s%%　🐝 叮小偷 %s%%　🍯 每 %d 小時 %d 罐（最多存 %d）", beehive.YieldPct(level), bpPct(beehive.MutationBP(level)),
+		bpPct(beehive.StingBP(level)), beehive.IntervalSeconds()/3600, beehive.HoneyPerInterval(level), beehive.Capacity(level))
 }
 
-// honeyRule 產蜜規則（2026-11-21 改成固定，不分等級、天氣）。
+// honeyRule 蜂箱的規則：加成的範圍與蜂蜜的價格。
 func (p *Panel) honeyRule() string {
-	return p.f("🍯 每 %d 小時產 %d 罐蜂蜜，最多存 %d 罐（每罐賣 %s 金幣）", beehive.IntervalSeconds()/3600, beehive.HoneyPerInterval(),
-		beehive.Capacity(), money(balance.Goods[beehive.Honey].SellPrice))
+	return p.f("收成、突變加成只算蜂箱放好之後，在周圍 8 格種下的作物；蜂蜜每罐賣 %s 金幣。", money(balance.Goods[beehive.Honey].SellPrice))
 }
 
 // hiveName 蜂箱的稱呼：只有一個時是「蜂箱」，多個時加上格子（2026-12-06）。
@@ -56,7 +56,7 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 	v := d.view
 	e := &ui.Embed{Title: p.s("🐝 ✦ 蜂箱 ✦"), Color: Honey}
 	if !v.Unlocked {
-		e.Description = p.f("🔒 蜂箱在農場 **Lv.%d** 開放（目前 Lv.%d）。\n\n蜂箱放在一格空地上，那一格不能種植，但周圍的作物比較容易突變，還會產蜂蜜、幫忙叮跑小偷。\n%s\n%s",
+		e.Description = p.f("🔒 蜂箱在農場 **Lv.%d** 開放（目前 Lv.%d）。\n\n蜂箱放在一格空地上，那一格不能種植，但周圍的作物收成更多、比較容易突變，還會產蜂蜜、幫忙叮跑小偷。\n%s\n%s",
 			beehive.UnlockLevel, v.FarmLevel, p.hiveEffects(1), p.honeyRule())
 		p.navBack(0)
 		return e, nil
@@ -78,7 +78,7 @@ func (p *Panel) buildBeehive(_ context.Context, data any) (*ui.Embed, error) {
 					neighbors = append(neighbors, fmt.Sprintf("#%d", n))
 				}
 			}
-			honey := p.f("🍯 蜂蜜 **%d／%d** 罐", h.Honey, v.Capacity)
+			honey := p.f("🍯 蜂蜜 **%d／%d** 罐", h.Honey, h.Capacity())
 			if at := h.NextAt(); at != nil {
 				honey += p.f("，下一批 %s", tsv(*at))
 			} else {

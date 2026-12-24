@@ -127,7 +127,11 @@ const (
 	StealAttemptsPerVictimPerDay = 2
 	// 每位玩家每天（台灣時間）最多被幾位不同的人成功偷到；被防守設施阻止的不算
 	StealThievesPerVictimPerDay = 3
-	GroupNameMaxLen             = 40
+	// 傳說扒手手套（Go 版 2026-12-24 使用者要求，原本完全不受每日限制）：每天最多偷幾家、每家最多偷幾格
+	//（被擋下也算一格）；被傳說扒手偷過的玩家，當天其他人都不能再偷
+	GloveFarmsPerDay  = 3
+	GlovePlotsPerFarm = 6
+	GroupNameMaxLen   = 40
 	// 農場轉移所屬群組的冷卻時間（首次建立農場後的第一次轉移不需等待）
 	GroupTransferCooldownSeconds = 7 * 24 * 3600
 	GroupTransferReasonMaxLen    = 200
@@ -263,7 +267,7 @@ var Items = map[string]Item{
 		"預設每 5 分鐘釣 1 條魚放進魚簍（要有魚餌，滿了就暫停）；有自動販售機時直接賣掉。不算進釣魚排行榜",
 		[]string{"釣魚機", "自動釣魚機"}},
 	ToolThiefGlove: {"傳說扒手手套", 500_000, "tool",
-		"偷菜不受每日人數與次數限制（每株作物仍只能偷一次，防守設施照常擋）",
+		"每天可以偷 3 家、每家最多 6 格（一般只能偷 1 格；每株作物仍只能偷一次，防守設施照常擋）",
 		[]string{"手套", "扒手手套", "傳說扒手手套"}},
 	ItemPatrolTicket: {"巡查券", 60, "consumable",
 		"查看近 7 天誰來偷過菜（成功與被擋下的都有）", []string{"巡查券", "patrol"}},
@@ -289,18 +293,40 @@ type Defense struct {
 	BlockChance float64
 	Range       *int
 	Aliases     []string
+	SecondField bool // 只守護第二塊農田（第 17 格起；2026-12-24），有第 17 格以上的農田才能買
+}
+
+// Covers 這個設施（起始農田 start）有沒有守護到第 plot 格。
+func (d Defense) Covers(start *int, plot int) bool {
+	if d.SecondField && plot <= MaxPlots {
+		return false
+	}
+	return d.Range == nil || start != nil && *start <= plot && plot < *start+*d.Range
+}
+
+// MinStart 可以放的第一格。
+func (d Defense) MinStart() int {
+	if d.SecondField {
+		return MaxPlots + 1
+	}
+	return 1
 }
 
 func intPtr(v int) *int { return &v }
 
 var Defenses = map[string]Defense{
-	"scarecrow": {"稻草人", 400, 2, 0.25, intPtr(3), []string{"稻草人"}},
-	"guard_dog": {"警戒犬", 1200, 1, 0.30, nil, []string{"警戒犬", "dog", "狗"}},
-	"fence":     {"防盜圍欄", 800, 1, 0.20, intPtr(4), []string{"防盜圍欄", "圍欄"}},
+	"scarecrow": {"稻草人", 400, 2, 0.25, intPtr(3), []string{"稻草人"}, false},
+	"guard_dog": {"警戒犬", 1200, 1, 0.30, nil, []string{"警戒犬", "dog", "狗"}, false},
+	"fence":     {"防盜圍欄", 800, 1, 0.20, intPtr(4), []string{"防盜圍欄", "圍欄"}, false},
+	// 第二塊農田專用（Go 版新增，2026-12-24 使用者要求）：原本的設施加起來只夠守第一塊的一半，第 17 格以後只剩警戒犬。
+	// 燈籠範圍小但機率高、絆線範圍大、瞭望塔看整塊；和警戒犬一起最多到整體上限 60%。暴風時每種也各擋 1 個（weather）
+	"lantern":    {"巡夜燈籠", 20_000, 2, 0.30, intPtr(4), []string{"巡夜燈籠", "燈籠"}, true},
+	"bell_wire":  {"鈴鐺絆線", 40_000, 1, 0.20, intPtr(6), []string{"鈴鐺絆線", "絆線"}, true},
+	"watchtower": {"瞭望塔", 100_000, 1, 0.25, nil, []string{"瞭望塔"}, true},
 }
 
-// DefenseOrder 判定順序固定：稻草人 → 警戒犬 → 防盜圍欄；同種設施重疊守護同一格只計算一次
-var DefenseOrder = []string{"scarecrow", "guard_dog", "fence"}
+// DefenseOrder 判定順序固定：稻草人 → 警戒犬 → 防盜圍欄 → 第二塊農田的燈籠、絆線、瞭望塔；同種設施重疊守護同一格只計算一次
+var DefenseOrder = []string{"scarecrow", "guard_dog", "fence", "lantern", "bell_wire", "watchtower"}
 
 const (
 	// DefenseMaxBlockChance 每次偷菜整體阻止機率上限

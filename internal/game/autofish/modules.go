@@ -3,7 +3,7 @@ package autofish
 // 自動釣魚機組件（2026-12-21 釣魚深化第 4 批，設計見「釣魚深化_流程圖.md」第 7 節）。
 //
 //   - 組件用零件（🔩 防鏽齒輪、⚙️ 防水馬達、💠 深海晶核，手動釣魚掉；有釣魚機時 NPC 訂單也會給，2026-12-23）＋金幣組裝，裝上就是永久的。
-//   - 🧭 導航 I：可以去 🌊 海岸（速度照加速等級）；🧭 導航 II（要先有導航 I）：可以去 ⛵ 外海（固定 OffshoreMinutes 分鐘 1 條、
+//   - 🧭 導航 I：可以去 🌊 海岸（速度照加速等級）；🧭 導航 II（要先有導航 I）：可以去 ⛵ 外海（還沒加速時 OffshoreMinutes 分鐘 1 條、
 //     每條油錢 Fuel，不受出航冷卻限制，要裝深海誘餌以上）。釣魚機到不了深海。
 //   - 海上（海岸、外海）釣到的魚售價只有 SeaPricePct%，❄️ 冷藏模組改成 ColdPricePct%；小溪照舊 100%。
 //   - 🪱 省餌模組：每條 BaitSaverPct% 不消耗魚餌；🛢️ 省油模組：外海的油錢 −FuelSaverPct%。
@@ -73,7 +73,8 @@ func ModuleDesc(code string) (format string, args []any) {
 	case ModFuelSaver:
 		return "外海的油錢 −%d%%", []any{c.FuelSaverPct}
 	case ModNav2:
-		return "釣魚機可以去 ⛵ 外海（每 %d 分鐘 1 條，每條油錢 %s）", []any{c.OffshoreMinutes, numfmt.Comma(c.Fuel)}
+		return "釣魚機可以去 ⛵ 外海（每 %d 分鐘 1 條，加速滿級 %d 分鐘；每條油錢 %s）", []any{c.OffshoreMinutes,
+			OffshoreFastest(), numfmt.Comma(c.Fuel)}
 	case ModCold:
 		return "海上釣到的魚售價 %d%% → %d%%", []any{c.SeaPricePct, c.ColdPricePct}
 	}
@@ -164,12 +165,21 @@ func SpotUnlocked(installed []string, spot int) bool {
 	return false
 }
 
-// SpotInterval 釣魚機在這個釣點多久釣 1 條（外海固定，其他照加速等級）。
+// SpotInterval 釣魚機在這個釣點多久釣 1 條：外海以 OffshoreMinutes 為準，照加速等級同比例縮短（取整數分鐘；
+// 2026-12-24 之前固定不變，加速滿級時還不如海岸）。
 func SpotInterval(spot, speedLevel int) time.Duration {
-	if spot == fishing.SpotOffshore {
-		return time.Duration(Current().OffshoreMinutes) * time.Minute
+	normal := Interval(speedLevel)
+	if spot != fishing.SpotOffshore {
+		return normal
 	}
-	return Interval(speedLevel)
+	c := Current()
+	minutes := numfmt.Round(float64(c.OffshoreMinutes) * normal.Minutes() / float64(c.IntervalMinutes))
+	return time.Duration(max(1, minutes)) * time.Minute
+}
+
+// OffshoreFastest 加速滿級時，外海幾分鐘 1 條。
+func OffshoreFastest() int {
+	return int(SpotInterval(fishing.SpotOffshore, len(Current().SpeedIntervals)).Minutes())
 }
 
 // PricePct 釣魚機在這個釣點釣到的魚售價 %（小溪 100）。

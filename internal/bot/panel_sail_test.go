@@ -119,7 +119,7 @@ func TestCrewTripPanel(t *testing.T) {
 	fish(b, "legendary", 9_000)
 	fish(a, "epic", 2_000)
 	b.click("開始釣魚")
-	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明 釣到")
+	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明 釣到", "🟡 **你**釣到") // 自己的好魚也會顯示（2026-12-24）
 	notContains(t, b.Text, "🟡 小美")
 	a.goPage("party_hold")
 	contains(t, a.Text, "共用魚艙 30/250", "目前全部價值", "9,000")
@@ -205,7 +205,8 @@ func TestSailPagesTranslated(t *testing.T) {
 	members := []services.CrewMember{{Name: "A", Captain: true, State: services.CrewFighting}, {Name: "B", Me: true, Ready: true, State: services.CrewWaiting},
 		{Name: "C", State: services.CrewIdle}, {Name: "D", State: services.CrewBack}, {Name: "E", State: services.CrewLeft}}
 	crew := &services.CrewView{Spot: abyss, EndsAt: &later, Hold: 143, Capacity: 250, Members: members,
-		Recent: []services.CrewCatch{{Name: "C", Fish: "香魚", Emoji: "🐟", Rarity: "legendary", Price: 18_976, At: now}}}
+		Recent: []services.CrewCatch{{Name: "C", Fish: "香魚", Emoji: "🐟", Rarity: "legendary", Price: 18_976, At: now},
+			{Name: "B", Fish: "香魚", Emoji: "🐟", Rarity: "epic", Price: 3_000, At: now, Mine: true}}}
 	full := *crew
 	full.Hold, full.EndsAt = 250, &now
 	party := []services.PartyOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}, {Spot: abyss, Label: fishing.SpotLabel(abyss), Fee: 15_000, Ticket: true, Ready: true}}

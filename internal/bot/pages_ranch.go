@@ -444,6 +444,7 @@ type craftData struct {
 	recipes  []services.RecipeView
 	orders   []services.OrderView
 	animals  []services.AnimalView // 建築畫面在組畫面時（交易外）產生
+	hints    services.OrderHints   // 訂單要的加工品（只有加工頁，2026-12-24）
 }
 
 // loadWorkshop 加工與建造頁共用：設施、配方與建築畫面（orders 只有加工頁需要）。
@@ -459,6 +460,9 @@ func (p *Panel) loadWorkshop(ctx context.Context, orders bool) (craftData, error
 	}
 	if orders {
 		if d.orders, err = svc.CraftOrders(ctx, pid, false, 20); err != nil {
+			return d, err
+		}
+		if d.hints, err = svc.OrderHints(ctx, pid, p.groupID); err != nil {
 			return d, err
 		}
 	}
@@ -703,6 +707,7 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 		Section{Title: p.s("設施狀態"), Lines: facilities},
 		Section{Title: p.s("📖 現在可以做的（和原料直接賣掉相比）"), Lines: recipes},
 		othersNote,
+		p.orderHints(p.s("🧾 訂單要的加工品、動物產品"), d.hints.Goods),
 		hint,
 	)}
 	if p.picker != nil {
@@ -771,6 +776,7 @@ func (p *Panel) buildCraft(_ context.Context, data any) (*ui.Embed, error) {
 	}, btn{emoji: "📥", row: 2, disabled: ready == 0, style: ui.Success})
 	p.nav(p.s("售價表"), "craft_prices", btn{emoji: "📋", row: 2}) // 2026-11-19：所有加工品的售價與損益
 	p.nav(p.s("機器"), "machines", btn{emoji: "🔧", row: 2})
+	p.orderHintsButton(d.hints.Goods, 2)
 	p.cancelCraftControls(d.orders)
 	p.navBack(4)
 	p.attachImage(e, p.yardImage(d.workshop, d.animals)) // 圖片在交易外產生
@@ -900,6 +906,8 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		where := p.s("全部農田")
 		if x.EndPlot != nil {
 			where = p.f("第 %d–%d 格", *x.StartPlot, *x.EndPlot)
+		} else if x.Second {
+			where = p.s("整塊第二農田")
 		}
 		devices = append(devices, p.f("🛡️ **%s #%d**　守護%s", p.s(x.Name), x.Slot, where))
 	}
@@ -916,14 +924,27 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 		chances = append(chances, no+" **"+percent(st.Plots[i].Chance)+"**")
 		i = j + 1
 	}
-	var shop []string
+	secondField := len(st.Plots) > balance.MaxPlots
+	var shop, locked []string
 	for _, code := range balance.DefenseOrder {
 		x := balance.DefenseOf(code)
 		where := p.s("守護全部農田")
 		if x.Range != nil {
 			where = p.f("守護連續 %d 格（可調整）", *x.Range)
 		}
+		if x.SecondField { // 第二塊農田專用（2026-12-24）：還沒有第 17 格時合成一行
+			if !secondField {
+				locked = append(locked, p.s(x.Name))
+				continue
+			}
+			if where = p.s("守護整塊第二農田"); x.Range != nil {
+				where = p.f("守護第二農田連續 %d 格（可調整）", *x.Range)
+			}
+		}
 		shop = append(shop, p.f("🛡️ **%s**　擋下 %s　%s", p.s(x.Name), percent(x.BlockChance), where))
+	}
+	if len(locked) > 0 {
+		shop = append(shop, p.f("🔒 有第二塊農田（第 %d 格起）之後可以買：%s", balance.MaxPlots+1, strings.Join(locked, p.s("、"))))
 	}
 	var installed any = p.s("還沒有防守設施。")
 	if len(devices) > 0 {
@@ -940,7 +961,7 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 	var options []option
 	for _, code := range balance.DefenseOrder {
 		x := balance.DefenseOf(code)
-		if st.Owned[code] >= x.MaxPerFarm { // 已經買滿的不列（2026-12-22；上面的「已設置的設施」看得到）
+		if st.Owned[code] >= x.MaxPerFarm || x.SecondField && !secondField { // 已經買滿的不列（2026-12-22；上面的「已設置的設施」看得到）
 			continue
 		}
 		options = append(options, option{p.f("%s（%s 金）", p.s(x.Name), money(x.Price)), code, p.f("持有 %d/%d", st.Owned[code], x.MaxPerFarm), "🛡️"})
@@ -966,13 +987,17 @@ func (p *Panel) buildDefense(_ context.Context, data any) (*ui.Embed, error) {
 				p.f("目前第 %d–%d 格", *x.StartPlot, *x.EndPlot), "📍"})
 		}
 	}
-	p.selectMenu(p.s("📍 調整稻草人／圍欄的守護範圍…"), placeable, func(ctx context.Context, it ui.Interaction, value string) error {
+	p.selectMenu(p.s("📍 調整守護範圍…"), placeable, func(ctx context.Context, it ui.Interaction, value string) error {
 		code, rawSlot, _ := strings.Cut(value, "|")
 		var slot int
 		if _, err := fmt.Sscan(rawSlot, &slot); err != nil {
 			return gameerr.Validationf("找不到這個項目。")
 		}
-		return it.SendModal(ctx, p.quantityModal(p.s("調整守護範圍"), p.s("起始農田編號"), max(1, len(st.Plots)), func(ctx context.Context, mit ui.Interaction, start int) {
+		label := p.s("起始農田編號")
+		if first := balance.DefenseOf(code).MinStart(); first > 1 {
+			label = p.f("起始農田編號（%d 以後）", first)
+		}
+		return it.SendModal(ctx, p.quantityModal(p.s("調整守護範圍"), label, max(1, len(st.Plots)), func(ctx context.Context, mit ui.Interaction, start int) {
 			p.act(ctx, mit, p.call("place_defense", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().PlaceDefense(ctx, p.playerID, code, start, slot)
 			}), actOpts{})

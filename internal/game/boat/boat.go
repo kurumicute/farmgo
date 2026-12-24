@@ -72,7 +72,7 @@ type Config struct {
 	ColdPct     int                    // 冷藏艙：售價 +%
 	StreakPct   int                    // 每 1 連竿售價 +%
 	StreakMax   int                    // 連竿加成上限 %
-	StreakIdle  int                    // 幾分鐘沒拋竿連竿歸零
+	StreakIdle  int                    // 幾分鐘沒拋竿連竿歸零（0 = 不限）
 	Star3Pct    int
 	Star2Pct    int
 	Star3Tense  int // 張力沒超過最大張力的幾 % 才算 ⭐⭐⭐
@@ -142,7 +142,7 @@ func defaults() featurecfg.Value {
 		"cold_pct":      5,
 		"streak_pct":    2,
 		"streak_max":    20,
-		"streak_idle":   10,
+		"streak_idle":   0, // 2026-12-24：10 分鐘 → 不限（關掉視窗、Bot 重啟不會斷連竿）
 		"star3_pct":     15,
 		"star2_pct":     5,
 		"star3_tension": 80,
@@ -271,7 +271,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"cold_pct", "冷藏艙售價加成 %", 0, 100, &c.ColdPct},
 		{"streak_pct", "每 1 連竿售價加成 %", 0, 20, &c.StreakPct},
 		{"streak_max", "連竿加成上限 %", 0, 200, &c.StreakMax},
-		{"streak_idle", "幾分鐘沒拋竿連竿歸零", 1, 1440, &c.StreakIdle},
+		{"streak_idle", "幾分鐘沒拋竿連竿歸零（0 = 不限）", 0, 1440, &c.StreakIdle},
 		{"star3_pct", "⭐⭐⭐ 品相售價加成 %", 0, 100, &c.Star3Pct},
 		{"star2_pct", "⭐⭐ 品相售價加成 %", 0, 100, &c.Star2Pct},
 		{"star3_tension", "⭐⭐⭐ 的張力上限（最大張力的 %）", 1, 100, &c.Star3Tense},
@@ -693,9 +693,10 @@ func (s State) Encode() map[string]any {
 	return out
 }
 
-// StreakNow 現在的連竿（閒置太久歸零）。
+// StreakNow 現在的連竿（有設定閒置上限時，閒置太久歸零）。
 func (s State) StreakNow(now time.Time) int {
-	if s.LastCast.IsZero() || now.Sub(s.LastCast) > time.Duration(Current().StreakIdle)*time.Minute {
+	idle := time.Duration(Current().StreakIdle) * time.Minute
+	if s.LastCast.IsZero() || (idle > 0 && now.Sub(s.LastCast) > idle) {
 		return 0
 	}
 	return s.Streak

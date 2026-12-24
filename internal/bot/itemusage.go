@@ -89,14 +89,9 @@ func itemUsageLines(u usageItem) []string {
 		lines = append(lines, "🔧 可以做成："+strings.Join(uses, "、"))
 	}
 	if u.crop {
-		cfg := mushroom.Current()
-		for _, code := range mushroom.NutrientOrder {
-			if slices.Contains(cfg.NutrientCrops[code], u.code) {
-				n := mushroom.Nutrients[code]
-				lines = append(lines, fmt.Sprintf("🍄 種在農田時提供地下菇房「%s」（長出%s，稀有是%s）", n.Name,
-					mushroom.SpeciesName(n.Common), mushroom.SpeciesName(n.Rare)))
-			}
-		}
+		n := mushroom.Nutrients[mushroom.NutrientOf(u.code)]
+		lines = append(lines, fmt.Sprintf("🍄 種在農田時提供地下菇房「%s」（長出%s，稀有是%s）", n.Name,
+			mushroom.SpeciesName(n.Common), mushroom.SpeciesName(n.Rare)))
 	}
 	if m, ok := exploration.Materials[u.code]; ok && m.Usage != "" {
 		lines = append(lines, "📝 "+m.Usage)

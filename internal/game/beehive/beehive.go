@@ -2,8 +2,10 @@
 //
 //   - 農場 Lv.UnlockLevel 開放，放在一格空地上（那一格不能種植），每座農場 1 個，可以升到 MaxLevel 級、付費搬到別格。
 //   - 授粉：周圍 8 格（同一塊農田的 3×3）種下的作物，突變機率 +MutationBP。
-//   - 產蜜：每 IntervalSeconds 產 HoneyPerInterval 罐，存量上限 Capacity，收成後放倉庫（2026-11-21 使用者要求改成固定：
-//     每 12 小時 2 罐、存 10 罐，不分等級，天氣與周圍的花不再影響；原本是每 6 小時 (等級 + 周圍花類作物格數) × 天氣倍率）。
+//   - 收成：在周圍 8 格、蜂箱放好之後才種下的作物，收成數量 +YieldPct%（2026-12-24 使用者反映蜂箱比少掉的那一格差太多：
+//     8 格 × 加成大約補回一格，Lv.3 起開始賺）。搬家後原本種著的作物不算，避免收成前把蜂箱搬來搬去。
+//   - 產蜜：每 IntervalSeconds 產 HoneyPerInterval 罐，存量上限 Capacity，收成後放倉庫（天氣與周圍的花不影響；
+//     2026-12-24 起等級越高產越多、存越多，之前是不分等級每 12 小時 2 罐、存 10 罐）。
 //   - 叮小偷：別人偷周圍格子時，防守設施都沒擋住的話，再有 StingBP 機率被叮跑。
 //   - 2026-11-21 起各級價格、突變加成、叮小偷機率、搬家費、產蜜間隔與數量、存量上限都可在管理網站「設施與道具價格」調整
 //     （game/upgrades），一律經這裡的函式讀取。降低等級數時，已超過的蜂箱以新的最高等級計算。
@@ -52,6 +54,9 @@ func levelValue(list []int, level int) int {
 // MutationBP 周圍作物的突變加成（萬分比）。
 func MutationBP(level int) int { return levelValue(upgrades.Current().BeehiveMutationBP, level) }
 
+// YieldPct 周圍作物的收成加成 %（2026-12-24）。
+func YieldPct(level int) int { return levelValue(upgrades.Current().BeehiveYieldPct, level) }
+
 // StingBP 叮跑小偷的機率（萬分比）。
 func StingBP(level int) int { return levelValue(upgrades.Current().BeehiveStingBP, level) }
 
@@ -61,11 +66,17 @@ func MoveFee() int { return upgrades.Current().BeehiveMoveFee }
 // IntervalSeconds 每幾秒產一次蜂蜜。
 func IntervalSeconds() int { return upgrades.Current().BeehiveHours * 3600 }
 
-// HoneyPerInterval 每次產幾罐。
-func HoneyPerInterval() int { return upgrades.Current().BeehiveHoney }
+// HoneyPerInterval 這個等級每次產幾罐。
+func HoneyPerInterval(level int) int {
+	c := upgrades.Current()
+	return c.BeehiveHoney + max(0, EffectiveLevel(level)-1)*c.BeehiveHoneyStep
+}
 
-// Capacity 存量上限（每個蜂箱，不分等級）。
-func Capacity() int { return upgrades.Current().BeehiveCapacity }
+// Capacity 這個等級的存量上限（每個蜂箱）。
+func Capacity(level int) int {
+	c := upgrades.Current()
+	return c.BeehiveCapacity + max(0, EffectiveLevel(level)-1)*c.BeehiveCapacityStep
+}
 
 // EffectiveLevel 計算效果用的等級（不超過目前的最高等級）。
 func EffectiveLevel(level int) int { return min(level, MaxLevel()) }
@@ -100,7 +111,11 @@ type State struct {
 	Level int
 	Honey int       // 存量
 	Last  time.Time // 上次結算到的時間
+	Since time.Time // 放在現在這一格的時間（2026-12-24 之前放的是零值）：之後種下的作物才有收成加成
 }
+
+// Capacity 這個蜂箱的存量上限。
+func (s State) Capacity() int { return Capacity(s.Level) }
 
 // Placed 已經放了蜂箱。
 func (s State) Placed() bool { return s.Plot > 0 && s.Level >= 1 }
@@ -116,7 +131,7 @@ func (s *State) Accrue(now time.Time) int {
 		return 0
 	}
 	step := time.Duration(IntervalSeconds()) * time.Second
-	capacity, per := Capacity(), HoneyPerInterval()
+	capacity, per := Capacity(s.Level), HoneyPerInterval(s.Level)
 	n := int(now.Sub(s.Last) / step)
 	if n <= 0 {
 		return 0
@@ -141,7 +156,7 @@ func (s State) FullAt() *time.Time {
 	if !s.Placed() || s.Last.IsZero() {
 		return nil
 	}
-	capacity, per := Capacity(), HoneyPerInterval()
+	capacity, per := Capacity(s.Level), HoneyPerInterval(s.Level)
 	if s.Honey >= capacity {
 		t := s.Last
 		return &t
@@ -156,7 +171,7 @@ func (s State) FullAt() *time.Time {
 
 // NextAt 下一次產蜜的時間（存量滿了或沒有蜂箱時為 nil）。
 func (s State) NextAt() *time.Time {
-	if !s.Placed() || s.Honey >= Capacity() {
+	if !s.Placed() || s.Honey >= s.Capacity() {
 		return nil
 	}
 	t := s.Last.Add(time.Duration(IntervalSeconds()) * time.Second)
@@ -176,9 +191,11 @@ func num(v any) int {
 // Parse 讀出狀態；格式錯誤時當成沒有蜂箱。
 func Parse(settings map[string]any) State {
 	s := State{Plot: num(settings["plot"]), Level: num(settings["level"]), Honey: max(0, num(settings["honey"]))}
-	if raw, _ := settings["last"].(string); raw != "" {
-		if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
-			s.Last = t
+	for key, ptr := range map[string]*time.Time{"last": &s.Last, "since": &s.Since} {
+		if raw, _ := settings[key].(string); raw != "" {
+			if t, err := time.Parse(time.RFC3339Nano, raw); err == nil {
+				*ptr = t
+			}
 		}
 	}
 	if s.Level < 1 || s.Level > upgrades.BeehiveLevelLimit || s.Plot < 1 { // 超過目前最高等級的保留（降低等級數時不會消失）
@@ -189,7 +206,11 @@ func Parse(settings map[string]any) State {
 
 // Encode 寫回 settings 的格式。
 func (s State) Encode() map[string]any {
-	return map[string]any{"plot": s.Plot, "level": s.Level, "honey": s.Honey, "last": s.Last.UTC().Format(time.RFC3339Nano)}
+	out := map[string]any{"plot": s.Plot, "level": s.Level, "honey": s.Honey, "last": s.Last.UTC().Format(time.RFC3339Nano)}
+	if !s.Since.IsZero() {
+		out["since"] = s.Since.UTC().Format(time.RFC3339Nano)
+	}
+	return out
 }
 
 // ---------- 多個蜂箱（2026-12-06 使用者要求：第二塊農田也能放蜂箱） ----------
@@ -275,6 +296,17 @@ func (h Hives) bestAt(plot int, f func(int) int) int {
 
 // MutationBPAt plot 種下的作物得到的突變加成（萬分比）。
 func (h Hives) MutationBPAt(plot int) int { return h.bestAt(plot, MutationBP) }
+
+// YieldPctAt plot 的作物（planted 種下）收成時的加成 %：只算種下之前就放在那裡的蜂箱，多個時取較高的。
+func (h Hives) YieldPctAt(plot int, planted time.Time) int {
+	best := 0
+	for _, s := range h {
+		if IsNeighbor(s.Plot, plot) && !planted.Before(s.Since) {
+			best = max(best, YieldPct(s.Level))
+		}
+	}
+	return best
+}
 
 // StingBPAt 偷 plot 時被叮跑的機率（萬分比）。
 func (h Hives) StingBPAt(plot int) int { return h.bestAt(plot, StingBP) }

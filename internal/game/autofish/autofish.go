@@ -9,7 +9,7 @@
 //   - 魚簍升級（farms.fish_basket_level）：第 1、2…級的容量與價格；0 級用釣魚設定的 basket_capacity。
 //   - 自動釣魚機的價格由 init 以 balance.RegisterPrice 登記，商店與購買都讀 balance.ItemPrice。
 //   - 組件（2026-12-21 釣魚深化第 4 批，modules.go）：用手動釣魚掉的零件＋金幣組裝，裝上就是永久的；
-//     導航 I 可以去 🌊 海岸、導航 II 可以去 ⛵ 外海（固定 OffshoreMinutes 分鐘 1 條、每條油錢 Fuel），
+//     導航 I 可以去 🌊 海岸、導航 II 可以去 ⛵ 外海（還沒加速時 OffshoreMinutes 分鐘 1 條、每條油錢 Fuel），
 //     海上釣到的魚售價只有 SeaPricePct%（冷藏模組 ColdPricePct%），省餌模組每條 BaitSaverPct% 不消耗魚餌。
 package autofish
 
@@ -47,7 +47,7 @@ type Config struct {
 	ModuleCores     []int // 💠 深海晶核
 	SeaPricePct     int   // 海上（海岸、外海）釣到的魚售價 %
 	ColdPricePct    int   // 裝了冷藏模組的售價 %
-	OffshoreMinutes int   // 外海：固定幾分鐘 1 條
+	OffshoreMinutes int   // 外海：還沒加速時幾分鐘 1 條（加速等級同比例縮短，見 SpotInterval）
 	Fuel            int   // 外海：每條的油錢
 	FuelSaverPct    int   // 省油模組：油錢 −%
 	BaitSaverPct    int   // 省餌模組：每條不消耗魚餌的機率 %
@@ -76,7 +76,7 @@ func defaults() featurecfg.Value {
 		"module_cores":     []int{0, 0, 0, 5, 13},
 		"sea_price_pct":    60,
 		"cold_price_pct":   75,
-		"offshore_minutes": 15,
+		"offshore_minutes": 10, // 2026-12-24：固定 15 → 沒加速 10 分鐘、跟著加速等級變快（滿級 6 分鐘，一天約 30 萬金幣的魚）
 		"fuel":             100,
 		"fuel_saver_pct":   50,
 		"bait_saver_pct":   20,
@@ -164,7 +164,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	}{
 		{"sea_price_pct", "釣魚機海上售價 %", 1, 100, &c.SeaPricePct},
 		{"cold_price_pct", "冷藏模組售價 %", 1, 100, &c.ColdPricePct},
-		{"offshore_minutes", "外海幾分鐘 1 條", 1, 1440, &c.OffshoreMinutes},
+		{"offshore_minutes", "外海幾分鐘 1 條（還沒加速時）", 1, 1440, &c.OffshoreMinutes},
 		{"fuel", "外海每條油錢", 0, 1_000_000, &c.Fuel},
 		{"fuel_saver_pct", "省油模組油錢 −%", 0, 100, &c.FuelSaverPct},
 		{"bait_saver_pct", "省餌模組不消耗魚餌的機率 %", 0, 100, &c.BaitSaverPct},

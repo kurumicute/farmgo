@@ -181,7 +181,7 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 		"%s｜%s%s｜🪱 %s\n🧺 魚簍：**%d / %d**%s\n🎲 總品質機率：%s\n%s\n🌊 目前狀態：**%s**",
 		p.s(gearText(o.Rod)), p.s(gearText(o.Line)), method, bait, o.Basket, o.BasketCapacity, autoFishAlert(o.AutoFish), p.chanceText(o),
 		// 週末釣魚大賽（2026-12-04）：放在分隔線上方，目前狀態仍是最後一行
-		p.cupLine(o.Cup)+Line+p.tripLine(o)+p.itemsLine(o.Items), status)}
+		p.cupLine(o.Cup)+Line+p.questHints(o.Quests)+p.tripLine(o)+p.itemsLine(o.Items), status)}
 	// 目前狀態（下一步要做什麼）放在最後一行，緊貼按鈕；拉扯規則在搏鬥畫面第 1 回合顯示
 	if o.Active {
 		p.button(p.s("繼續釣魚"), func(ctx context.Context, it ui.Interaction) error {
@@ -330,9 +330,20 @@ func (p *Panel) buildCheckFailed(v services.FishingView) *ui.Embed {
 	return e
 }
 
+// giveUpButton 收竿放棄：要按第二次才會真的放棄（2026-12-24 使用者要求，容易誤按）。
+// 第一次只把按鈕換成「確定放棄」，畫面、計時器與拉竿按鈕照常；做了其他操作（fishCall）或換頁就取消。
 func (p *Panel) giveUpButton(v services.FishingView, row int) {
 	id := v.ID
-	p.button(p.s("收竿放棄"), func(ctx context.Context, it ui.Interaction) error {
+	key := fmt.Sprintf("give_up_fishing:%d:%s", id, v.Phase) // 畫面換階段（例如魚上鉤）就要重新按
+	if p.confirm != key {
+		p.button(p.s("收竿放棄"), func(ctx context.Context, it ui.Interaction) error {
+			p.confirm = key
+			p.refresh(ctx, it, p.s("⚠️ 再按一次「🛑 確定放棄」才會收竿：魚會跑掉、魚餌不會退還，連竿也會歸零。"), nil, p.s("重繪"), time.Time{})
+			return nil
+		}, btn{emoji: "🛑", row: row, style: ui.Danger})
+		return
+	}
+	p.button(p.s("確定放棄"), func(ctx context.Context, it ui.Interaction) error {
 		p.fishCall(ctx, it, "give_up_fishing", func(ctx context.Context) (services.FishingView, error) {
 			return p.svc().GiveUpFishing(ctx, p.playerID, id)
 		})
@@ -408,12 +419,9 @@ func (p *Panel) buildBite(v services.FishingView) *ui.Embed {
 }
 
 func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
-	tensionWarn, farWarn := "", ""
+	tensionWarn := ""
 	if v.Tension >= v.MaxTension*0.75 {
 		tensionWarn = " ⚠️"
-	}
-	if v.Distance >= float64(v.EscapeDistance)*0.8 {
-		farWarn = " ⚠️"
 	}
 	hint := p.f("🎣 收線張力 +%d", v.NextReelTension)
 	if v.ReelStreak != 0 {
@@ -423,6 +431,9 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 	if v.Need != 0 {
 		hints = append([]string{p.f("🎯 還要成功拉 **%d** 下（%s%s）", v.PullsLeft, strings.Repeat("🟢", v.Progress),
 			strings.Repeat("⚪", max(0, v.PullsLeft)))}, hints...)
+	}
+	if v.Distance >= float64(v.EscapeDistance)*0.8 { // 距離平常不顯示（2026-12-24 使用者要求），真的快逃走才提醒
+		hints = append(hints, p.s("⚠️ 魚快游遠逃走了，別再放線，先拉回來"))
 	}
 	prompt := fmt.Sprintf("💬 **%s**", v.IntentText)
 	if v.Dodge != "" {
@@ -449,10 +460,9 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 	// 面板精簡（2026-12-21 釣魚深化）：拿掉魚的體力（跟「還要拉幾下」重複）、回合數、「沒有時間限制」與第 1 回合的規則 footer；
 	// 規則在「❓ 說明 → 🎣 拉扯」。魚的意圖放在最後，緊貼操作按鈕。
 	e := &ui.Embed{Title: p.s("🎣 正在與魚搏鬥！"), Color: rarityColor[v.Rarity], Description: p.crewBlock(v.Crew) + p.f(
-		"🐟 **%s**級的魚\n🪢 %s **%s / %s**%s\n📏 %s **%s / %d**%s\n%s\n%s%s\n%s",
+		"🐟 **%s**級的魚\n🪢 %s **%s / %s**%s\n%s\n%s%s\n%s",
 		rarityTag(v.Rarity),
-		fbar(v.Tension, v.MaxTension), num(v.Tension), num(v.MaxTension), tensionWarn,
-		fbar(v.Distance, float64(v.EscapeDistance)), num(v.Distance), v.EscapeDistance, farWarn, Line,
+		fbar(v.Tension, v.MaxTension), num(v.Tension), num(v.MaxTension), tensionWarn, Line,
 		last, strings.Join(hints, "\n"), prompt)}
 	id, turn := v.ID, v.Turn
 	for _, fin := range v.FinishOptions { // 收尾按鈕取代收線（第 7 批）
@@ -573,7 +583,7 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 	}
 	p.nav(p.s("釣具商店"), "fish_shop", btn{emoji: "🛒", row: 0}) // 2026-11-19：結算後直接補魚餌、換裝備
 	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 0})
-	e.Description += "\n" + Line + "\n" + suppliesText(v) // 剩餘資源放在最下面，貼近「再釣一次」
+	e.Description += "\n" + Line + "\n" + p.questHints(v.Quests) + suppliesText(v) // 委託、剩餘資源放在最下面，貼近「再釣一次」
 	return e
 }
 

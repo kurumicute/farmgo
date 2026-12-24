@@ -127,11 +127,11 @@ func TestCountsAndTaipeiDayBoundary(t *testing.T) {
 		if lim, _ := VictimsAtLimit(ctx, tx, w.players[3], dayStart, 1, 1); len(lim) != 1 || lim[0] != w.players[1] {
 			t.Fatal("被擋 1 次、上限 1 次，就不能再偷", lim)
 		}
-		full, _ := VictimsFull(ctx, tx, w.players[3], dayStart, 2) // 甲、丙都偷過乙
+		full, _ := VictimsFull(ctx, tx, w.players[3], dayStart, 2, "") // 甲、丙都偷過乙
 		if len(full) != 1 || full[0] != w.players[1] {
 			t.Fatal(full)
 		}
-		full, _ = VictimsFull(ctx, tx, w.players[0], dayStart, 2) // 排除自己後只剩丙
+		full, _ = VictimsFull(ctx, tx, w.players[0], dayStart, 2, "") // 排除自己後只剩丙
 		if len(full) != 0 {
 			t.Fatal(full)
 		}
@@ -156,7 +156,7 @@ func TestCandidatePlotsAndLimits(t *testing.T) {
 	run(t, d, func(ctx context.Context, tx *db.Tx) error {
 		w := build(ctx, t, tx, "甲", "乙", "丙")
 		cutoff := now.Add(-16 * time.Hour)
-		all, err := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, dayStart, nil, nil, nil)
+		all, err := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, nil)
 		if err != nil {
 			return err
 		}
@@ -165,25 +165,48 @@ func TestCandidatePlotsAndLimits(t *testing.T) {
 			t.Fatalf("%+v", all)
 		}
 		w.steal(ctx, t, tx, 0, 1, 1, now, "")
-		one := 1
-		limited, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, dayStart, &one, nil, nil)
+		lim := func(plots, thieves int) *Limits {
+			return &Limits{DayStart: dayStart, Day: "2026-01-01", Plots: plots, Attempts: 99, Thieves: thieves}
+		}
+		limited, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, lim(1, 99))
 		if len(limited) != 2 || limited[0].PlayerID != w.players[2] {
 			t.Fatalf("%+v", limited) // 乙今天已偷滿 1 格
 		}
-		unlimited, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, dayStart, nil, nil, nil)
+		unlimited, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, nil)
 		if len(unlimited) != 3 { // 偷過的那格（同一次種植）不能再偷
 			t.Fatalf("%+v", unlimited)
 		}
 		// 丙偷過乙之後，乙被 1 位其他人偷過：上限 1 時甲不能再偷乙
 		w.steal(ctx, t, tx, 2, 1, 2, now, "")
-		full, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, dayStart, nil, nil, &one)
+		full, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, lim(99, 1))
 		for _, c := range full {
 			if c.PlayerID == w.players[1] {
 				t.Fatalf("%+v", full)
 			}
 		}
+		// 丙當天用過傳說扒手手套：人數上限沒滿，乙當天也不能再被別人偷；丙自己不受影響
+		if _, err := tx.Exec(ctx, `INSERT INTO farm_tools (farm_id, tool_code, enabled, acquired_at, settings)
+			VALUES ($1, 'thief_glove', true, now(), '{"day": "2026-01-01"}')`, w.farms[2]); err != nil {
+			return err
+		}
+		gloved, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, lim(99, 99))
+		if len(gloved) != 2 || gloved[0].PlayerID != w.players[2] {
+			t.Fatalf("%+v", gloved)
+		}
+		if yes, _ := GlovedSince(ctx, tx, w.players[1], dayStart, "2026-01-01", w.players[0]); !yes {
+			t.Fatal("乙今天被傳說扒手偷過")
+		}
+		if yes, _ := GlovedSince(ctx, tx, w.players[1], dayStart, "2026-01-02", w.players[0]); yes {
+			t.Fatal("手套是別天用的")
+		}
+		// 只能偷指定的玩家（手套今天的家數已滿）
+		only := lim(99, 99)
+		only.Only = &[]int64{w.players[1]}
+		if rows, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, cutoff, only); len(rows) != 0 {
+			t.Fatalf("%+v", rows)
+		}
 		// 已乾枯的不列出
-		withered, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, now, dayStart, nil, nil, nil)
+		withered, _ := CandidatePlots(ctx, tx, w.group, w.players[0], now, now, nil)
 		if len(withered) != 0 {
 			t.Fatalf("%+v", withered)
 		}

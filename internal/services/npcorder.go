@@ -169,21 +169,9 @@ func (r *RanchService) NpcOrders(ctx context.Context, playerID int64) (NpcOrders
 			return NpcOrdersView{}, err
 		}
 		now := r.now()
-		tool, err := settingsTool(ctx, t, farm.ID, npcorder.ToolCode, false)
+		st, err := r.currentOrders(ctx, t, playerID, farm, true)
 		if err != nil {
 			return NpcOrdersView{}, err
-		}
-		st := npcorder.Parse(toolSettings(tool))
-		if expired := slices.ContainsFunc(st.Orders, func(o npcorder.Order) bool { return !now.Before(o.Expires) }); expired || !now.Before(st.RefillAt) {
-			if farm, err = r.lockedFarm(ctx, t, playerID); err != nil {
-				return NpcOrdersView{}, err
-			}
-			if tool, st, _, err = r.lockedOrders(ctx, t, farm); err != nil {
-				return NpcOrdersView{}, err
-			}
-			if err := r.saveOrders(ctx, t, farm.ID, tool, st); err != nil {
-				return NpcOrdersView{}, err
-			}
 		}
 		var codes []string
 		for _, o := range st.Orders {

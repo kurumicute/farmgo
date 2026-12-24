@@ -903,7 +903,7 @@ func crewMembers(rows []partyMemberRow, p *partyRow, farmID int64, now time.Time
 	return out
 }
 
-// CrewCatch 隊友釣到的好魚（史詩、傳說）。
+// CrewCatch 這一趟釣到的好魚（史詩、傳說；2026-12-24 起也包含自己的）。
 type CrewCatch struct {
 	Name   string    `db:"name"`
 	Fish   string    `db:"fish"`
@@ -911,10 +911,11 @@ type CrewCatch struct {
 	Rarity string    `db:"rarity"`
 	Price  int       `db:"price"`
 	At     time.Time `db:"caught_at"`
+	Mine   bool      `db:"mine"` // 自己釣到的
 }
 
-// CrewCatchLimit 釣魚畫面最多顯示幾筆隊友的好魚。
-const CrewCatchLimit = 3
+// CrewCatchLimit 釣魚畫面最多顯示幾筆好魚（加上自己的魚之後 3 → 5）。
+const CrewCatchLimit = 5
 
 // CrewView 釣魚畫面上方的隊伍資訊。
 type CrewView struct {
@@ -948,9 +949,10 @@ func crewView(ctx context.Context, t *db.Tx, partyID, farmID int64, now time.Tim
 		return nil, nil
 	}
 	v := &CrewView{Spot: p.Spot, EndsAt: rows[i].EndsAt, Hold: hold.Count, Capacity: hold.Capacity, Members: crewMembers(rows, p, farmID, now)}
-	v.Recent, err = db.QueryStructs[CrewCatch](ctx, t, `SELECT pl.display_name AS name, ft.name AS fish, ft.emoji, f.rarity, f.price, f.caught_at
+	v.Recent, err = db.QueryStructs[CrewCatch](ctx, t, `SELECT pl.display_name AS name, ft.name AS fish, ft.emoji, f.rarity, f.price, f.caught_at,
+		f.farm_id = $2 AS mine
 		FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code JOIN farms fa ON fa.id = f.farm_id JOIN players pl ON pl.id = fa.player_id
-		WHERE f.party_id = $1 AND f.farm_id <> $2 AND f.rarity IN ('epic', 'legendary') ORDER BY f.id DESC LIMIT $3`, partyID, farmID, CrewCatchLimit)
+		WHERE f.party_id = $1 AND f.rarity IN ('epic', 'legendary') ORDER BY f.id DESC LIMIT $3`, partyID, farmID, CrewCatchLimit)
 	return v, err
 }
 

@@ -260,11 +260,12 @@ func pickKind(used []string, maxSpot int, rng func() float64) string {
 }
 
 // questSpot 出題的釣點：一半出最遠的釣點，一半出其他已解鎖的釣點（出航次數有限，給一些近的題目）。
+// 有漁船之後不再出小溪的題目（2026-12-24 使用者要求：有船還要一直回小溪釣魚很煩）。
 func questSpot(maxSpot int, rng func() float64) int {
-	if maxSpot == fishing.SpotCreek || rng() < 0.5 {
+	if maxSpot <= fishing.SpotCoast || rng() < 0.5 {
 		return maxSpot
 	}
-	return int(rng() * float64(maxSpot))
+	return fishing.SpotCoast + int(rng()*float64(maxSpot-fishing.SpotCoast))
 }
 
 func pickFish(fish []QuestFish, keep func(QuestFish) bool, rng func() float64) (QuestFish, bool) {

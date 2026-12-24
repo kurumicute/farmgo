@@ -3,9 +3,11 @@ package services
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 )
@@ -129,14 +131,41 @@ func TestCoastStreakAndQualityRaisePrice(t *testing.T) {
 			t.Fatal("連竿", got, i)
 		}
 	}
-	// 沒拉竿（missed）：連竿歸零
+	// 關掉視窗、Bot 重啟：沒拉竿逾時、放著幾個小時，連竿都還在（2026-12-24）
 	v := e.view(e.f.StartFishing(e.ctx, pid))
-	e.clock.Set(v.ReactDeadline.Add(10 * 1e9))
-	if _, err := e.f.FishingState(e.ctx, pid); err != nil {
-		t.Fatal(err)
+	e.clock.Set(v.ReactDeadline.Add(5 * time.Hour))
+	if ov := e.fov(pid); ov.Streak != 3 {
+		t.Fatal(ov.Streak)
 	}
+	v = e.castAndHook(pid) // 拉扯到一半放著不管，超過 1 小時結束
+	e.clock.Set(v.StartedAt.Add((fishing.SessionMaxSeconds + 60) * time.Second))
+	if v = *must[*FishingView](t)(e.f.FishingState(e.ctx, pid)); v.Status != "abandoned" {
+		t.Fatal(v.Status)
+	}
+	if ov := e.fov(pid); ov.Streak != 3 {
+		t.Fatal(ov.Streak)
+	}
+	if r := e.fight(pid, e.castAndHook(pid)); r.Status != "landed" || e.boatState(pid).Streak != 4 {
+		t.Fatal(r.Status, e.boatState(pid).Streak)
+	}
+	// 自己收竿放棄：連竿歸零
+	v = e.view(e.f.StartFishing(e.ctx, pid))
+	e.view(e.f.GiveUpFishing(e.ctx, pid, v.ID))
 	if ov := e.fov(pid); ov.Streak != 0 {
 		t.Fatal(ov.Streak)
+	}
+}
+
+func TestStreakIdleLimit(t *testing.T) {
+	e := setup(t)
+	st := boat.State{Streak: 5, LastCast: e.clock.Now()}
+	later := e.clock.Now().Add(20 * time.Minute)
+	if st.StreakNow(later) != 5 {
+		t.Fatal("預設不限時間")
+	}
+	e.mustFeature(boat.ConfigKey, featurecfg.Value{"streak_idle": 10})
+	if st.StreakNow(later) != 0 {
+		t.Fatal("管理網站設定閒置上限時要歸零")
 	}
 }
 

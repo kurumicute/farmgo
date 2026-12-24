@@ -482,7 +482,8 @@ func (e *env) giveGlove(pid int64) {
 	}
 }
 
-func TestThiefGloveRemovesDailyLimits(t *testing.T) {
+// 傳說扒手手套（2026-12-24 起有上限）：每天 3 家、每家 6 格（被擋下也算）；被傳說扒手偷過的玩家當天其他人不能再偷。
+func TestThiefGloveDailyLimits(t *testing.T) {
 	e := setup(t)
 	w := e.world()
 	g1, a, b, c := w.g1, w.a, w.b, w.c
@@ -490,49 +491,107 @@ func TestThiefGloveRemovesDailyLimits(t *testing.T) {
 		balance.Items[balance.ToolAutoSeller].Price != 150_000 {
 		t.Fatal("價格不對")
 	}
-	extra := []int64{e.farmer("t3", g1), e.farmer("t4", g1)}
-	for plot := 1; plot <= 4; plot++ {
+	f3, f4, plain, rival := e.farmer("t3", g1), e.farmer("t4", g1), e.farmer("t5", g1), e.farmer("t6", g1)
+	e.exec(`INSERT INTO farm_plots (farm_id, plot_number) SELECT f.id, n FROM farms f, generate_series(5, 8) AS n WHERE f.player_id = $1`, b)
+	for plot := 1; plot <= 8; plot++ {
 		e.grow(b, plot, "carrot")
 	}
-	e.grow(c, 1, "carrot")
+	for _, pid := range []int64{c, f3, f4} {
+		e.grow(pid, 1, "carrot")
+	}
 	e.clock.Advance(180)
-	for i, thief := range []int64{c, extra[0], extra[1]} { // b 先被 3 個人偷滿
-		if !e.steal(g1, thief, b, i+1, 1).Success {
-			t.Fatal(i)
-		}
+	if !e.steal(g1, plain, b, 1, 1).Success {
+		t.Fatal("一般玩家先偷 1 格")
 	}
 	e.giveGlove(a)
-	// 有手套：不受人數上限，同一位玩家的每一格都能偷（每格 2 個）
+	e.giveGlove(rival)
 	v := e.farmView(g1, a, b)
-	if !v.Glove || v.VictimFull || !slices.Equal(targetSet(v.Targets), []pp{{b, 1}, {b, 2}, {b, 3}, {b, 4}}) {
+	if !v.Glove || v.VictimFull || len(v.Targets) != 8 || v.PlotsPerDay != 6 || v.AttemptsLeft != 6 || v.FarmsUsed != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if row := e.stealRow(g1, a, b); row.Stealable != 4 || row.LimitReached || row.VictimFull {
-		t.Fatalf("%+v", row)
-	}
-	for plot := 1; plot <= 4; plot++ {
-		n := 1
-		if plot == 4 {
-			n = 2
-		}
-		if !e.steal(g1, a, b, plot, n).Success {
+	// 每家最多 6 格
+	for plot := 1; plot <= 6; plot++ {
+		if !e.steal(g1, a, b, plot, 1).Success {
 			t.Fatal(plot)
 		}
 	}
-	if !e.steal(g1, a, c, 1, 2).Success {
-		t.Fatal("偷不到 c")
+	_, err := e.so.StealCrop(e.ctx, g1, a, b, 7, 1)
+	wantMsg(t, err, gameerr.AlreadyStolen, "每天只能偷同一位玩家 6 格田")
+	if v := e.farmView(g1, a, b); !v.LimitReached || len(v.Targets) != 0 || v.FarmsUsed != 1 {
+		t.Fatalf("%+v", v)
 	}
-	_, err := e.so.StealCrop(e.ctx, g1, a, b, 4, 1) // 每株作物仍只能偷一次
-	wantMsg(t, err, gameerr.AlreadyStolen, "每株作物每人只能偷一次")
-	if len(e.farmView(g1, a, b).Targets) != 0 {
-		t.Fatal("仍列出")
+	// 被傳說扒手偷過：一般玩家和另一位傳說扒手當天都不能再偷他
+	for _, pid := range []int64{c, rival} {
+		_, err = e.so.StealCrop(e.ctx, g1, pid, b, 8, 1)
+		wantMsg(t, err, gameerr.AlreadyStolen, "已經被傳說扒手偷過")
+		if v := e.farmView(g1, pid, b); !v.VictimFull || !v.VictimGloved || len(v.Targets) != 0 {
+			t.Fatalf("%+v", v)
+		}
+		if row := e.stealRow(g1, pid, b); !row.VictimFull || row.Stealable != 0 {
+			t.Fatalf("%+v", row)
+		}
 	}
-	// 停用手套後恢復每日限制
+	// 每天最多 3 家
+	for _, pid := range []int64{c, f3} {
+		if !e.steal(g1, a, pid, 1, 2).Success {
+			t.Fatal("偷不到", pid)
+		}
+	}
+	_, err = e.so.StealCrop(e.ctx, g1, a, f4, 1, 1)
+	wantMsg(t, err, gameerr.AlreadyStolen, "每天最多偷 3 家")
+	if v := e.farmView(g1, a, f4); !v.FarmsFull || len(v.Targets) != 0 || v.FarmsUsed != 3 {
+		t.Fatalf("%+v", v)
+	}
+	if row := e.stealRow(g1, a, f4); !row.FarmsFull || row.Stealable != 0 {
+		t.Fatalf("%+v", row)
+	}
+	// 今天用過手套之後，關掉也照手套的規則（不能接著用一般規則偷第 4 家）
 	e.ok(e.s.SetToolEnabled(e.ctx, a, "扒手手套", false))
-	e.grow(c, 2, "carrot")
+	_, err = e.so.StealCrop(e.ctx, g1, a, f4, 1, 1)
+	wantMsg(t, err, gameerr.AlreadyStolen, "每天最多偷 3 家")
+	// 隔天恢復一般規則：每家 1 格
+	e.clock.Advance(24 * 3600)
+	for plot := 2; plot <= 3; plot++ {
+		e.grow(c, plot, "carrot")
+	}
 	e.clock.Advance(180)
-	_, err = e.so.StealCrop(e.ctx, g1, a, c, 2, 1)
-	wantMsg(t, err, gameerr.AlreadyStolen, "每天只能偷同一位玩家")
+	if v := e.farmView(g1, a, c); v.Glove || v.PlotsPerDay != 1 {
+		t.Fatalf("%+v", v)
+	}
+	if !e.steal(g1, a, c, 2, 1).Success {
+		t.Fatal("隔天可以再偷")
+	}
+	_, err = e.so.StealCrop(e.ctx, g1, a, c, 3, 1)
+	wantMsg(t, err, gameerr.AlreadyStolen, "每天只能偷同一位玩家 1 格田")
+}
+
+// 已經用一般規則偷過 3 家以上，再戴上手套也不能多偷。
+func TestThiefGloveCountsEarlierFarms(t *testing.T) {
+	e := setup(t)
+	w := e.world()
+	g1, a := w.g1, w.a
+	victims := []int64{w.b, w.c, e.farmer("t3", g1), e.farmer("t4", g1)}
+	for _, pid := range victims {
+		e.grow(pid, 1, "carrot")
+		e.grow(pid, 2, "carrot")
+	}
+	e.clock.Advance(180)
+	for _, pid := range victims {
+		if !e.steal(g1, a, pid, 1, 1).Success {
+			t.Fatal(pid)
+		}
+	}
+	e.giveGlove(a)
+	_, err := e.so.StealCrop(e.ctx, g1, a, victims[0], 2, 1)
+	wantMsg(t, err, gameerr.AlreadyStolen, "今天已經偷過 4 家")
+	if ts := e.targets(g1, a); len(ts) != 0 {
+		t.Fatalf("%+v", ts)
+	}
+	// 沒有用手套偷成，關掉之後照一般規則
+	e.ok(e.s.SetToolEnabled(e.ctx, a, "扒手手套", false))
+	if v := e.farmView(g1, a, victims[0]); v.Glove || !v.LimitReached {
+		t.Fatalf("%+v", v)
+	}
 }
 
 func concurrently(fns ...func() (ActionResult, error)) []outcome {

@@ -363,7 +363,7 @@ func (c *Commands) JoinFromCard(ctx context.Context, it ui.Interaction, customID
 var crewStateName = map[string]string{services.CrewFighting: "拉魚中", services.CrewWaiting: "等上鉤", services.CrewIdle: "沒在釣",
 	services.CrewBack: "已回航", services.CrewLeft: "已下船"}
 
-// crewLines 出航中的隊伍資訊：回航時間與魚艙、隊員狀態、隊友最近釣到的史詩以上（最多 3 筆）。
+// crewLines 出航中的隊伍資訊：回航時間與魚艙、隊員狀態、這一趟最近釣到的史詩以上（含自己的，最多 5 筆）。
 func (p *Panel) crewLines(c *services.CrewView) string {
 	when := p.s("已回航")
 	if c.EndsAt != nil && c.EndsAt.After(time.Now()) {
@@ -383,6 +383,10 @@ func (p *Panel) crewLines(c *services.CrewView) string {
 	}
 	lines := []string{p.f("%s %s｜📦 魚艙 **%d/%d**%s", p.s(fishing.SpotLabel(c.Spot)), when, c.Hold, c.Capacity, full), "👥 " + strings.Join(names, "｜")}
 	for _, r := range c.Recent {
+		if r.Mine { // 自己的魚（2026-12-24）
+			lines = append(lines, p.f("%s **你**釣到 %s %s **%s** 金（%s）", fishing.RarityEmoji[r.Rarity], r.Emoji, p.s(r.Fish), money(r.Price), tsv(r.At, "R")))
+			continue
+		}
 		lines = append(lines, p.f("%s %s 釣到 %s %s **%s** 金（%s）", fishing.RarityEmoji[r.Rarity], escapeMD(r.Name), r.Emoji, p.s(r.Fish), money(r.Price), tsv(r.At, "R")))
 	}
 	return strings.Join(lines, "\n")

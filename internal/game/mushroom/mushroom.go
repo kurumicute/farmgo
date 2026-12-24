@@ -54,7 +54,7 @@ type Nutrient struct {
 	Crops  []string
 }
 
-// DefaultNutrient 沒有種任何作物，或作物不在下列名單（例如管理員新增的作物）時使用的養分。
+// DefaultNutrient 沒有種任何作物，或作物不在下列名單也不是雜交作物（例如管理員新增的作物）時使用的養分。
 const DefaultNutrient = "grain"
 
 var NutrientOrder = []string{"grain", "veggie", "fruit"}
@@ -65,12 +65,51 @@ var Nutrients = map[string]Nutrient{
 	"fruit":  {"fruit", "果香養分", "enoki", "glowcap", []string{"strawberry", "grape", "watermelon", "amber_melon", "moonflower"}},
 }
 
+// HybridCrops 雜交作物預設的養分（2026-12-24 使用者要求：原本沒有列出來，全部當成穀物養分，只會長香菇）。
+// 管理網站的設定沒有指定這些作物時使用；依作物外型分類，順序與種子實驗室的雜交表相同。
+var HybridCrops = map[string][]string{
+	"grain": {"golden_grain", "ruby_corn", "sakura_wheat", "spore_wheat", "resin_cone"},
+	"veggie": {"rainbow_carrot", "lantern_gourd", "sunset_squash", "flash_sprout", "woodear_gourd", "sugar_beet",
+		"gear_gourd"},
+	"fruit": {"purple_berry", "honey_melon", "starry_night_flower", "jade_grape", "dawn_melon", "crimson_moon_flower",
+		"slumber_melon", "gem_berry", "herb_berry", "prism_flower"},
+}
+
+var hybridNutrient = func() map[string]string {
+	out := map[string]string{}
+	for code, list := range HybridCrops {
+		for _, c := range list {
+			out[c] = code
+		}
+	}
+	return out
+}()
+
+// FallbackNutrient 管理網站沒有指定這個作物時的養分：雜交作物照 HybridCrops，其他是 DefaultNutrient。
+func FallbackNutrient(cropCode string) string {
+	if code, ok := hybridNutrient[cropCode]; ok {
+		return code
+	}
+	return DefaultNutrient
+}
+
 // NutrientOf 作物代碼對應的養分。
 func NutrientOf(cropCode string) string {
 	if code, ok := Current().cropToNutrient[cropCode]; ok {
 		return code
 	}
-	return DefaultNutrient
+	return FallbackNutrient(cropCode)
+}
+
+// CropsOf 這種養分目前對應的作物：設定裡列出的，加上沒有另外指定的雜交作物。
+func CropsOf(nutrient string) []string {
+	out := append([]string(nil), Current().NutrientCrops[nutrient]...)
+	for _, c := range HybridCrops[nutrient] {
+		if _, set := Current().cropToNutrient[c]; !set {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Mix 依農田上的作物（每格一個代碼，空地不要傳）算各養分的格數；完全沒有作物時是 {DefaultNutrient: 1}。

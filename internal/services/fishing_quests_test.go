@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"farmgm/i18n"
+	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
@@ -15,11 +16,14 @@ import (
 )
 
 // alwaysCommon 固定釣到第一條普通魚（回傳它的代碼與個性）。
-func (e *env) alwaysCommon() (string, string) {
+func (e *env) alwaysCommon() (string, string) { return e.alwaysRarity("common") }
+
+// alwaysRarity 固定釣到這個稀有度的第一條魚。
+func (e *env) alwaysRarity(rarity string) (string, string) {
 	e.t.Helper()
 	var code, temper string
 	pickFish = func(pools map[string][]models.FishType, _ string, _ fishing.RNG, _ func(models.FishType) float64) (models.FishType, bool) {
-		f := pools["common"][0]
+		f := pools[rarity][0]
 		code, temper = f.Code, f.Temper
 		return f, true
 	}
@@ -78,6 +82,59 @@ func TestFishingQuestsDaily(t *testing.T) {
 	e.clock.Advance(24 * 3600)
 	if b2 := must[QuestBoard](t)(e.f.FishingQuests(e.ctx, pid)); b2.RerollCost != 0 {
 		t.Fatal(b2.RerollCost)
+	}
+}
+
+// 委託直接寫出去哪裡釣，釣魚中心就看得到今天的委託（不用先打開委託頁，2026-12-24）。
+func TestFishingQuestWhereAndOnFishingPage(t *testing.T) {
+	e := setup(t)
+	pid := e.sailor(1, "worm_bait")
+	ov := e.fov(pid) // 還沒進過委託頁：打開釣魚中心就出題
+	if len(ov.Quests) != boat.QuestsPerDay || ov.QuestsTotal != boat.QuestsPerDay {
+		t.Fatalf("%+v", ov.Quests)
+	}
+	b := must[QuestBoard](t)(e.f.FishingQuests(e.ctx, pid))
+	for i, q := range b.Quests {
+		if q.Text != ov.Quests[i].Text || q.Where != ov.Quests[i].Where {
+			t.Fatalf("%+v %+v", q, ov.Quests[i])
+		}
+	}
+	types := must[map[string]models.FishType](t)(inTx(e.ctx, e.f.GameService, func(tx *db.Tx) (map[string]models.FishType, error) {
+		_, m, err := questFishList(e.ctx, tx)
+		return m, err
+	}))
+	var creek, bottom, tide string
+	for code, ft := range types {
+		switch {
+		case ft.Spot == fishing.SpotCreek && ft.Predator:
+			creek = code
+		case ft.Spot == fishing.SpotCoast && ft.Layer == "bottom" && !ft.Predator:
+			bottom = code
+		}
+		if ft.Tide != nil && *ft.Tide == fishing.TideRising {
+			tide = code
+		}
+	}
+	for _, c := range []struct {
+		q    boat.Quest
+		want []string
+	}{
+		{boat.Quest{Kind: boat.QFish, Fish: creek}, []string{"🏞️ 小溪・🎣 路亞容易"}},
+		{boat.Quest{Kind: boat.QDeliver, Fish: bottom}, []string{"🌊 海岸・⚓ 底釣容易"}},
+		{boat.Quest{Kind: boat.QMethod, Fish: bottom, Method: fishing.MethodBottom}, []string{"🌊 海岸"}},
+		{boat.Quest{Kind: boat.QFish, Fish: tide}, []string{"🌊 海岸", "🌊 漲潮比較多"}},
+		{boat.Quest{Kind: boat.QTemper, Temper: "school"}, []string{"🏞️ 小溪・"}},
+		{boat.Quest{Kind: boat.QGiant}, []string{"任何釣點"}},
+	} {
+		got := questWhere(e.ctx, c.q, types)
+		for _, w := range c.want {
+			if !strings.Contains(got, w) {
+				t.Errorf("%+v → %q，要有 %q", c.q, got, w)
+			}
+		}
+		if c.q.Kind == boat.QMethod && strings.Contains(got, "底釣") {
+			t.Errorf("釣法委託不重複寫釣法：%q", got)
+		}
 	}
 }
 

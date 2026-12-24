@@ -131,7 +131,7 @@ func HarvestSummary(details []HarvestDetail) string {
 		shown += fmt.Sprintf(" 等 %d 種", len(groups))
 	}
 	text := HarvestHighlight(details) + fmt.Sprintf("🧺 收成 %d 格，共 %d 個作物。", len(details), total) + "\n" + shown +
-		HarvestValueNote(details) + FreshNote(i18n.Default, details) + AcademyNote(i18n.Default, details) + HedgehogNote(details) + ReservedNote(i18n.Default, details)
+		HarvestValueNote(details) + HiveNote(i18n.Default, details) + FreshNote(i18n.Default, details) + AcademyNote(i18n.Default, details) + HedgehogNote(details) + ReservedNote(i18n.Default, details)
 	var losses []string
 	if stolen != 0 {
 		losses = append(losses, fmt.Sprintf("被偷走 %d 個", stolen))
@@ -315,7 +315,7 @@ func HarvestSummaryLang(lang string, details []HarvestDetail) string {
 	if cat != 0 {
 		text += i18n.T(lang, "svc.harvest.cat_bonus", "n", cat)
 	}
-	text += FreshNote(lang, details) + AcademyNote(lang, details)
+	text += HiveNote(lang, details) + FreshNote(lang, details) + AcademyNote(lang, details)
 	if n := hedgehogCount(details); n != 0 {
 		text += i18n.T(lang, "svc.harvest.hedgehog", "n", n)
 	}
@@ -350,6 +350,18 @@ func HedgehogNote(details []HarvestDetail) string {
 		return fmt.Sprintf("\n🦔 刺蝟吃掉害蟲，%d 格品質提升一級", n)
 	}
 	return ""
+}
+
+// HiveNote 一鍵收成摘要裡蜂箱授粉多收的數量（2026-12-24；單格收成的訊息已經寫出，不用這行）。
+func HiveNote(lang string, details []HarvestDetail) string {
+	n := 0
+	for _, d := range details {
+		n += d.HiveBonus
+	}
+	if n == 0 {
+		return ""
+	}
+	return i18n.Sprintf(lang, "\n🐝 蜜蜂授粉多收 +%d 個", n)
 }
 
 // AcademyNote 一鍵收成摘要裡學院特效的格數（大豐收、留種；2026-12-11）。

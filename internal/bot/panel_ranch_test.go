@@ -216,7 +216,7 @@ func TestDefensePageShopPatrolAndLog(t *testing.T) {
 	}
 
 	// 調整守護範圍：選設施後填起始農田編號
-	p.submitModal(p.choose("調整稻草人／圍欄的守護範圍", "scarecrow|1"), "2")
+	p.submitModal(p.choose("調整守護範圍", "scarecrow|1"), "2")
 	contains(t, p.Text, "第 2–4 格")
 
 	// 防守紀錄與巡查以私密訊息回覆；巡查消耗 1 張後重繪面板

@@ -4979,10 +4979,10 @@ if (typeof document !== "undefined") {
     guarantee.checked = c.full_guarantee;
     const nutrientOf = {};
     for (const n of meta.nutrients) for (const code of c.nutrient_crops[n.code] || []) nutrientOf[code] = n.code;
-    const defaultName = meta.nutrients.find((n) => n.code === meta.default_nutrient).name;
-    const options = [["", `（未指定：算${defaultName}）`], ...meta.nutrients.map((n) => [n.code, `${n.name} → ${n.common_name}／✨${n.rare_name}`])];
+    const nutrientName = (code) => (meta.nutrients.find((n) => n.code === code) || meta.nutrients[0]).name;
+    const optionsOf = (cr) => [["", `（未指定：算${nutrientName(cr.fallback || meta.default_nutrient)}）`], ...meta.nutrients.map((n) => [n.code, `${n.name} → ${n.common_name}／✨${n.rare_name}`])];
     const known = new Set(meta.crops.map((cr) => cr.code));
-    const cropEds = meta.crops.map((cr) => ({ cr, sel: selectEl(null, options, nutrientOf[cr.code] || "") }));
+    const cropEds = meta.crops.map((cr) => ({ cr, sel: selectEl(null, optionsOf(cr), nutrientOf[cr.code] || "") }));
     const body = el("div", {}, [
       el("div", { className: "controls" }, [labeled("開放等級", unlock), labeled("每批生長（分鐘）", minutes), labeled("每床每批收成（朵）", yieldIn)]),
       el("p", { className: "muted small", text: `菇床固定 ${meta.bed_count} 個（圖片版面），每床每批最多投入 ${meta.max_sawdust} 個木屑。改生長時間會立即套用到正在生長的菇床。` }),
@@ -5107,7 +5107,7 @@ if (typeof document !== "undefined") {
     modLists.forEach((l) => l.input.classList.add("reason-input"));
     const modFields = [["order_part_pct", "NPC 訂單掉零件的機率 %", 0, 100], ["order_part_min", "NPC 訂單一次最少幾個零件", 1, 99],
       ["order_part_max", "NPC 訂單一次最多幾個零件", 1, 99], ["sea_price_pct", "海上售價 %", 1, 100], ["cold_price_pct", "冷藏模組售價 %", 1, 100],
-      ["offshore_minutes", "外海幾分鐘 1 條", 1, 1440], ["fuel", "外海每條油錢", 0, 1000000], ["fuel_saver_pct", "省油模組油錢 −%", 0, 100],
+      ["offshore_minutes", "外海幾分鐘 1 條（還沒加速時）", 1, 1440], ["fuel", "外海每條油錢", 0, 1000000], ["fuel_saver_pct", "省油模組油錢 −%", 0, 100],
       ["bait_saver_pct", "省餌模組不耗餌機率 %", 0, 100]];
     const modInputs = modFields.map(([k, , lo, hi]) => numInput(null, c[k], lo, hi));
     const add = smallButton("新增一級", () => {
@@ -5345,7 +5345,8 @@ if (typeof document !== "undefined") {
   // ----- 設施與道具價格（Go 版新增，2026-11-21）-----
   const UPGRADES_FIELDS = [
     ["beehive_move_fee", "蜂箱搬家費", 0, 1000000000], ["beehive_hours", "每幾小時產一次蜂蜜", 1, 168],
-    ["beehive_honey", "每次產幾罐", 1, 100], ["beehive_capacity", "最多存幾罐", 1, 1000],
+    ["beehive_honey", "Lv.1 每次產幾罐", 1, 100], ["beehive_honey_step", "每升 1 級每次多產幾罐", 0, 100],
+    ["beehive_capacity", "Lv.1 最多存幾罐", 1, 1000], ["beehive_cap_step", "每升 1 級多存幾罐", 0, 1000],
   ];
   function upgradesCard() {
     const c = featureKey("upgrades").current;
@@ -5354,6 +5355,7 @@ if (typeof document !== "undefined") {
     const bCut = listBox(c.building_cut_pct, "例如 15, 40, 60");
     const hPrices = listBox(c.beehive_prices, "例如 8000, 20000, 50000");
     const hMut = listBox(c.beehive_mutation_bp, "例如 100, 150, 200");
+    const hYield = listBox(c.beehive_yield_pct, "例如 8, 10, 13, 16, 20");
     const hSting = listBox(c.beehive_sting_bp, "例如 1500, 2000, 2500");
     const inputs = UPGRADES_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
     // 價格表：道具（只列這裡可以調整的）、防守設施、建築
@@ -5373,12 +5375,13 @@ if (typeof document !== "undefined") {
       el("h4", { text: "🐝 蜂箱" }),
       labeled("各級價格（第 1 個是放置費，之後是升到 Lv.2、Lv.3…，最多 10 級）", hPrices),
       labeled("各級周圍作物的突變加成（萬分比，100 = +1%）", hMut),
+      labeled("各級周圍作物的收成加成 %（蜂箱放好之後種下的作物才算）", hYield),
       labeled("各級叮跑小偷的機率（萬分比，1500 = 15%）", hSting),
       el("div", { className: "controls" }, UPGRADES_FIELDS.map(([, label], i) => labeled(label, inputs[i]))),
       ...groups.map((g) => [el("h4", { text: g.title }), miniTable(["項目", "價格（金幣）"], g.items.map((it, i) => el("tr", {}, [
         td(`${it.name}（${it.code}）`), el("td", {}, [g.inputs[i]]),
       ])), "沒有項目")]).flat(),
-      el("p", { className: "muted small", text: "降低加工設施或蜂箱的等級數時，已經超過的玩家以新的最高等級計算效果，等級不會被收回；已排隊的加工訂單時間不變。蜂箱的價格、突變加成、叮小偷機率要一樣多級。自動釣魚機與加速沙漏的價格在各自的設定區塊。" }),
+      el("p", { className: "muted small", text: "降低加工設施或蜂箱的等級數時，已經超過的玩家以新的最高等級計算效果，等級不會被收回；已排隊的加工訂單時間不變。蜂箱的價格、突變加成、收成加成、叮小偷機率要一樣多級。自動釣魚機與加速沙漏的價格在各自的設定區塊。" }),
     ]);
     return featureCard("upgrades", "🏭 設施與道具價格：加工設施升級、蜂箱、道具／防守設施／建築的價格", body, () => {
       const value = {
@@ -5386,17 +5389,19 @@ if (typeof document !== "undefined") {
         building_cut_pct: listIn(bCut, "加工設施縮短的加工時間", 0, 90, 1, 3),
         beehive_prices: listIn(hPrices, "蜂箱各級價格", 1, 1000000000, 1, 10),
         beehive_mutation_bp: listIn(hMut, "蜂箱突變加成", 0, 5000, 1, 10),
+        beehive_yield_pct: listIn(hYield, "蜂箱收成加成", 0, 100, 1, 10),
         beehive_sting_bp: listIn(hSting, "蜂箱叮小偷機率", 0, 10000, 1, 10),
       };
       if (value.building_cut_pct.length !== value.building_prices.length) throw fieldError("加工設施的升級價格與縮短時間要一樣多級。", bCut);
       const n = value.beehive_prices.length;
-      if (value.beehive_mutation_bp.length !== n || value.beehive_sting_bp.length !== n) throw fieldError("蜂箱的價格、突變加成、叮小偷機率要一樣多級。", hMut);
+      if (value.beehive_mutation_bp.length !== n || value.beehive_sting_bp.length !== n || value.beehive_yield_pct.length !== n) throw fieldError("蜂箱的價格、突變加成、收成加成、叮小偷機率要一樣多級。", hMut);
       UPGRADES_FIELDS.forEach(([key, label, low, high], i) => { value[key] = intIn(inputs[i], label, low, high); });
       const diff = [
         diffRow("加工設施升級價格", listText(c.building_prices), listText(value.building_prices)),
         diffRow("加工設施縮短時間 %", listText(c.building_cut_pct), listText(value.building_cut_pct)),
         diffRow("蜂箱各級價格", listText(c.beehive_prices), listText(value.beehive_prices)),
         diffRow("蜂箱突變加成", listText(c.beehive_mutation_bp), listText(value.beehive_mutation_bp)),
+        diffRow("蜂箱收成加成 %", listText(c.beehive_yield_pct), listText(value.beehive_yield_pct)),
         diffRow("蜂箱叮小偷機率", listText(c.beehive_sting_bp), listText(value.beehive_sting_bp)),
         ...UPGRADES_FIELDS.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))),
       ];
@@ -5559,7 +5564,7 @@ if (typeof document !== "undefined") {
     "🚤 漁船效果",
     ["speed_pct", "快艇上鉤縮短 %", 0, 80], ["cold_pct", "冷藏艙售價 +%", 0, 100],
     "🔥 連竿與 ⭐ 品相",
-    ["streak_pct", "每 1 連竿售價 +%", 0, 20], ["streak_max", "連竿加成上限 %", 0, 200], ["streak_idle", "幾分鐘沒拋竿連竿歸零", 1, 1440],
+    ["streak_pct", "每 1 連竿售價 +%", 0, 20], ["streak_max", "連竿加成上限 %", 0, 200], ["streak_idle", "幾分鐘沒拋竿連竿歸零（0 = 不限）", 0, 1440],
     ["star3_pct", "⭐⭐⭐ 售價 +%", 0, 100], ["star2_pct", "⭐⭐ 售價 +%", 0, 100], ["star3_tension", "⭐⭐⭐ 張力上限（%）", 1, 100],
     "⛵ 出航",
     ["trip_minutes", "每次出航幾分鐘", 1, 1440], ["cooldown_minutes", "冷卻（分鐘，從出發算）", 1, 10080],

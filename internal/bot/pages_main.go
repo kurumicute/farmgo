@@ -944,6 +944,7 @@ type plotsData struct {
 	crops    []services.CropInfo
 	labSeeds []services.LabSeedView // 現在可以種的特殊種子（沒有空地時不查）
 	grow     map[string]int         // 作物 → 種下澆水後實際的生長秒數（含所有加速；沒有空地時不查，2026-11-19）
+	orders   services.OrderHints    // 訂單要的作物（2026-12-24）
 }
 
 func (p *Panel) loadPlots(ctx context.Context) (any, error) {
@@ -963,6 +964,9 @@ func (p *Panel) loadPlots(ctx context.Context) (any, error) {
 		if d.grow, err = svc.GrowTimes(ctx, pid); err != nil {
 			return nil, err
 		}
+	}
+	if d.orders, err = svc.OrderHints(ctx, pid, p.groupID); err != nil {
+		return nil, err
 	}
 	d.crops, err = svc.GetMarketPrices(ctx)
 	return d, err
@@ -998,6 +1002,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		p.t("ui.plots.gold_seeds", "gold", money(s.Gold), "seeds", seedText),
 		Section{Title: p.t("ui.plots.section"), Lines: plotLines(p.lang, s.Plots, true)},
 		"📊 "+summaryCounts(p.lang, s.Plots),
+		p.orderHints(p.s("🧾 訂單要的作物"), d.orders.Crops),
 	), Footer: p.farmNextStep(s.Plots, true)} // 下一步放 footer：大圖排在欄位之後，footer 才是緊貼按鈕的位置
 	p.attachImage(e, p.farmImage(d.status)) // 圖片在交易外產生
 	if empty := countState(s.Plots, rules.PlotEmpty); empty > 0 {
@@ -1206,6 +1211,7 @@ func (p *Panel) buildPlots(_ context.Context, data any) (*ui.Embed, error) {
 		return nil
 	}, btn{emoji: "🔄", row: 4})
 	p.navBack(4)
+	p.orderHintsButton(d.orders.Crops, 1) // 放在最後：只用剩下的位置
 	return e, nil
 }
 
@@ -1428,8 +1434,8 @@ func HelpEmbed() *ui.Embed {
 		"• 每種寵物的領養價格與每級加成不同，到「🐾 寵物」頁查看", false)
 	e.AddField("🥷 偷菜與防守", fmt.Sprintf("• 「🥷 偷菜」選一位同伺服器玩家 → 打開他的農田 → 選要偷哪一格\n"+
 		"• 每天每位玩家最多偷 %d 格、最多試 %d 次（被防守設施擋下也算）；每人每天最多被 %d 人偷；每次最多偷 %d 個（小麥 1 個）\n"+
-		"• 商店的「傳說扒手手套」不受每日限制\n"+
-		"• 「🥷 偷菜」→「🛡️ 防守」買稻草人、警戒犬、防盜圍欄擋小偷；巡查券可以查是誰偷的",
+		"• 商店的「傳說扒手手套」：每天可以偷 3 家、每家最多 6 格\n"+
+		"• 「🥷 偷菜」→「🛡️ 防守」買稻草人、警戒犬、防盜圍欄擋小偷（第二塊農田有專用的燈籠、絆線、瞭望塔）；巡查券可以查是誰偷的",
 		balance.StealPlotsPerVictimPerDay, balance.StealAttemptsPerVictimPerDay, balance.StealThievesPerVictimPerDay, balance.StealMaxPerAction), false)
 	e.AddField("🍄 地下菇房", fmt.Sprintf("• 農場 Lv.%d 開放：「🌱 農田」→「🍄 地下菇房」，不用建造\n"+
 		"• 長出什麼菇由上方農田種的作物決定；不用種、不用澆水，約 %s長好一批\n"+

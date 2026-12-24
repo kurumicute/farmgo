@@ -1,7 +1,7 @@
 package services
 
 // 船上道具（第 3 批，2026-12-21；規則在 game/boat/items.go）：漁船頁買、用道具；拋竿時套用效果；
-// 釣到魚時擲漂流瓶、三叉鉤；斷線、逃走、脫鉤時用保險扣救回來。
+// 釣到魚時擲漂流瓶、三叉鉤；史詩、傳說魚斷線、逃走、脫鉤時用保險扣救回來。
 
 import (
 	"context"
@@ -81,7 +81,7 @@ func boatItemDesc(ctx context.Context, code string) string {
 	case boat.ItemIce:
 		return txf(ctx, "%d 分鐘內釣到的魚售價 +%d%%", c.IceMinutes, c.IcePct)
 	case boat.ItemClip:
-		return txt(ctx, "自動使用：斷線、逃走、脫鉤時救回來，算釣到、連竿不斷")
+		return txt(ctx, "自動使用：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷")
 	case boat.ItemTrident:
 		return txf(ctx, "接下來 %d 竿，釣到時 %d%% 多 1 條一樣的魚", c.TridentCasts, c.TridentPct)
 	case boat.ItemFloat:
@@ -262,9 +262,10 @@ func castItemsNote(ctx context.Context, ci boat.CastItems, st boat.State) string
 	return "🧰 " + strings.Join(parts, txt(ctx, "、"))
 }
 
-// rescueWithClip 保險扣（海岸以上）：斷線、逃走、脫鉤時扣 1 個保險扣，改成釣到。回傳有沒有救回來。
-func rescueWithClip(ctx context.Context, t *db.Tx, farmID int64, spot int, res string) (bool, error) {
-	if spot == fishing.SpotCreek || !slices.Contains(boat.RescueStatuses, res) {
+// rescueWithClip 保險扣（海岸以上）：史詩、傳說魚斷線、逃走、脫鉤時扣 1 個保險扣，改成釣到。回傳有沒有救回來。
+// 普通、稀有魚跑掉不會用掉（2026-12-24 使用者要求：留給值錢的魚）。
+func rescueWithClip(ctx context.Context, t *db.Tx, farmID int64, spot int, rarity, res string) (bool, error) {
+	if spot == fishing.SpotCreek || !slices.Contains(boat.RescueRarities, rarity) || !slices.Contains(boat.RescueStatuses, res) {
 		return false, nil
 	}
 	return inventory.Remove(ctx, t, farmID, boat.ItemClip, 1, "normal", "none")

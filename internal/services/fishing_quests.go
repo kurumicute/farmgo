@@ -6,6 +6,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,7 @@ type FishQuestView struct {
 	ID       int
 	Kind     string
 	Text     string // 題目，例如「釣到 2 條 1.5 kg 以上的鱸魚」
+	Where    string // 去哪裡釣、怎麼釣比較容易，例如「🌊 海岸・⚓ 底釣容易」（"" = 題目已經寫清楚，2026-12-24）
 	Have     int
 	Need     int
 	Done     bool // 可以領取（交魚委託：魚簍裡的魚夠了）
@@ -165,6 +167,46 @@ func questText(ctx context.Context, q boat.Quest, types map[string]models.FishTy
 	return q.Kind
 }
 
+// questWhere 委託的魚在哪裡釣、用什麼釣法比較容易（2026-12-24 使用者要求：不用再去翻圖鑑）。
+func questWhere(ctx context.Context, q boat.Quest, types map[string]models.FishType) string {
+	switch q.Kind {
+	case boat.QFish, boat.QMethod, boat.QTide, boat.QDeliver:
+		ft, ok := types[q.Fish]
+		if !ok {
+			return ""
+		}
+		parts := []string{txt(ctx, fishing.SpotLabel(ft.Spot))}
+		if q.Kind != boat.QMethod { // 釣法委託的題目已經寫了釣法
+			switch {
+			case ft.Predator:
+				parts = append(parts, txt(ctx, "🎣 路亞容易"))
+			case ft.Layer == "bottom":
+				parts = append(parts, txt(ctx, "⚓ 底釣容易"))
+			case ft.Layer == "top" && ft.Spot != fishing.SpotAbyss:
+				parts = append(parts, txt(ctx, "🎈 浮釣容易"))
+			}
+		}
+		if ft.Tide != nil && *ft.Tide != "" && q.Kind != boat.QTide {
+			parts = append(parts, txf(ctx, "%s比較多", txt(ctx, fishing.TideLabel(*ft.Tide))))
+		}
+		return strings.Join(parts, "・")
+	case boat.QTemper: // 不限釣點：列出有這種個性的普通魚的釣點
+		var spots []string
+		for _, spot := range fishing.Spots {
+			for _, ft := range types {
+				if ft.Spot == spot && ft.Temper == q.Temper && ft.Rarity == "common" {
+					spots = append(spots, txt(ctx, fishing.SpotLabel(spot)))
+					break
+				}
+			}
+		}
+		return strings.Join(spots, "・")
+	case boat.QGiant:
+		return txt(ctx, "任何釣點・⚓ 底釣容易")
+	}
+	return ""
+}
+
 func questItemLabel(ctx context.Context, code string) string {
 	switch code {
 	case "":
@@ -220,8 +262,8 @@ func (f *FishingService) questBoard(ctx context.Context, t *db.Tx, farm *models.
 		}
 	}
 	for _, q := range st.Quests {
-		v := FishQuestView{ID: q.ID, Kind: q.Kind, Text: questText(ctx, q, types), Have: min(q.Have, q.Need), Need: q.Need,
-			Claimed: q.Claimed, Reward: questReward(ctx, q), Done: q.Done()}
+		v := FishQuestView{ID: q.ID, Kind: q.Kind, Text: questText(ctx, q, types), Where: questWhere(ctx, q, types),
+			Have: min(q.Have, q.Need), Need: q.Need, Claimed: q.Claimed, Reward: questReward(ctx, q), Done: q.Done()}
 		if q.Expires != "" {
 			v.Expires = txf(ctx, "%s 前有效", q.Expires[5:])
 		}
@@ -432,36 +474,54 @@ func (f *FishingService) questTrip(ctx context.Context, t *db.Tx, farm *models.F
 	return saveSettingsTool(ctx, t, farm.ID, tool, boat.QuestToolCode, st.Encode(), now)
 }
 
-// questSummary 釣魚中心按鈕用：已領取、可以領、全部。不寫入（換日前的舊委託算 0）。
-func questSummary(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (finished, claimable, total int, err error) {
-	tool, err := settingsTool(ctx, t, farmID, boat.QuestToolCode, false)
+// questSummary 釣魚畫面用：已領取、可以領、全部，以及還沒領的委託（直接列在釣魚中心與結算畫面，2026-12-24）。
+// 不寫入：換日後還沒出題時算 0 個（呼叫端要列出今天的委託時先用 ensureQuests 出題）。
+func (f *FishingService) questSummary(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (finished, claimable, total int,
+	open []FishQuestView, err error) {
+	tool, err := settingsTool(ctx, t, farm.ID, boat.QuestToolCode, false)
 	if err != nil {
-		return 0, 0, 0, err
+		return 0, 0, 0, nil, err
 	}
 	st := boat.ParseQuests(toolSettings(tool))
-	for _, q := range st.Tutorial { // 📘 教學委託完成了也算可以領
-		if !q.Claimed && q.Done() {
-			claimable++
+	total = len(st.Quests)
+	if st.Day != boat.QuestDay(now) { // 昨天的委託不列；教學委託不會過期
+		st.Quests, total = nil, boat.QuestsPerDay
+	}
+	pending := false
+	for _, q := range slices.Concat(st.Tutorial, st.Quests) {
+		pending = pending || !q.Claimed
+	}
+	if !pending {
+		return len(st.Quests), 0, total, nil, nil
+	}
+	b, err := f.questBoard(ctx, t, farm, st)
+	if err != nil {
+		return 0, 0, 0, nil, err
+	}
+	for _, q := range slices.Concat(b.Tutorials, b.Quests) {
+		if !q.Claimed {
+			open = append(open, q)
 		}
 	}
-	if st.Day != boat.QuestDay(now) {
-		return 0, claimable, boat.QuestsPerDay, nil
+	return b.Finished, b.Claimable, total, open, nil
+}
+
+// ensureQuests 今天的委託還沒出題時先出題（打開釣魚中心就看得到，不用先進委託頁）；平常不鎖定、不寫入。
+func (f *FishingService) ensureQuests(ctx context.Context, t *db.Tx, playerID int64, level int, now time.Time) error {
+	if !dailyQuestsOpen(level) {
+		return nil
 	}
-	for _, q := range st.Quests {
-		switch {
-		case q.Claimed:
-			finished++
-		case q.Done():
-			claimable++
-		case q.Kind == boat.QDeliver:
-			n, err := basketCount(ctx, t, farmID, q.Fish)
-			if err != nil {
-				return 0, 0, 0, err
-			}
-			if n >= q.Need {
-				claimable++
-			}
-		}
+	farm, err := f.farmOf(ctx, t, playerID)
+	if err != nil {
+		return err
 	}
-	return finished, claimable, len(st.Quests), nil
+	tool, err := settingsTool(ctx, t, farm.ID, boat.QuestToolCode, false)
+	if err != nil || boat.ParseQuests(toolSettings(tool)).Day == boat.QuestDay(now) {
+		return err
+	}
+	if farm, err = f.lockedFarm(ctx, t, playerID); err != nil {
+		return err
+	}
+	_, _, _, err = f.lockedQuests(ctx, t, farm, now)
+	return err
 }

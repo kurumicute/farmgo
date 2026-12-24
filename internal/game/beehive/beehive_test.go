@@ -33,7 +33,7 @@ func TestNeighbors(t *testing.T) {
 	}
 }
 
-// 產蜜（2026-11-21 改成固定）：每 12 小時 2 罐，最多存 10 罐，天氣與周圍的花都不影響。
+// 產蜜：每 12 小時產一次，天氣與周圍的花都不影響；2026-12-24 起 Lv.1 產 3 罐存 15 罐，每升 1 級多產 1 罐、多存 5 罐。
 func TestAccrue(t *testing.T) {
 	start := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	for _, fixed := range []string{weather.Cloudy, weather.Storm, weather.Rainy} { // 天氣不影響產量
@@ -42,21 +42,24 @@ func TestAccrue(t *testing.T) {
 		if s.Accrue(start.Add(11*time.Hour)) != 0 || !s.Last.Equal(start) {
 			t.Fatal("不到 12 小時不產")
 		}
-		if got := s.Accrue(start.Add(25 * time.Hour)); got != 4 || s.Honey != 4 || !s.Last.Equal(start.Add(24*time.Hour)) {
-			t.Fatalf("%s：2 次 × 2 = 4，got %d %+v", fixed, got, s)
+		if got := s.Accrue(start.Add(25 * time.Hour)); got != 6 || s.Honey != 6 || !s.Last.Equal(start.Add(24*time.Hour)) {
+			t.Fatalf("%s：2 次 × 3 = 6，got %d %+v", fixed, got, s)
 		}
 	}
 	weather.Fixed = ""
-	// 存滿之後不再累積，Last 推到現在；等級不影響上限
+	if top := (State{Plot: 6, Level: 5, Last: start}); top.Accrue(start.Add(25*time.Hour)) != 14 || top.Capacity() != 35 {
+		t.Fatalf("Lv.5：2 次 × 7 罐、存 35 罐 %+v", top)
+	}
+	// 存滿之後不再累積，Last 推到現在
 	now := start.Add(100 * time.Hour)
 	s := State{Plot: 6, Level: 3, Last: start}
 	s.Accrue(now)
-	if s.Honey != Capacity() || !s.Last.Equal(now) || s.NextAt() != nil {
+	if s.Honey != 25 || s.Honey != s.Capacity() || !s.Last.Equal(now) || s.NextAt() != nil {
 		t.Fatalf("%+v", s)
 	}
 	// 舊規則存下超過上限的蜂蜜保留，不會被砍掉
-	old := State{Plot: 1, Level: 3, Honey: 25, Last: start}
-	if old.Accrue(now) != 0 || old.Honey != 25 {
+	old := State{Plot: 1, Level: 3, Honey: 30, Last: start}
+	if old.Accrue(now) != 0 || old.Honey != 30 {
 		t.Fatalf("%+v", old)
 	}
 	var none State
@@ -67,7 +70,7 @@ func TestAccrue(t *testing.T) {
 
 func TestParseEncode(t *testing.T) {
 	last := time.Date(2026, 11, 20, 1, 2, 3, 0, time.UTC)
-	s := State{Plot: 7, Level: 2, Honey: 4, Last: last}
+	s := State{Plot: 7, Level: 2, Honey: 4, Last: last, Since: last.Add(-time.Hour)}
 	raw := map[string]any{}
 	for k, v := range s.Encode() {
 		if n, ok := v.(int); ok {
@@ -88,11 +91,13 @@ func TestParseEncode(t *testing.T) {
 func TestConfigurable(t *testing.T) {
 	defer featurecfg.Reset()
 	if MaxLevel() != 5 || Price(1) != 8_000 || Price(6) != 0 || MutationBP(5) != 300 || StingBP(1) != 1500 || MoveFee() != 500 ||
-		IntervalSeconds() != 12*3600 || HoneyPerInterval() != 2 || Capacity() != 10 {
+		IntervalSeconds() != 12*3600 || HoneyPerInterval(1) != 3 || HoneyPerInterval(9) != 7 || Capacity(1) != 15 ||
+		YieldPct(1) != 8 || YieldPct(5) != 20 {
 		t.Fatal("預設值")
 	}
 	v, err := upgrades.ValidateConfig(featurecfg.Value{"beehive_prices": []any{1, 2}, "beehive_mutation_bp": []any{10, 20},
-		"beehive_sting_bp": []any{30, 40}, "beehive_hours": 1, "beehive_honey": 3, "beehive_capacity": 5})
+		"beehive_sting_bp": []any{30, 40}, "beehive_hours": 1, "beehive_honey": 3, "beehive_honey_step": 0,
+		"beehive_capacity": 5, "beehive_cap_step": 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,19 +122,31 @@ func TestFullAt(t *testing.T) {
 	if (State{}).FullAt() != nil {
 		t.Fatal("沒有蜂箱")
 	}
-	full := State{Plot: 1, Level: 1, Honey: Capacity(), Last: last}
+	full := State{Plot: 1, Level: 1, Honey: Capacity(1), Last: last}
 	if at := full.FullAt(); at == nil || !at.Equal(last) {
 		t.Fatal("已經滿了", at)
 	}
 	s := State{Plot: 1, Level: 1, Honey: 0, Last: last}
 	at := s.FullAt()
-	need := (Capacity() + HoneyPerInterval() - 1) / HoneyPerInterval()
+	need := (Capacity(1) + HoneyPerInterval(1) - 1) / HoneyPerInterval(1)
 	if at == nil || !at.Equal(last.Add(time.Duration(need*IntervalSeconds())*time.Second)) {
 		t.Fatal(at)
 	}
 	s.Accrue(*at) // 到了存滿的時間，結算後確實是滿的
-	if s.Honey < Capacity() {
+	if s.Honey < Capacity(1) {
 		t.Fatal(s.Honey)
+	}
+}
+
+// 收成加成（2026-12-24）：周圍 8 格、蜂箱放好之後種下的作物；兩個蜂箱取較高的；舊資料沒有放置時間，一律算。
+func TestYieldPctAt(t *testing.T) {
+	now := time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)
+	h := Hives{{Plot: 6, Level: 1, Since: now}}
+	if h.YieldPctAt(1, now) != 8 || h.YieldPctAt(1, now.Add(-time.Minute)) != 0 || h.YieldPctAt(4, now) != 0 || h.YieldPctAt(6, now) != 0 {
+		t.Fatal(h.YieldPctAt(1, now), h.YieldPctAt(1, now.Add(-time.Minute)), h.YieldPctAt(4, now))
+	}
+	if old := (Hives{{Plot: 6, Level: 5}}); old.YieldPctAt(1, now.Add(-time.Hour)) != 20 {
+		t.Fatal("舊的蜂箱")
 	}
 }
 

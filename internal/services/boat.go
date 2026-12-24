@@ -54,7 +54,7 @@ type BoatView struct {
 	Label        string
 	Spot         int
 	SpotLabel    string
-	Streak       int // 目前的連竿（閒置太久為 0）
+	Streak       int // 目前的連竿
 	StreakPct    int
 	FarmLevel    int
 	Gold         int
@@ -333,18 +333,20 @@ func readBoatInfo(raw json.RawMessage) boatInfo {
 	return b
 }
 
-// castStreak 這一竿開始時的連竿：閒置太久、換了釣點（出航、回航）、或上一次釣魚沒有釣到（脫鉤、斷線、沒拉竿、放棄…）就歸零。
+// castStreak 這一竿開始時的連竿：換了釣點（出航、回航）、或上一次釣魚失敗（脫鉤、斷線、嚇跑魚、收竿放棄）就歸零。
+// 沒有人操作而逾時的（關掉視窗、Bot 重啟；state 的 unattended）不算失敗：連竿不加也不減（2026-12-24 使用者要求）。
+// 閒置的時間限制由設定 streak_idle 決定，預設 0 = 不限。
 func castStreak(ctx context.Context, t *db.Tx, farmID int64, st boat.State, spot int, now time.Time) (int, error) {
 	streak := st.StreakNow(now)
 	if streak == 0 || spot == fishing.SpotCreek || st.StreakSpot != spot {
 		return 0, nil
 	}
-	status, found, err := db.QueryValue[string](ctx, t, `SELECT status FROM fishing_sessions
-		WHERE farm_id = $1 AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, farmID)
+	kept, found, err := db.QueryValue[bool](ctx, t, `SELECT status = 'landed' OR COALESCE(state->>'unattended', '') = 'true'
+		FROM fishing_sessions WHERE farm_id = $1 AND ended_at IS NOT NULL ORDER BY id DESC LIMIT 1`, farmID)
 	if err != nil {
 		return 0, err
 	}
-	if !found || status != "landed" {
+	if !found || !kept {
 		return 0, nil
 	}
 	return streak, nil

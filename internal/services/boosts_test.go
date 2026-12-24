@@ -71,6 +71,34 @@ func TestBoostExtendsWhileActive(t *testing.T) {
 	}
 }
 
+// 加工出來的寵物零食、幸運香包有品質時也要能用，先用品質低的（2026-12-24；原本只認普通品質）。
+func TestBoostAnyQuality(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	for _, q := range []string{"legendary", "good"} {
+		e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
+			SELECT id, $2, $3, 'none', 1 FROM farms WHERE player_id = $1`, pid, balance.ItemPetTreat, q)
+	}
+	have := func() int {
+		for _, b := range must[[]BoostView](t)(e.s.Boosts(e.ctx, pid)) {
+			if b.Code == balance.ItemPetTreat {
+				return b.Have
+			}
+		}
+		return -1
+	}
+	if n := have(); n != 2 {
+		t.Fatal("持有數量要算進所有品質", n)
+	}
+	e.ok(e.s.UseBoost(e.ctx, pid, balance.ItemPetTreat))
+	if n := e.scalar("SELECT count(*)::int FROM inventory_items WHERE item_code = 'pet_treat' AND quality = 'legendary' AND quantity = 1"); n != 1 || have() != 1 {
+		t.Fatal("先用品質低的")
+	}
+	e.ok(e.s.UseBoost(e.ctx, pid, balance.ItemPetTreat))
+	_, err := e.s.UseBoost(e.ctx, pid, balance.ItemPetTreat)
+	wantKind(t, err, gameerr.InsufficientItems)
+}
+
 func TestNewPetsAndTreat(t *testing.T) {
 	e := setup(t)
 	pid := e.petOwner(e.group("主群組"))

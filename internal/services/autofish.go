@@ -178,7 +178,7 @@ func (s *GameService) settleAutoFish(ctx context.Context, t *db.Tx, farm *models
 	now := s.now()
 	cfg := autofish.Current()
 	st.SpeedLevel = autoFishSpeed(tool)
-	// 組件與釣點（2026-12-21 第 4 批）：外海固定間隔、要付油錢；海上的魚售價打折
+	// 組件與釣點（2026-12-21 第 4 批）：外海比較慢（照加速等級縮短）、要付油錢；海上的魚售價打折
 	st.Modules = autoFishModules(tool)
 	st.Spot = autoFishSpot(tool, st.Modules)
 	st.SpotLabel, st.PricePct = fishing.SpotLabel(st.Spot), autofish.PricePct(st.Modules, st.Spot)

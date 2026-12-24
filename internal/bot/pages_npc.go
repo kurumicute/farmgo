@@ -22,6 +22,47 @@ func (p *Panel) loadOrders(ctx context.Context) (any, error) {
 	return p.svc().NpcOrders(ctx, p.playerID)
 }
 
+// orderHints 訂單要的作物（農田頁）或加工品（加工頁），2026-12-24；沒有訂單時回傳空的區塊（sections 會略過）。
+func (p *Panel) orderHints(title string, hints []services.OrderHint) Section {
+	var lines []string
+	for _, h := range hints {
+		mark, from := "⬜", h.NPC.Emoji+" "+p.s(h.NPC.Name)
+		if h.Enough {
+			mark = "✅"
+		}
+		item := p.f("**%s** ×%d（持有 %d）", p.s(h.Name), h.Qty, h.Have)
+		if h.Group {
+			from = p.s("🤝 合作訂單")
+			item = p.f("**%s** 還差 %d 個（持有 %d）", p.s(h.Name), h.Qty, h.Have)
+		}
+		lines = append(lines, fmt.Sprintf("%s %s｜%s｜⏰ %s", mark, item, from, tsv(h.Expires, "R")))
+	}
+	if len(lines) == 0 {
+		return Section{}
+	}
+	return Section{Title: title, Lines: lines}
+}
+
+// orderHintsButton 有訂單提示時的「交訂單」按鈕：可以交的是綠色；NPC 訂單都沒有、只有合作訂單時直接到合作訂單頁。
+// 元件列都滿了就不放（農田頁）。
+func (p *Panel) orderHintsButton(hints []services.OrderHint, row int) {
+	if len(hints) == 0 || p.freeButtonSlots() == 0 {
+		return
+	}
+	page, style, fold := "group_order", ui.Secondary, 1
+	for _, h := range hints {
+		if !h.Group {
+			page = "orders"
+		}
+	}
+	for _, h := range hints {
+		if h.Ready && (page == "orders") != h.Group {
+			style, fold = ui.Success, 3
+		}
+	}
+	p.nav(p.s("交訂單"), page, btn{emoji: "🧾", style: style, row: p.freeRow(row), fold: fold})
+}
+
 func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.NpcOrdersView)
 	e := &ui.Embed{Title: p.s("🧑‍🌾 ✦ NPC 訂單 ✦"), Color: Teal}

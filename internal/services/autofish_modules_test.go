@@ -140,6 +140,19 @@ func TestAutoFishOffshoreFuelAndSeaBait(t *testing.T) {
 	e.invariant()
 }
 
+// 外海的速度跟著加速等級變快（2026-12-24）：10 → 8 → 6 分鐘；加速滿級一天約 240 條。
+func TestOffshoreIntervalFollowsSpeed(t *testing.T) {
+	setup(t)
+	for level, want := range []int{10, 8, 6, 6} {
+		if got := autofish.SpotInterval(fishing.SpotOffshore, level); got != time.Duration(want)*time.Minute {
+			t.Errorf("加速 Lv.%d：%s，應該是 %d 分鐘", level, got, want)
+		}
+	}
+	if autofish.OffshoreFastest() != 6 || autofish.SpotInterval(fishing.SpotCoast, 2) != 3*time.Minute {
+		t.Fatal(autofish.OffshoreFastest(), autofish.SpotInterval(fishing.SpotCoast, 2))
+	}
+}
+
 func TestPartDrops(t *testing.T) {
 	setup(t)
 	all := autofish.NeededParts(nil)

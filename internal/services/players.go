@@ -10,7 +10,6 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
-	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
@@ -526,7 +525,7 @@ func (s *GameService) status(ctx context.Context, t *db.Tx, farm *models.Farm, p
 	}
 	for _, hive := range hives { // hiveOf 是快取，複本結算不影響其他地方
 		hive.Accrue(now)
-		info := HiveInfo{Plot: hive.Plot, Level: hive.Level, Honey: hive.Honey, Capacity: beehive.Capacity()}
+		info := HiveInfo{Plot: hive.Plot, Level: hive.Level, Honey: hive.Honey, Capacity: hive.Capacity()}
 		hiveList = append(hiveList, info)
 		if hiveInfo == nil {
 			hiveInfo = &info

@@ -162,6 +162,8 @@ type FeatureCrop struct {
 	Code   string `json:"code"`
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
+	// Fallback 沒有指定時算哪一種養分（雜交作物有自己的預設，2026-12-24）
+	Fallback string `json:"fallback"`
 }
 
 // FeatureMushroomMeta 菇房設定編輯畫面需要的資料。
@@ -482,7 +484,7 @@ func (a *AdminService) FeatureSettings(ctx context.Context) (FeatureSettingsView
 	}
 	byCode := map[string]models.CropType{}
 	for _, c := range meta.crops {
-		v.Mushroom.Crops = append(v.Mushroom.Crops, FeatureCrop{c.Code, c.Name, c.Active})
+		v.Mushroom.Crops = append(v.Mushroom.Crops, FeatureCrop{c.Code, c.Name, c.Active, mushroom.FallbackNutrient(c.Code)})
 		byCode[c.Code] = c
 	}
 	v.SeedLab.Hybrids = []FeatureHybrid{}

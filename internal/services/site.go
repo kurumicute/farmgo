@@ -344,7 +344,7 @@ var guideKeys = []guideKey{
 		for _, code := range balance.DefenseOrder {
 			d := balance.DefenseOf(code)
 			defenses = append(defenses, map[string]any{"name": d.Name, "price": d.Price, "max": d.MaxPerFarm,
-				"chance_pct": numfmt.Round(d.BlockChance * 100), "range": d.Range})
+				"chance_pct": numfmt.Round(d.BlockChance * 100), "range": d.Range, "second_field": d.SecondField})
 		}
 		return defenses, nil
 	}},
@@ -851,8 +851,7 @@ func buildFishing(ctx context.Context, t *db.Tx) (map[string]any, error) {
 		"settings_version": version, "base_success_pct": s.BaseSuccessPct,
 		"bite_wait": []int{s.BiteWaitMinSeconds, s.BiteWaitMaxSeconds}, "reaction_seconds": s.ReactionSeconds,
 		"action_timeout_seconds": s.ActionTimeoutSeconds, "basket_capacity": s.BasketCapacity,
-		"escape_distance": fishing.EscapeDistance, // 距離達到這個值魚就逃走
-		"rarities":        rarities, "gear": gear, "fish": fish,
+		"rarities": rarities, "gear": gear, "fish": fish,
 		"auto_fish": autoFishGuide(),        // 2026-11-15 起：自動釣魚機與魚簍升級
 		"boat":      boatGuide(s.RarityBP),  // 2026-12-21：漁船與釣點
 		"habits":    habitsGuide(fishTypes), // 第 6 批：浮標、魚的招式、巨物
@@ -1170,7 +1169,7 @@ func autoFishGuide() map[string]any {
 		// 組件（2026-12-21 第 4 批）：依 autofish.ModuleOrder
 		"modules": autofish.ModuleOrder, "module_prices": c.ModulePrices, "module_gears": c.ModuleGears,
 		"module_motors": c.ModuleMotors, "module_cores": c.ModuleCores, "sea_price_pct": c.SeaPricePct,
-		"cold_price_pct": c.ColdPricePct, "offshore_minutes": c.OffshoreMinutes, "fuel": c.Fuel, "fuel_saver_pct": c.FuelSaverPct,
+		"cold_price_pct": c.ColdPricePct, "offshore_minutes": c.OffshoreMinutes, "offshore_fastest": autofish.OffshoreFastest(), "fuel": c.Fuel, "fuel_saver_pct": c.FuelSaverPct,
 		"bait_saver_pct": c.BaitSaverPct}
 }
 
@@ -1181,7 +1180,7 @@ func buildMushroom(names map[string]string) map[string]any {
 	for _, code := range mushroom.NutrientOrder {
 		n := mushroom.Nutrients[code]
 		crops := []string{}
-		for _, c := range cfg.NutrientCrops[code] {
+		for _, c := range cfg.NutrientCrops[code] { // 雜交作物不列名稱（種子實驗室的雜交表不公開）
 			crops = append(crops, nameOr(names, c))
 		}
 		nutrients = append(nutrients, map[string]any{"name": n.Name, "crops": crops, "default": code == mushroom.DefaultNutrient,

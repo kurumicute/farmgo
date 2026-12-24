@@ -137,11 +137,15 @@ func TestPartyTripAndSettlement(t *testing.T) {
 	e.hold(a, "loach", "rare", 100, 500)
 	e.hold(b, "loach", "legendary", 900, 20_000)
 	e.hold(b, "loach", "epic", 300, 5_000)
-	if c := e.fov(a).Crew; c == nil || c.Hold != 5 || len(c.Recent) != 2 || c.Recent[0].Rarity != "epic" || c.Recent[1].Name != "船員2" {
-		t.Fatalf("%+v", c) // 只列隊友的史詩以上，最新的在前面
+	c := e.fov(a).Crew
+	if c == nil || c.Hold != 5 || len(c.Recent) != 2 || c.Recent[0].Rarity != "epic" || c.Recent[1].Name != "船員2" {
+		t.Fatalf("%+v", c) // 只列史詩以上，最新的在前面
 	}
-	if c := e.fov(b).Crew; len(c.Recent) != 0 {
-		t.Fatalf("自己釣到的不列：%+v", c.Recent)
+	if c.Recent[0].Mine { // a 看到的是隊友的魚
+		t.Fatalf("%+v", c.Recent)
+	}
+	if c := e.fov(b).Crew; len(c.Recent) != 2 || !c.Recent[0].Mine || !c.Recent[1].Mine { // 自己釣到的也列出來（2026-12-24）
+		t.Fatalf("%+v", c.Recent)
 	}
 	r := e.report(a)
 	if r.Settled || len(r.Fish) != 5 || r.Sold != 27_499 || r.Fish[0].Owner != "船員2" {

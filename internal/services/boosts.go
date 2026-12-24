@@ -63,7 +63,7 @@ func (s *GameService) Boosts(ctx context.Context, playerID int64) ([]BoostView, 
 		if err != nil {
 			return nil, err
 		}
-		have, err := inventory.Quantities(ctx, t, farm.ID, balance.BoostOrder)
+		have, err := boostStacks(ctx, t, farm.ID, balance.BoostOrder...)
 		if err != nil {
 			return nil, err
 		}
@@ -74,7 +74,7 @@ func (s *GameService) Boosts(ctx context.Context, playerID int64) ([]BoostView, 
 		out := make([]BoostView, 0, len(balance.BoostOrder))
 		for _, code := range balance.BoostOrder {
 			b := balance.Boosts[code]
-			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc, Have: have[code], Tip: boostTip(ctx, code, now)}
+			v := BoostView{Code: code, Name: balance.BoostName(code), Emoji: b.Emoji, Desc: b.Desc, Have: stackTotal(have[code]), Tip: boostTip(ctx, code, now)}
 			if _, ok := balance.Items[code]; ok {
 				v.Price = balance.ItemPrice(code)
 			} else if rc, ok := balance.Recipes[code]; ok {
@@ -90,6 +90,12 @@ func (s *GameService) Boosts(ctx context.Context, playerID int64) ([]BoostView, 
 		}
 		return out, nil
 	})
+}
+
+// boostStacks 增益道具的庫存（所有品質，品質低的排前面）。寵物零食、幸運香包是加工做的，2026-12-23 起成品有品質，
+// 效果不分品質，使用時先用品質低的（原本只認普通品質，有品質的用不了）。
+func boostStacks(ctx context.Context, t *db.Tx, farmID int64, codes ...string) (map[string][]inventory.Stack, error) {
+	return itemStacks(ctx, t, farmID, codes, models.QualityCodes, orderMutations)
 }
 
 func recipeInputsText(rc balance.Recipe) string {
@@ -116,7 +122,11 @@ func (s *GameService) UseBoost(ctx context.Context, playerID int64, code string)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		ok, err := inventory.Remove(ctx, t, farm.ID, code, 1, "normal", "none")
+		stacks, err := boostStacks(ctx, t, farm.ID, code)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		_, ok, err := removeStacks(ctx, t, farm.ID, stacks[code], 1)
 		if err != nil {
 			return ActionResult{}, err
 		}

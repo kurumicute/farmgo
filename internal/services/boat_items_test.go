@@ -151,14 +151,23 @@ func TestSafetyClipRescuesFailedFight(t *testing.T) {
 	pid := e.sailor(1, "worm_bait")
 	e.setFishingSettings(successPct(100))
 	e.give(pid, boat.ItemClip, 1)
+	e.alwaysRarity("epic")
 
 	// 小溪：保險扣不會用掉
 	r := e.reelUntilEnd(pid, e.castAndHook(pid))
 	if r.Status == "landed" || e.itemQty(pid, boat.ItemClip) != 1 {
 		t.Fatal(r.Status, e.itemQty(pid, boat.ItemClip))
 	}
-	// 海岸：斷線改成釣到，扣 1 個
+	// 海岸：普通、稀有魚跑掉也不會用掉（2026-12-24）
 	e.ok(e.f.SetFishingSpot(e.ctx, pid, fishing.SpotCoast))
+	for _, rarity := range []string{"common", "rare"} {
+		e.alwaysRarity(rarity)
+		if r = e.reelUntilEnd(pid, e.castAndHook(pid)); r.Status == "landed" || e.itemQty(pid, boat.ItemClip) != 1 {
+			t.Fatal(rarity, r.Status, e.itemQty(pid, boat.ItemClip))
+		}
+	}
+	// 史詩魚：斷線改成釣到，扣 1 個
+	e.alwaysRarity("epic")
 	r = e.reelUntilEnd(pid, e.castAndHook(pid))
 	if r.Status != "landed" || r.Fish == nil || !strings.Contains(r.Boat, "保險扣") || e.itemQty(pid, boat.ItemClip) != 0 {
 		t.Fatalf("%s %q %d", r.Status, r.Boat, e.itemQty(pid, boat.ItemClip))

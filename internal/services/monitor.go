@@ -413,6 +413,10 @@ func (m *MonitorService) Defenses(ctx context.Context) ([]*FarmDefenses, error) 
 			spec := balance.DefenseOf(r.Defense.DeviceCode)
 			d := MonitorDefenseDevice{r.Defense.DeviceCode, spec.Name, r.Defense.Slot, spec.BlockChance, r.Defense.StartPlot, nil,
 				r.Defense.AcquiredAt}
+			if spec.Range == nil && spec.SecondField { // 瞭望塔：整塊第二農田
+				first, last := spec.MinStart(), entry.Plots
+				d.StartPlot, d.EndPlot = &first, &last
+			}
 			if spec.Range != nil && r.Defense.StartPlot != nil {
 				end := min(*r.Defense.StartPlot+*spec.Range-1, entry.Plots)
 				d.EndPlot = &end

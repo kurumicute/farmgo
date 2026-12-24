@@ -6,6 +6,7 @@ package bot
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/services"
@@ -13,6 +14,26 @@ import (
 
 func (p *Panel) loadFishQuests(ctx context.Context) (any, error) {
 	return p.svc().FishingQuests(ctx, p.playerID)
+}
+
+// questHints 還沒領的委託，直接列在釣魚中心與結算畫面：題目、進度、去哪裡釣（2026-12-24 使用者要求）。沒有委託時為空。
+func (p *Panel) questHints(quests []services.FishQuestView) string {
+	var lines []string
+	for _, q := range quests {
+		if q.Done {
+			lines = append(lines, p.f("🎁 %s：完成了，到「📜 委託」領獎", q.Text))
+			continue
+		}
+		line := p.f("📜 %s（%d / %d）", q.Text, q.Have, q.Need)
+		if q.Where != "" {
+			line += " 📍 " + q.Where
+		}
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\n") + "\n"
 }
 
 func (p *Panel) buildFishQuests(_ context.Context, data any) (*ui.Embed, error) {
@@ -30,6 +51,9 @@ func (p *Panel) buildFishQuests(_ context.Context, data any) (*ui.Embed, error) 
 			progress = p.f("魚簍裡有 **%d / %d** 條", q.InBasket, q.Need)
 		}
 		line := p.f("%s **%s.** %s\n　%s｜%s", mark, n, q.Text, progress, q.Reward)
+		if q.Where != "" && !q.Claimed && !q.Done { // 去哪裡釣（2026-12-24）
+			line += "\n　📍 " + q.Where
+		}
 		if q.Expires != "" {
 			line += "｜⏳ " + q.Expires
 		}

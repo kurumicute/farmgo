@@ -141,6 +141,16 @@ func withLast(raw json.RawMessage, text string) (json.RawMessage, error) {
 	return json.Marshal(m)
 }
 
+// markUnattended 標記這一竿是沒有人操作而逾時的（關掉視窗、Bot 重啟、網路太慢）：連竿不會因此中斷（2026-12-24，見 castStreak）。
+func markUnattended(raw json.RawMessage) (json.RawMessage, error) {
+	m, err := rawObject(raw)
+	if err != nil {
+		return nil, err
+	}
+	m["unattended"] = json.RawMessage("true")
+	return json.Marshal(m)
+}
+
 func decodeState(raw json.RawMessage) (fishing.State, map[string]json.RawMessage, error) {
 	var s fishing.State
 	m, err := rawObject(raw)
@@ -353,7 +363,8 @@ type FishingView struct {
 	Inked         bool
 	Giant         bool
 	Scares        int
-	Crew          *CrewView // 組隊出航中的隊伍資訊（2026-12-22；nil = 單人）
+	Crew          *CrewView       // 組隊出航中的隊伍資訊（2026-12-22；nil = 單人）
+	Quests        []FishQuestView // 結算畫面：還沒領的漁會委託（2026-12-24）
 
 	// 人機確認
 	Note        string
@@ -396,7 +407,7 @@ type FishingOverview struct {
 	BoatLabel string
 	Spot      int
 	SpotLabel string
-	Streak    int // 目前的連竿（閒置太久為 0）
+	Streak    int // 目前的連竿
 	StreakPct int
 	// 釣法與潮汐（第 7 批）
 	Method        string     // 選的釣法（fishing.Method*）
@@ -428,6 +439,7 @@ type FishingOverview struct {
 	QuestsDone      int // 今天已領取
 	QuestsClaimable int // 完成了還沒領
 	QuestsTotal     int
+	Quests          []FishQuestView // 還沒領的委託（含教學委託），直接列在釣魚中心（2026-12-24）
 }
 
 type FishingShop struct {
@@ -510,9 +522,15 @@ func expire(ctx context.Context, t *db.Tx, row *models.FishingSession, now time.
 	changed := true
 	switch {
 	case now.After(row.StartedAt.Add(fishing.SessionMaxSeconds * time.Second)):
+		if row.State, err = markUnattended(row.State); err != nil {
+			return nil, err
+		}
 		finish(row, "abandoned", now)
 	case row.Status == "casting" && now.After(row.ReactDeadline.Add(grace())):
 		if row.State, err = withLast(row.State, "🐟 你沒有及時拉竿，魚把餌吃掉跑了…"); err != nil {
+			return nil, err
+		}
+		if row.State, err = markUnattended(row.State); err != nil {
 			return nil, err
 		}
 		finish(row, "missed", row.ReactDeadline)
@@ -579,7 +597,7 @@ func (f *FishingService) sessionView(ctx context.Context, t *db.Tx, row *models.
 		v.FinishOptions = fishing.FinishOptions(row.WeightG)
 	}
 	habitView(&v, state, row, now)
-	if party := readBoatInfo(row.State).Party; party != 0 { // 組隊出航：隊員、魚艙、隊友的好魚
+	if party := readBoatInfo(row.State).Party; party != 0 { // 組隊出航：隊員、魚艙、這趟的好魚
 		if v.Crew, err = crewView(ctx, t, party, row.FarmID, now); err != nil {
 			return FishingView{}, err
 		}
@@ -637,6 +655,9 @@ func (f *FishingService) sessionView(ctx context.Context, t *db.Tx, row *models.
 			return v, err
 		} else if farm != nil {
 			v.BasketCapacity = basketCapacity(farm, settings.BasketCapacity)
+			if _, _, _, v.Quests, err = f.questSummary(ctx, t, farm, now); err != nil {
+				return v, err
+			}
 		}
 	}
 	return v, nil
@@ -732,7 +753,10 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 			return FishingOverview{}, err
 		}
 		ov.StreakPct = boat.StreakBonusPct(ov.Streak)
-		if ov.QuestsDone, ov.QuestsClaimable, ov.QuestsTotal, err = questSummary(ctx, t, farm.ID, now); err != nil {
+		if err := f.ensureQuests(ctx, t, playerID, bst.Level, now); err != nil {
+			return FishingOverview{}, err
+		}
+		if ov.QuestsDone, ov.QuestsClaimable, ov.QuestsTotal, ov.Quests, err = f.questSummary(ctx, t, farm, now); err != nil {
 			return FishingOverview{}, err
 		}
 		if !dailyQuestsOpen(bst.Level) { // 每天的委託要有漁船（第 9 批），之前只有教學委託
@@ -1772,7 +1796,7 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 	if next.Finish == fishing.FinishHaul { // 💪 直接拉起：連竿 +2（一般 +1）；下面的售價與漁船狀態都用 info.Streak+1
 		info.Streak++
 	}
-	rescued, err := rescueWithClip(ctx, t, farm.ID, info.Spot, res) // 🛟 保險扣（第 3 批）：斷線、逃走、脫鉤改成釣到
+	rescued, err := rescueWithClip(ctx, t, farm.ID, info.Spot, row.Rarity, res) // 🛟 保險扣（第 3 批）：史詩、傳說魚斷線、逃走、脫鉤改成釣到
 	if err != nil {
 		return "", err
 	}

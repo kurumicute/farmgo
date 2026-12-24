@@ -526,7 +526,7 @@ func (p *Panel) buildMarketList(_ context.Context, data any) (*ui.Embed, error) 
 		head = append(head, p.s("沒有這一類可以上架的物品。"))
 	}
 	if p.mkt.listKind == models.MarketKindSeed {
-		head = append(head, p.s("🧬 一格放同款的種子（作物、基因、世代、突變、培育者都相同）；雜交種子賣出後，買家只能種下或再上架。"))
+		head = append(head, p.s("🧬 作物、基因、突變都相同就算同款，可以放在同一格（不分世代和培育者）；雜交種子賣出後，買家只能種下或再上架。"))
 	}
 	parts := []any{Section{Lines: head}}
 	var bottom []string

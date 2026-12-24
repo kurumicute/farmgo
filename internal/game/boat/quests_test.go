@@ -39,6 +39,9 @@ func TestQuestsDailyAndDistinct(t *testing.T) {
 				if q.Fish == "creek_lim" || q.Spot > maxSpot || q.Need <= 0 {
 					t.Fatalf("%+v", q)
 				}
+				if maxSpot > fishing.SpotCreek && q.Spot == fishing.SpotCreek { // 有漁船就不出小溪的題目（2026-12-24）
+					t.Fatalf("最遠 %d 還出小溪：%+v", maxSpot, q)
+				}
 				if maxSpot == fishing.SpotCreek && (q.Kind == QTide || q.Kind == QStars) {
 					t.Fatalf("小溪不出潮汐、品相：%+v", q)
 				}

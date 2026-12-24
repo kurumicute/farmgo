@@ -188,10 +188,21 @@
     setText("g-level-note", `農場每升 1 級，有 ${pct(g.level_bonus_pct)} 機率從普通升到較高品質（最多 ${pct(g.level_bonus_max_pct)}）。`);
   }
 
+  function secondFieldNote(g) {
+    const names = g.defenses.filter((d) => d.second_field).map((d) => d.name).join("、");
+    return names ? `${names}要先有第二塊農田，只守第二塊農田。` : "";
+  }
+
+  function defenseRange(d) { // 第二塊農田的設施（2026-12-24）只守第二塊
+    if (d.second_field) return d.range === null ? "整塊第二塊農田" : `第二塊農田連續 ${d.range} 格（可調整）`;
+    return d.range === null ? "全部農田" : `連續 ${d.range} 格（可調整）`;
+  }
+
   function renderDefenses(g) {
     fillRows("g-defenses", g.defenses.map((d) => [d.name, num.format(d.price), String(d.max), `${d.chance_pct}%`,
-      d.range === null ? "全部農田" : `連續 ${d.range} 格（可調整）`]));
+      defenseRange(d)]));
     setText("g-defense-note", `判定順序：${g.defenses.map((d) => d.name).join(" → ")}，整體阻止機率最高 ${g.start.max_block_pct}%。`
+      + secondFieldNote(g)
       + `「📍 調整守護範圍」輸入起始農田編號；「🔦 巡查」消耗 1 張巡查券，可以看到近 ${g.start.patrol_days} 天是誰來偷。`);
   }
 
@@ -274,7 +285,7 @@
     setText("g-cellar-yield", String(m.yield_per_bed));
     setText("g-cellar-max-sawdust", String(m.max_sawdust));
     fillRows("g-cellar-nutrients", m.nutrients.map((n) => [n.name,
-      `${n.crops.length ? n.crops.join("、") : "（無）"}${n.default ? "（沒有作物或其他作物時也算）" : ""}`,
+      `${n.crops.length ? n.crops.join("、") : "（無）"}${n.default ? "（沒有作物時也算）" : ""}`,
       `${n.common}（${num.format(n.common_price)}）`, `✨ ${n.rare}（${num.format(n.rare_price)}）`]));
     fillRows("g-cellar-rare", m.rare.map((r) => [`${r.sawdust} 個`,
       r.guaranteed ? `保證 ${r.guaranteed} 朵稀有，其餘 ${r.pct}%` : `${r.pct}%`]));
@@ -789,14 +800,13 @@
           [["🔩", a.module_gears[i]], ["⚙️", a.module_motors[i]], ["💠", a.module_cores[i]]].filter(([, n]) => n > 0)
             .map(([e, n]) => `${e} ×${n}`).join("、") || "—",
           num.format(a.module_prices[i]), effect[code] || ""]));
-        setText("g-fish-sea-rules", `海岸照加速等級的速度釣；外海固定 ${a.offshore_minutes} 分鐘 1 條、每條付 ${num.format(a.fuel)} 金幣油錢，要裝 🦑 深海誘餌以上，不受出航冷卻限制。`);
+        setText("g-fish-sea-rules", `海岸、外海都照加速等級變快：外海每 ${a.offshore_minutes} 分鐘 1 條，加速滿級 ${a.offshore_fastest} 分鐘；外海每條付 ${num.format(a.fuel)} 金幣油錢，要裝 🦑 深海誘餌以上，不受出航冷卻限制。`);
         setText("g-fish-sea-price", `釣魚機在海上釣的魚沒有人處理，售價只有 ${a.sea_price_pct}%（裝冷藏模組變 ${a.cold_price_pct}%）；小溪照舊 100%。`);
       }
       setText("g-autofish-sell", a.auto_sell
         ? `同時啟用自動販售機時，釣到的魚直接賣掉（最多補算 ${a.auto_sell_max_hours} 小時）。` : "自動販售機不會賣自動釣到的魚。");
     }
     setText("g-fish-pulls", f.rarities.filter((r) => r.pulls).map((r) => `${r.name} ${r.pulls[0]}–${r.pulls[1]} 下`).join("、"));
-    if (f.escape_distance) setText("g-fish-escape", String(f.escape_distance));
     setText("g-fish-success", `基礎釣魚成功率 ${f.base_success_pct}%，所有稀有度都一樣。稀有度只決定出現哪種魚與拉扯有多難，`
       + "不會降低成功率；更好的魚竿和魚線能降低操作難度，魚餌能提高稀有魚的出現機率。");
     fillRows("g-fish-rarities", f.rarities.map((r) => [`${r.emoji} ${r.name}`, pct(r.chance_pct),
@@ -858,8 +868,7 @@
     setText("g-boat-plank", guaranteed(b.plank_bp, b.plank_pity));
     setText("g-boat-hull", `每條${guaranteed(b.hull_bp, b.hull_pity)}`);
     setText("g-boat-streak", `在海岸連續釣到魚，每 1 連竿售價 +${b.streak_pct}%，最多 +${b.streak_max}%`);
-    setText("g-boat-idle", String(b.streak_idle));
-    setText("g-boat-idle-short", String(b.streak_idle));
+    setText("g-boat-idle", b.streak_idle ? `但超過 ${b.streak_idle} 分鐘沒拋竿也會歸零。` : "");
     setText("g-boat-stars", `⭐⭐⭐ 沒按錯方向、張力沒超過 ${b.star3_tension}%：售價 +${b.star3_pct}%；⭐⭐ 失誤 1 次：+${b.star2_pct}%；⭐ 失誤 2 次以上：沒有加成`);
     if (!b.trip_fees) return;
     // 出航（第 2 批）
@@ -895,7 +904,7 @@
         ["🍤 誘魚粉", shop(0), `接下來 ${b.powder_casts} 竿上鉤等待 −${b.powder_pct}%`],
         ["🔦 集魚燈", shop(1), `${b.lamp_minutes} 分鐘內史詩 +${pct(b.lamp_epic_bp / 100)}、傳說 +${pct(b.lamp_legend_bp / 100)}（海上改加到史詩）`],
         ["🧊 冰鮮箱", shop(2), `${b.ice_minutes} 分鐘內釣到的魚售價 +${b.ice_pct}%`],
-        ["🛟 保險扣", bottle(0), "自動使用：斷線、逃走、脫鉤時把魚救回來，算釣到、連竿不斷"],
+        ["🛟 保險扣", bottle(0), "自動使用：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷"],
         ["🪝 三叉鉤", bottle(1), `接下來 ${b.trident_casts} 竿，釣到時 ${b.trident_pct}% 多 1 條一樣的魚`],
         ["🌟 幸運浮標", bottle(2), "下一竿至少是史詩魚"],
         ["🗺️ 海圖", bottle(3), "出航冷卻立刻結束（還是算在每天的出航次數裡）"],

@@ -5,7 +5,7 @@ package boat
 //   - 商店買（漁船 Lv.1 起）：🍤 誘魚粉（接下來 PowderCasts 竿上鉤等待 −PowderPct%）、🔦 集魚燈（LampMinutes 分鐘史詩、傳說機率提高）、
 //     🧊 冰鮮箱（IceMinutes 分鐘釣到的魚售價 +IcePct%）。集魚燈、冰鮮箱是限時道具：同時只能開 1 個，冷藏艙（Lv.4）可以開 2 個。
 //   - 只能從 🍾 漂流瓶開到（海岸每條魚 BottleCoastBP、出航每條魚 BottleTripBP 機率撿到，撿到時直接打開）：
-//     🛟 保險扣（自動：斷線、逃走、脫鉤時救回來，算釣到）、🪝 三叉鉤（接下來 TridentCasts 竿，釣到時 TridentPct% 多 1 條）、
+//     🛟 保險扣（自動：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到）、🪝 三叉鉤（接下來 TridentCasts 竿，釣到時 TridentPct% 多 1 條）、
 //     🌟 幸運浮標（下一竿至少是史詩）、🗺️ 海圖（出航冷卻立刻結束，還是算在每天的次數裡）。
 //   - 道具只在海岸以上有效：在小溪拋竿不會扣次數、不會用掉幸運浮標，保險扣也不會用掉。
 //   - 道具放素材背包（exploration.FishingItemOrder），不能在市集賣。
@@ -95,7 +95,7 @@ func (s State) UseError(code string, have int, now time.Time) error {
 		return gameerr.Validationf("要先有漁船才能使用船上道具。")
 	}
 	if code == ItemClip {
-		return gameerr.Validationf("🛟 保險扣不用按：在海岸以上斷線、逃走、脫鉤時會自動用掉 1 個，把魚救回來。")
+		return gameerr.Validationf("🛟 保險扣不用按：在海岸以上，史詩、傳說魚斷線、逃走、脫鉤時會自動用掉 1 個，把魚救回來。")
 	}
 	found := false
 	for _, c := range UseItems {
@@ -293,3 +293,6 @@ func OpenBottle(rng func() float64) string {
 
 // RescueStatuses 保險扣救得回來的失敗（自己失誤或脫鉤；沒拉竿、放棄不算）。
 var RescueStatuses = []string{"line_broken", "escaped", "slipped"}
+
+// RescueRarities 保險扣只救這些稀有度的魚（2026-12-24：普通、稀有魚跑掉不會用掉）。
+var RescueRarities = []string{"epic", "legendary"}

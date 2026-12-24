@@ -8,6 +8,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -345,8 +346,72 @@ func taipeiDayStart(now time.Time) time.Time {
 	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, clock.TaipeiTZ).UTC()
 }
 
-func hasGlove(ctx context.Context, t *db.Tx, farmID int64) (bool, error) {
-	return items.ToolEnabled(ctx, t, farmID, balance.ToolThiefGlove)
+// stealRules 偷菜者今天適用的每日上限（2026-12-24 起傳說扒手手套也有上限）。
+type stealRules struct {
+	glove    bool // 傳說扒手手套生效中；今天用過之後，就算關掉手套也照手套的規則到明天
+	marked   bool // 今天用過手套（已經記在手套的 settings）
+	plots    int  // 每天對同一位玩家成功偷幾格
+	attempts int  // 每天對同一位玩家下手幾次（含被擋下）
+	since    time.Time
+	day      string  // 台灣日期
+	victims  []int64 // 手套：今天下手過的玩家
+}
+
+func taipeiDate(now time.Time) string { return taipeiDay(now).Format("2006-01-02") }
+
+// stealRulesOf farmID 是偷菜者的農場。
+func stealRulesOf(ctx context.Context, t *db.Tx, thiefPlayerID, farmID int64, now time.Time) (stealRules, error) {
+	r := stealRules{plots: balance.StealPlotsPerVictimPerDay, attempts: balance.StealAttemptsPerVictimPerDay,
+		since: taipeiDayStart(now), day: taipeiDate(now)}
+	tool, err := items.GetTool(ctx, t, farmID, balance.ToolThiefGlove)
+	if err != nil || tool == nil {
+		return r, err
+	}
+	r.marked = tool.Settings["day"] == r.day
+	if r.glove = tool.Enabled || r.marked; !r.glove {
+		return r, nil
+	}
+	r.plots, r.attempts = balance.GlovePlotsPerFarm, balance.GlovePlotsPerFarm
+	r.victims, err = steals.VictimsSince(ctx, t, thiefPlayerID, r.since)
+	return r, err
+}
+
+// farmsFull 手套今天的家數已滿，而且這位玩家不在已經下手過的幾家裡面。
+func (r stealRules) farmsFull(victimPlayerID int64) bool {
+	if !r.glove {
+		return false
+	}
+	return len(r.victims) > balance.GloveFarmsPerDay ||
+		len(r.victims) == balance.GloveFarmsPerDay && !slices.Contains(r.victims, victimPlayerID)
+}
+
+func (r stealRules) limits() *steals.Limits {
+	l := &steals.Limits{DayStart: r.since, Day: r.day, Plots: r.plots, Attempts: r.attempts, Thieves: balance.StealThievesPerVictimPerDay}
+	if r.glove && len(r.victims) >= balance.GloveFarmsPerDay {
+		only := []int64{}
+		if len(r.victims) == balance.GloveFarmsPerDay {
+			only = r.victims
+		}
+		l.Only = &only
+	}
+	return l
+}
+
+// markGlove 記下今天用過手套：被他偷過的玩家當天其他人不能再偷，關掉手套也不會恢復一般規則（farm 必須已鎖定）。
+func markGlove(ctx context.Context, t *db.Tx, farmID int64, r stealRules, now time.Time) error {
+	if !r.glove || r.marked {
+		return nil
+	}
+	tool, err := settingsTool(ctx, t, farmID, balance.ToolThiefGlove, true)
+	if err != nil {
+		return err
+	}
+	settings := maps.Clone(toolSettings(tool))
+	if settings == nil {
+		settings = map[string]any{}
+	}
+	settings["day"] = r.day
+	return saveSettingsTool(ctx, t, farmID, tool, balance.ToolThiefGlove, settings, now)
 }
 
 // stealCandidates （可偷的土地, 偷菜者倉庫剩餘空間）；倉庫已滿時沒有可偷的土地。
@@ -363,16 +428,11 @@ func (s *SocialService) stealCandidates(ctx context.Context, t *db.Tx, groupID, 
 	if free <= 0 {
 		return []StealTarget{}, free, nil
 	}
-	glove, err := hasGlove(ctx, t, farm.ID)
+	limits, err := stealRulesOf(ctx, t, playerID, farm.ID, now)
 	if err != nil {
 		return nil, 0, err
 	}
-	var plots, thieves *int
-	if !glove {
-		plots, thieves = intPtr(balance.StealPlotsPerVictimPerDay), intPtr(balance.StealThievesPerVictimPerDay)
-	}
-	rows, err := steals.CandidatePlots(ctx, t, groupID, playerID, now, witherCutoff(now), taipeiDayStart(now), plots,
-		intPtr(balance.StealAttemptsPerVictimPerDay), thieves)
+	rows, err := steals.CandidatePlots(ctx, t, groupID, playerID, now, witherCutoff(now), limits.limits())
 	if err != nil {
 		return nil, 0, err
 	}
@@ -384,14 +444,19 @@ func (s *SocialService) stealCandidates(ctx context.Context, t *db.Tx, groupID, 
 	return targets, free, nil
 }
 
-func (s *SocialService) ThiefGloveEnabled(ctx context.Context, playerID int64) (bool, error) {
-	return inTx(ctx, s.GameService, func(t *db.Tx) (bool, error) {
+// ThiefGloveEnabled 今天是不是照傳說扒手手套的規則（含今天用過之後才關掉的），以及今天已經偷了幾家。
+func (s *SocialService) ThiefGloveEnabled(ctx context.Context, playerID int64) (bool, int, error) {
+	var used int
+	on, err := inTx(ctx, s.GameService, func(t *db.Tx) (bool, error) {
 		farm, err := farms.GetByPlayer(ctx, t, playerID, false)
 		if err != nil || farm == nil {
 			return false, err
 		}
-		return hasGlove(ctx, t, farm.ID)
+		r, err := stealRulesOf(ctx, t, playerID, farm.ID, s.now())
+		used = len(r.victims)
+		return r.glove, err
 	})
+	return on, used, err
 }
 
 func (s *SocialService) StealTargets(ctx context.Context, groupID, playerID int64) ([]StealTarget, error) {
@@ -411,8 +476,9 @@ type StealPlayer struct {
 	PlayerName   string
 	FarmName     string
 	Stealable    int
-	LimitReached bool // 今天不能再偷這位玩家：已經偷到 1 格，或下手次數（含被擋下）用完（2026-11-22）
-	VictimFull   bool
+	LimitReached bool // 今天不能再偷這位玩家：已經偷到上限的格數，或下手次數（含被擋下）用完（2026-11-22）
+	VictimFull   bool // 今天已經被 3 個人偷過，或被傳說扒手偷過
+	FarmsFull    bool // 傳說扒手手套今天的家數已滿（2026-12-24）
 }
 
 // StealPlayers 目前群組中其他有農場的成員，附上這次可偷的土地數與今天是否已偷過（可偷的排前面）。
@@ -430,23 +496,21 @@ func (s *SocialService) StealPlayers(ctx context.Context, groupID, playerID int6
 		for _, tg := range targets {
 			counts[tg.PlayerID]++
 		}
-		day := taipeiDayStart(now)
 		farm, err := farms.GetByPlayer(ctx, t, playerID, false)
 		if err != nil {
 			return nil, err
 		}
-		glove, err := hasGlove(ctx, t, farm.ID)
+		limits, err := stealRulesOf(ctx, t, playerID, farm.ID, now)
 		if err != nil {
 			return nil, err
 		}
-		var limited, full []int64
-		if !glove {
-			if limited, err = steals.VictimsAtLimit(ctx, t, playerID, day, balance.StealPlotsPerVictimPerDay, balance.StealAttemptsPerVictimPerDay); err != nil {
-				return nil, err
-			}
-			if full, err = steals.VictimsFull(ctx, t, playerID, day, balance.StealThievesPerVictimPerDay); err != nil {
-				return nil, err
-			}
+		limited, err := steals.VictimsAtLimit(ctx, t, playerID, limits.since, limits.plots, limits.attempts)
+		if err != nil {
+			return nil, err
+		}
+		full, err := steals.VictimsFull(ctx, t, playerID, limits.since, balance.StealThievesPerVictimPerDay, limits.day)
+		if err != nil {
+			return nil, err
 		}
 		members, err := groups.MembersWithFarms(ctx, t, groupID, now, witherCutoff(now))
 		if err != nil {
@@ -461,8 +525,9 @@ func (s *SocialService) StealPlayers(ctx context.Context, groupID, playerID int6
 				continue
 			}
 			lim := slices.Contains(limited, m.PlayerID)
-			out = append(out, StealPlayer{m.PlayerID, m.PlayerName, m.Farm.FarmName, counts[m.PlayerID], lim,
-				slices.Contains(full, m.PlayerID) && !lim})
+			isFull := slices.Contains(full, m.PlayerID) && !lim
+			out = append(out, StealPlayer{m.PlayerID, m.PlayerName, m.Farm.FarmName, counts[m.PlayerID], lim, isFull,
+				!lim && !isFull && limits.farmsFull(m.PlayerID)})
 		}
 		return out, nil
 	})
@@ -474,7 +539,7 @@ func (s *SocialService) StealPlayers(ctx context.Context, groupID, playerID int6
 		if a.Stealable != b.Stealable {
 			return a.Stealable > b.Stealable
 		}
-		ab, bb := a.LimitReached || a.VictimFull, b.LimitReached || b.VictimFull
+		ab, bb := a.LimitReached || a.VictimFull || a.FarmsFull, b.LimitReached || b.VictimFull || b.FarmsFull
 		if ab != bb {
 			return !ab
 		}
@@ -536,25 +601,26 @@ func (s *SocialService) StealFarmView(ctx context.Context, groupID, thiefPlayerI
 		if err != nil {
 			return StealFarmView{}, err
 		}
-		thiefFarm, err := farms.GetByPlayer(ctx, t, thiefPlayerID, false)
+		gloved, err := steals.GlovedSince(ctx, t, victimPlayerID, day, taipeiDate(now), thiefPlayerID)
 		if err != nil {
 			return StealFarmView{}, err
 		}
-		glove := false
-		if thiefFarm != nil {
-			if glove, err = hasGlove(ctx, t, thiefFarm.ID); err != nil {
-				return StealFarmView{}, err
-			}
+		thiefFarm, err := s.farmOf(ctx, t, thiefPlayerID) // stealCandidates 已經確認有農場
+		if err != nil {
+			return StealFarmView{}, err
 		}
-		if glove {
-			stolen, others, attempts = 0, 0, 0
+		limits, err := stealRulesOf(ctx, t, thiefPlayerID, thiefFarm.ID, now)
+		if err != nil {
+			return StealFarmView{}, err
 		}
-		limit := stolen >= balance.StealPlotsPerVictimPerDay
+		limit := stolen >= limits.plots
+		done := limit || attempts >= limits.attempts
+		full := !done && (gloved || others >= balance.StealThievesPerVictimPerDay)
 		v := StealFarmView{PlayerID: victimPlayerID, PlayerName: st.PlayerName, FarmName: st.Name, Plots: st.Plots, Now: st.Now,
 			Targets: []StealTarget{}, LimitReached: limit, WarehouseFull: free <= 0,
-			AttemptsUsed: attempts, AttemptsLeft: max(0, balance.StealAttemptsPerVictimPerDay-attempts),
-			AttemptsReached: !limit && attempts >= balance.StealAttemptsPerVictimPerDay,
-			VictimFull:      !limit && attempts < balance.StealAttemptsPerVictimPerDay && others >= balance.StealThievesPerVictimPerDay, Glove: glove}
+			AttemptsUsed: attempts, AttemptsLeft: max(0, limits.attempts-attempts), AttemptsReached: done && !limit,
+			VictimFull: full, VictimGloved: full && gloved, Glove: limits.glove, PlotsPerDay: limits.plots, AttemptsPerDay: limits.attempts,
+			FarmsFull: !done && !full && limits.farmsFull(victimPlayerID), FarmsUsed: len(limits.victims)}
 		for _, tg := range targets {
 			if tg.PlayerID == victimPlayerID {
 				v.Targets = append(v.Targets, tg)
@@ -646,46 +712,53 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		if limit := balance.StealMax(crop.Code); quantity > limit {
 			return ActionResult{}, gameerr.Validationf("%s每次最多只能偷 %d 個。", crop.Name, limit)
 		}
-		// 傳說扒手手套：不受每日土地與被偷人數上限（每株仍只能偷一次）
-		glove, err := hasGlove(ctx, t, thiefFarm.ID)
-		if err != nil {
-			return ActionResult{}, err
-		}
 		victim, err := players.Get(ctx, t, victimPlayerID, false)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if !glove {
-			day := taipeiDayStart(now)
-			n, err := steals.PlotsStolenSince(ctx, t, thiefPlayerID, victimPlayerID, day)
-			if err != nil {
-				return ActionResult{}, err
-			}
-			if n >= balance.StealPlotsPerVictimPerDay {
-				p := balance.StealPlotsPerVictimPerDay
-				return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
-					"你今天已經偷過這位玩家的 %d 格土地了，每天只能偷同一位玩家 %d 格田，明天（台灣時間 0 點後）再來。", p, p)
-			}
-			// 2026-11-22 Go 版新增：被防守設施擋下也算一次下手，每天對同一位玩家最多試 StealAttemptsPerVictimPerDay 次
-			tries, err := steals.AttemptsSince(ctx, t, thiefPlayerID, victimPlayerID, day)
-			if err != nil {
-				return ActionResult{}, err
-			}
-			if tries >= balance.StealAttemptsPerVictimPerDay {
-				a := balance.StealAttemptsPerVictimPerDay
-				return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
-					"你今天已經對這位玩家下手 %d 次了（被擋下也算），每天對同一位玩家最多試 %d 次，明天（台灣時間 0 點後）再來。", a, a)
-			}
-			// 雙方農場列已鎖定，同一位被偷者的偷菜依序執行，人數上限不會被同時偷菜突破
-			others, err := steals.ThievesSince(ctx, t, victimPlayerID, day, &thiefPlayerID)
-			if err != nil {
-				return ActionResult{}, err
-			}
-			if others >= balance.StealThievesPerVictimPerDay {
-				l := balance.StealThievesPerVictimPerDay
-				return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
-					"%s 今天已經被 %d 個人偷過了，每位玩家每天最多被 %d 人偷，明天（台灣時間 0 點後）再來。", victim.DisplayName, l, l)
-			}
+		// 每日上限：一般每家 1 格、試 2 次；傳說扒手手套每家 6 格、每天 3 家（2026-12-24，原本不受限制）
+		limits, err := stealRulesOf(ctx, t, thiefPlayerID, thiefFarm.ID, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		n, err := steals.PlotsStolenSince(ctx, t, thiefPlayerID, victimPlayerID, limits.since)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if n >= limits.plots {
+			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
+				"你今天已經偷過這位玩家的 %d 格土地了，每天只能偷同一位玩家 %d 格田，明天（台灣時間 0 點後）再來。", limits.plots, limits.plots)
+		}
+		// 2026-11-22 Go 版新增：被防守設施擋下也算一次下手
+		tries, err := steals.AttemptsSince(ctx, t, thiefPlayerID, victimPlayerID, limits.since)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if tries >= limits.attempts {
+			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
+				"你今天已經對這位玩家下手 %d 次了（被擋下也算），每天對同一位玩家最多試 %d 次，明天（台灣時間 0 點後）再來。", limits.attempts, limits.attempts)
+		}
+		// 雙方農場列已鎖定，同一位被偷者的偷菜依序執行，人數上限不會被同時偷菜突破
+		gloved, err := steals.GlovedSince(ctx, t, victimPlayerID, limits.since, limits.day, thiefPlayerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if gloved {
+			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
+				"%s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天（台灣時間 0 點後）再來。", victim.DisplayName)
+		}
+		others, err := steals.ThievesSince(ctx, t, victimPlayerID, limits.since, &thiefPlayerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if others >= balance.StealThievesPerVictimPerDay {
+			l := balance.StealThievesPerVictimPerDay
+			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
+				"%s 今天已經被 %d 個人偷過了，每位玩家每天最多被 %d 人偷，明天（台灣時間 0 點後）再來。", victim.DisplayName, l, l)
+		}
+		if limits.farmsFull(victimPlayerID) {
+			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
+				"戴傳說扒手手套每天最多偷 %d 家，今天已經偷過 %d 家了，明天（台灣時間 0 點後）再來。", balance.GloveFarmsPerDay, len(limits.victims))
 		}
 		if *plot.RemainingQuantity < quantity {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "剩餘數量不足：只剩 %d 個。", *plot.RemainingQuantity)
@@ -709,6 +782,10 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 			return ActionResult{}, err
 		}
 		plotID := plot.ID
+
+		if err := markGlove(ctx, t, thiefFarm.ID, limits, now); err != nil {
+			return ActionResult{}, err
+		}
 
 		// 一輪防守判定（所有驗證通過後才判定；背包不足等錯誤不會消耗機會）
 		active, err := activeDefenses(ctx, t, victimFarm.ID, plotNumber)
@@ -912,7 +989,7 @@ func activeDefenses(ctx context.Context, t *db.Tx, farmID int64, plotNumber int)
 func defensesCovering(list []models.FarmDefense, plotNumber int) []rules.ActiveDefense {
 	covering := map[string]bool{}
 	for _, d := range list {
-		if rules.DefenseCovers(balance.DefenseOf(d.DeviceCode).Range, d.StartPlot, plotNumber) {
+		if balance.DefenseOf(d.DeviceCode).Covers(d.StartPlot, plotNumber) {
 			covering[d.DeviceCode] = true
 		}
 	}
@@ -950,6 +1027,15 @@ func (s *SocialService) BuyDefense(ctx context.Context, playerID int64, key stri
 		if len(owned) >= d.MaxPerFarm {
 			return ActionResult{}, gameerr.New(gameerr.AlreadyExists, "%s每座農場最多 %d 個，你已經有 %d 個。", d.Name, d.MaxPerFarm, len(owned))
 		}
+		plots := 0
+		if d.SecondField {
+			if plots, err = farms.CountPlots(ctx, t, farm.ID); err != nil {
+				return ActionResult{}, err
+			}
+			if plots < d.MinStart() {
+				return ActionResult{}, gameerr.Validationf("%s是第二塊農田用的，擴建到第 %d 格以後才能買。", d.Name, d.MinStart())
+			}
+		}
 		if farm.Gold < d.Price {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：%s需要 %d，目前只有 %d。", d.Name, d.Price, farm.Gold)
 		}
@@ -959,7 +1045,7 @@ func (s *SocialService) BuyDefense(ctx context.Context, playerID int64, key stri
 		}
 		var start *int
 		if d.Range != nil {
-			start = intPtr(1)
+			start = intPtr(d.MinStart())
 		}
 		if _, err := defenses.Add(ctx, t, farm.ID, code, slot, start, s.now()); err != nil {
 			return ActionResult{}, err
@@ -979,6 +1065,11 @@ func (s *SocialService) BuyDefense(ctx context.Context, playerID int64, key stri
 				slotArg = fmt.Sprintf(" %d", slot)
 			}
 			where = txf(ctx, "守護第 1–%d 格，可用 defense place %s <起始土地>%s 調整", *d.Range, code, slotArg)
+		}
+		if d.SecondField { // 起始農田在面板的「📍 調整守護範圍」改
+			if where = txt(ctx, "守護整塊第二農田"); start != nil {
+				where = txf(ctx, "守護第 %d–%d 格，可以用「📍 調整守護範圍」換位置", *start, min(*start+*d.Range-1, plots))
+			}
 		}
 		return result(txf(ctx, "已購買%s（第 %d 個），花費 %d 金幣；%s。", d.Name, slot, d.Price, where), farm.Gold, -d.Price, code, 1), nil
 	})
@@ -1013,8 +1104,8 @@ func (s *SocialService) PlaceDefense(ctx context.Context, playerID int64, key st
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if startPlot < 1 || startPlot > total {
-			return ActionResult{}, gameerr.Validationf("起始土地必須在 1–%d 之間。", total)
+		if startPlot < d.MinStart() || startPlot > total {
+			return ActionResult{}, gameerr.Validationf("起始土地必須在 %d–%d 之間。", d.MinStart(), total)
 		}
 		if _, err := db.UpdateByID(ctx, t, "farm_defenses", device.ID, db.C("start_plot", startPlot)); err != nil {
 			return ActionResult{}, err
@@ -1036,6 +1127,7 @@ type DefenseDevice struct {
 	StartPlot  *int
 	EndPlot    *int
 	AcquiredAt time.Time
+	Second     bool // 第二塊農田專用
 }
 
 type DefensePlot struct {
@@ -1074,7 +1166,7 @@ func (s *SocialService) DefenseStatus(ctx context.Context, playerID int64) (Defe
 			if spec.Range != nil && d.StartPlot != nil {
 				end = intPtr(min(*d.StartPlot+*spec.Range-1, total))
 			}
-			st.Devices = append(st.Devices, DefenseDevice{d.DeviceCode, spec.Name, d.Slot, spec.BlockChance, d.StartPlot, end, d.AcquiredAt})
+			st.Devices = append(st.Devices, DefenseDevice{d.DeviceCode, spec.Name, d.Slot, spec.BlockChance, d.StartPlot, end, d.AcquiredAt, spec.SecondField})
 			st.Owned[d.DeviceCode]++
 		}
 		for n := 1; n <= total; n++ {

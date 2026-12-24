@@ -102,21 +102,22 @@ func (f FarmStatus) ReadyPlots() int   { return f.countState(rules.PlotReady) }
 
 // HarvestDetail 收成一格的明細（只用於產生操作結果訊息）。
 type HarvestDetail struct {
-	Name     string // 含品質／突變標籤，例如「小麥【稀有】」
-	Quantity int
-	Quality  string
-	Mutation string
-	CatBonus int
-	Hedgehog bool // 刺蝟讓這格品質提升一級（2026-11-22）
-	Stolen   int
-	Lost     int
-	Value    int // 依目前售價估計的價值；自動販售時為實際收入
-	Sold     bool
-	Fresh    bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
-	FreshUp  bool // 新鮮收成讓這格品質提升一級
-	Doubled  bool // 學院「大豐收」讓這格數量加倍（2026-12-11）
-	SeedBack bool // 學院「留種」拿回 1 顆種子
-	Reserved bool // 本來會自動賣掉，留給自動加工機當原料（2026-12-22）
+	Name      string // 含品質／突變標籤，例如「小麥【稀有】」
+	Quantity  int
+	Quality   string
+	Mutation  string
+	CatBonus  int
+	HiveBonus int  // 蜂箱授粉多收的數量（2026-12-24）
+	Hedgehog  bool // 刺蝟讓這格品質提升一級（2026-11-22）
+	Stolen    int
+	Lost      int
+	Value     int // 依目前售價估計的價值；自動販售時為實際收入
+	Sold      bool
+	Fresh     bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
+	FreshUp   bool // 新鮮收成讓這格品質提升一級
+	Doubled   bool // 學院「大豐收」讓這格數量加倍（2026-12-11）
+	SeedBack  bool // 學院「留種」拿回 1 顆種子
+	Reserved  bool // 本來會自動賣掉，留給自動加工機當原料（2026-12-22）
 }
 
 // ActionResult 一次成功的遊戲操作結果。ItemCode 為 "" 表示 None。
@@ -269,8 +270,13 @@ type StealFarmView struct {
 	Targets       []StealTarget // 這次可以偷的土地
 	LimitReached  bool          // 今天已經偷過這位玩家（每日土地上限）
 	WarehouseFull bool          // 偷菜者的倉庫已滿
-	VictimFull    bool          // 這位玩家今天被偷的人數已達上限（每日人數上限）
-	Glove         bool          // 偷菜者啟用了傳說扒手手套（不受每日土地與人數上限）
+	VictimFull    bool          // 這位玩家今天不能再被偷（被 3 個人偷過，或被傳說扒手偷過）
+	VictimGloved  bool          // VictimFull 的原因是被傳說扒手偷過
+	Glove         bool          // 偷菜者照傳說扒手手套的規則（2026-12-24 起每天 3 家、每家 6 格）
+	FarmsFull     bool          // 手套今天的家數已滿，不能再偷新的玩家
+	FarmsUsed     int           // 手套今天偷過幾家
+	// 今天對同一位玩家的上限（一般與手套不同）
+	PlotsPerDay, AttemptsPerDay int
 	// 下手次數（2026-11-22 Go 版新增：被擋下也算一次）：今天已經對這位玩家下手幾次、還剩幾次；
 	// AttemptsReached 是還沒偷到、但次數已經用完
 	AttemptsUsed, AttemptsLeft int

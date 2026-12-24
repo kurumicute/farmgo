@@ -4,7 +4,6 @@ package steals
 import (
 	"context"
 	"fmt"
-	"math"
 	"strings"
 	"time"
 
@@ -77,11 +76,19 @@ func victimsAtLimitSQL(thief, since, limit, attempts int) string {
 		HAVING count(DISTINCT plot_number) FILTER (WHERE outcome = 'success') >= $%d OR count(*) >= $%d`, thief, since, limit, attempts)
 }
 
-// victimsFullSQL 自 since 起已被 limit 位其他人成功偷過的被偷者 ID（子查詢；這位偷菜者不能再偷他們）。
-func victimsFullSQL(thief, since, limit int) string {
+// gloveThievesSQL 指定日期（台灣時間）用過傳說扒手手套的玩家 ID（子查詢）；日期記在手套的 settings，見 services 的 markGlove。
+func gloveThievesSQL(day int) string {
+	return fmt.Sprintf(`SELECT gf.player_id FROM farm_tools gt JOIN farms gf ON gf.id = gt.farm_id
+		WHERE gt.tool_code = 'thief_glove' AND gt.settings->>'day' = $%d::text`, day)
+}
+
+// victimsFullSQL 自 since 起已被 limit 位其他人成功偷過，或被其他傳說扒手（day 那天用過手套）成功偷過的被偷者 ID
+// （子查詢；這位偷菜者不能再偷他們）。
+func victimsFullSQL(thief, since, limit, day int) string {
 	return fmt.Sprintf(`SELECT victim_player_id FROM steal_records
 		WHERE thief_player_id <> $%d AND outcome = 'success' AND created_at >= $%d
-		GROUP BY victim_player_id HAVING count(DISTINCT thief_player_id) >= $%d`, thief, since, limit)
+		GROUP BY victim_player_id HAVING count(DISTINCT thief_player_id) >= $%d OR bool_or(thief_player_id IN (%s))`,
+		thief, since, limit, gloveThievesSQL(day))
 }
 
 // VictimsAtLimit 自 since 起偷菜者已達每日上限（成功土地數或下手次數）的被偷者 ID（Python 回傳子查詢，Go 直接執行並回傳 ID）。
@@ -89,9 +96,23 @@ func VictimsAtLimit(ctx context.Context, t *db.Tx, thiefPlayerID int64, since ti
 	return db.QueryValues[int64](ctx, t, victimsAtLimitSQL(1, 2, 3, 4), thiefPlayerID, since, limit, attempts)
 }
 
-// VictimsFull 自 since 起已被 limit 位其他人成功偷過的被偷者 ID（Python 回傳子查詢，Go 直接執行並回傳 ID）。
-func VictimsFull(ctx context.Context, t *db.Tx, thiefPlayerID int64, since time.Time, limit int) ([]int64, error) {
-	return db.QueryValues[int64](ctx, t, victimsFullSQL(1, 2, 3), thiefPlayerID, since, limit)
+// VictimsFull 自 since 起已被 limit 位其他人成功偷過、或被其他傳說扒手（gloveDay 用過手套）偷過的被偷者 ID。
+func VictimsFull(ctx context.Context, t *db.Tx, thiefPlayerID int64, since time.Time, limit int, gloveDay string) ([]int64, error) {
+	return db.QueryValues[int64](ctx, t, victimsFullSQL(1, 2, 3, 4), thiefPlayerID, since, limit, gloveDay)
+}
+
+// VictimsSince 偷菜者自 since 起下手過（含被阻止）的玩家 ID。
+func VictimsSince(ctx context.Context, t *db.Tx, thiefPlayerID int64, since time.Time) ([]int64, error) {
+	return db.QueryValues[int64](ctx, t, `SELECT DISTINCT victim_player_id FROM steal_records
+		WHERE thief_player_id = $1 AND created_at >= $2`, thiefPlayerID, since)
+}
+
+// GlovedSince 這位玩家自 since 起有沒有被其他傳說扒手（gloveDay 用過手套）成功偷過。
+func GlovedSince(ctx context.Context, t *db.Tx, victimPlayerID int64, since time.Time, gloveDay string, excludeThief int64) (bool, error) {
+	_, ok, err := db.QueryValue[int64](ctx, t, `SELECT id FROM steal_records
+		WHERE victim_player_id = $1 AND outcome = 'success' AND created_at >= $2 AND thief_player_id <> $4
+		AND thief_player_id IN (`+gloveThievesSQL(3)+`) LIMIT 1`, victimPlayerID, since, gloveDay, excludeThief)
+	return ok, err
 }
 
 // ThievesSince 自 since 起成功偷過這位玩家的不同偷菜者人數（被阻止的不算；excludeThief 不為 nil 時排除該偷菜者）。
@@ -146,32 +167,28 @@ type CandidatePlot struct {
 	CropCode          string `db:"crop_code"`
 }
 
+// Limits 偷菜的每日上限（一般與傳說扒手手套的數字不同，由服務層決定）。
+type Limits struct {
+	DayStart time.Time // 台灣今天 00:00
+	Day      string    // 台灣今天的日期（比對誰今天用過傳說扒手手套）
+	Plots    int       // 每天對同一位玩家成功偷幾格
+	Attempts int       // 每天對同一位玩家下手幾次（含被阻止）
+	Thieves  int       // 每位玩家每天最多被幾個人偷
+	Only     *[]int64  // 不為 nil 時只能偷這些玩家（傳說扒手手套今天的家數已滿）
+}
+
 // CandidatePlots 目前群組中其他成員、已成熟未乾枯、仍有剩餘、偷菜者尚未偷過、今天還沒偷滿該玩家，
-// 且該玩家今天被其他人偷的人數還沒達上限的土地（上限為 nil 時不限制，例如傳說扒手手套）。
-func CandidatePlots(
-	ctx context.Context, t *db.Tx, groupID, thiefPlayerID int64, now, witherCutoff, dayStart time.Time,
-	plotsPerVictim, attemptsPerVictim, thievesPerVictim *int,
-) ([]CandidatePlot, error) {
+// 且該玩家今天還沒被偷滿的土地；lim 為 nil 時不套用每日上限。
+func CandidatePlots(ctx context.Context, t *db.Tx, groupID, thiefPlayerID int64, now, witherCutoff time.Time, lim *Limits) ([]CandidatePlot, error) {
 	args := []any{groupID, thiefPlayerID, now, witherCutoff}
-	var limits []string
-	if plotsPerVictim != nil || thievesPerVictim != nil {
-		args = append(args, dayStart) // $5
-	}
-	if plotsPerVictim != nil {
-		attempts := math.MaxInt32
-		if attemptsPerVictim != nil {
-			attempts = *attemptsPerVictim
-		}
-		args = append(args, *plotsPerVictim, attempts)
-		limits = append(limits, "gm.player_id NOT IN ("+victimsAtLimitSQL(2, 5, len(args)-1, len(args))+")")
-	}
-	if thievesPerVictim != nil {
-		args = append(args, *thievesPerVictim)
-		limits = append(limits, "gm.player_id NOT IN ("+victimsFullSQL(2, 5, len(args))+")")
-	}
 	extra := ""
-	if len(limits) > 0 {
-		extra = " AND " + strings.Join(limits, " AND ")
+	if lim != nil {
+		args = append(args, lim.DayStart, lim.Plots, lim.Attempts, lim.Thieves, lim.Day) // $5～$9
+		extra = " AND gm.player_id NOT IN (" + victimsAtLimitSQL(2, 5, 6, 7) + ") AND gm.player_id NOT IN (" + victimsFullSQL(2, 5, 8, 9) + ")"
+		if lim.Only != nil {
+			args = append(args, *lim.Only)
+			extra += fmt.Sprintf(" AND gm.player_id = ANY($%d::bigint[])", len(args))
+		}
 	}
 	sql := `
 		SELECT p.id AS player_id, p.display_name AS player_name, f.name AS farm_name, fp.plot_number,

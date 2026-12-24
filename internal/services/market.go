@@ -329,13 +329,15 @@ func (s *GameService) itemViews(ctx context.Context, t *db.Tx, list []models.Mar
 			ids = append(ids, list[i].ID)
 		}
 	}
-	seeds := map[int64]*LabSeedView{} // 商品 → 第一顆種子（同一件商品的種子都一樣）
+	seeds := map[int64]*LabSeedView{} // 商品 → 第一顆種子（同一件商品的作物、基因、突變都一樣）
 	if len(ids) > 0 {
 		type pair struct {
 			Listing int64 `db:"listing_id"`
 			Seed    int64 `db:"seed_id"`
+			Credits int   `db:"credits"` // 這件商品的種子有幾種培育者／育苗者組合
 		}
-		pairs, err := db.QueryStructs[pair](ctx, t, `SELECT m.listing_id, min(s.id) AS seed_id FROM market_listing_seeds m
+		pairs, err := db.QueryStructs[pair](ctx, t, `SELECT m.listing_id, min(s.id) AS seed_id,
+				count(DISTINCT (s.breeder_farm_id, s.cloner_farm_id, s.co_breeder_farm_id))::int AS credits FROM market_listing_seeds m
 			JOIN lab_seeds s ON s.id = m.seed_id WHERE m.listing_id = ANY($1) GROUP BY m.listing_id`, ids)
 		if err != nil {
 			return nil, err
@@ -352,6 +354,9 @@ func (s *GameService) itemViews(ctx context.Context, t *db.Tx, list []models.Mar
 		for _, p := range pairs {
 			if i := slices.IndexFunc(rows, func(r models.LabSeed) bool { return r.ID == p.Seed }); i >= 0 {
 				sv := seedView(&rows[i], cat.crops)
+				if p.Credits > 1 {
+					clearCredit(&sv)
+				}
 				seeds[p.Listing] = &sv
 				views = append(views, &sv)
 			}
@@ -380,7 +385,7 @@ func itemView(l *models.MarketListing, seed *LabSeedView, cat *marketCatalog, no
 		v.Hybrid = seedlab.IsHybrid(l.ItemCode)
 		if seed != nil {
 			v.Seed = seed
-			v.Name = seed.Label()
+			v.Name = marketSeedName(*seed)
 		}
 	}
 	return v
@@ -558,14 +563,27 @@ func recentlyBought(ctx context.Context, t *db.Tx, farmID int64, kind, code, qua
 	return n, err
 }
 
-// seedSig 同款種子：作物、4 個基因、世代、突變、培育者都相同。
+// seedSig 同款種子：作物、4 個基因、突變都相同。世代與培育者不影響種出來的結果，不分開
+// （2026-12-24 使用者要求：原本連世代、培育者也要一樣，同樣的種子被拆成很多種）。
 func seedSig(x *models.LabSeed) string {
-	b := int64(0)
-	if x.BreederFarmID != nil {
-		b = *x.BreederFarmID
+	return fmt.Sprintf("%s|%d|%d|%d|%d|%s", x.CropCode, x.GeneGrowth, x.GeneYield, x.GeneQuality, x.GeneMutation, x.Mutation)
+}
+
+// sameCredit 兩顆種子的培育者、育苗者、共同培育者都相同。
+func sameCredit(a, b *models.LabSeed) bool {
+	same := func(x, y *int64) bool { return x == y || x != nil && y != nil && *x == *y }
+	return same(a.BreederFarmID, b.BreederFarmID) && same(a.ClonerFarmID, b.ClonerFarmID) && same(a.CoBreederFarmID, b.CoBreederFarmID)
+}
+
+// clearCredit 同一格裡混了不同人培育的種子：不顯示培育者（只寫其中一位會誤導）。
+func clearCredit(v *LabSeedView) { v.BreederID, v.ClonerID, v.CoBreederID = 0, 0, 0 }
+
+// marketSeedName 市集顯示的種子名稱：同款不分世代，所以不寫第幾代。
+func marketSeedName(v LabSeedView) string {
+	if v.MutationName != "" {
+		return v.CropName + " ✨" + v.MutationName
 	}
-	return fmt.Sprintf("%s|%d|%d|%d|%d|%d|%s|%d", x.CropCode, x.GeneGrowth, x.GeneYield, x.GeneQuality, x.GeneMutation,
-		x.Generation, x.Mutation, b)
+	return v.CropName
 }
 
 // MarketSellables 可以上架的物品（kind：crop／good／material／seed）。
@@ -626,8 +644,11 @@ func (s *GameService) MarketSellables(ctx context.Context, playerID int64, kind 
 				}
 				_, ref, _ := cat.item(kind, first.CropCode, "", "")
 				sv := seedView(first, cat.crops)
+				if slices.ContainsFunc(g, func(x *models.LabSeed) bool { return !sameCredit(x, first) }) {
+					clearCredit(&sv)
+				}
 				views = append(views, &sv)
-				add(kind, "seed|"+strconv.FormatInt(first.ID, 10), sv.Label(), ok, locked, ref, &sv)
+				add(kind, "seed|"+strconv.FormatInt(first.ID, 10), marketSeedName(sv), ok, locked, ref, &sv)
 			}
 			return out, s.fillSeedNames(ctx, t, views) // 一次查完所有種子的培育者
 		}
@@ -742,7 +763,7 @@ func (s *GameService) ListOnMarket(ctx context.Context, playerID int64, key stri
 		}
 		if kind == models.MarketKindSeed && len(seeds) > 0 {
 			sv := seedView(&seeds[0], cat.crops)
-			name = sv.Label()
+			name = marketSeedName(sv)
 		}
 		maxPrice := cfg.MaxPrice(ref, kind == models.MarketKindSeed)
 		if unitPrice > maxPrice {
@@ -1062,7 +1083,7 @@ func (s *GameService) BuyFromMarket(ctx context.Context, playerID, listingID int
 				return ActionResult{}, err
 			}
 			sv := seedView(&seeds[0], cat.crops)
-			name = sv.Label()
+			name = marketSeedName(sv)
 			hybrid := seedlab.IsHybrid(l.ItemCode)
 			for _, x := range seeds[:qty] {
 				noClone := labrepo.ReceivedNoClone(&x, buyer.ID, hybrid)

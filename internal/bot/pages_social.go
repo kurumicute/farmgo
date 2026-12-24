@@ -42,11 +42,12 @@ func pageCount(n, size int) int { return max(1, (n+size-1)/size) }
 // 偷菜
 // ======================================================================
 
-// stealFooter 偷菜頁底部的規則說明；有傳說扒手手套時不受每日土地與人數上限。
-func stealFooter(glove bool) string {
+// stealFooter 偷菜頁底部的規則說明；有傳說扒手手套時每天 3 家、每家 6 格（2026-12-24，used 是今天已經偷了幾家）。
+func stealFooter(glove bool, used int) string {
 	per := fmt.Sprintf("每株作物每人只能偷一次，每次最多 %d 個（小麥 1 個）；", balance.StealMaxPerAction)
 	if glove {
-		return per + "🧤 傳說扒手手套：不限人數與次數；對方可能有防守設施。"
+		return per + fmt.Sprintf("🧤 傳說扒手手套：每天最多偷 %d 家（今天已偷 %d 家）、每家最多 %d 格（被擋下也算）；今天用過之後，關掉手套也要等明天才恢復一般規則。",
+			balance.GloveFarmsPerDay, used, balance.GlovePlotsPerFarm)
 	}
 	return per + fmt.Sprintf("每天只能偷同一位玩家 %d 格田、最多試 %d 次（被防守設施擋下也算）、每人每天最多被 %d 人偷；對方可能有防守設施。",
 		balance.StealPlotsPerVictimPerDay, balance.StealAttemptsPerVictimPerDay, balance.StealThievesPerVictimPerDay)
@@ -63,6 +64,7 @@ type stealData struct {
 	targets []services.StealTarget
 	players []services.StealPlayer
 	glove   bool
+	farms   int // 手套今天已經偷了幾家
 }
 
 func (p *Panel) loadSteal(ctx context.Context) (any, error) {
@@ -78,7 +80,7 @@ func (p *Panel) loadSteal(ctx context.Context) (any, error) {
 	if d.players, err = svc.StealPlayers(ctx, *p.groupID, p.playerID); err != nil {
 		return nil, err
 	}
-	d.glove, err = svc.ThiefGloveEnabled(ctx, p.playerID)
+	d.glove, d.farms, err = svc.ThiefGloveEnabled(ctx, p.playerID)
 	return d, err
 }
 
@@ -164,7 +166,7 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e := &ui.Embed{Title: p.f("🥷 ✦ 偷菜｜%s ✦", p.groupName), Color: Red, Description: sections(
 		p.s("👀 用第一個選單選一位玩家，可以打開他的農田畫面，再選要偷哪一格；或用第二個選單直接偷。"), list)}
-	e.Footer = stealFooter(d.glove)
+	e.Footer = stealFooter(d.glove, d.farms)
 
 	// 玩家選單：選一位玩家打開他的農田
 	playerPages := pageCount(len(d.players), ui.MaxOptions)
@@ -175,9 +177,11 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 		desc, emoji := p.f("目前沒有可偷的作物｜%s", r.FarmName), "🌱"
 		switch {
 		case r.LimitReached:
-			desc, emoji = p.f("今天已偷過或試滿 %d 次｜%s", balance.StealAttemptsPerVictimPerDay, r.FarmName), "✅"
+			desc, emoji = p.f("今天已偷過或試滿次數｜%s", r.FarmName), "✅"
 		case r.VictimFull:
-			desc, emoji = p.f("今天已被 %d 人偷過｜%s", balance.StealThievesPerVictimPerDay, r.FarmName), "🔒"
+			desc, emoji = p.f("今天已經被偷滿了｜%s", r.FarmName), "🔒"
+		case r.FarmsFull:
+			desc, emoji = p.f("手套今天已偷滿 %d 家｜%s", balance.GloveFarmsPerDay, r.FarmName), "🧤"
 		case r.Stealable != 0:
 			desc, emoji = p.f("可以偷 %d 格｜%s", r.Stealable, r.FarmName), "🥷"
 		}
@@ -258,17 +262,22 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 	var status string
 	switch {
 	case v.LimitReached:
-		status = p.f("✅ 你今天已經偷過 %s 的田了（每天只能偷同一位玩家 %d 格），明天再來。", escapeMD(v.PlayerName), balance.StealPlotsPerVictimPerDay)
+		status = p.f("✅ 你今天已經偷過 %s 的田了（每天只能偷同一位玩家 %d 格），明天再來。", escapeMD(v.PlayerName), v.PlotsPerDay)
 	case v.AttemptsReached:
-		status = p.f("🛡️ 你今天對 %s 下手 %d 次都被擋下了（被擋下也算一次，每天最多試 %d 次），明天再來。", escapeMD(v.PlayerName),
-			v.AttemptsUsed, balance.StealAttemptsPerVictimPerDay)
+		status = p.f("🛡️ 你今天已經對 %s 下手 %d 次了（被擋下也算一次，每天最多試 %d 次），明天再來。", escapeMD(v.PlayerName),
+			v.AttemptsUsed, v.AttemptsPerDay)
+	case v.VictimGloved:
+		status = p.f("🧤 %s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天再來。", escapeMD(v.PlayerName))
+	case v.FarmsFull:
+		status = p.f("🧤 戴傳說扒手手套每天最多偷 %d 家，今天已經偷過 %d 家了，明天再來。", balance.GloveFarmsPerDay, v.FarmsUsed)
 	case v.VictimFull:
 		status = p.f("🔒 %s 今天已經被 %d 個人偷過了（每人每天最多被 %d 人偷），明天再來。", escapeMD(v.PlayerName),
 			balance.StealThievesPerVictimPerDay, balance.StealThievesPerVictimPerDay)
 	case v.WarehouseFull:
 		status = p.s("📦 你的倉庫已滿，先清出空間才能偷菜。")
 	case len(v.Targets) > 0 && v.Glove:
-		status = p.f("🧤 傳說扒手手套生效中：有 **%d** 格可以偷，每格都能下手，不限次數。", len(v.Targets))
+		status = p.f("🧤 傳說扒手手套生效中：有 **%d** 格可以偷，今天在他家還能下手 **%d** 次（每家最多 %d 格，被擋下也算）；每天最多偷 %d 家，今天已偷 %d 家。",
+			len(v.Targets), v.AttemptsLeft, v.PlotsPerDay, balance.GloveFarmsPerDay, v.FarmsUsed)
 	case len(v.Targets) > 0:
 		status = p.f("🥷 有 **%d** 格可以偷，用下方選單選一格；今天只能偷他 %d 格、最多試 %d 次（被擋下也算，還剩 **%d** 次），選好再下手。",
 			len(v.Targets), balance.StealPlotsPerVictimPerDay, balance.StealAttemptsPerVictimPerDay, v.AttemptsLeft)

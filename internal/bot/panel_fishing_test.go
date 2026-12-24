@@ -160,10 +160,17 @@ func TestFullFishingFlowSellAndShare(t *testing.T) {
 		t.Fatal("拉竿應可按")
 	}
 	p.click("拉竿")
-	contains(t, p.Text, "正在與魚搏鬥", "級的魚", "🪢", "📏") // 面板精簡（2026-12-21）：拿掉魚的體力、回合數
-	if strings.Contains(p.Text, "魚的體力") || strings.Contains(p.Text, "回合") {
-		t.Fatal("拉扯畫面應該精簡", p.Text)
+	contains(t, p.Text, "正在與魚搏鬥", "級的魚", "🪢") // 面板精簡（2026-12-21）：拿掉魚的體力、回合數；2026-12-24 拿掉距離
+	notContains(t, p.Text, "魚的體力", "回合", "📏")
+	// 收竿放棄要按第二次（2026-12-24）：第一次只換成「確定放棄」，做別的操作就取消
+	p.click("收竿放棄")
+	contains(t, p.Text, "正在與魚搏鬥", "再按一次")
+	if s := e.fishState(pid).Status; s != "fighting" {
+		t.Fatal("按一次不能放棄", s)
 	}
+	p.button("確定放棄")
+	p.goPage("fish_game")
+	p.button("收竿放棄")
 	reel := "收線"
 	if v := e.fishState(pid); len(v.FinishOptions) > 0 { // 只要拉 1 下的魚：一開始就是收尾按鈕（第 7 批）
 		reel = fishing.FinishNames[v.FinishOptions[0]]
@@ -538,5 +545,22 @@ func TestPanelBossFishMultiSelectDonatesAll(t *testing.T) {
 	}
 	if opts := must[[]services.BossDonationOption](t)(e.admin.BossDonationOptions(e.ctx, &gid, pid, eid, "fish")); len(opts) != 0 {
 		t.Fatal(opts)
+	}
+}
+
+// 收竿放棄按兩次才會放棄（2026-12-24）。
+func TestGiveUpNeedsSecondClick(t *testing.T) {
+	e := setup(t)
+	p := e.fisher(alice, "玩家")
+	pid := p.panel.playerID
+	p.readyToFish()
+	p.goPage("fishing")
+	p.click("開始釣魚")
+	p.click("收竿放棄")
+	contains(t, p.Text, "你已經拋出魚竿", "再按一次")
+	p.click("確定放棄")
+	contains(t, p.Text, "你收起魚竿")
+	if s := e.fishState(pid).Status; s != "abandoned" {
+		t.Fatal(s)
 	}
 }

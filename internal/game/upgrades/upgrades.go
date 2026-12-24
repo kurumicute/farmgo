@@ -44,10 +44,14 @@ type Config struct {
 	BeehivePrices     []int // 第 1 項 = 放置費，第 2 項起 = 升到第 2、3…級的價格
 	BeehiveMutationBP []int // 各級（第 1 級起）的突變加成（萬分比）
 	BeehiveStingBP    []int // 各級的叮小偷機率（萬分比）
-	BeehiveMoveFee    int
-	BeehiveHours      int // 每幾小時產一次
-	BeehiveHoney      int // 每次幾罐
-	BeehiveCapacity   int // 存量上限
+	// 2026-12-24 加強：周圍作物收成 +X%（補回蜂箱佔掉的那一格），產蜜與存量隨等級增加
+	BeehiveYieldPct     []int
+	BeehiveMoveFee      int
+	BeehiveHours        int // 每幾小時產一次
+	BeehiveHoney        int // Lv.1 每次幾罐
+	BeehiveHoneyStep    int // 每升 1 級，每次多幾罐
+	BeehiveCapacity     int // Lv.1 的存量上限
+	BeehiveCapacityStep int // 每升 1 級，存量上限多幾罐
 
 	ItemPrices     map[string]int
 	DefensePrices  map[string]int
@@ -73,10 +77,13 @@ func defaults() featurecfg.Value {
 		"beehive_prices":      []int{8_000, 20_000, 50_000, 100_000, 200_000},
 		"beehive_mutation_bp": []int{100, 150, 200, 250, 300},
 		"beehive_sting_bp":    []int{1500, 2000, 2500, 3000, 3500},
+		"beehive_yield_pct":   []int{8, 10, 13, 16, 20},
 		"beehive_move_fee":    500,
 		"beehive_hours":       12,
-		"beehive_honey":       2,
-		"beehive_capacity":    10,
+		"beehive_honey":       3,
+		"beehive_honey_step":  1,
+		"beehive_capacity":    15,
+		"beehive_cap_step":    5,
 		"item_prices":         items,
 		"defense_prices":      defenses,
 		"building_build":      builds,
@@ -135,6 +142,10 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	if c.BeehiveStingBP, err = featurecfg.IntList(merged["beehive_sting_bp"], "蜂箱各級的叮小偷機率", 0, 10_000, 1, BeehiveLevelLimit); err != nil {
 		return nil, err
 	}
+	// 舊的快照沒有這一項時用預設值；級數可以不同（不足的用最後一級）
+	if c.BeehiveYieldPct, err = featurecfg.IntList(merged["beehive_yield_pct"], "蜂箱各級的收成加成", 0, 100, 1, BeehiveLevelLimit); err != nil {
+		return nil, err
+	}
 	if n := len(c.BeehivePrices); len(c.BeehiveMutationBP) != n || len(c.BeehiveStingBP) != n {
 		return nil, gameerr.Validationf("蜂箱的價格、突變加成、叮小偷機率的級數要一樣（目前 %d／%d／%d 級）。",
 			n, len(c.BeehiveMutationBP), len(c.BeehiveStingBP))
@@ -146,8 +157,10 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	}{
 		{"beehive_move_fee", "蜂箱搬家費", 0, priceMax, &c.BeehiveMoveFee},
 		{"beehive_hours", "蜂箱每幾小時產一次蜂蜜", 1, 168, &c.BeehiveHours},
-		{"beehive_honey", "蜂箱每次產幾罐蜂蜜", 1, 100, &c.BeehiveHoney},
-		{"beehive_capacity", "蜂箱最多存幾罐蜂蜜", 1, 1_000, &c.BeehiveCapacity},
+		{"beehive_honey", "蜂箱每次產幾罐蜂蜜（Lv.1）", 1, 100, &c.BeehiveHoney},
+		{"beehive_honey_step", "蜂箱每升 1 級每次多產幾罐", 0, 100, &c.BeehiveHoneyStep},
+		{"beehive_capacity", "蜂箱最多存幾罐蜂蜜（Lv.1）", 1, 1_000, &c.BeehiveCapacity},
+		{"beehive_cap_step", "蜂箱每升 1 級多存幾罐", 0, 1_000, &c.BeehiveCapacityStep},
 	} {
 		if *f.ptr, err = featurecfg.IntValue(merged[f.key], f.label, f.low, f.high); err != nil {
 			return nil, err
@@ -181,8 +194,9 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 		"building_prices": c.BuildingPrices, "building_cut_pct": c.BuildingCutPct,
 		"beehive_prices": c.BeehivePrices, "beehive_mutation_bp": c.BeehiveMutationBP, "beehive_sting_bp": c.BeehiveStingBP,
 		"beehive_move_fee": c.BeehiveMoveFee, "beehive_hours": c.BeehiveHours, "beehive_honey": c.BeehiveHoney,
-		"beehive_capacity": c.BeehiveCapacity,
-		"item_prices":      c.ItemPrices, "defense_prices": c.DefensePrices, "building_build": c.BuildingBuilds,
+		"beehive_capacity": c.BeehiveCapacity, "beehive_yield_pct": c.BeehiveYieldPct,
+		"beehive_honey_step": c.BeehiveHoneyStep, "beehive_cap_step": c.BeehiveCapacityStep,
+		"item_prices": c.ItemPrices, "defense_prices": c.DefensePrices, "building_build": c.BuildingBuilds,
 	}, nil
 }
 

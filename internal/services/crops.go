@@ -798,7 +798,18 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		return "", 0, "", err
 	}
 	catBonus := petrules.BonusQuantity(quantity, catPct, s.PetRng())
-	quantity += catBonus
+	// 蜂箱授粉（2026-12-24）：蜂箱放好之後，在周圍 8 格種下的作物收成 +X%
+	hives, err := s.hiveOf(ctx, t, farm)
+	if err != nil {
+		return "", 0, "", err
+	}
+	hiveBonus := 0
+	if len(hives) > 0 && plot.PlantedAt != nil {
+		if pct := hives.YieldPctAt(plot.PlotNumber, *plot.PlantedAt); pct > 0 {
+			hiveBonus = petrules.BonusQuantity(quantity, pct, s.PetRng())
+		}
+	}
+	quantity += catBonus + hiveBonus
 	// 農業學院（2026-12-11）：豐收祭全部加倍；平常手動收成有機率「大豐收」加倍（兩個不疊加）
 	doubled := false
 	if mode == harvestFeast {
@@ -893,6 +904,9 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	if catBonus > 0 {
 		note += fmt.Sprintf("（🐱 貓咪趕走老鼠 +%d 個）", catBonus)
 	}
+	if hiveBonus > 0 {
+		note += fmt.Sprintf("（🐝 蜜蜂授粉 +%d 個）", hiveBonus)
+	}
 	switch {
 	case freshUp && upgraded: // 兩個都中：新鮮先升一級、刺蝟再升一級，訊息寫中間那一級
 		note += fmt.Sprintf("（🌿 新鮮收成，品質提升為%s）", balance.Qualities[balance.QualityOrder[max(0, slices.Index(balance.QualityOrder, quality)-1)]])
@@ -941,7 +955,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 		if lang := i18n.LangOf(ctx); lang != i18n.Default {
 			shown = ProduceNameLang(lang, crop.Code, crop.Name, crop.VariantCode, crop.VariantName, mutation) + GeneticsLabelLang(lang, quality, mutation)
 		}
-		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus,
+		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus, HiveBonus: hiveBonus,
 			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp,
 			Doubled: doubled, SeedBack: seedBack, Reserved: reserved})
 	}
@@ -1698,7 +1712,7 @@ func (s *GameService) plotGuards(ctx context.Context, t *db.Tx, farmID int64, pl
 	}
 	covering := map[string]bool{}
 	for _, d := range list {
-		if rules.DefenseCovers(balance.DefenseOf(d.DeviceCode).Range, d.StartPlot, plotNumber) {
+		if balance.DefenseOf(d.DeviceCode).Covers(d.StartPlot, plotNumber) {
 			covering[d.DeviceCode] = true
 		}
 	}

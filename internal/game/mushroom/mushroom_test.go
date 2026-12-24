@@ -29,6 +29,27 @@ func TestMixAndNutrient(t *testing.T) {
 	}
 }
 
+// 雜交作物也分成三種養分（2026-12-24，原本全部是穀物養分）；管理網站另外指定時照設定。
+func TestHybridNutrients(t *testing.T) {
+	for crop, want := range map[string]string{"golden_grain": "grain", "rainbow_carrot": "veggie", "purple_berry": "fruit", "prism_flower": "fruit"} {
+		if got := NutrientOf(crop); got != want {
+			t.Errorf("%s 是 %s，預期 %s", crop, got, want)
+		}
+	}
+	seen := map[string]bool{}
+	for _, n := range NutrientOrder {
+		for _, c := range CropsOf(n) {
+			if seen[c] || NutrientOf(c) != n {
+				t.Errorf("%s 重複或分錯：%s", c, n)
+			}
+			seen[c] = true
+		}
+	}
+	if len(seen) != 10+22 {
+		t.Errorf("共 %d 種作物，預期 32", len(seen))
+	}
+}
+
 func TestRollFollowsCrops(t *testing.T) {
 	// 只種水果：只會長金針菇或發光菇
 	mix := Mix([]string{"strawberry", "grape"})

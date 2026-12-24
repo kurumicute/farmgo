@@ -39,7 +39,7 @@ func TestPlotsCollectsHoney(t *testing.T) {
 	p.choose("選一格空地放蜂箱", "3")
 	e.clock.Advance(2 * 12 * 3600)
 	p.goPage("main")
-	contains(t, p.Text, "蜂箱裡有 4／10 罐蜂蜜")
+	contains(t, p.Text, "蜂箱裡有 6／15 罐蜂蜜")
 	hasLabel := func(s string) bool {
 		return slices.ContainsFunc(p.labels(), func(l string) bool { return strings.Contains(l, s) })
 	}
@@ -47,11 +47,11 @@ func TestPlotsCollectsHoney(t *testing.T) {
 		t.Fatal("總覽不再有收蜂蜜按鈕")
 	}
 	p.goPage("plots")
-	if !hasLabel("收蜂蜜（4 罐）") || !hasLabel("蜂箱") {
+	if !hasLabel("收蜂蜜（6 罐）") || !hasLabel("蜂箱") {
 		t.Fatalf("農田頁有蜂蜜時要有收蜂蜜按鈕和蜂箱入口：%v", p.labels())
 	}
 	p.click("收蜂蜜")
-	contains(t, p.Text, "收了 4 罐蜂蜜")
+	contains(t, p.Text, "收了 6 罐蜂蜜")
 	if !hasLabel("蜂箱") || hasLabel("收蜂蜜") {
 		t.Fatalf("收完蜂蜜後只剩蜂箱入口：%v", p.labels())
 	}

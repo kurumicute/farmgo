@@ -3,8 +3,12 @@ package bot
 // 加工頁選品質、機器頁「各品質都做」、NPC 訂單看價值、販售有品質的加工品（2026-12-23）。
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
+	"time"
+
+	"farmgm/internal/game/npcorder"
 )
 
 func (e *botEnv) setQuality(pid int64, code, quality string, qty int) {
@@ -54,4 +58,41 @@ func TestNpcOrdersPageShowsValue(t *testing.T) {
 	p.goPage("orders")
 	contains(t, p.Text, "價值 **", "約普通品質", "釣魚機零件")
 	contains(t, p.Footer, "價值夠就能交")
+}
+
+// 訂單直接顯示在相關頁面（2026-12-24）：作物在農田頁、加工品在加工頁，可以交的按「交訂單」過去。
+func TestOrderHintsOnPages(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	pid := p.panel.playerID
+	p.goPage("plots")
+	notContains(t, p.Text, "訂單要的作物")
+	p.goPage("orders") // 第一次打開才有訂單
+	npc := ""
+	for code, n := range npcorder.NPCs {
+		if !n.VIP {
+			npc = code
+		}
+	}
+	later := e.clock.Now().Add(time.Hour)
+	st := npcorder.State{NextID: 9, RefillAt: later, Orders: []npcorder.Order{
+		{ID: 1, NPC: npc, Items: []npcorder.Line{{Code: "wheat", Qty: 10}}, Reward: 100, Expires: later},
+		{ID: 2, NPC: npc, Items: []npcorder.Line{{Code: "flour", Qty: 2}}, Reward: 100, Expires: later}}}
+	raw, err := json.Marshal(st.Encode())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.exec("UPDATE farm_tools SET settings = $1::json WHERE tool_code = $2", string(raw), npcorder.ToolCode)
+	e.setInventory(pid, "wheat", 12)
+	p.goPage("plots")
+	contains(t, p.Text, "訂單要的作物", "✅ **小麥** ×10（持有 12）")
+	notContains(t, p.Text, "麵粉")
+	p.goPage("craft")
+	contains(t, p.Text, "訂單要的加工品", "⬜ **麵粉** ×2（持有 0）")
+	p.click("交訂單")
+	contains(t, p.Text, "NPC 訂單")
+	p.goPage("plots")
+	p.click("交訂單")
+	p.click("交貨 #1")
+	contains(t, p.Text, "✅")
 }

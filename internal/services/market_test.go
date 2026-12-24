@@ -215,11 +215,13 @@ func TestMarketHybridSeedsAreGifted(t *testing.T) {
 	g := e.group("主群組")
 	breeder, buyer := e.trader("阿明", g), e.trader("阿華", g)
 	e.ok(e.s.OpenMarketShop(e.ctx, breeder))
-	// 同款的 3 顆黃金穀物種子一起上架；最高價 = 作物基本售價 × 5
-	for range 3 {
-		e.putSeed(breeder, "golden_grain", breeder, false)
-	}
-	other := e.putSeed(breeder, "golden_grain", 0, false) // 培育者不同：不是同款
+	// 同款的 3 顆黃金穀物種子一起上架；最高價 = 作物基本售價 × 5。世代、培育者不同也算同款（2026-12-24）
+	e.putSeed(breeder, "golden_grain", breeder, false)
+	old := e.putSeed(breeder, "golden_grain", breeder, false)
+	e.putSeed(breeder, "golden_grain", 0, false)
+	e.exec("UPDATE lab_seeds SET generation = generation + 3 WHERE id = $1", old)
+	other := e.putSeed(breeder, "golden_grain", breeder, false) // 基因不同：不是同款
+	e.exec("UPDATE lab_seeds SET gene_yield = gene_yield + 1 WHERE id = $1", other)
 	var s MarketSellable
 	for _, x := range must[[]MarketSellable](t)(e.s.MarketSellables(e.ctx, breeder, "seed")) {
 		if x.Qty == 3 {
@@ -227,7 +229,7 @@ func TestMarketHybridSeedsAreGifted(t *testing.T) {
 		}
 	}
 	price := e.scalar("SELECT sell_price FROM crop_types WHERE code = 'golden_grain'")
-	if s.Qty != 3 || s.MaxPrice != price*5 {
+	if s.Qty != 3 || s.MaxPrice != price*5 || strings.Contains(s.Name, "代") || s.Seed.Breeder != "" { // 混了不同培育者：不寫是誰培育的
 		t.Fatalf("%+v（售價 %d）", s, price)
 	}
 	_, err := e.s.ListOnMarket(e.ctx, breeder, s.Key, 4, 100)

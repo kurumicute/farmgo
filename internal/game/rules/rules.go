@@ -301,14 +301,6 @@ func FormatDuration(seconds int) string {
 	return fmt.Sprintf("%d 秒", sec)
 }
 
-// DefenseCovers rangeSize 為 nil 表示守護全部土地（例如警戒犬）。
-func DefenseCovers(rangeSize, startPlot *int, plotNumber int) bool {
-	if rangeSize == nil {
-		return true
-	}
-	return startPlot != nil && *startPlot <= plotNumber && plotNumber < *startPlot+*rangeSize
-}
-
 // ActiveDefense 參與判定的防守設施。
 type ActiveDefense struct {
 	Code   string

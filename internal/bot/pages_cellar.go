@@ -44,7 +44,7 @@ func cellarIntro(cropNames map[string][]string) string {
 		guarantee = "投越多越容易長出稀有菇"
 	}
 	return fmt.Sprintf("🍄 地下菇房的養分由上方農田所種下的作物決定：🌾 穀物（%s）長香菇／靈芝，"+
-		"🥕 蔬菜（%s）長洋菇／松露，🍓 水果（%s）長金針菇／發光菇。\n"+
+		"🥕 蔬菜（%s）長洋菇／松露，🍓 水果（%s）長金針菇／發光菇；雜交作物也分成這三類。\n"+
 		"%d 個菇床不用種植、不用澆水，約 %s長好一批（每床 %d 朵），收成後自動開始下一批。"+
 		"投入🪵木屑（每次探險都能帶回，古老森林最多）提高稀有菇機率，每床每批最多 %d 個，%s。",
 		groups["grain"], groups["veggie"], groups["fruit"],

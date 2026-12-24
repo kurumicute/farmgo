@@ -73,7 +73,6 @@ type BeehiveView struct {
 	Unlocked   bool
 	Hive       beehive.State // 第一個蜂箱（沒有時是零值；Honey 已結算到現在，只顯示，不寫回）
 	Hives      beehive.Hives // 所有蜂箱（2026-12-06；Honey 已結算到現在）
-	Capacity   int           // 每個蜂箱的存量上限
 	NextAt     *time.Time    // 第一個蜂箱下一批蜂蜜的時間
 	Neighbors  []int         // 第一個蜂箱授粉的格子（存在的）
 	Covered    []int         // 所有蜂箱授粉的格子（存在的，2026-12-06）
@@ -111,7 +110,6 @@ func (s *GameService) Beehive(ctx context.Context, playerID int64) (BeehiveView,
 			}
 			v.Fields = max(v.Fields, beehive.Field(p.PlotNumber)+1)
 		}
-		v.Capacity = beehive.Capacity()
 		for i := range h {
 			h[i].Accrue(now)
 		}
@@ -177,7 +175,7 @@ func (s *GameService) PlaceBeehive(ctx context.Context, playerID int64, plotNumb
 		if farm.Gold < fee {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：需要 %d，目前只有 %d。", fee, farm.Gold)
 		}
-		hives[i].Plot = plotNumber
+		hives[i].Plot, hives[i].Since = plotNumber, now
 		farm.Gold -= fee
 		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 			return ActionResult{}, err
@@ -188,10 +186,10 @@ func (s *GameService) PlaceBeehive(ctx context.Context, playerID int64, plotNumb
 		if err := saveSettingsTool(ctx, t, farm.ID, tool, beehive.ToolCode, hives.Encode(), now); err != nil {
 			return ActionResult{}, err
 		}
-		msg := txf(ctx, "🐝 在第 %d 格放好蜂箱（花費 %d 金幣）！周圍 8 格種下的作物比較容易突變，每 %d 小時產一次蜂蜜。",
-			plotNumber, fee, beehive.IntervalSeconds()/3600)
+		msg := txf(ctx, "🐝 在第 %d 格放好蜂箱（花費 %d 金幣）！之後在周圍 8 格種下的作物收成 +%d%%、比較容易突變，每 %d 小時產一次蜂蜜。",
+			plotNumber, fee, beehive.YieldPct(1), beehive.IntervalSeconds()/3600)
 		if old > 0 {
-			msg = txf(ctx, "🐝 蜂箱從第 %d 格搬到第 %d 格（花費 %d 金幣），蜂蜜存量保留。", old, plotNumber, fee)
+			msg = txf(ctx, "🐝 蜂箱從第 %d 格搬到第 %d 格（花費 %d 金幣），蜂蜜存量保留；之後種下的作物才有收成加成。", old, plotNumber, fee)
 		} else if len(hives) > 1 {
 			msg += txf(ctx, "這是你的第 %d 個蜂箱：各自產蜜，兩個蜂箱都照顧到的格子取效果較高的那一個（不疊加）。", len(hives))
 		}
@@ -244,8 +242,9 @@ func (s *GameService) UpgradeBeehiveAt(ctx context.Context, playerID int64, hive
 		if err := saveSettingsTool(ctx, t, farm.ID, tool, beehive.ToolCode, hives.Encode(), now); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "🐝 蜂箱升級到 Lv.%d（花費 %d 金幣）：突變 +%s%%、叮小偷 %s%%。",
-			h.Level, price, bpText(beehive.MutationBP(h.Level)), bpText(beehive.StingBP(h.Level))), farm.Gold, -price, "", 0), nil
+		return result(txf(ctx, "🐝 蜂箱升級到 Lv.%d（花費 %d 金幣）：收成 +%d%%、突變 +%s%%、每次產 %d 罐蜂蜜、叮小偷 %s%%。",
+			h.Level, price, beehive.YieldPct(h.Level), bpText(beehive.MutationBP(h.Level)), beehive.HoneyPerInterval(h.Level),
+			bpText(beehive.StingBP(h.Level))), farm.Gold, -price, "", 0), nil
 	})
 }
 

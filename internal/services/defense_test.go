@@ -177,6 +177,42 @@ func TestDefensePlacementAndStatus(t *testing.T) {
 	}
 }
 
+// 第二塊農田專用的設施（2026-12-24）：有第 17 格才能買，只守護第 17 格以後。
+func TestSecondFieldDefenses(t *testing.T) {
+	e := setup(t)
+	w := e.defWorld()
+	e.setGold(w.owner, 1_000_000)
+	_, err := e.so.BuyDefense(e.ctx, w.owner, "燈籠")
+	wantMsg(t, err, gameerr.Validation, "擴建到第 17 格以後才能買")
+	e.exec(`INSERT INTO farm_plots (farm_id, plot_number) SELECT f.id, n FROM farms f, generate_series(5, 24) AS n WHERE f.player_id = $1`, w.owner)
+	if r := e.ok(e.so.BuyDefense(e.ctx, w.owner, "巡夜燈籠")); r.GoldDelta != -20_000 || !strings.Contains(r.Message, "守護第 17–20 格") {
+		t.Fatalf("%+v", r)
+	}
+	if r := e.ok(e.so.BuyDefense(e.ctx, w.owner, "瞭望塔")); !strings.Contains(r.Message, "守護整塊第二農田") {
+		t.Fatal(r.Message)
+	}
+	e.ok(e.so.BuyDefense(e.ctx, w.owner, "鈴鐺絆線"))
+	_, err = e.so.PlaceDefense(e.ctx, w.owner, "絆線", 12, 1)
+	wantMsg(t, err, gameerr.Validation, "必須在 17–24 之間")
+	e.ok(e.so.PlaceDefense(e.ctx, w.owner, "絆線", 19, 1))
+	plots := e.defStatus(w.owner).Plots
+	for n, want := range map[int]float64{1: 0, 16: 0, 17: 1 - 0.7*0.75, 19: 1 - 0.7*0.8*0.75, 21: 1 - 0.8*0.75, 24: 1 - 0.8*0.75} {
+		if !near(plots[n-1].Chance, want) {
+			t.Fatalf("第 %d 格 %v，預期 %v", n, plots[n-1].Chance, want)
+		}
+	}
+	// 擋下第二塊農田的小偷，第一塊不受影響
+	e.ripe(w.owner, 1, 24)
+	e.withDice(newDice(0.3))
+	if r := e.steal(w.g, w.thief, w.owner, 24, 1); r.Success || !strings.Contains(r.Message, "瞭望塔") {
+		t.Fatalf("%+v", r)
+	}
+	e.noRoll()
+	if r := e.steal(w.g, w.thief, w.owner, 1, 1); !r.Success {
+		t.Fatalf("%+v", r)
+	}
+}
+
 func near(a, b float64) bool { return a-b < 1e-9 && b-a < 1e-9 }
 
 func itoaPtr(p *int) string {
