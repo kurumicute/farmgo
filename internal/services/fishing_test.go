@@ -491,6 +491,28 @@ func TestFishingLeaderboardAndCodex(t *testing.T) {
 
 // ---------- Session 清理與併發 ----------
 
+// 收竿放棄的確認是每個人自己的開關（2026-12-24）：預設第一次按只回傳目前的畫面，關掉後直接放棄。
+func TestGiveUpConfirmSwitch(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.equipStarter(pid, 10)
+	v := e.view(e.f.StartFishing(e.ctx, pid))
+	if g := e.view(e.f.AskGiveUpFishing(e.ctx, pid, v.ID)); !g.AskGiveUp || g.Status != "casting" || g.Ended {
+		t.Fatalf("%+v", g)
+	}
+	e.ok(e.f.SetGiveUpConfirm(e.ctx, pid, false))
+	if g := e.view(e.f.AskGiveUpFishing(e.ctx, pid, v.ID)); g.AskGiveUp || g.Status != "abandoned" {
+		t.Fatalf("%+v", g)
+	}
+	if ov := must[FishingOverview](t)(e.f.FishingOverview(e.ctx, pid)); ov.GiveUpConfirm {
+		t.Fatal("關掉後釣魚中心要顯示「關」")
+	}
+	e.ok(e.f.SetGiveUpConfirm(e.ctx, pid, true))
+	if ov := must[FishingOverview](t)(e.f.FishingOverview(e.ctx, pid)); !ov.GiveUpConfirm {
+		t.Fatal("打開後要顯示「開」")
+	}
+}
+
 func TestCleanupStaleSessions(t *testing.T) {
 	e := setup(t)
 	pid := e.player()

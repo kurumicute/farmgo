@@ -84,6 +84,10 @@ func (p *Panel) fishCall(ctx context.Context, it ui.Interaction, name string, wo
 	}
 	p.fishCache = &view
 	p.Page, p.picker, p.confirm = "fish_game", nil, ""
+	if view.AskGiveUp {
+		p.confirm = giveUpKey(view)
+		notice = p.s("⚠️ 再按一次「🛑 確定放棄」才會收竿：魚會跑掉、魚餌不會退還，連竿也會歸零。（不想確認：到釣魚中心關掉「放棄要確認」）")
+	}
 	p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
 }
 
@@ -228,6 +232,7 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 		p.nav(p.s("釣魚大賽"), "fish_cup", btn{emoji: "🏅", row: 4, fold: 1})
 	}
 	p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 4, fold: 1}) // 規則與個人紀錄（2026-12-21 面板精簡）
+	p.giveUpConfirmButton(o.GiveUpConfirm, 4)
 	return e, nil
 }
 
@@ -330,15 +335,34 @@ func (p *Panel) buildCheckFailed(v services.FishingView) *ui.Embed {
 	return e
 }
 
-// giveUpButton 收竿放棄：要按第二次才會真的放棄（2026-12-24 使用者要求，容易誤按）。
+// giveUpKey 收竿放棄等確認的狀態：畫面換階段（例如魚上鉤）就要重新按。
+func giveUpKey(v services.FishingView) string {
+	return fmt.Sprintf("give_up_fishing:%d:%s", v.ID, v.Phase)
+}
+
+// giveUpConfirmButton 釣魚中心的開關：收竿放棄要不要按兩次確認（2026-12-24 使用者要求）。
+func (p *Panel) giveUpConfirmButton(on bool, row int) {
+	label, emoji := p.s("放棄要確認：關"), "⏸️"
+	if on {
+		label, emoji = p.s("放棄要確認：開"), "✅"
+	}
+	p.button(label, func(ctx context.Context, it ui.Interaction) error {
+		p.act(ctx, it, p.call("set_give_up_confirm", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().SetGiveUpConfirm(ctx, p.playerID, !on)
+		}), actOpts{noProgress: true})
+		return nil
+	}, btn{emoji: emoji, row: row, fold: 1})
+}
+
+// giveUpButton 收竿放棄：預設要按第二次才會真的放棄（2026-12-24 使用者要求，容易誤按；釣魚中心可以關掉確認）。
 // 第一次只把按鈕換成「確定放棄」，畫面、計時器與拉竿按鈕照常；做了其他操作（fishCall）或換頁就取消。
 func (p *Panel) giveUpButton(v services.FishingView, row int) {
 	id := v.ID
-	key := fmt.Sprintf("give_up_fishing:%d:%s", id, v.Phase) // 畫面換階段（例如魚上鉤）就要重新按
-	if p.confirm != key {
+	if p.confirm != giveUpKey(v) {
 		p.button(p.s("收竿放棄"), func(ctx context.Context, it ui.Interaction) error {
-			p.confirm = key
-			p.refresh(ctx, it, p.s("⚠️ 再按一次「🛑 確定放棄」才會收竿：魚會跑掉、魚餌不會退還，連竿也會歸零。"), nil, p.s("重繪"), time.Time{})
+			p.fishCall(ctx, it, "ask_give_up_fishing", func(ctx context.Context) (services.FishingView, error) {
+				return p.svc().AskGiveUpFishing(ctx, p.playerID, id)
+			})
 			return nil
 		}, btn{emoji: "🛑", row: row, style: ui.Danger})
 		return

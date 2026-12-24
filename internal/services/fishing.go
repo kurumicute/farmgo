@@ -343,6 +343,7 @@ type FishingView struct {
 	Progress       int    // 已成功拉幾下
 	PullsLeft      int    // 還要拉幾下
 	Stale          bool   // 畫面已經更新過（重複點擊），這次操作沒有執行
+	AskGiveUp      bool   // 按了「收竿放棄」，還要再按一次確認（2026-12-24）
 	Fragment       string // 這次釣到魚時撿到的藏寶圖碎片（"" = 沒有，2026-11-20）
 	CupNote        string // 這次釣到的魚算進週末釣魚大賽的成績行（"" = 不算，2026-12-04）
 	Academy        string // 學院特效的說明：拋竿時（惜餌、大漁汛）或釣到時（雙魚上鉤）（2026-12-11）
@@ -440,6 +441,7 @@ type FishingOverview struct {
 	QuestsClaimable int // 完成了還沒領
 	QuestsTotal     int
 	Quests          []FishQuestView // 還沒領的委託（含教學委託），直接列在釣魚中心（2026-12-24）
+	GiveUpConfirm   bool            // 「收竿放棄」要按兩次確認（玩家自己開關，fishing_prefs.go）
 }
 
 type FishingShop struct {
@@ -762,6 +764,11 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		if !dailyQuestsOpen(bst.Level) { // 每天的委託要有漁船（第 9 批），之前只有教學委託
 			ov.QuestsDone, ov.QuestsTotal = 0, 0
 		}
+		prefs, err := settingsTool(ctx, t, farm.ID, fishPrefsTool, false)
+		if err != nil {
+			return FishingOverview{}, err
+		}
+		ov.GiveUpConfirm = giveUpConfirm(prefs)
 		ov.Method = fishing.MethodOrDefault(bst.Method)
 		ov.MethodLabel = fishing.MethodNames[ov.Method]
 		if spot == fishing.SpotCoast {
@@ -1958,6 +1965,16 @@ func biteEffects(bait fishing.Effects, p academy.Perks) fishing.Effects {
 
 // GiveUpFishing 收竿放棄（已扣的魚餌不退還）。
 func (f *FishingService) GiveUpFishing(ctx context.Context, playerID, sessionID int64) (FishingView, error) {
+	return f.giveUp(ctx, playerID, sessionID, false)
+}
+
+// AskGiveUpFishing 第一次按「收竿放棄」：玩家的設定要確認時不放棄，只回傳目前的畫面（AskGiveUp = true）；
+// 關掉確認時和 GiveUpFishing 一樣直接放棄。
+func (f *FishingService) AskGiveUpFishing(ctx context.Context, playerID, sessionID int64) (FishingView, error) {
+	return f.giveUp(ctx, playerID, sessionID, true)
+}
+
+func (f *FishingService) giveUp(ctx context.Context, playerID, sessionID int64, ask bool) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
 		farm, err := f.lockedFarm(ctx, t, playerID)
@@ -1972,6 +1989,17 @@ func (f *FishingService) GiveUpFishing(ctx context.Context, playerID, sessionID 
 			active, err := expire(ctx, t, row, now)
 			if err != nil {
 				return FishingView{}, err
+			}
+			if active != nil && ask {
+				prefs, err := settingsTool(ctx, t, farm.ID, fishPrefsTool, false)
+				if err != nil {
+					return FishingView{}, err
+				}
+				if giveUpConfirm(prefs) {
+					v, err := f.target(ctx, t, farm, row, now)
+					v.AskGiveUp = true
+					return v, err
+				}
 			}
 			if active != nil {
 				if row.State, err = withLast(row.State, "🎣 你收起魚竿，這次先不釣了。"); err != nil {

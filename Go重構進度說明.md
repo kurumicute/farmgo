@@ -673,7 +673,7 @@
   - **雜交作物的菇**（`mushroom.go`）：雜交作物也分成穀物、蔬菜、水果三類養分，不再全部長香菇。`mushroom` 在正式環境有存過設定，程式直接補上沒列在設定裡的雜交作物。
   - **訂單顯示在相關頁面**（`services/orderhints.go` 新增）：NPC 訂單與合作訂單要的作物列在農田頁、加工品（含菇與動物產物）列在加工頁，附「交訂單」按鈕；沒開過訂單頁的玩家不會因此產生訂單。釣魚委託列在釣魚中心與釣完的結算畫面。
   - **釣魚委託**：寫出 📍 在哪裡釣（`FishQuestView.Where`）；有漁船後不再出小溪的魚（`boat.questSpot`：一半出最遠的釣點，一半從海岸到最遠的釣點隨機）。
-  - **釣魚畫面**：拿掉 📏 距離那一行，魚快逃走（距離 80% 以上）才提醒；「放棄」要按兩次確認。逃走的規則不變。
+  - **釣魚畫面**：拿掉 📏 距離那一行，魚快逃走（距離 80% 以上）才提醒；「放棄」預設要按兩次確認，每個人可以在釣魚中心用「放棄要確認：開／關」切換（`services/fishing_prefs.go` 新增，存在 `farm_tools` 的 `fishing_prefs`，不用 Migration；第一次按由 `AskGiveUpFishing` 依設定決定要不要直接放棄）。逃走的規則不變。
   - **連竿**：關掉視窗、放著沒理、Bot 重啟都不會斷；`streak_idle` 預設 10 分鐘 → 0（不限）。沒接到、斷線、逃走、脫鉤、自己放棄、換釣點照樣歸零。
   - **傳說扒手手套**：每天最多偷 3 家、每家最多 6 格（被擋下也算一次）；同一位玩家當天被手套偷成功過，其他人就不能再偷他，否則維持每天最多 3 個人偷（`balance.GloveFarmsPerDay`、`GlovePlotsPerFarm`、`repositories/steals`）。
   - **蜂箱**（`game/beehive`、`game/upgrades`）：周圍 8 格、蜂箱放好以後才種的作物收成 +8／10／13／16／20%（兩個蜂箱取高的）；每 12 小時產 3～7 罐、最多存 15～35 罐（原本固定 2 罐、10 罐）。搬家後原本種著的作物不算。新設定 `beehive_yield_pct`、`beehive_honey_step`、`beehive_cap_step`。
@@ -1090,7 +1090,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 696 列（2026-12-24 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 697 列（2026-12-24 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1120,7 +1120,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `39430558daa72daaed01b36f57f1519d15907b4c12191d93318c90fb261606b6` |
-| `i18n/en.text.json` | `8846e24c3d373b97d6c219fb30e109dadd2eef35fda1ba1c80d7165ecb48940b` |
+| `i18n/en.text.json` | `ee6ff0ec21a2a8bb02becd1ac0d12becb28689faa07c6b91fe25b0de159af2f9` |
 | `i18n/i18n.go` | `108316fa4af9e0cb138f5ae19bd9407d154470092f4e35fcdb657be6ed683375` |
 | `i18n/i18n_test.go` | `ecc46f29399efafd305ab35c804a7ce3a79f20a86d60fb83adaca800faa2b4e2` |
 | `i18n/site/en.json` | `265315937e7600c18b76acb541f7f1e132d6e08d6dccdfd0b32936847a4e25bd` |
@@ -1187,8 +1187,8 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_craftprices.go` | `ebcbd577300b728d7a60b5a76fcc0a8761ba741b1de5aa6ab811bd24e7bba3a9` |
 | `internal/bot/pages_decor.go` | `21d641eb56074241a963c8faa6dc2f8bd62b4f7fdbe1f4d6f4b1e89b937a315c` |
 | `internal/bot/pages_fertilize.go` | `106b860502ad2aefa71758fac140d173671eb4e6abb2a3808be3ca3185379432` |
-| `internal/bot/pages_fishhelp.go` | `977a0010bf62ffa4e35c6cf47146247a279f84fbf2f2372d7607ca540344b782` |
-| `internal/bot/pages_fishing.go` | `e9f3b763ffdd84e9e23c56943c9a0e3ce8832c91569215bf18eafe1a08197427` |
+| `internal/bot/pages_fishhelp.go` | `f50201beb70d5802a235359af6b0465e8302b1477393439ee79417ab14a84da1` |
+| `internal/bot/pages_fishing.go` | `fafcae2f5a96e6b870a1e0ee69f529fe3c393610b9a7036fd7417dd0502d598d` |
 | `internal/bot/pages_goldsink.go` | `c11ce5cb575ea20c8e4251200a2b2815e08df79993d8f5d2772487127be48751` |
 | `internal/bot/pages_grouporder.go` | `26527b0a6efb1af13dee98ea460982b4f25fde480178e3585b2e67daf80274ad` |
 | `internal/bot/pages_lab.go` | `d0e7b9181079ca58b63b7a33d4e256dd4aed340e482622bbbe153df3c234d5cc` |
@@ -1219,7 +1219,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_craftquality_test.go` | `3f0b97f41637ac794fa3a4e2627b9016b15c6ce0e1831f33c979cb276a73cfa6` |
 | `internal/bot/panel_expansions_test.go` | `3c7f478d7bec0199b59777090df1809862032e08ecf17a28c49d2a9fd5c108cf` |
 | `internal/bot/panel_fishhelp_test.go` | `d976188aa9e95971b236c6aac33b891370637cfdb8994f4f86a01180777775e0` |
-| `internal/bot/panel_fishing_test.go` | `28e4c88d5d34d0cd9c71edf60d1c50e781cce611622e935aafe998e3142dc5bc` |
+| `internal/bot/panel_fishing_test.go` | `f787ca3e6fcfededa01f7568c3a79159084b32d9715ccb9f628c705b4428e821` |
 | `internal/bot/panel_gearsell_test.go` | `d7fa5c73017c3dcafaf0f2d54fe6e71fa2c1067b2ea084aa2c768fb85762698a` |
 | `internal/bot/panel_go_features_test.go` | `c6f2bd74784baec2e41f7786e84509b7782d764e053629bca4adfe779cd09dda` |
 | `internal/bot/panel_grouporder_test.go` | `0ec9e988d39162301321ceb471cb2f7877eca23472d9910052b2ec59828540ff` |
@@ -1555,15 +1555,16 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/fertilizer_test.go` | `e3e1684720caf7460607048f9f99bd2ddb61b5ea1da35077e881bd9dd3414cf1` |
 | `internal/services/fishcup.go` | `cbe1dbdf6e375b639fe259d8d1e037571a8e23e25d687da5b772a5aaf0685eec` |
 | `internal/services/fishcup_test.go` | `bb01aa2f8719b1f8abf8c0ea185f92b818c4c8ff2059a017c6371b1d4aa5de11` |
-| `internal/services/fishing.go` | `76248a7dd3a557783c130c032555f97c8c2b15c2ec92c2d0aa796d3f85903c87` |
+| `internal/services/fishing.go` | `c5da01ae22fe223b0e029f2f189aa7068914900ea21d680e71a7a88ffb089c1c` |
 | `internal/services/fishing_economy.go` | `e8d5564d42cf53da55e9a5da65a92228de98b64f3c974994a7e20d16dbf8a94d` |
 | `internal/services/fishing_economy_test.go` | `b300229d93a089e51d4901776ba4495ea8b860070f7c55dd42241016eb16de45` |
 | `internal/services/fishing_habits.go` | `cff032c8df4a6fd8aa3c874301c91909a41cedcbcf6d61cd74e8d008a83a06b7` |
 | `internal/services/fishing_habits_test.go` | `3d4b9845a0fc8a80975343e20e0b98af9c8e3639e496df0c4962bee93439ca84` |
 | `internal/services/fishing_methods_test.go` | `c7cdf46687155ea82fec5f7e872b14a24b60df41b551fe2c3f237d478cb2aec0` |
+| `internal/services/fishing_prefs.go` | `a8ef5be7ae6a26c27f57e5aa96d4c9be3cde11021bc68af784bc0addcf6721ce` |
 | `internal/services/fishing_quests.go` | `5a2732bbc03c1856c670f085ba12434b1e1cb3e8bd45d1bf51f8b59ad35ddd4b` |
 | `internal/services/fishing_quests_test.go` | `487eb88cec7d15b1561f3ee65d9e51e67413b869160464b48334c9af0038c794` |
-| `internal/services/fishing_test.go` | `a8604d0ce3c24df41b83077030988ea3ca800bb1f8f3c22c9c816057abfbf8dd` |
+| `internal/services/fishing_test.go` | `2c63b332d288a71310766432eb7d97c45b37a35b389bb874cbda8ea8c45cb3a2` |
 | `internal/services/format.go` | `915c12e37ba39dd74a4bff8f0867384fc8a61909fa707206bef0f242ab2ca48b` |
 | `internal/services/freshness_test.go` | `bc57c713a555b8415a97d3443b3bfbdf88740a1d1df784e6a8b70c028201effe` |
 | `internal/services/game_service_test.go` | `4f9c1ec172c1342a01b4533728b6031de2c4056d5f119f8802be9fcb707bf94f` |

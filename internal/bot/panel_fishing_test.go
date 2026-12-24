@@ -563,4 +563,25 @@ func TestGiveUpNeedsSecondClick(t *testing.T) {
 	if s := e.fishState(pid).Status; s != "abandoned" {
 		t.Fatal(s)
 	}
+	// 釣魚中心可以關掉確認：按一次就放棄；再打開又要按兩次
+	p.goPage("fishing")
+	p.click("放棄要確認：開")
+	contains(t, p.Text, "按一次就放棄")
+	p.button("放棄要確認：關")
+	p.click("開始釣魚")
+	p.click("收竿放棄")
+	contains(t, p.Text, "你收起魚竿")
+	notContains(t, p.Text, "再按一次")
+	if s := e.fishState(pid).Status; s != "abandoned" {
+		t.Fatal(s)
+	}
+	p.goPage("fishing")
+	p.click("放棄要確認：關")
+	contains(t, p.Text, "按兩次確認")
+	p.click("開始釣魚")
+	p.click("收竿放棄")
+	contains(t, p.Text, "你已經拋出魚竿", "再按一次")
+	if s := e.fishState(pid).Status; s != "casting" {
+		t.Fatal(s)
+	}
 }
