@@ -22,7 +22,9 @@ func smallStages(t *testing.T) {
 		{Name: "修補石柱", Materials: map[string]int{"copper_ore": 3}, MaterialOrder: []string{"copper_ore"}},
 		{Name: "喚醒遺跡核心", Materials: map[string]int{"gear": 2}, MaterialOrder: []string{"gear"}},
 	}
-	t.Cleanup(func() { ruins.Stages = old })
+	people, full := ruins.MinPeople, ruins.FullPeople
+	ruins.MinPeople, ruins.FullPeople = 1, 1 // 不依人數縮放
+	t.Cleanup(func() { ruins.Stages, ruins.MinPeople, ruins.FullPeople = old, people, full })
 }
 
 func (e *env) have(pid int64, code string) int {
@@ -71,16 +73,14 @@ func TestDonatePartialStageAdvanceAndCompletion(t *testing.T) {
 
 	st := e.ruinsStatus(a)
 	if st.Stage != 0 || st.Percent != 0 || st.Completed || st.Mine != 0 || len(st.Materials) != 2 ||
-		st.Materials[0] != (RuinsMaterial{"stone", "石塊", 5, 0, 10}) || st.Materials[1] != (RuinsMaterial{"wood", "木材", 5, 0, 0}) {
+		st.Materials[0] != (RuinsMaterial{"stone", "石塊", 5, 0, 10, 0}) || st.Materials[1] != (RuinsMaterial{"wood", "木材", 5, 0, 0, 0}) {
 		t.Fatalf("%+v", st)
 	}
 	r := e.ok(e.x.DonateRuins(e.ctx, a, "stone", 8)) // 只差 5 個：只捐 5，其餘留在背包
 	if r.Quantity != 5 || !strings.Contains(r.Message, "其餘留在背包") || e.have(a, "stone") != 5 {
 		t.Fatal(r.Message)
 	}
-	_, err := e.x.DonateRuins(e.ctx, a, "stone", 1)
-	wantMsg(t, err, gameerr.Validation, "已經夠了")
-	_, err = e.x.DonateRuins(e.ctx, a, "gear", 1) // 不是目前階段的素材
+	_, err := e.x.DonateRuins(e.ctx, a, "gear", 1) // 不是目前階段的素材
 	wantMsg(t, err, gameerr.Validation, "只需要")
 	_, err = e.x.DonateRuins(e.ctx, a, "wood", 1)
 	wantKind(t, err, gameerr.InsufficientItems)
@@ -224,5 +224,50 @@ func TestGuardianAttackDefeatBonusAndCollapse(t *testing.T) {
 	e.ok(e.x.DonateRuins(e.ctx, a, "gear", 2)) // 重新捐核心就修好
 	if !e.ruinsStatus(a).Completed {
 		t.Fatal("沒有重新修好")
+	}
+}
+
+// 遺跡需要的數量看有玩的人數；多的素材折抵；人變少、已經夠了時打開頁面就進下一階段（2026-12-25）。
+func TestRuinsScaleOffsetAndAutoAdvance(t *testing.T) {
+	e := setup(t)
+	home := e.group("主群組")
+	ids := []int64{e.farmer("甲", home), e.farmer("乙", home), e.farmer("丙", home), e.farmer("丁", home), e.farmer("戊", home)}
+	a := ids[0]
+	idle := func(pids ...int64) { // 很久沒玩
+		for _, pid := range pids {
+			e.exec("UPDATE farms SET updated_at = '2025-01-01' WHERE player_id = $1", pid)
+		}
+	}
+	if st := e.ruinsStatus(a); st.People != 5 || st.Materials[0].Need != 150 {
+		t.Fatalf("%+v", st)
+	}
+	idle(ids[4])
+	if st := e.ruinsStatus(a); st.People != 4 || st.Materials[0].Need != 120 {
+		t.Fatalf("%+v", st)
+	}
+	e.give(a, "wood", 400)
+	e.give(a, "stone", 100)
+	if r := e.ok(e.x.DonateRuins(e.ctx, a, "wood", 400)); r.Quantity != 120 { // 一次最多捐到剛好，不會不小心多捐
+		t.Fatal(r.Message)
+	}
+	e.ok(e.x.DonateRuins(e.ctx, a, "stone", 100))
+	st := e.ruinsStatus(a)
+	if st.Stage != 0 || st.Materials[0] != (RuinsMaterial{"stone", "石塊", 120, 100, 0, 0}) || st.Materials[1].Extra != 40 {
+		t.Fatalf("%+v", st.Materials)
+	}
+	r := e.ok(e.x.DonateRuins(e.ctx, a, "wood", 10)) // 木材夠了：10 個抵 5 個石塊
+	if r.Quantity != 10 || !strings.Contains(r.Message, "折抵") || e.ruinsStatus(a).Materials[0].Donated != 105 {
+		t.Fatal(r.Message, e.ruinsStatus(a).Materials)
+	}
+	// 又有 1 個人不玩了：需要 90 個，已經夠了 → 打開頁面就進第二階段，已捐的不會不見
+	idle(ids[3])
+	if st := e.ruinsStatus(a); st.Stage != 1 || st.People != 3 || st.Materials[0].Need != 48 || st.Mine != 230 {
+		t.Fatalf("%+v", st)
+	}
+	if e.scalar("SELECT stage FROM group_ruins") != 1 {
+		t.Fatal("要寫回資料庫")
+	}
+	if e.have(a, "wood") != 270 || !e.goldMatchesTransactions() {
+		t.Fatal(e.have(a, "wood"))
 	}
 }

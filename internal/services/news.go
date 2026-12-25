@@ -170,6 +170,10 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		if err != nil || row == nil {
 			return err
 		}
+		people, err := ruinsPeople(ctx, t, groupID, end)
+		if err != nil {
+			return err
+		}
 		guardian, err := ruinsrepo.GetGuardian(ctx, t, groupID, ruins.WeekStart(start), false)
 		if err != nil {
 			return err
@@ -177,7 +181,7 @@ func (n *NewsService) DailyNews(ctx context.Context, groupID int64, day time.Tim
 		within := func(at *time.Time) bool { return at != nil && !at.Before(start) && at.Before(end) }
 		data.Ruins = &newsrules.Ruins{
 			Donated:               donated,
-			Percent:               ruins.Percent(row.Stage, row.Progress),
+			Percent:               ruins.Percent(row.Stage, people, row.Progress),
 			CompletedToday:        within(row.CompletedAt),
 			CollapsedToday:        within(row.CollapsedAt),
 			GuardianDefeatedToday: guardian != nil && within(guardian.DefeatedAt),
@@ -225,12 +229,15 @@ func newsBadges(ctx context.Context, t *db.Tx, farmIDs []int64) (map[int64]strin
 	return out, rows.Err()
 }
 
+// reputationEvents 會增加農場聲望的交易類型：捐給小鎮（2026-12-25 起）與以前的農會捐款。
+var reputationEvents = []string{string(rules.EvTownDonate), string(rules.EvReputationDonate)}
+
 // reputationUps 當天聲望升級的農場：目前聲望扣掉 end 之後的捐款 = 當天結束時的聲望，再扣當天的捐款 = 當天開始時的聲望。
 func reputationUps(ctx context.Context, t *db.Tx, events []newsrepo.FarmEvent, end time.Time) ([]newsrules.ReputationUp, error) {
 	donated := map[int64]int{}
 	var ids []int64
 	for _, e := range events {
-		if e.EventType == string(rules.EvReputationDonate) {
+		if slices.Contains(reputationEvents, e.EventType) {
 			if _, ok := donated[e.FarmID]; !ok {
 				ids = append(ids, e.FarmID)
 			}
@@ -241,8 +248,8 @@ func reputationUps(ctx context.Context, t *db.Tx, events []newsrepo.FarmEvent, e
 		return nil, nil
 	}
 	rows, err := t.Query(ctx, `SELECT f.id, (f.reputation - coalesce((SELECT -sum(g.gold_delta) FROM game_transactions g
-		WHERE g.farm_id = f.id AND g.event_type = $2 AND g.created_at >= $3), 0))::bigint
-		FROM farms f WHERE f.id = ANY($1)`, ids, string(rules.EvReputationDonate), end)
+		WHERE g.farm_id = f.id AND g.event_type = ANY($2) AND g.created_at >= $3), 0))::bigint
+		FROM farms f WHERE f.id = ANY($1)`, ids, reputationEvents, end)
 	if err != nil {
 		return nil, err
 	}

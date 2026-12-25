@@ -12,6 +12,7 @@ import (
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/questboard"
+	"farmgm/internal/game/reminder"
 	"farmgm/internal/services"
 )
 
@@ -69,7 +70,7 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 			for i, c := range v.Top {
 				top = append(top, p.f("%d. %s：交了 %d 個（價值 %s 金幣）", i+1, escapeMD(c.Name), c.Quantity, money(c.Value)))
 			}
-			title := p.f("貢獻排行（共 %d 人／群組 %d 人）", v.Contributors, v.Members)
+			title := p.f("貢獻排行（共 %d 人／近 7 天有玩的 %d 人）", v.Contributors, v.Members)
 			parts = append(parts, Section{Title: title, Lines: top})
 		}
 		mine := p.s("你還沒有交貨。")
@@ -168,6 +169,12 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		p.goTo(ctx, it, "group_order", "")
 		return nil
 	}, btn{emoji: "🔄", row: 2})
+	if v.Status == "open" && !v.Reminding { // 2026-12-25：快到期還沒交齊時私訊提醒
+		p.button(p.s("快到期提醒我"), func(ctx context.Context, it ui.Interaction) error {
+			p.updateReminder(ctx, it, services.ReminderChange{AddKind: reminder.KindCoop})
+			return nil
+		}, btn{emoji: "🔔", row: 2})
+	}
 	p.nav(p.s("NPC 訂單"), "orders", btn{emoji: "🧑‍🌾", row: 3})
 	p.marketHintButton(v.Market, btn{row: 3})
 	p.navBack(3)

@@ -34,7 +34,15 @@ func (p *Panel) raceStyle(style string) string {
 func racePct(bp int) string { return fmt.Sprintf("%.1f%%", float64(bp)/100) }
 
 func (p *Panel) raceLaneName(l services.RaceLane) string {
-	return racing.LaneMark(l.Lane) + " " + racing.Kinds[l.Kind].Emoji + " " + escapeMD(l.Name)
+	return racing.LaneMark(l.Lane) + " " + racing.Kinds[l.Kind].Emoji + " " + escapeMD(p.raceName(l))
+}
+
+// raceName 選手的名字：NPC 的名字會翻譯，玩家取的照原樣。
+func (p *Panel) raceName(l services.RaceLane) string {
+	if l.NPC {
+		return p.s(l.Name)
+	}
+	return l.Name
 }
 
 // raceRacerLines 自己的選手。
@@ -53,13 +61,17 @@ func (p *Panel) raceRacerLines(c *racing.Config, r *services.RaceRacer) []string
 	if len(gear) > 0 {
 		gearText = strings.Join(gear, "　")
 	}
-	return []string{
+	auto := []string{}
+	if r.AutoEntries > 0 {
+		auto = append(auto, p.f("🔁 自動報名：接下來 %d 期（每期 %s 金，金幣不夠就跳過）", r.AutoEntries, money(c.EntryFee)))
+	}
+	return append([]string{
 		p.f("**%s「%s」**　跑法 %s", p.raceKind(r.Kind), escapeMD(r.Name), p.raceStyle(r.Style)),
 		stat(racing.StatSpeed), stat(racing.StatStamina), stat(racing.StatBurst),
 		p.f("❤️ 狀態 %d／100（每天 -%d，餵作物可以補）　🧰 裝備 %s", r.Condition, c.DecayPerDay, gearText),
 		p.f("🏁 已跑 %d／%d 場　🏆 %d／%d／%d　🎟️ 訓練券 %d", r.Races, c.RetireRaces, r.Trophies[0], r.Trophies[1], r.Trophies[2], r.Tickets),
 		p.f("🏋️ 下一次訓練 %s 金（今天已付費訓練 %d 次，前 %d 次原價、之後每次 ×2）", money(r.NextFee), r.TrainToday, c.TrainFree),
-	}
+	}, auto...)
 }
 
 // raceHeatLines 一組的選手（公布後依名次，否則依編號）。
@@ -197,7 +209,11 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 	case m == nil:
 		now = append(now, p.s("下一期準備中，稍後再來看看。"))
 	case m.Status == "entry":
-		now = append(now, p.f("📝 **第 %d 期報名中**，%s 截止（已報名 %d 隻，至少 %d 隻才開賽）", m.ID, ts(&m.Times.EntryClose), m.Entrants, c.HeatMin))
+		if c.NPCFill > 0 {
+			now = append(now, p.f("📝 **第 %d 期報名中**，%s 截止（已報名 %d 隻，不夠時由 NPC 選手補滿）", m.ID, ts(&m.Times.EntryClose), m.Entrants))
+		} else {
+			now = append(now, p.f("📝 **第 %d 期報名中**，%s 截止（已報名 %d 隻，至少 %d 隻才開賽）", m.ID, ts(&m.Times.EntryClose), m.Entrants, c.HeatMin))
+		}
 		if m.MyEntry {
 			now = append(now, p.s("✅ 你的選手已經報名。能力、狀態、裝備、跑法在報名截止時鎖定。"))
 		}
@@ -266,7 +282,7 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 		var opts []option
 		for _, l := range h.Lanes {
 			desc := p.f("勝率 %s　前三 %s　最多還能押 %s", racePct(l.WinBP), racePct(l.Top3BP), money(int(l.MaxBet)))
-			opts = append(opts, option{cut(racing.LaneMark(l.Lane)+" "+l.Name, 80), strconv.Itoa(l.Lane), desc, racing.Kinds[l.Kind].Emoji})
+			opts = append(opts, option{cut(racing.LaneMark(l.Lane)+" "+p.raceName(l), 80), strconv.Itoa(l.Lane), desc, racing.Kinds[l.Kind].Emoji})
 		}
 		p.selectMenu(p.f("🎫 押 %s 組的選手跑進前三名…", racing.HeatLetter(h.No)), opts, func(ctx context.Context, it ui.Interaction, val string) error {
 			lane, _ := strconv.Atoi(val)
@@ -343,6 +359,19 @@ func (p *Panel) buildRace(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{noProgress: true})
 			return nil
 		}, btn{emoji: "📝", row: 3, style: ui.Primary, disabled: v.Racer == nil || v.Gold < c.EntryFee})
+	}
+	if r := v.Racer; r != nil { // 自動報名（2026-12-25）
+		on := r.AutoEntries > 0
+		label := p.f("自動報名（接下來 %d 期）", racing.AutoEntryRounds)
+		if on {
+			label = p.s("取消自動報名")
+		}
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("race_auto", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().RaceSetAuto(ctx, p.playerID, !on)
+			}), actOpts{noProgress: true})
+			return nil
+		}, btn{emoji: "🔁", row: 3})
 	}
 	if v.InviteURL != "" {
 		p.add(&ui.Button{Label: p.s("前往官方群組觀看"), Emoji: "🔗", Style: ui.Link, URL: v.InviteURL, Row: 4})

@@ -94,7 +94,7 @@ func caravanSiteInfo() map[string]any {
 // raceSiteInfo 介紹網站的動物競賽數值（不含直播頻道與邀請連結）。
 func raceSiteInfo(c *racing.Config) map[string]any {
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "racer_price": c.RacerPrice, "train_free": c.TrainFree,
-		"gear_pct": c.GearPct, "gear_uses": c.GearUses, "retire_races": c.RetireRaces, "cycle_days": c.CycleDays,
+		"gear_pct": c.GearPct, "gear_uses": c.GearUses, "retire_races": c.RetireRaces, "npc_fill": c.NPCFill, "cycle_days": c.CycleDays,
 		"entry_fee": c.EntryFee, "race_hour": c.RaceHour, "heat_min": c.HeatMin, "bet_min": c.BetMin,
 		"bet_max_per_meet": c.BetMaxPerMet, "min_mult": c.MinMult[:]}
 }

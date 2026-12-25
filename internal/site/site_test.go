@@ -915,7 +915,7 @@ func TestGuideHasEngageFeatures(t *testing.T) {
 	g := m(getJSON(t, a, "/api/guide/engage")["engage"])
 	if num(m(g["fresh"])["window_minutes"]) != 60 || len(list(m(g["comeback"])["tiers"])) != 3 ||
 		num(m(g["visit"])["likes_per_day"]) != 5 || num(m(g["stew"])["buff_hours"]) != 8 || len(list(m(g["fishcup"])["prizes"])) != 3 ||
-		len(list(m(g["reminder"])["kinds"])) != 15 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊、12-18 多了市集賣出、12-21 多了漁船可以出航與海岸漲潮
+		len(list(m(g["reminder"])["kinds"])) != 16 || // 2026-12-05 多了 NPC 新訂單、12-06 多了世界 Boss 開始、12-10 多了動物競賽開跑、12-11 多了學院與商隊、12-18 多了市集賣出、12-21 多了漁船可以出航與海岸漲潮、12-25 多了合作訂單快到期
 		num(m(g["academy"])["base_price"]) != 1_250 || len(list(m(g["caravan"])["routes"])) != 3 ||
 		num(m(g["market"])["open_gold"]) != 10_000 || num(m(g["market"])["max_slots"]) != 15 ||
 		num(m(g["race"])["racer_price"]) != 20_000 || len(list(m(g["race"])["min_mult"])) != 3 ||

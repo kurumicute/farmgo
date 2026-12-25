@@ -65,6 +65,7 @@ type Config struct {
 	EntryFee     int
 	EntryFundPct int // 報名費放進保底基金的比例（其餘銷毀）
 	HeatMin      int
+	NPCFill      int // 報名不夠時每組用 NPC 選手補到幾隻（2026-12-25；0 = 不補）
 	HeatMax      int
 	StylePct     int // 跑法與距離相合時的實力加成 %
 
@@ -142,6 +143,7 @@ var intFields = []struct {
 	{"entry_fund_pct", "報名費放進保底基金的 %", 0, 100, 50, func(c *Config) *int { return &c.EntryFundPct }},
 	{"heat_min", "每組最少幾隻（也是開賽門檻）", 2, 8, 5, func(c *Config) *int { return &c.HeatMin }},
 	{"heat_max", "每組最多幾隻", 2, LaneLimit - 1, 8, func(c *Config) *int { return &c.HeatMax }},
+	{"npc_fill", "報名不夠時每組用 NPC 選手補到幾隻（0 = 不補，不足開賽門檻就取消）", 0, LaneLimit - 1, 6, func(c *Config) *int { return &c.NPCFill }},
 	{"style_pct", "跑法相合的實力加成 %", 0, 50, 5, func(c *Config) *int { return &c.StylePct }},
 	{"floor_cap_bp", "保底勝率上限（萬分比）", 0, 5_000, 1_000, func(c *Config) *int { return &c.FloorCapBP }},
 	{"floor_ratio_pct", "保底勝率 = 平均勝率的 %", 0, 100, 50, func(c *Config) *int { return &c.FloorRatioPct }},

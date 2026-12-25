@@ -223,7 +223,6 @@ func (p *Panel) buildProgress(_ context.Context, data any) (*ui.Embed, error) {
 	p.nav(p.s("圖鑑"), "codex", btn{emoji: "📖", row: 0})
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 0})
 	p.nav(p.s("名牌"), "badges", btn{emoji: "📛", row: 1}) // 2026-11-19 金幣回收第二波
-	p.nav(p.s("農會"), "reputation", btn{emoji: "🏛️", row: 1})
 	p.nav(p.s("農場外觀"), "looks", btn{emoji: "🖼️", row: 1})
 	p.nav(p.s("每週拍賣"), "auction", btn{emoji: "🔨", row: 1})
 	return e, nil
@@ -538,6 +537,7 @@ func (p *Panel) buildRuins(_ context.Context, data any) (*ui.Embed, error) {
 		if d.CollapsedAt != nil {
 			body = p.f("🏚️ 遺跡在 %s 因為守護者沒被打倒而崩塌了，重新捐核心素材就能修好。\n", ts(d.CollapsedAt, "D")) + body
 		}
+		body += "\n" + p.f("👥 需要的數量依近 %d 天有玩的人數計算（現在 %d 人，%d 人以上就是全額）。", ruins.ActiveDays, d.People, ruins.FullPeople)
 		for _, m := range d.Materials {
 			mark := "🧱"
 			if m.Donated >= m.Need {
@@ -545,6 +545,9 @@ func (p *Panel) buildRuins(_ context.Context, data any) (*ui.Embed, error) {
 			}
 			mats = append(mats, p.f("%s %s %s　%s/%s　（背包 %s）", mark, lookupOr(MaterialEmoji, m.Code, "📦"), p.s(m.Name),
 				money(m.Donated), money(m.Need), money(m.Have)))
+			if m.Extra > 0 {
+				mats[len(mats)-1] += p.f("｜多捐 %d 個可以折抵 1 個還缺的", ruins.OffsetRate)
+			}
 		}
 	}
 	color := Blue
@@ -579,6 +582,8 @@ func (p *Panel) buildRuins(_ context.Context, data any) (*ui.Embed, error) {
 	for _, m := range d.Materials {
 		if m.Donated < m.Need && m.Have > 0 {
 			options = append(options, option{p.s(m.Name), m.Code, p.f("還差 %d，背包 %d", m.Need-m.Donated, m.Have), lookupOr(MaterialEmoji, m.Code, "📦")})
+		} else if m.Extra > 0 && m.Have > 0 {
+			options = append(options, option{p.s(m.Name), m.Code, p.f("已經夠了，%d 個折抵 1 個還缺的素材，背包 %d", ruins.OffsetRate, m.Have), "♻️"})
 		}
 	}
 	if len(options) > 0 {
@@ -588,7 +593,7 @@ func (p *Panel) buildRuins(_ context.Context, data any) (*ui.Embed, error) {
 				return gameerr.NotFoundf("找不到這個項目。")
 			}
 			m := d.Materials[i]
-			most := min(m.Have, m.Need-m.Donated, ruins.DonateMax)
+			most := min(m.Have, max(m.Need-m.Donated, m.Extra), ruins.DonateMax) // 自己夠了時是折抵的數量
 			p.picker = &Picker{Key: "ruins:" + code, Label: p.f("捐 %s（最多 %d）", p.s(m.Name), most), Verb: p.s("捐"), Max: most,
 				Presets: quantityPresets(most), Run: p.callQty("donate_ruins", func(ctx context.Context, q int) (services.ActionResult, error) {
 					return p.svc().DonateRuins(ctx, p.playerID, code, q)

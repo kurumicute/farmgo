@@ -72,6 +72,46 @@ type CaravanView struct {
 	Names    map[string]string
 	Demand   map[string][]string // 路線 → 本週需求的貨物代碼
 	Storm    bool                // 今天出發會遇到暴風
+	Last     *CaravanTrip        // 上一次出發的路線、貨物與護衛（「重複上次」用；沒有出發過是 nil）
+}
+
+// AutoLoad 一鍵裝貨（2026-12-25）：本週需求的貨物優先，其餘價值高的在前，裝滿為止；
+// 最後拿掉多載了也不會多抽一次獎的貨物。沒有貨物時回傳空的。
+func (v CaravanView) AutoLoad(route string) []CaravanCargo {
+	goods := slices.Clone(v.Goods)
+	slices.SortStableFunc(goods, func(a, b CaravanGood) int {
+		ha, hb := slices.Contains(v.Demand[route], a.Code), slices.Contains(v.Demand[route], b.Code)
+		switch {
+		case ha == hb:
+			return b.Price - a.Price
+		case ha:
+			return -1
+		}
+		return 1
+	})
+	left := v.Capacity
+	var cargo []CaravanCargo
+	for _, g := range goods {
+		if n := min(g.Have, left); n > 0 {
+			cargo = append(cargo, CaravanCargo{Code: g.Code, Qty: n})
+			left -= n
+		}
+	}
+	draws, least := v.Quote(route, cargo, 0).Draws, caravan.Current().MinValue(route)
+	for i := len(cargo) - 1; i >= 0; i-- {
+		for cargo[i].Qty > 0 {
+			cargo[i].Qty--
+			if q := v.Quote(route, cargo, 0); q.Draws < draws || q.Value < least {
+				cargo[i].Qty++
+				break
+			}
+		}
+		if cargo[i].Qty > 0 {
+			break // 再前面的都比較值錢，拿掉一定會少抽
+		}
+		cargo = cargo[:i]
+	}
+	return cargo
 }
 
 // FreeSlot 空著的商隊位（0 = 沒有）。
@@ -174,6 +214,17 @@ func (r *RanchService) Caravan(ctx context.Context, playerID int64) (CaravanView
 				return v, err
 			}
 			v.Trips = append(v.Trips, trip)
+		}
+		last, err := db.QueryStruct[caravanRow](ctx, t, "SELECT "+caravanCols+" FROM farm_caravans WHERE farm_id = $1 ORDER BY id DESC LIMIT 1", farm.ID)
+		if err != nil {
+			return v, err
+		}
+		if last != nil {
+			trip, err := last.view(now)
+			if err != nil {
+				return v, err
+			}
+			v.Last = &trip
 		}
 		if v.Names, err = catalog.ItemNames(ctx, t); err != nil {
 			return v, err

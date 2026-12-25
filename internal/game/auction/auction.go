@@ -1,6 +1,6 @@
 // Package auction 每週系統拍賣的規則（Go 版新增，2026-11-19，金幣回收第二波）。資料在 auctions、auction_bids（Migration 0046）。
 //
-//   - 每週一 00:00（台灣時間）開一場，週日 EndHour 點結標，拍 1 件限定商品（Items 依週次輪流；流標時下週換下一件，起標價不變）。
+//   - 每週一 00:00（台灣時間）開一場，週日 EndHour 點結標，拍 1 件道具包或限定外觀（Items 依週次輪流；流標時下週換下一件，起標價不變）。
 //   - 出價時金幣先凍結（直接從出價者扣除），被超過時全數退回；自己加價只扣差額。得標金額全數回收，不給任何玩家。
 //   - 結標前 ExtendMinutes 分鐘內有人出價，結標時間延後 ExtendMinutes 分鐘（防止最後一秒搶標）。
 //   - 數值可在管理網站「每週拍賣」調整（featurecfg key = ConfigKey）。
@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"farmgm/internal/clock"
+	"farmgm/internal/game/balance"
+	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/gameerr"
 )
@@ -23,7 +25,31 @@ const (
 	KindDecor = "decor"
 	KindBadge = "badge"
 	KindTitle = "title"
+	KindPack  = "pack" // 道具包（2026-12-25，Migration 0071）
 )
+
+// Fragment 道具包裡的藏寶圖碎片（北、東、南、西各 Qty 片）；其他代碼都是放進背包的道具。
+const Fragment = "fragment"
+
+// PackItem 道具包裡的一種道具。
+type PackItem struct {
+	Code string
+	Qty  int
+}
+
+// Pack 一種道具包。
+type Pack struct {
+	Emoji, Name string
+	Items       []PackItem
+}
+
+// Packs 可以拍賣的道具包（2026-12-25 使用者要求：只賣外觀很少人出價，改成大部分賣實用道具）。都是遊戲裡原本就有的道具，沒有新的加成。
+var Packs = map[string]Pack{
+	"sailing": {"⛵", "出航補給箱", []PackItem{{exploration.FishTicketOffshore, 3}, {exploration.FishTicketAbyss, 1},
+		{exploration.FishChart, 2}, {exploration.FishFloat, 1}}},
+	"speed":    {"⏳", "加速補給箱", []PackItem{{balance.ItemHourglass, 20}}},
+	"treasure": {"🧩", "尋寶補給箱", []PackItem{{Fragment, 3}}},
+}
 
 // Item 一件拍賣品。
 type Item struct {
@@ -41,16 +67,18 @@ type Config struct {
 	Items           []Item
 }
 
-// DefaultItems 預設的輪替順序。
-var DefaultItems = []string{"decor:golden_windmill", "badge:dragon", "decor:crystal_fountain", "title:拍賣之王",
-	"decor:rainbow_arch", "badge:unicorn", "decor:dragon_statue"}
+// DefaultItems 預設的輪替順序：兩週道具包、一週限定外觀。
+var DefaultItems = []string{"pack:sailing", "pack:speed", "decor:golden_windmill", "pack:treasure", "pack:sailing", "badge:dragon",
+	"pack:speed", "pack:treasure", "decor:crystal_fountain", "pack:sailing", "pack:speed", "title:拍賣之王",
+	"pack:treasure", "pack:sailing", "decor:rainbow_arch", "pack:speed", "pack:treasure", "badge:unicorn",
+	"pack:sailing", "pack:speed", "decor:dragon_statue"}
 
 func defaults() featurecfg.Value {
 	items := make([]any, len(DefaultItems))
 	for i, x := range DefaultItems {
 		items[i] = x
 	}
-	return featurecfg.Value{"start_price": 50_000, "min_increment_pct": 5, "extend_minutes": 5, "end_hour": 21, "items": items}
+	return featurecfg.Value{"start_price": 10_000, "min_increment_pct": 5, "extend_minutes": 5, "end_hour": 21, "items": items}
 }
 
 // ItemValidator 由服務層提供：檢查商品存在並回傳名稱（避免規則套件依賴裝飾、名牌等目錄的細節）。
@@ -59,15 +87,15 @@ var ItemValidator func(kind, code string) (name string, ok bool)
 // ParseItem "kind:code" → Item。
 func ParseItem(s string) (Item, error) {
 	kind, code, ok := strings.Cut(strings.TrimSpace(s), ":")
-	if !ok || code == "" || (kind != KindDecor && kind != KindBadge && kind != KindTitle) {
-		return Item{}, gameerr.Validationf("拍賣品「%s」的格式不正確，請用 decor:代碼、badge:代碼 或 title:稱號。", s)
+	if !ok || code == "" || (kind != KindDecor && kind != KindBadge && kind != KindTitle && kind != KindPack) {
+		return Item{}, gameerr.Validationf("拍賣品「%s」的格式不正確，請用 pack:代碼、decor:代碼、badge:代碼 或 title:稱號。", s)
 	}
 	if kind == KindTitle && len([]rune(code)) > 20 {
 		return Item{}, gameerr.Validationf("拍賣稱號「%s」最多 20 個字。", code)
 	}
 	if ItemValidator != nil {
 		if _, ok := ItemValidator(kind, code); !ok {
-			return Item{}, gameerr.Validationf("拍賣品「%s」不存在（只能拍賣拍賣限定裝飾、名牌或稱號）。", s)
+			return Item{}, gameerr.Validationf("拍賣品「%s」不存在（只能拍賣道具包、拍賣限定裝飾、名牌或稱號）。", s)
 		}
 	}
 	return Item{kind, code}, nil
@@ -175,7 +203,7 @@ func MinNextBid(startPrice int, top *int, pct int) int {
 
 // Describe 商品種類的中文。
 func Describe(kind string) string {
-	return map[string]string{KindDecor: "拍賣限定裝飾", KindBadge: "稀有名牌", KindTitle: "限定稱號"}[kind]
+	return map[string]string{KindDecor: "拍賣限定裝飾", KindBadge: "稀有名牌", KindTitle: "限定稱號", KindPack: "道具包"}[kind]
 }
 
 func init() {

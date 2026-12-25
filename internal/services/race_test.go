@@ -361,9 +361,13 @@ func TestRaceFullCycle(t *testing.T) {
 	}
 }
 
+// 關閉 NPC 補滿（npc_fill = 0）時，不足開賽門檻照舊取消並退費。
 func TestRaceCanceledRefund(t *testing.T) {
 	e := setup(t)
 	c := racing.Current()
+	fill := c.NPCFill
+	c.NPCFill = 0
+	t.Cleanup(func() { c.NPCFill = fill })
 	pids := racers(e, 3)
 	e.clock.Set(time.Date(2026, 12, 10, 8, 0, 0, 0, clock.TaipeiTZ))
 	e.raceSettle()
@@ -387,5 +391,112 @@ func TestRaceCanceledRefund(t *testing.T) {
 	}
 	if txt := e.raceNewsText(time.Date(2026, 12, 11, 0, 0, 0, 0, clock.TaipeiTZ)); !strings.Contains(txt, "取消") {
 		t.Fatalf("日報說明取消：%q", txt)
+	}
+}
+
+// NPC 選手補滿與自動報名（2026-12-25）：2 隻也能開賽；NPC 不付報名費、不拿獎金；可以下注；自動報名每期扣 1 次；
+// 沒有人報名才取消；管理員取消時刪掉 NPC 的報名。
+func TestRaceNPCFillAndAutoEntry(t *testing.T) {
+	e := setup(t)
+	c := racing.Current()
+	pids := racers(e, 3)
+	e.clock.Set(time.Date(2026, 12, 10, 8, 0, 0, 0, clock.TaipeiTZ))
+	for i, pid := range pids[:2] {
+		e.ok(e.s.RaceBuyRacer(e.ctx, pid, racing.KindOrder[i], "選手"))
+	}
+	e.raceFail("還沒有選手")(e.s.RaceSetAuto(e.ctx, pids[2], true))
+	if r := e.ok(e.s.RaceSetAuto(e.ctx, pids[0], true)); !strings.Contains(r.Message, "接下來 10 期") {
+		t.Fatal(r.Message)
+	}
+	before := e.gold(pids[0])
+	if r := e.raceSettle(); r.Entered != 1 { // 開放報名後自動報名
+		t.Fatalf("%+v", r)
+	}
+	if r := e.raceSettle(); r.Entered != 0 {
+		t.Fatal("同一期只報名一次")
+	}
+	st := e.raceStatus(pids[0])
+	if !st.Meet.MyEntry || st.Racer.AutoEntries != racing.AutoEntryRounds-1 || e.gold(pids[0]) != before-c.EntryFee {
+		t.Fatalf("自動報名：%+v", st.Racer)
+	}
+	e.ok(e.s.RaceRegister(e.ctx, pids[1]))
+
+	e.clock.Set(time.Date(2026, 12, 11, 13, 0, 0, 0, clock.TaipeiTZ))
+	if r := e.raceSettle(); r.Grouped != 1 {
+		t.Fatalf("2 隻也要開賽：%+v", r)
+	}
+	m := e.raceStatus(pids[2]).Meet
+	if len(m.Heats) != 1 || len(m.Heats[0].Lanes) != c.NPCFill {
+		t.Fatalf("%+v", m)
+	}
+	var npc *RaceLane
+	npcs := 0
+	for i, l := range m.Heats[0].Lanes {
+		if l.NPC {
+			npc, npcs = &m.Heats[0].Lanes[i], npcs+1
+			if l.Owner != racing.NPCOwner || l.Mine || l.WinBP <= 0 {
+				t.Fatalf("%+v", l)
+			}
+		}
+	}
+	if npcs != c.NPCFill-2 || e.scalar("SELECT count(*) FROM race_entries WHERE farm_id IS NULL AND fee = 0") != npcs {
+		t.Fatal("NPC 隻數", npcs)
+	}
+	e.ok(e.s.RaceBet(e.ctx, pids[2], m.Heats[0].ID, npc.Lane, int64(c.BetMin))) // NPC 也可以押
+	e.clock.Set(time.Date(2026, 12, 12, 23, 0, 0, 0, clock.TaipeiTZ))
+	if r := e.raceSettle(); r.Settled != 1 || r.Finished != 1 {
+		t.Fatalf("%+v", r)
+	}
+	last := e.raceStatus(pids[2]).Last
+	prizes := 0
+	for _, l := range last.Heats[0].Lanes {
+		if l.Rank < 1 || (l.NPC && l.Prize != 0) || (!l.NPC && l.Rank <= 3 && int(l.Prize) != c.Prize(l.Rank, c.NPCFill)) {
+			t.Fatalf("名次與獎金：%+v", l)
+		}
+		prizes += int(l.Prize)
+	}
+	if got := e.scalar("SELECT coalesce(sum(gold_delta), 0)::int FROM game_transactions WHERE event_type = 'competition_reward'"); got != prizes {
+		t.Fatal("只有玩家拿獎金", got, prizes)
+	}
+	if n := e.scalar("SELECT coalesce(sum(races + tickets), 0)::int FROM farm_racers WHERE farm_id IS NULL"); n != 0 {
+		t.Fatal("NPC 不累計場數與訓練券", n)
+	}
+	if !e.goldMatchesTransactions() {
+		t.Fatal("金幣與交易紀錄一致")
+	}
+	if txt := e.raceNewsText(time.Date(2026, 12, 12, 0, 0, 0, 0, clock.TaipeiTZ)); !strings.Contains(txt, "動物競賽冠軍") {
+		t.Fatalf("冠軍是 NPC 時日報也要有：%q", txt)
+	}
+
+	// 下一期：自動報名；分組後管理員取消，NPC 的報名一起刪掉、報名費退回
+	e.clock.Set(time.Date(2026, 12, 13, 1, 0, 0, 0, clock.TaipeiTZ))
+	before = e.gold(pids[0])
+	if r := e.raceSettle(); r.Entered != 1 {
+		t.Fatalf("下一期自動報名：%+v", r)
+	}
+	e.clock.Set(time.Date(2026, 12, 14, 13, 0, 0, 0, clock.TaipeiTZ))
+	if r := e.raceSettle(); r.Grouped != 1 {
+		t.Fatalf("1 隻也開賽：%+v", r)
+	}
+	id := int64(e.scalar("SELECT id FROM race_meets WHERE status = 'betting'"))
+	if v := must[RaceMeetAdmin](t)(e.a.CancelRaceMeet(e.ctx, "tester", id, "測試取消")); v.Entrants != 1 {
+		t.Fatalf("報名數只算玩家：%+v", v)
+	}
+	if e.gold(pids[0]) != before || e.scalar("SELECT count(*) FROM race_entries WHERE meet_id = $1 AND farm_id IS NULL", id) != 0 {
+		t.Fatal("取消要退費並刪除 NPC 的報名")
+	}
+
+	// 關掉自動報名：沒有人報名的一期取消
+	e.ok(e.s.RaceSetAuto(e.ctx, pids[0], false))
+	e.clock.Set(time.Date(2026, 12, 16, 1, 0, 0, 0, clock.TaipeiTZ))
+	if r := e.raceSettle(); r.Entered != 0 {
+		t.Fatalf("%+v", r)
+	}
+	e.clock.Set(time.Date(2026, 12, 17, 13, 0, 0, 0, clock.TaipeiTZ))
+	if r := e.raceSettle(); r.Canceled != 1 {
+		t.Fatalf("%+v", r)
+	}
+	if txt := e.raceNewsText(time.Date(2026, 12, 17, 0, 0, 0, 0, clock.TaipeiTZ)); !strings.Contains(txt, "沒有人報名") {
+		t.Fatalf("%q", txt)
 	}
 }

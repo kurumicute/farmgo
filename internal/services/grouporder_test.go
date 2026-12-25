@@ -5,6 +5,7 @@ package services
 import (
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/questboard"
+	"farmgm/internal/game/reminder"
 )
 
 func TestGroupOrder(t *testing.T) {
@@ -242,5 +244,73 @@ func TestGroupOrderQualityCrops(t *testing.T) {
 	// 先扣普通 1 個、再扣優良 need 個；傳說不動
 	if left("normal") != 0 || left("good") != l0.Qty-need || left("legendary") != 1 {
 		t.Fatal(left("normal"), left("good"), left("legendary"))
+	}
+}
+
+// 份量只算近 7 天有玩的成員（2026-12-25）；期限 48 小時；快到期還沒交齊時私訊提醒。
+func TestGroupOrderActiveMembersAndReminder(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a := e.farmer("阿明", g)
+	for i := range 9 {
+		pid := e.farmer("離開"+strconv.Itoa(i), g)
+		if i >= 3 {
+			e.exec("UPDATE farms SET updated_at = '2025-01-01' WHERE player_id = $1", pid)
+		}
+	}
+	e.s.TreasureRng = func() float64 { return 0 }
+	view := func() GroupOrderView { return must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a)) }
+	v := view()
+	if v.Members != 4 || v.Reminding || !v.Expires.Equal(e.clock.Now().Add(48*time.Hour)) {
+		t.Fatalf("%+v", v)
+	}
+	need := 0
+	for _, l := range v.Lines {
+		need += l.Need
+	}
+	if low, high := 4*grouporder.ValuePerMember, 5*grouporder.ValuePerMember; need < low || need > high {
+		t.Fatal("份量要照 4 個有玩的人算", need)
+	}
+	// 按「快到期提醒我」：第一次使用提醒時只勾選這一項
+	who := ReminderWho{DiscordUserID: "1", GuildID: "2", ChannelID: "3", Lang: "zh-TW"}
+	r := e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{AddKind: reminder.KindCoop}))
+	if !strings.Contains(r.Message, "合作訂單快到期") || !view().Reminding {
+		t.Fatal(r.Message)
+	}
+	if rv := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); !rv.Enabled || !slices.Equal(rv.Kinds, []string{reminder.KindCoop}) {
+		t.Fatalf("%+v", rv)
+	}
+	_, err := e.s.UpdateReminder(e.ctx, a, who, ReminderChange{AddKind: "nope"})
+	wantKind(t, err, gameerr.Validation)
+	e.exec("UPDATE farm_reminders SET quiet_start = NULL, quiet_end = NULL")
+	due := func() []ReminderJob {
+		e.exec("UPDATE farm_reminders SET next_check_at = '2025-01-01'")
+		jobs, _, err := e.s.ClaimDueReminders(e.ctx, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return jobs
+	}
+	e.clock.Advance(41 * 3600)
+	if jobs := due(); len(jobs) != 0 {
+		t.Fatalf("還有 7 小時，不提醒：%+v", jobs)
+	}
+	e.clock.Advance(2 * 3600)
+	if jobs := due(); len(jobs) != 1 || !strings.Contains(jobs[0].Lines[0], "還沒交齊") {
+		t.Fatalf("%+v", jobs)
+	}
+	if jobs := due(); len(jobs) != 0 {
+		t.Fatal("同一張只提醒一次")
+	}
+	// 之後再勾選別的項目：保留原本的
+	e.ok(e.s.UpdateReminder(e.ctx, a, who, ReminderChange{AddKind: reminder.KindBoss}))
+	if rv := must[ReminderView](t)(e.s.Reminder(e.ctx, a)); len(rv.Kinds) != 2 {
+		t.Fatalf("%+v", rv)
+	}
+	// 交齊的訂單不提醒
+	e.exec("UPDATE group_orders SET status = 'done', ended_at = $1", e.clock.Now())
+	e.exec("UPDATE farm_reminders SET sent = '{}'::json")
+	if jobs := due(); len(jobs) != 0 {
+		t.Fatalf("%+v", jobs)
 	}
 }

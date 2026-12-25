@@ -54,7 +54,7 @@ var CodexCategories = []struct{ Key, Emoji, Name string }{
 }
 
 // TitleSources 稱號來源的顯示名稱（成就以外）。
-var TitleSources = map[string]string{"world_boss": "世界 Boss", "shop": "稱號商店", "admin": "管理員", "reputation": "農會聲望", "auction": "拍賣"}
+var TitleSources = map[string]string{"world_boss": "世界 Boss", "shop": "稱號商店", "admin": "管理員", "reputation": "農場聲望", "auction": "拍賣"}
 
 // AwayMinSeconds 離開超過 30 分鐘才顯示「你不在的時候」。
 const AwayMinSeconds = 1800

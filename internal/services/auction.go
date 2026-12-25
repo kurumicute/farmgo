@@ -9,16 +9,20 @@ package services
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"farmgm/internal/db"
+	"farmgm/internal/db/models"
 	"farmgm/internal/game/auction"
 	"farmgm/internal/game/cosmetics"
 	"farmgm/internal/game/decor"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/treasure"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/farms"
+	"farmgm/internal/repositories/inventory"
 	"farmgm/internal/repositories/titles"
 )
 
@@ -40,8 +44,27 @@ func auctionItemName(kind, code string) (string, bool) {
 		return "名牌 " + b.Emoji + " " + b.Name, ok
 	case auction.KindTitle:
 		return "稱號「" + code + "」", code != ""
+	case auction.KindPack:
+		x, ok := auction.Packs[code]
+		return x.Emoji + " " + x.Name, ok
 	}
 	return "", false
+}
+
+// auctionPackText 道具包的內容（不是道具包時是空字串）。
+func auctionPackText(ctx context.Context, kind, code string) string {
+	if kind != auction.KindPack {
+		return ""
+	}
+	var parts []string
+	for _, x := range auction.Packs[code].Items {
+		if x.Code == auction.Fragment {
+			parts = append(parts, txf(ctx, "藏寶圖碎片（北、東、南、西各 %d 片）", x.Qty))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s ×%d", txt(ctx, ItemName(x.Code, nil)), x.Qty))
+	}
+	return strings.Join(parts, txt(ctx, "、"))
 }
 
 type auctionRow struct {
@@ -81,6 +104,8 @@ func (s *GameService) ensureAuction(ctx context.Context, t *db.Tx, now time.Time
 func ownsAuctionItem(ctx context.Context, t *db.Tx, farmID int64, kind, code string) (bool, error) {
 	var sql string
 	switch kind {
+	case auction.KindPack: // 道具包可以一直買
+		return false, nil
 	case auction.KindDecor:
 		sql = "SELECT EXISTS (SELECT 1 FROM farm_decorations WHERE farm_id = $1 AND decor_code = $2)"
 	case auction.KindBadge:
@@ -99,6 +124,7 @@ type AuctionView struct {
 	Open      bool // 有進行中的拍賣
 	ItemKind  string
 	ItemName  string
+	Contents  string // 道具包的內容（其他種類是空字串）
 	EndsAt    time.Time
 	TopBid    *int
 	TopName   string // 最高出價者的農場名稱
@@ -133,6 +159,7 @@ func (s *GameService) Auction(ctx context.Context, playerID int64) (AuctionView,
 		if a != nil {
 			v.Open, v.ItemKind, v.EndsAt, v.TopBid = true, a.ItemKind, a.EndsAt, a.TopBid
 			v.ItemName, _ = auctionItemName(a.ItemKind, a.ItemCode)
+			v.Contents = auctionPackText(ctx, a.ItemKind, a.ItemCode)
 			v.MinBid = auction.MinNextBid(a.StartPrice, a.TopBid, a.MinIncrementPct)
 			v.Mine = a.TopFarmID != nil && *a.TopFarmID == farm.ID
 			if a.TopFarmID != nil {
@@ -298,7 +325,7 @@ func (s *GameService) settleAuction(ctx context.Context, t *db.Tx, id int64) (bo
 			return false, err
 		}
 		if farm != nil {
-			if err := s.grantAuctionItem(ctx, t, farm.ID, a.ItemKind, a.ItemCode, now); err != nil {
+			if err := s.grantAuctionItem(ctx, t, farm, a.ItemKind, a.ItemCode, now); err != nil {
 				return false, err
 			}
 			name, _ := auctionItemName(a.ItemKind, a.ItemCode)
@@ -317,8 +344,26 @@ func (s *GameService) settleAuction(ctx context.Context, t *db.Tx, id int64) (bo
 	return err == nil, err
 }
 
-func (s *GameService) grantAuctionItem(ctx context.Context, t *db.Tx, farmID int64, kind, code string, now time.Time) error {
+func (s *GameService) grantAuctionItem(ctx context.Context, t *db.Tx, farm *models.Farm, kind, code string, now time.Time) error {
+	farmID := farm.ID
 	switch kind {
+	case auction.KindPack: // 得標後直接放進背包（不檢查空間，和其他自動發放的獎勵相同）
+		for _, x := range auction.Packs[code].Items {
+			if x.Code != auction.Fragment {
+				if err := inventory.Add(ctx, t, farmID, x.Code, x.Qty, "normal", "none"); err != nil {
+					return err
+				}
+				continue
+			}
+			for _, piece := range treasure.Pieces {
+				for range x.Qty {
+					if _, err := s.addPiece(ctx, t, farm, piece, now); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		return nil
 	case auction.KindDecor:
 		_, err := t.Exec(ctx, `INSERT INTO farm_decorations (farm_id, decor_code, slot, acquired_at) VALUES ($1, $2, NULL, $3)
 			ON CONFLICT (farm_id, decor_code) DO NOTHING`, farmID, code, now)

@@ -25,6 +25,15 @@ type Stage struct {
 	MaterialOrder []string
 }
 
+// 需要的數量看近 ActiveDays 天有玩的人數（主群組在這裡的農場，2026-12-25 使用者要求；以前每個群組都一樣，17 個群組有 13 個卡在
+// 第一階段）：FullPeople 人以上是 Stages 的數量，少一人少 1/FullPeople，最少以 MinPeople 人計。
+const ActiveDays = 7
+
+var MinPeople, FullPeople = 2, 5 // 變數：測試會改成 1（不縮放）
+
+// OffsetRate 同一階段、同稀有度的素材可以互相折抵：多捐的 OffsetRate 個抵 1 個還缺的（2026-12-25；好幾個群組木材早就滿了，只缺石塊）。
+const OffsetRate = 2
+
 // Stages 數值以「3–5 位活躍玩家約一到兩週修好」估算：草原一趟約 9 個普通素材；核心只在森林（Lv.7）與礦坑（Lv.10）出現，
 // 所以第三階段需要不同等級的成員合作
 var Stages = []Stage{
@@ -52,35 +61,85 @@ func StageInfo(stage int) *Stage {
 	return nil
 }
 
-// Remaining 目前階段每種素材還差幾個（已足夠的不列出）。
-func Remaining(stage int, progress map[string]int) map[string]int {
+// Needs 這個階段每種素材需要幾個（people = 近 ActiveDays 天有玩的人數）；已修復完成時是空的。
+func Needs(stage, people int) map[string]int {
 	out := map[string]int{}
 	info := StageInfo(stage)
 	if info == nil {
 		return out
 	}
-	for code, need := range info.Materials {
-		if progress[code] < need {
-			out[code] = need - progress[code]
+	n := min(FullPeople, max(MinPeople, people))
+	for code, full := range info.Materials {
+		out[code] = (full*n + FullPeople - 1) / FullPeople
+	}
+	return out
+}
+
+func rarity(code string) string { return exploration.Materials[code].Rarity }
+
+// Filled 每種素材已經湊到幾個（最多到需要的數量）：自己捐的，加上同稀有度多捐的折抵（依 MaterialOrder 先補前面的）。
+func Filled(stage, people int, progress map[string]int) map[string]int {
+	out := map[string]int{}
+	info := StageInfo(stage)
+	if info == nil {
+		return out
+	}
+	needs, extra := Needs(stage, people), map[string]int{}
+	for code, need := range needs {
+		out[code] = min(progress[code], need)
+		extra[rarity(code)] += max(0, progress[code]-need)
+	}
+	for _, code := range info.MaterialOrder {
+		k := rarity(code)
+		use := min(needs[code]-out[code], extra[k]/OffsetRate)
+		out[code] += use
+		extra[k] -= use * OffsetRate
+	}
+	return out
+}
+
+// Remaining 目前階段每種素材還差幾個（已足夠的不列出）。
+func Remaining(stage, people int, progress map[string]int) map[string]int {
+	out := map[string]int{}
+	filled := Filled(stage, people, progress)
+	for code, need := range Needs(stage, people) {
+		if filled[code] < need {
+			out[code] = need - filled[code]
 		}
 	}
 	return out
 }
 
-func StageDone(stage int, progress map[string]int) bool {
-	return StageInfo(stage) != nil && len(Remaining(stage, progress)) == 0
+// OffsetRoom code 自己已經夠了時，還能再捐幾個去折抵同稀有度還缺的素材（0 = 沒有可以折抵的）。
+func OffsetRoom(stage, people int, progress map[string]int, code string) int {
+	needs := Needs(stage, people)
+	if _, ok := needs[code]; !ok {
+		return 0
+	}
+	short, extra := 0, 0
+	for c, need := range needs {
+		if rarity(c) == rarity(code) {
+			short += max(0, need-progress[c])
+			extra += max(0, progress[c]-need)
+		}
+	}
+	return max(0, short*OffsetRate-extra)
+}
+
+func StageDone(stage, people int, progress map[string]int) bool {
+	return StageInfo(stage) != nil && len(Remaining(stage, people, progress)) == 0
 }
 
 // Percent 整體修復進度（0–100）：每個階段佔三分之一，階段內依已捐數量比例計算。
-func Percent(stage int, progress map[string]int) int {
-	info := StageInfo(stage)
-	if info == nil {
+func Percent(stage, people int, progress map[string]int) int {
+	if StageInfo(stage) == nil {
 		return 100
 	}
 	need, have := 0, 0
-	for c, n := range info.Materials {
+	filled := Filled(stage, people, progress)
+	for c, n := range Needs(stage, people) {
 		need += n
-		have += min(progress[c], n)
+		have += filled[c]
 	}
 	return min(99, int((float64(stage)+float64(have)/float64(need))*100/float64(Completed)))
 }
@@ -90,7 +149,7 @@ func Percent(stage int, progress map[string]int) int {
 const (
 	GuardianName        = "石像守護者"
 	GuardianHPBase      = 3000 // 2026-11-09 使用者要求調為原本的 2 倍
-	GuardianHPPerMember = 1000 // 每座所屬群組的農場增加的 HP
+	GuardianHPPerMember = 1000 // 每座所屬群組、近 ActiveDays 天有玩的農場增加的 HP（2026-12-25；以前連不玩的也算）
 	GuardianHPMax       = 40000
 	ExpeditionDamage    = 200 // 每次探索古代遺跡時對守護者造成的傷害
 	DefeatBonusRolls    = 2   // 打倒後，當週遺跡探索每次多抽的獎勵份數（血量 2 倍、獎勵也加倍）

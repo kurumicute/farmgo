@@ -516,7 +516,7 @@
     const gd = r.guardian;
     const dmg = Object.entries(gd.damage).map(([rarity, d]) => `${rarity}素材每個 ${d}`).join("、");
     $("g-guardian").replaceChildren(...[
-      `修好後的下一個週一（台灣時間）起，每週出現一隻${gd.name}：HP ${num.format(gd.hp_base)}，伺服器每多一座農場 +${num.format(gd.hp_per_member)}（最多 ${num.format(gd.hp_max)}），本週第一次受到傷害時固定。`,
+      `修好後的下一個週一（台灣時間）起，每週出現一隻${gd.name}：HP ${num.format(gd.hp_base)}，伺服器每座近 7 天有玩的農場 +${num.format(gd.hp_per_member)}（最多 ${num.format(gd.hp_max)}），本週第一次受到傷害時固定。`,
       `在修復遺跡頁選素材攻擊：${dmg} 傷害（假幣不行）；每次探索遺跡也會自動造成 ${gd.expedition_damage} 傷害。`,
       `打倒後當週每次探索遺跡多 ${gd.bonus_rolls} 份獎勵；整週都沒打倒，遺跡崩塌回第三階段，要重新捐核心素材才能再進去。`,
     ].map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
@@ -614,7 +614,7 @@
       setText("g-race-cycle", race.cycle_days);
       setText("g-race-fee", num.format(race.entry_fee));
       setText("g-race-hour", `${String(race.race_hour).padStart(2, "0")}:00`);
-      setText("g-race-min", race.heat_min);
+      setText("g-race-npc", race.npc_fill);
       setText("g-race-bet-min", num.format(race.bet_min));
       setText("g-race-bet-max", num.format(race.bet_max_per_meet));
       setText("g-race-mult", race.min_mult.map((x) => `${x}%`).join("／"));

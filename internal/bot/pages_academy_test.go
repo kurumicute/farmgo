@@ -152,6 +152,14 @@ func TestCaravanPages(t *testing.T) {
 		overview(away, "", "第 1 支商隊前往")
 		overview(back, "", "領取：雪山小城")
 		overview(low, "", "Lv.3")
+		repeat := base
+		repeat.Last = &trip
+		{ // 重複上次、一鍵裝貨（2026-12-25）
+			p := offlinePanel(lang)
+			check("重複上次", p, func() (*ui.Embed, error) { return p.buildCaravan(context.Background(), caravanData{v: repeat}) }, "重複上次：雪山小城")
+			p.caravanRoute = caravan.Snow
+			check("空車", p, func() (*ui.Embed, error) { return p.buildCaravanLoad(context.Background(), caravanData{v: base}) }, "一鍵裝貨")
+		}
 
 		// 裝貨：超過庫存與載貨量的數量會修正；貨物太少不能出發
 		p := offlinePanel(lang)

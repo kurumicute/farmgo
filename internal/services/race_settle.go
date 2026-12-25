@@ -2,7 +2,8 @@ package services
 
 // 動物競賽的背景工作（RunBackgroundSettlement 每輪呼叫一次 SettleRaces）：
 //  1. 沒有進行中的一期時，建立下一期（race_meets.starts_at 唯一，重複執行不會多建）。
-//  2. 報名截止：不足 HeatMin 隻 → 取消、全額退報名費；否則鎖定能力（snapshot）、抽距離、依實力分組、算勝率，
+//  2. 報名期間：開了自動報名的選手自動報名（2026-12-25）。報名截止：沒有人報名 → 取消；人數不夠 → 用 NPC 選手補滿
+//     （npc_fill = 0 時不補，不足 HeatMin 隻就取消、全額退報名費）。接著鎖定能力（snapshot）、抽距離、依實力分組、算勝率，
 //     報名費依比例放進保底基金（其餘銷毀），並把保底基金平均撥給各組當作額度（fund_quota）。
 //  3. 下注截止後：每組用 crypto/rand 產生種子、照勝率抽名次、產生直播劇本（只有直播迴圈讀）。
 //  4. 公布時間到：派彩、發參賽獎勵、寫入名次；全部組別公布後，這一期結束。
@@ -22,6 +23,7 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/game/cosmetics"
+	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/news"
 	racing "farmgm/internal/game/race"
 	"farmgm/internal/game/rules"
@@ -32,12 +34,12 @@ import (
 
 // RaceTick 一輪背景工作做了什麼（記錄檔用）。
 type RaceTick struct {
-	Created, Grouped, Canceled, Scripted, Settled, Finished int
+	Created, Entered, Grouped, Canceled, Scripted, Settled, Finished int
 }
 
 // Any 這一輪有沒有做任何事。
 func (r RaceTick) Any() bool {
-	return r.Created+r.Grouped+r.Canceled+r.Scripted+r.Settled+r.Finished > 0
+	return r.Created+r.Entered+r.Grouped+r.Canceled+r.Scripted+r.Settled+r.Finished > 0
 }
 
 // SettleRaces 推進動物競賽的賽程。
@@ -53,6 +55,13 @@ func (s *GameService) SettleRaces(ctx context.Context) (RaceTick, error) {
 		if created {
 			out.Created++
 		}
+	}
+	if c.Enabled {
+		n, err := s.autoEnterRaces(ctx, c, now)
+		if err != nil {
+			return out, err
+		}
+		out.Entered = n
 	}
 	// 報名截止
 	due, err := inTx(ctx, s, func(t *db.Tx) ([]int64, error) {
@@ -145,6 +154,59 @@ func (s *GameService) ensureRaceMeet(ctx context.Context, t *db.Tx, c *racing.Co
 	return created, nil
 }
 
+// autoEnterRaces 幫開了自動報名的選手報名目前開放的一期，回傳報名了幾隻。金幣不夠的先跳過，截止前有錢了會再報名。
+func (s *GameService) autoEnterRaces(ctx context.Context, c *racing.Config, now time.Time) (int, error) {
+	players, err := inTx(ctx, s, func(t *db.Tx) ([]int64, error) {
+		return db.QueryValues[int64](ctx, t, `SELECT f.player_id FROM race_meets m, farm_racers r JOIN farms f ON f.id = r.farm_id
+			WHERE m.status = 'entry' AND m.starts_at <= $1 AND m.entry_close_at > $1 AND r.auto_entries > 0 AND r.retired_at IS NULL
+			AND f.level >= $2 AND f.gold >= $3
+			AND NOT EXISTS (SELECT 1 FROM race_entries e WHERE e.meet_id = m.id AND e.racer_id = r.id) ORDER BY f.id`, now, c.MinLevel, c.EntryFee)
+	})
+	if err != nil {
+		return 0, err
+	}
+	done := 0
+	for _, pid := range players {
+		if _, err := s.raceRegister(ctx, pid, true); err == nil {
+			done++
+		} else if _, ok := gameerr.As(err); !ok { // 遊戲規則擋下的（剛好花掉金幣、自己報名了）跳過
+			return done, err
+		}
+	}
+	return done, nil
+}
+
+// raceNPCs 挑 n 隻 NPC 選手報名這一期（不付報名費），回傳它們這一場的能力。
+func (s *GameService) raceNPCs(ctx context.Context, t *db.Tx, meetID int64, n int, now time.Time) ([]racing.Entrant, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	avg := [3]float64{}
+	if err := t.QueryRow(ctx, `SELECT COALESCE(avg(speed), 10)::float8, COALESCE(avg(stamina), 10)::float8, COALESCE(avg(burst), 10)::float8
+		FROM farm_racers WHERE farm_id IS NOT NULL AND retired_at IS NULL AND speed + stamina + burst > 0`).Scan(&avg[0], &avg[1], &avg[2]); err != nil {
+		return nil, err
+	}
+	list := slices.Clone(racing.NPCs)
+	rand.Shuffle(len(list), func(a, b int) { list[a], list[b] = list[b], list[a] })
+	var out []racing.Entrant
+	for _, x := range list[:n] {
+		id, ok, err := db.QueryValue[int64](ctx, t, "SELECT id FROM farm_racers WHERE farm_id IS NULL AND name = $1 ORDER BY id LIMIT 1", x.Name)
+		if err == nil && !ok {
+			id, _, err = db.QueryValue[int64](ctx, t, `INSERT INTO farm_racers (farm_id, kind, name, style, pot_speed, pot_stamina, pot_burst, condition_at, created_at)
+				VALUES (NULL, $1, $2, $3, 100, 100, 100, $4, $4) RETURNING id`, x.Kind, x.Name, x.Style, now)
+		}
+		if err != nil {
+			return nil, err
+		}
+		if _, err := t.Exec(ctx, "INSERT INTO race_entries (meet_id, racer_id, farm_id, fee, created_at) VALUES ($1, $2, NULL, 0, $3)", meetID, id, now); err != nil {
+			return nil, err
+		}
+		out = append(out, racing.Entrant{RacerID: id, Name: x.Name, Owner: racing.NPCOwner, Kind: x.Kind, Style: x.Style,
+			Stats: racing.NPCStats(avg, raceRand), Condition: 60 + int(raceRand()*31)}) // 狀態 60～90
+	}
+	return out, nil
+}
+
 type entryLock struct {
 	RacerID int64  `db:"racer_id"`
 	FarmID  int64  `db:"farm_id"`
@@ -171,7 +233,7 @@ func (s *GameService) closeRaceEntries(ctx context.Context, t *db.Tx, c *racing.
 	if err != nil {
 		return "", err
 	}
-	if len(entries) < c.HeatMin {
+	if len(entries)+c.NPCNeed(len(entries)) < c.HeatMin {
 		ids := make([]int64, 0, len(entries))
 		fee := map[int64]int{}
 		for _, e := range entries {
@@ -268,6 +330,13 @@ func (s *GameService) closeRaceEntries(ctx context.Context, t *db.Tx, c *racing.
 			return "", err
 		}
 	}
+	npcs, err := s.raceNPCs(ctx, t, meetID, c.NPCNeed(len(list)), now)
+	if err != nil {
+		return "", err
+	}
+	for _, en := range npcs {
+		list, strengths = append(list, en), append(strengths, c.Strength(en, distance, wx))
+	}
 	sizes := c.HeatSizes(len(list))
 	if sizes == nil { // 有選手在報名後消失（例如農場被刪除）而不足門檻：保留報名費，下一輪會走取消
 		return "", nil
@@ -359,7 +428,7 @@ type heatEntry struct {
 }
 
 func heatEntries(ctx context.Context, t *db.Tx, heatID int64) ([]heatEntry, error) {
-	return db.QueryStructs[heatEntry](ctx, t, `SELECT lane, racer_id, farm_id, snapshot, COALESCE(win_bp, 0) AS win_bp,
+	return db.QueryStructs[heatEntry](ctx, t, `SELECT lane, racer_id, COALESCE(farm_id, 0) AS farm_id, snapshot, COALESCE(win_bp, 0) AS win_bp,
 		COALESCE(top3_bp, 0) AS top3_bp, bet_total FROM race_entries WHERE heat_id = $1 ORDER BY lane`, heatID)
 }
 
@@ -498,6 +567,9 @@ func (s *GameService) settleRaceHeat(ctx context.Context, t *db.Tx, c *racing.Co
 			break
 		}
 		g := c.Prize(r+1, len(entries))
+		if entries[idx].FarmID == 0 { // NPC 選手不拿獎金
+			g = 0
+		}
 		res.Prizes = append(res.Prizes, int64(g))
 		if g > 0 {
 			prizes[entries[idx].FarmID] = prizeOf{r + 1, g}
@@ -566,6 +638,9 @@ func (s *GameService) settleRaceHeat(ctx context.Context, t *db.Tx, c *racing.Co
 		if _, err := t.Exec(ctx, "UPDATE race_entries SET rank = $3, margin = NULLIF($4, '') WHERE meet_id = $1 AND racer_id = $2",
 			h.MeetID, e.RacerID, rank, margin); err != nil {
 			return 0, err
+		}
+		if e.FarmID == 0 { // NPC 選手：只記名次
+			continue
 		}
 		q := `UPDATE farm_racers SET races = races + 1,
 			retired_at = CASE WHEN races + 1 >= $2 THEN $3::timestamptz ELSE retired_at END`
@@ -637,8 +712,12 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽報名到今天 %s 截止（目前 %d 隻，至少 %d 隻才開賽），在「🏇 動物競賽」報名。",
-				m.ID, hm(m.EntryCloseAt), n, c.HeatMin))
+			short := fmt.Sprintf("至少 %d 隻才開賽", c.HeatMin)
+			if c.NPCFill > 0 {
+				short = "不夠時由 NPC 選手補滿"
+			}
+			out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽報名到今天 %s 截止（目前 %d 隻，%s），在「🏇 動物競賽」報名。",
+				m.ID, hm(m.EntryCloseAt), n, short))
 		case active && !m.RaceAt.Before(d1) && m.RaceAt.Before(d2):
 			line := fmt.Sprintf("🏇 今天 %s 起是第 %d 期動物競賽比賽日！下注到 %s 截止", hm(m.RaceAt), m.ID, hm(m.BetCloseAt))
 			if c.BroadcastChannelID != "" {
@@ -653,7 +732,9 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 			if err != nil {
 				return nil, err
 			}
-			if !byAdmin {
+			if !byAdmin && c.NPCFill > 0 {
+				out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽沒有人報名，這一期取消。", m.ID))
+			} else if !byAdmin {
 				out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽報名不足 %d 隻，這一期取消，報名費已全額退回。", m.ID, c.HeatMin))
 			} else { // 管理員取消（2026-12-10）
 				out = append(out, fmt.Sprintf("🏇 第 %d 期動物競賽取消，報名費與下注已全額退回。", m.ID))
@@ -665,9 +746,9 @@ func raceNews(ctx context.Context, t *db.Tx, day time.Time) ([]string, error) {
 				Name   string `db:"name"`
 				Owner  string `db:"owner"`
 			}
-			rows, err := db.QueryStructs[champ](ctx, t, `SELECT h.heat_no, r.kind, r.name, f.name AS owner
+			rows, err := db.QueryStructs[champ](ctx, t, `SELECT h.heat_no, r.kind, r.name, COALESCE(f.name, 'NPC') AS owner
 				FROM race_entries e JOIN race_heats h ON h.id = e.heat_id JOIN farm_racers r ON r.id = e.racer_id
-				JOIN farms f ON f.id = e.farm_id
+				LEFT JOIN farms f ON f.id = e.farm_id
 				WHERE e.meet_id = $1 AND e.rank = 1 AND h.settled_at IS NOT NULL ORDER BY h.heat_no`, m.ID)
 			if err != nil || len(rows) == 0 {
 				if err != nil {

@@ -54,6 +54,13 @@ func TestAidPage(t *testing.T) {
 	if !a.button("幫 小美 拔草").Disabled {
 		t.Fatal("今天已經幫過，按鈕應該停用")
 	}
+	// 幫完忙直接按讚（2026-12-25）
+	likes := e.gold(pa)
+	a.click("按讚（+")
+	contains(t, a.Text, "👍", "今天還能按 4 次")
+	if !a.button("今天已按讚").Disabled || e.gold(pa) <= likes {
+		t.Fatal("按過讚後按鈕應該停用，並拿到金幣")
+	}
 	e.checkLedger()
 }
 

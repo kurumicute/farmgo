@@ -1,6 +1,7 @@
-// Package reputation 農場聲望（Go 版新增，2026-11-19，金幣回收第二波）：在「🏛️ 農會」捐金幣，1 金 = 1 聲望點，
-// 捐出的金幣完全消失（不算進「淨賺金幣」排行）。等級沒有上限，需要的累積聲望 = LevelBase × 等級^(LevelExpPct/100)；
-// 每 5 級給外觀獎勵（稱號或名牌，見 Rewards），不給數值。數值可在管理網站「農場聲望」調整（featurecfg key = ConfigKey）。
+// Package reputation 農場聲望（Go 版新增，2026-11-19，金幣回收第二波）：捐金幣給「🏘️ 群組小鎮」時，1 金 = 1 聲望點
+// （2026-12-25 使用者要求：原本獨立的「🏛️ 農會」捐款很少人用，併進小鎮；以前捐的聲望、稱號、名牌都保留）。
+// 等級沒有上限，需要的累積聲望 = LevelBase × 等級^(LevelExpPct/100)；每 5～25 級給外觀獎勵（稱號或名牌，見 Rewards），
+// 不給數值。數值可在管理網站「農場聲望」調整（featurecfg key = ConfigKey）。
 package reputation
 
 import (
@@ -14,14 +15,12 @@ const ConfigKey = "reputation"
 
 // Config 目前生效的設定（唯讀）。
 type Config struct {
-	MinDonation int // 一次最少捐多少
-	DailyCap    int // 每天最多捐多少（0 = 不限）
 	LevelBase   int // Lv.1 需要的聲望
 	LevelExpPct int // 等級的指數（150 = 1.5 次方）
 }
 
 func defaults() featurecfg.Value {
-	return featurecfg.Value{"min_donation": 1_000, "daily_cap": 1_000_000, "level_base": 10_000, "level_exp_pct": 150}
+	return featurecfg.Value{"level_base": 10_000, "level_exp_pct": 150}
 }
 
 type field struct {
@@ -31,8 +30,6 @@ type field struct {
 }
 
 var fields = []field{
-	{"min_donation", "一次最少捐多少", 1, 1_000_000_000, func(c *Config) *int { return &c.MinDonation }},
-	{"daily_cap", "每天最多捐多少（0 = 不限）", 0, 1_000_000_000_000, func(c *Config) *int { return &c.DailyCap }},
 	{"level_base", "Lv.1 需要的聲望", 1, 1_000_000_000, func(c *Config) *int { return &c.LevelBase }},
 	{"level_exp_pct", "等級的指數（%，150 = 1.5 次方）", 100, 300, func(c *Config) *int { return &c.LevelExpPct }},
 }
@@ -156,5 +153,5 @@ func Titles() []string {
 }
 
 func init() {
-	featurecfg.Register(ConfigKey, "農場聲望（農會）", defaults, ValidateConfig)
+	featurecfg.Register(ConfigKey, "農場聲望", defaults, ValidateConfig)
 }

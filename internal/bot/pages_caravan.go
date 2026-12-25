@@ -139,6 +139,15 @@ func (p *Panel) buildCaravan(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "📦", row: 0, style: ui.Success})
 	}
+	// 重複上次（2026-12-25）：帶入上一次的路線、貨物與護衛，到裝貨頁確認後出發（庫存不夠的會自動減少）
+	if last := v.Last; last != nil && v.Enabled && free > 0 && v.Level >= c.UnlockLevel(last.Route) {
+		p.button(p.f("重複上次：%s", p.s(caravan.Routes[last.Route].Name)), func(ctx context.Context, it ui.Interaction) error {
+			p.caravanRoute, p.caravanGuard, p.caravanShown = last.Route, last.Guard, nil
+			p.caravanCargo = slices.Clone(last.Cargo)
+			p.goTo(ctx, it, "caravan_load", "")
+			return nil
+		}, btn{emoji: "🔁", row: 0, style: ui.Primary})
+	}
 	// 第 1 列：選路線裝貨
 	if v.Enabled && free > 0 {
 		p.selectMenu(p.s("🐫 選擇路線，開始裝貨…"), opts, func(ctx context.Context, it ui.Interaction, code string) error {
@@ -247,7 +256,7 @@ func (p *Panel) buildCaravanLoad(_ context.Context, data any) (*ui.Embed, error)
 		list = append(list, p.f("%s %s ×%d　價值 %s", mark, p.s(v.Goods[i].Name), x.Qty, money(int(c.ItemValue(v.Goods[i].Price, x.Qty, hot)))))
 	}
 	if len(list) == 0 {
-		list = []string{p.s("還沒有貨物，從下方選單挑選。")}
+		list = []string{p.s("還沒有貨物，按「一鍵裝貨」或從下方選單挑選。")}
 	} else if len(list) > 12 {
 		list = append(list[:12], p.f("…等 %d 種", len(cargo)))
 	}
@@ -344,6 +353,11 @@ func (p *Panel) buildCaravanLoad(_ context.Context, data any) (*ui.Embed, error)
 		}, actOpts{noProgress: true, page: "caravan"})
 		return nil
 	}, btn{emoji: "🐫", row: 2, disabled: !ok || !v.Enabled, style: ui.Success})
+	p.button(p.s("一鍵裝貨"), func(ctx context.Context, it ui.Interaction) error {
+		p.caravanCargo = v.AutoLoad(route)
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, btn{emoji: "📦", row: 2, disabled: len(v.Goods) == 0, style: ui.Primary})
 	p.button(p.s("清空貨物"), func(ctx context.Context, it ui.Interaction) error {
 		p.caravanCargo = nil
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})

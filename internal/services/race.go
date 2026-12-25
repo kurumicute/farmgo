@@ -36,7 +36,7 @@ var raceRand = rand.Float64
 
 type racerRow struct {
 	ID          int64          `db:"id"`
-	FarmID      int64          `db:"farm_id"`
+	FarmID      *int64         `db:"farm_id"` // nil = NPC 選手（2026-12-25）
 	Kind        string         `db:"kind"`
 	Name        string         `db:"name"`
 	Speed       int            `db:"speed"`
@@ -56,6 +56,7 @@ type racerRow struct {
 	TrainCount  int            `db:"train_count"`
 	RetiredAt   *time.Time     `db:"retired_at"`
 	CreatedAt   time.Time      `db:"created_at"`
+	AutoEntries int            `db:"auto_entries"` // 接下來還要自動報名幾期
 }
 
 func (r *racerRow) stats() racing.Stats {
@@ -151,6 +152,7 @@ type RaceRacer struct {
 	TrainToday        int
 	Trophies          [3]int
 	NextFee           int // 下一次付費訓練的費用（能力合計 × 今天的次數）
+	AutoEntries       int // 接下來還會自動報名幾期（2026-12-25；0 = 沒有開）
 }
 
 // RaceLane 一組裡的一隻選手。Rank 只有在這一組公布後才不是 0。
@@ -167,6 +169,7 @@ type RaceLane struct {
 	Margin        string
 	Prize         int64 // 名次獎金（公布後，前三名）
 	Mine          bool
+	NPC           bool // NPC 選手（FarmID 是 0）
 }
 
 // RaceHeat 一組。
@@ -247,7 +250,7 @@ func (s *GameService) RaceStatus(ctx context.Context, playerID int64) (*RaceStat
 			cnt := r.trainedToday(now)
 			st.Racer = &RaceRacer{ID: r.ID, Kind: r.Kind, Name: r.Name, Style: r.Style, Stats: r.stats(), Pot: r.pot(),
 				Condition: c.ConditionNow(r.Condition, r.ConditionAt, now), Gear: r.Gear, Races: r.Races, Tickets: r.Tickets,
-				TrainToday: cnt, NextFee: c.TrainFee(r.stats().Total(), cnt+1)}
+				TrainToday: cnt, NextFee: c.TrainFee(r.stats().Total(), cnt+1), AutoEntries: r.AutoEntries}
 			for i := range 3 {
 				st.Racer.Trophies[i] = r.Trophies[fmt.Sprint(i+1)]
 			}
@@ -343,10 +346,10 @@ func (s *GameService) loadRaceMeet(ctx context.Context, t *db.Tx, c *racing.Conf
 		return nil, err
 	}
 	// 名次只在這一組結算後才讀出來（結算前 rank 也還沒寫入，這裡再擋一次）
-	lanes, err := db.QueryStructs[laneRow](ctx, t, `SELECT e.heat_id, e.lane, e.racer_id, e.farm_id, e.fee,
-		r.name, f.name AS owner, r.kind, COALESCE(e.snapshot->>'style', r.style) AS style, e.win_bp, e.top3_bp, e.bet_total,
+	lanes, err := db.QueryStructs[laneRow](ctx, t, `SELECT e.heat_id, e.lane, e.racer_id, COALESCE(e.farm_id, 0) AS farm_id, e.fee,
+		r.name, COALESCE(f.name, 'NPC') AS owner, r.kind, COALESCE(e.snapshot->>'style', r.style) AS style, e.win_bp, e.top3_bp, e.bet_total,
 		CASE WHEN h.settled_at IS NOT NULL THEN e.rank END AS rank, CASE WHEN h.settled_at IS NOT NULL THEN e.margin END AS margin
-		FROM race_entries e JOIN farm_racers r ON r.id = e.racer_id JOIN farms f ON f.id = e.farm_id
+		FROM race_entries e JOIN farm_racers r ON r.id = e.racer_id LEFT JOIN farms f ON f.id = e.farm_id
 		LEFT JOIN race_heats h ON h.id = e.heat_id
 		WHERE e.meet_id = $1 ORDER BY e.heat_id NULLS LAST, e.lane, e.racer_id`, m.ID)
 	if err != nil {
@@ -374,7 +377,7 @@ func (s *GameService) loadRaceMeet(ctx context.Context, t *db.Tx, c *racing.Conf
 			continue
 		}
 		rl := RaceLane{RacerID: l.RacerID, FarmID: l.FarmID, Name: l.Name, Owner: l.Owner, Kind: l.Kind, Style: l.Style,
-			BetTotal: l.BetTotal, Mine: l.FarmID == farmID}
+			BetTotal: l.BetTotal, Mine: l.FarmID == farmID, NPC: l.FarmID == 0}
 		if l.Lane != nil {
 			rl.Lane = *l.Lane
 		}
@@ -530,6 +533,33 @@ func (s *GameService) RaceRename(ctx context.Context, playerID int64, name strin
 		}
 		msg := txf(ctx, "✏️ 選手改名為「%s」。", name) + GoldChangeLang(i18n.LangOf(ctx), farm.Gold, -c.RenamePrice)
 		return result(msg, farm.Gold, -c.RenamePrice, "", 0), nil
+	})
+}
+
+// raceShortText 報名人數不夠時會怎樣。
+func raceShortText(ctx context.Context, c *racing.Config) string {
+	if c.NPCFill > 0 {
+		return txt(ctx, "\n人數不夠時由 NPC 選手補滿，一定會開賽。")
+	}
+	return txf(ctx, "\n報名不足 %d 隻時這一期取消，報名費全額退回。", c.HeatMin)
+}
+
+// RaceSetAuto 開關自動報名（2026-12-25）：開啟後接下來 AutoEntryRounds 期開放報名時自動報名、扣報名費；金幣不夠的那一期跳過。
+func (s *GameService) RaceSetAuto(ctx context.Context, playerID int64, on bool) (ActionResult, error) {
+	c := racing.Current()
+	return s.withRacer(ctx, playerID, func(t *db.Tx, farm *farmRef, r *racerRow) (ActionResult, error) {
+		n := 0
+		if on {
+			n = racing.AutoEntryRounds
+		}
+		if _, err := t.Exec(ctx, "UPDATE farm_racers SET auto_entries = $2 WHERE id = $1", r.ID, n); err != nil {
+			return ActionResult{}, err
+		}
+		if !on {
+			return result(txf(ctx, "🔁 %s 不再自動報名。", r.Name), farm.Gold, 0, "", 0), nil
+		}
+		return result(txf(ctx, "🔁 %s 接下來 %d 期會自動報名，每期報名費 %s 金；金幣不夠的那一期會跳過。",
+			r.Name, n, numfmt.Comma(c.EntryFee)), farm.Gold, 0, "", 0), nil
 	})
 }
 
@@ -712,6 +742,11 @@ func (s *GameService) withRacer(ctx context.Context, playerID int64, fn func(t *
 
 // RaceRegister 用現役選手報名這一期。
 func (s *GameService) RaceRegister(ctx context.Context, playerID int64) (ActionResult, error) {
+	return s.raceRegister(ctx, playerID, false)
+}
+
+// raceRegister 報名這一期。auto = 背景工作的自動報名：選手要還有自動報名的期數，成功後扣 1 期。
+func (s *GameService) raceRegister(ctx context.Context, playerID int64, auto bool) (ActionResult, error) {
 	c := racing.Current()
 	if err := raceLocked(c); err != nil {
 		return ActionResult{}, err
@@ -740,6 +775,9 @@ func (s *GameService) RaceRegister(ctx context.Context, playerID int64) (ActionR
 		if r == nil {
 			return ActionResult{}, errNoRacer()
 		}
+		if auto && r.AutoEntries <= 0 {
+			return ActionResult{}, gameerr.Validationf("已經關閉自動報名。")
+		}
 		if farm.Gold < c.EntryFee {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：報名費 %d，目前只有 %d。", c.EntryFee, farm.Gold)
 		}
@@ -751,13 +789,20 @@ func (s *GameService) RaceRegister(ctx context.Context, playerID int64) (ActionR
 		if tag.RowsAffected() == 0 {
 			return ActionResult{}, gameerr.Validationf("這一期已經報名了。")
 		}
+		how := "報名"
+		if auto {
+			how = "自動報名"
+			if _, err := t.Exec(ctx, "UPDATE farm_racers SET auto_entries = auto_entries - 1 WHERE id = $1", r.ID); err != nil {
+				return ActionResult{}, err
+			}
+		}
 		ref := &farmRef{Farm: farm, s: s}
-		if err := ref.pay(ctx, t, c.EntryFee, rules.EvRaceEntry, fmt.Sprintf("第 %d 期動物競賽報名（%s），金幣 -%d", m.ID, r.Name, c.EntryFee)); err != nil {
+		if err := ref.pay(ctx, t, c.EntryFee, rules.EvRaceEntry, fmt.Sprintf("第 %d 期動物競賽%s（%s），金幣 -%d", m.ID, how, r.Name, c.EntryFee)); err != nil {
 			return ActionResult{}, err
 		}
 		msg := txf(ctx, "📝 %s 報名第 %d 期動物競賽！", racerLabel(ctx, r), m.ID) +
 			txf(ctx, "\n%s 報名截止、分組，之後開放下注；能力、狀態、裝備、跑法會在截止時鎖定。", tsText(m.EntryCloseAt)) +
-			txf(ctx, "\n報名不足 %d 隻時這一期取消，報名費全額退回。", c.HeatMin) + GoldChangeLang(i18n.LangOf(ctx), farm.Gold, -c.EntryFee)
+			raceShortText(ctx, c) + GoldChangeLang(i18n.LangOf(ctx), farm.Gold, -c.EntryFee)
 		return result(msg, farm.Gold, -c.EntryFee, "", 0), nil
 	})
 }

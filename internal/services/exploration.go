@@ -231,8 +231,9 @@ type RuinsMaterial struct {
 	Code    string
 	Name    string
 	Need    int
-	Donated int
+	Donated int // 已經湊到幾個（含折抵）
 	Have    int
+	Extra   int // 自己夠了時，還能再捐幾個去折抵同稀有度還缺的素材（2026-12-25）
 }
 
 type GuardianWeapon struct {
@@ -274,6 +275,7 @@ type RuinsStatus struct {
 	StageNames       []string
 	CollapsedAt      *time.Time
 	Guardian         *GuardianView
+	People           int // 需要的數量依幾個人算（近 7 天有玩的人數）
 }
 
 type MachineMaterial struct {
@@ -719,6 +721,32 @@ func (x *ExplorationService) ExplorationLogs(ctx context.Context, playerID int64
 
 // ---------- 古代遺跡（群組修復） ----------
 
+// ruinsPeople 所屬群組近 ruins.ActiveDays 天有玩的農場數。
+func ruinsPeople(ctx context.Context, t *db.Tx, groupID int64, now time.Time) (int, error) {
+	return ruinsrepo.ActiveFarms(ctx, t, groupID, now.AddDate(0, 0, -ruins.ActiveDays))
+}
+
+// advanceRuins 目前階段湊齊時進入下一階段（呼叫端已鎖遺跡列、負責寫回）；三個階段都完成時發稱號。回傳要顯示的訊息。
+func (x *ExplorationService) advanceRuins(ctx context.Context, t *db.Tx, row *models.GroupRuins, now time.Time) (string, error) {
+	info := ruins.StageInfo(row.Stage)
+	row.Stage++
+	row.Progress, row.UpdatedAt = map[string]int{}, now
+	if row.Stage < ruins.Completed {
+		return txf(ctx, "\n✨ 「%s」完成！下一階段：「%s」。", info.Name, ruins.Stages[row.Stage].Name), nil
+	}
+	row.CompletedAt = &now
+	farmIDs, err := ruinsrepo.ContributorFarms(ctx, t, row.GroupID)
+	if err != nil {
+		return "", err
+	}
+	for _, id := range farmIDs {
+		if err := titles.Grant(ctx, t, id, ruins.Title, ruins.TitleSource, now); err != nil {
+			return "", err
+		}
+	}
+	return txf(ctx, "\n🎉 古代遺跡修復完成！整個群組都能到山洞探索「🏛️ 古代遺跡」，所有出過力的成員獲得稱號「%s」。", ruins.Title), nil
+}
+
 // RuinsStatus 所屬群組的遺跡修復進度、目前階段還缺的素材、我的背包數量、捐獻排行與本週守護者。
 // 讀取前先結算已結束的守護者週（沒打倒時遺跡崩壞）。
 func (x *ExplorationService) RuinsStatus(ctx context.Context, playerID int64) (RuinsStatus, error) {
@@ -745,6 +773,25 @@ func (x *ExplorationService) RuinsStatus(ctx context.Context, playerID int64) (R
 			if row, err = ruinsrepo.Get(ctx, t, *gid, false); err != nil {
 				return RuinsStatus{}, err
 			}
+			if row == nil || row.CompletedAt == nil {
+				if st.People, err = ruinsPeople(ctx, t, *gid, x.now()); err != nil {
+					return RuinsStatus{}, err
+				}
+			}
+			// 有玩的人變少時需要的數量也會變少：已經夠了就直接進下一階段（不然誰都捐不了，會卡住）
+			if row != nil && ruins.StageDone(row.Stage, st.People, row.Progress) {
+				if row, err = ruinsrepo.Get(ctx, t, *gid, true); err != nil {
+					return RuinsStatus{}, err
+				}
+				if ruins.StageDone(row.Stage, st.People, row.Progress) {
+					if _, err := x.advanceRuins(ctx, t, row, x.now()); err != nil {
+						return RuinsStatus{}, err
+					}
+					if err := ruinsrepo.Save(ctx, t, row); err != nil {
+						return RuinsStatus{}, err
+					}
+				}
+			}
 		}
 		progress := map[string]int{}
 		if row != nil {
@@ -752,7 +799,7 @@ func (x *ExplorationService) RuinsStatus(ctx context.Context, playerID int64) (R
 		}
 		info := ruins.StageInfo(st.Stage)
 		st.Completed = info == nil
-		st.Percent = ruins.Percent(st.Stage, progress)
+		st.Percent = ruins.Percent(st.Stage, st.People, progress)
 		for _, s := range ruins.Stages {
 			st.StageNames = append(st.StageNames, s.Name)
 		}
@@ -766,9 +813,13 @@ func (x *ExplorationService) RuinsStatus(ctx context.Context, playerID int64) (R
 			if err != nil {
 				return RuinsStatus{}, err
 			}
+			needs, filled := ruins.Needs(st.Stage, st.People), ruins.Filled(st.Stage, st.People, progress)
 			for _, c := range info.MaterialOrder {
-				need := info.Materials[c]
-				st.Materials = append(st.Materials, RuinsMaterial{c, names[c], need, min(progress[c], need), have[c]})
+				m := RuinsMaterial{Code: c, Name: names[c], Need: needs[c], Donated: filled[c], Have: have[c]}
+				if m.Donated >= m.Need {
+					m.Extra = ruins.OffsetRoom(st.Stage, st.People, progress, c)
+				}
+				st.Materials = append(st.Materials, m)
 			}
 		}
 		if gid != nil {
@@ -808,7 +859,7 @@ func (x *ExplorationService) guardianView(ctx context.Context, t *db.Tx, row *mo
 	if g != nil {
 		v.HPMax, v.Damage, v.Defeated = g.HPMax, min(g.Damage, g.HPMax), g.DefeatedAt != nil
 	} else {
-		members, err := ruinsrepo.MemberFarms(ctx, t, row.GroupID)
+		members, err := ruinsPeople(ctx, t, row.GroupID, now)
 		if err != nil {
 			return GuardianView{}, err
 		}
@@ -886,7 +937,7 @@ func (x *ExplorationService) hitGuardian(ctx context.Context, t *db.Tx, groupID,
 		return 0, false, false, err
 	}
 	week := ruins.WeekStart(now)
-	members, err := ruinsrepo.MemberFarms(ctx, t, groupID)
+	members, err := ruinsPeople(ctx, t, groupID, now)
 	if err != nil {
 		return 0, false, false, err
 	}
@@ -956,7 +1007,7 @@ func (x *ExplorationService) AttackGuardian(ctx context.Context, playerID int64,
 			return ActionResult{}, gameerr.Validationf("農場的所屬群組剛剛變更了，請重新開啟遺跡頁面。")
 		}
 		week := ruins.WeekStart(now)
-		members, err := ruinsrepo.MemberFarms(ctx, t, *gid)
+		members, err := ruinsPeople(ctx, t, *gid, now)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -1005,7 +1056,8 @@ func (x *ExplorationService) AttackGuardian(ctx context.Context, playerID int64,
 	})
 }
 
-// DonateRuins 捐素材修復所屬群組的遺跡；超過目前階段還缺的數量時只捐需要的部分。階段湊齊就進入下一階段，
+// DonateRuins 捐素材修復所屬群組的遺跡；超過目前階段還缺的數量時只捐需要的部分，這種已經夠了時改成折抵同稀有度還缺的
+// 素材（ruins.OffsetRate 個抵 1 個，2026-12-25）。階段湊齊就進入下一階段，
 // 三個階段都完成時，所有捐過素材的成員獲得稱號。先鎖遺跡列再鎖農場列（和世界 Boss 相同順序）。
 func (x *ExplorationService) DonateRuins(ctx context.Context, playerID int64, itemKey string, quantity int) (ActionResult, error) {
 	quantity, err := rules.ValidateQuantity(quantity)
@@ -1047,7 +1099,11 @@ func (x *ExplorationService) DonateRuins(ctx context.Context, playerID int64, it
 		if info == nil {
 			return ActionResult{}, gameerr.Validationf("古代遺跡已經修復完成了，直接到山洞出發探險吧！")
 		}
-		need := ruins.Remaining(row.Stage, row.Progress)
+		people, err := ruinsPeople(ctx, t, *gid, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		need := ruins.Remaining(row.Stage, people, row.Progress)
 		if _, ok := info.Materials[code]; !ok {
 			names, err := x.names(ctx, t, info.MaterialOrder)
 			if err != nil {
@@ -1064,10 +1120,13 @@ func (x *ExplorationService) DonateRuins(ctx context.Context, playerID int64, it
 			return ActionResult{}, err
 		}
 		name := names[code]
-		if _, ok := need[code]; !ok {
-			return ActionResult{}, gameerr.Validationf("%s已經夠了，捐其他還缺的素材吧。", name)
+		room, offset := need[code], false
+		if room == 0 {
+			if room, offset = ruins.OffsetRoom(row.Stage, people, row.Progress, code), true; room == 0 {
+				return ActionResult{}, gameerr.Validationf("%s已經夠了，捐其他還缺的素材吧。", name)
+			}
 		}
-		qty := min(quantity, need[code])
+		qty := min(quantity, room)
 		removed, err := inventory.Remove(ctx, t, farm.ID, code, qty, "normal", "none")
 		if err != nil {
 			return ActionResult{}, err
@@ -1096,24 +1155,15 @@ func (x *ExplorationService) DonateRuins(ctx context.Context, playerID int64, it
 		if qty < quantity {
 			text += txf(ctx, "（這個階段只差 %d 個，其餘留在背包）", qty)
 		}
-		if ruins.StageDone(row.Stage, row.Progress) {
-			row.Stage++
-			row.Progress = map[string]int{}
-			if row.Stage >= ruins.Completed {
-				row.CompletedAt = &now
-				farmIDs, err := ruinsrepo.ContributorFarms(ctx, t, *gid)
-				if err != nil {
-					return ActionResult{}, err
-				}
-				for _, id := range farmIDs {
-					if err := titles.Grant(ctx, t, id, ruins.Title, ruins.TitleSource, now); err != nil {
-						return ActionResult{}, err
-					}
-				}
-				text += txf(ctx, "\n🎉 古代遺跡修復完成！整個群組都能到山洞探索「🏛️ 古代遺跡」，所有出過力的成員獲得稱號「%s」。", ruins.Title)
-			} else {
-				text += txf(ctx, "\n✨ 「%s」完成！下一階段：「%s」。", info.Name, ruins.Stages[row.Stage].Name)
+		if offset {
+			text += txf(ctx, "（%s已經夠了，每 %d 個折抵 1 個還缺的素材）", name, ruins.OffsetRate)
+		}
+		if ruins.StageDone(row.Stage, people, row.Progress) {
+			more, err := x.advanceRuins(ctx, t, row, now)
+			if err != nil {
+				return ActionResult{}, err
 			}
+			text += more
 		}
 		if err := ruinsrepo.Save(ctx, t, row); err != nil {
 			return ActionResult{}, err

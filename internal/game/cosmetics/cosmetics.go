@@ -30,7 +30,7 @@ const (
 )
 
 // SourceNames 取得方式的顯示名稱。
-var SourceNames = map[string]string{SourceShop: "商店", SourceReputation: "農會聲望", SourceAuction: "拍賣", SourceAdmin: "管理員"}
+var SourceNames = map[string]string{SourceShop: "商店", SourceReputation: "農場聲望", SourceAuction: "拍賣", SourceAdmin: "管理員"}
 
 // Badge 名牌：排行榜、日報、世界 Boss 排行裡名字前面的 emoji。
 type Badge struct {
@@ -47,9 +47,9 @@ var Badges = []Badge{
 	{"star", "⭐", "星星", 100_000, ""},
 	{"diamond", "💎", "鑽石", 150_000, ""},
 	{"crown", "👑", "皇冠", 300_000, ""},
-	{"wheat", "🌾", "金穗", 0, "農會聲望 Lv.10"},
-	{"temple", "🏛️", "農會徽章", 0, "農會聲望 Lv.25"},
-	{"sparkle", "🌟", "閃耀之星", 0, "農會聲望 Lv.40"},
+	{"wheat", "🌾", "金穗", 0, "農場聲望 Lv.10"},
+	{"temple", "🏛️", "農會徽章", 0, "農場聲望 Lv.25"},
+	{"sparkle", "🌟", "閃耀之星", 0, "農場聲望 Lv.40"},
 	{"dragon", "🐉", "神龍", 0, "每週拍賣"},
 	{"unicorn", "🦄", "獨角獸", 0, "每週拍賣"},
 	{"dove", "🕊️", "歸來者", 0, "回歸禮包（離開 30 天以上）"},        // 2026-12-04：回歸禮包，comeback.BadgeCode

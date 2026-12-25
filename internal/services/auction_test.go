@@ -20,7 +20,7 @@ func TestWeeklyAuction(t *testing.T) {
 	e.setGoldRecorded(a, 1_000_000)
 	e.setGoldRecorded(b, 1_000_000)
 	v := must[AuctionView](t)(e.s.Auction(e.ctx, a))
-	if !v.Open || v.MinBid != 50_000 || v.TopBid != nil {
+	if !v.Open || v.MinBid != 10_000 || v.TopBid != nil {
 		t.Fatalf("%+v", v)
 	}
 	e.ok(e.s.PlaceBid(e.ctx, a, 50_000))
@@ -74,6 +74,8 @@ func TestWeeklyAuction(t *testing.T) {
 	// 得標者擁有拍賣品；日報有新聞
 	var owned int
 	switch item.Kind {
+	case auction.KindPack: // 道具包的內容另外由 TestAuctionPacks 檢查
+		owned = 1
 	case auction.KindDecor:
 		owned = e.scalar("SELECT count(*) FROM farm_decorations d JOIN farms f ON f.id = d.farm_id WHERE f.player_id = $1 AND d.decor_code = $2", b, item.Code)
 	case auction.KindBadge:
@@ -91,7 +93,7 @@ func TestWeeklyAuction(t *testing.T) {
 	if d := e.news(home, time.Time{}); !strings.Contains(d.Text, "以 **80,000** 金標下本週拍賣品") {
 		t.Fatal(d.Text)
 	}
-	if v := must[AuctionView](t)(e.s.Auction(e.ctx, a)); !v.Open || v.TopBid != nil || v.MinBid != 50_000 {
+	if v := must[AuctionView](t)(e.s.Auction(e.ctx, a)); !v.Open || v.TopBid != nil || v.MinBid != 10_000 {
 		t.Fatalf("%+v", v)
 	}
 	e.invariant()
@@ -126,4 +128,45 @@ func TestAuctionUnsoldAndTitles(t *testing.T) {
 			t.Fatal(it)
 		}
 	}
+}
+
+// 道具包（2026-12-25）：每一種得標後內容都進背包，之後同一種還能再買；大部分的週次拍道具包。
+func TestAuctionPacks(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.setGoldRecorded(pid, 1_000_000)
+	for code, pack := range auction.Packs {
+		v := must[AuctionView](t)(e.s.Auction(e.ctx, pid))
+		e.exec("UPDATE auctions SET item_kind = 'pack', item_code = $1 WHERE status = 'open'", code)
+		if v = must[AuctionView](t)(e.s.Auction(e.ctx, pid)); v.Contents == "" || !strings.Contains(v.ItemName, pack.Name) || v.Owned {
+			t.Fatalf("%+v", v)
+		}
+		e.ok(e.s.PlaceBid(e.ctx, pid, v.MinBid))
+		e.clock.Advance(v.EndsAt.Sub(e.clock.Now()).Seconds() + 1)
+		if n := must[int](t)(e.s.SettleAuctions(e.ctx)); n != 1 {
+			t.Fatal(n)
+		}
+		for _, it := range pack.Items {
+			if it.Code == auction.Fragment {
+				for piece, n := range must[TreasureView](t)(e.s.TreasureMap(e.ctx, pid)).Pieces {
+					if n != it.Qty {
+						t.Fatal(code, piece, n)
+					}
+				}
+			} else if n := e.qty(pid, it.Code); n != it.Qty {
+				t.Fatal(code, it.Code, n)
+			}
+		}
+		e.clock.Advance(24 * 3600) // 下週一
+	}
+	packs := 0
+	for _, s := range auction.DefaultItems {
+		if strings.HasPrefix(s, auction.KindPack+":") {
+			packs++
+		}
+	}
+	if len(auction.DefaultItems) != packs+packs/2 {
+		t.Fatal("兩週道具包、一週外觀", packs, len(auction.DefaultItems))
+	}
+	e.invariant()
 }

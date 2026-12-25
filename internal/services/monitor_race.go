@@ -73,7 +73,7 @@ func (m *MonitorService) RaceStats(ctx context.Context) (*RaceStats, error) {
 		if err := t.QueryRow(ctx, "SELECT balance, burned_total FROM race_fund WHERE id = 1").Scan(&s.Fund, &s.BurnedTotal); err != nil {
 			return nil, err
 		}
-		if err := t.QueryRow(ctx, "SELECT count(*)::int FROM farm_racers WHERE retired_at IS NULL").Scan(&s.Racers); err != nil {
+		if err := t.QueryRow(ctx, "SELECT count(*)::int FROM farm_racers WHERE retired_at IS NULL AND farm_id IS NOT NULL").Scan(&s.Racers); err != nil {
 			return nil, err
 		}
 		mt, err := db.QueryStruct[meetRow](ctx, t, "SELECT "+meetCols+" FROM race_meets WHERE starts_at <= $1 ORDER BY starts_at DESC LIMIT 1", now)

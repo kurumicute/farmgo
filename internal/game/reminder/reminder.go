@@ -22,6 +22,7 @@ import (
 	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/grouporder"
 )
 
 const ConfigKey = "reminder"
@@ -43,22 +44,23 @@ const (
 	KindMarket  = "market"   // 玩家市集賣場有商品賣出（2026-12-18）
 	KindBoat    = "boat"     // 漁船整備好、可以出航（2026-12-21 釣魚深化）
 	KindTide    = "tide"     // 🌊 海岸漲潮了（第 7 批；有漁船的玩家）
+	KindCoop    = "coop"     // 群組合作訂單快到期、還沒交齊（2026-12-25）
 )
 
 // RaceNotice 動物競賽在開跑前多久提醒。
 const RaceNotice = 5 * time.Minute
 
 // Kinds 提醒項目的顯示順序。
-var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindBoss, KindRace, KindAcademy, KindCaravan, KindMarket, KindBoat, KindTide, KindFishcup}
+var Kinds = []string{KindReady, KindWither, KindExplore, KindLab, KindMush, KindHoney, KindOrders, KindCoop, KindBoss, KindRace, KindAcademy, KindCaravan, KindMarket, KindBoat, KindTide, KindFishcup}
 
 // DefaultKinds 第一次開啟時預設勾選的項目。
 var DefaultKinds = []string{KindReady, KindWither, KindExplore}
 
 // KindEmoji、KindNames 顯示用。
 var (
-	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindBoat: "⛵", KindTide: "🌊", KindFishcup: "🎣"}
+	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindCoop: "🤝", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindBoat: "⛵", KindTide: "🌊", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
-		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
+		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單", KindCoop: "合作訂單快到期",
 		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集成交", KindBoat: "漁船可以出航", KindTide: "海岸漲潮了", KindFishcup: "釣魚大賽開始"}
 )
 
@@ -193,6 +195,7 @@ type Snapshot struct {
 	AcademyAt []time.Time // 還沒領取的學院研究完成時間
 	CaravanAt []time.Time // 還沒領取的商隊回來時間
 	MarketAt  []time.Time // 賣場還沒看過的成交時間（玩家市集，2026-12-18）
+	CoopAt    []time.Time // 主群組的合作訂單「快到期」的時間（到期前 NoticeHours 小時，2026-12-25）
 	BoatAt    *time.Time  // 下一次可以出航的時間（出航過才有；boat.State.NextTripAt）
 	Coast     bool        // 有漁船、可以去海岸（漲潮提醒，第 7 批）
 	LastSeen  *time.Time  // 上次打開面板的時間
@@ -315,7 +318,7 @@ func candidates(kinds []string, s Snapshot, now time.Time) ([]Event, time.Time) 
 		kind  string
 		times []time.Time
 	}{{KindLab, s.LabAt}, {KindMush, s.MushAt}, {KindBoss, s.BossAt}, {KindRace, s.RaceAt},
-		{KindAcademy, s.AcademyAt}, {KindCaravan, s.CaravanAt}, {KindMarket, s.MarketAt}} {
+		{KindAcademy, s.AcademyAt}, {KindCaravan, s.CaravanAt}, {KindMarket, s.MarketAt}, {KindCoop, s.CoopAt}} {
 		if !slices.Contains(kinds, x.kind) {
 			continue
 		}
@@ -450,6 +453,8 @@ func Text(lang string, e Event) string {
 		return i18n.Text(lang, "🍯 蜂箱的蜂蜜存滿了，再不收就不會再產了")
 	case KindOrders:
 		return i18n.Text(lang, "🧑‍🌾 有新的 NPC 訂單上門了，打開「NPC 訂單」看看客人要什麼")
+	case KindCoop:
+		return i18n.Sprintf(lang, "🤝 群組合作訂單不到 %d 小時就到期，還沒交齊！到「🤝 群組合作訂單」幫忙補上", grouporder.NoticeHours)
 	case KindBoss:
 		return i18n.Text(lang, "🐉 世界 Boss 出現了！到「🐉 世界 Boss」捐獻物資，一起討伐")
 	case KindRace:

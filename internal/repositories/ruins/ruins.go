@@ -111,9 +111,9 @@ func ContributorFarms(ctx context.Context, t *db.Tx, groupID int64) ([]int64, er
 
 // ---------- 守護者 ----------
 
-// MemberFarms 所屬群組是 groupID 的農場數（守護者 HP 用）。
-func MemberFarms(ctx context.Context, t *db.Tx, groupID int64) (int, error) {
-	v, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM farms WHERE home_group_id = $1", groupID)
+// ActiveFarms 所屬群組是 groupID、since 之後有玩的農場數（修復需要的數量、守護者 HP 用；2026-12-25 起不算沒在玩的）。
+func ActiveFarms(ctx context.Context, t *db.Tx, groupID int64, since time.Time) (int, error) {
+	v, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM farms WHERE home_group_id = $1 AND updated_at >= $2", groupID, since)
 	return v, err
 }
 

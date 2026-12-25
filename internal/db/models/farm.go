@@ -121,7 +121,7 @@ type Farm struct {
 	Badge            *string `db:"badge"`              // 裝備的名牌代碼（game/cosmetics），NULL 不顯示
 	Theme            *string `db:"theme"`              // 套用的農場主題代碼，NULL = 預設外觀
 	MaterialBagLevel int     `db:"material_bag_level"` // 素材背包擴充等級 0～10
-	Reputation       int     `db:"reputation"`         // 農場聲望（捐給農會的累積金幣）
+	Reputation       int     `db:"reputation"`         // 農場聲望（2026-12-25 起捐給小鎮時累積；以前是捐給農會）
 	// Migration 0056（農業學院與商隊貿易，Go 版新增）：四條路線的等級、馬車等級、商隊位
 	AcademyPlant int       `db:"academy_plant"`
 	AcademyRanch int       `db:"academy_ranch"`

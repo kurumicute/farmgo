@@ -300,12 +300,39 @@ func TestAcademyRanch(t *testing.T) {
 	}
 }
 
+// 一鍵裝貨（2026-12-25）：本週需求優先、其餘價值高的在前、不超過載貨量，拿掉多載也不會多抽一次獎的貨物。
+func TestCaravanAutoLoad(t *testing.T) {
+	v := CaravanView{Capacity: 40, Demand: map[string][]string{caravan.Oasis: {"jam"}},
+		Goods: []CaravanGood{{Code: "cake", Have: 10, Price: 900}, {Code: "jam", Have: 5, Price: 200}, {Code: "wheat", Have: 100, Price: 10}}}
+	// 果醬 5×200×1.5 = 1,500、蛋糕 10×900 = 9,000 → 10,500（抽 3 次）；再載小麥不會多抽，拿掉；蛋糕少 1 個就剩 9,600（抽 2 次），留著
+	got := v.AutoLoad(caravan.Oasis)
+	if len(got) != 2 || got[0] != (CaravanCargo{"jam", 5}) || got[1] != (CaravanCargo{"cake", 10}) {
+		t.Fatalf("%+v", got)
+	}
+	v.Capacity = 8 // 載貨量不夠：果醬 5、蛋糕 3 → 4,200（抽 1 次），只留到出發門檻 1,000 → 果醬 4 個 1,200
+	if got = v.AutoLoad(caravan.Oasis); len(got) != 1 || got[0] != (CaravanCargo{"jam", 4}) {
+		t.Fatalf("%+v", got)
+	}
+	v.Goods = v.Goods[2:] // 不夠出發門檻時全部載上，由畫面說明還差多少
+	v.Goods[0].Have = 3
+	if got = v.AutoLoad(caravan.Oasis); len(got) != 1 || got[0].Qty != 3 {
+		t.Fatalf("%+v", got)
+	}
+	v.Goods = nil
+	if got = v.AutoLoad(caravan.Oasis); len(got) != 0 {
+		t.Fatalf("%+v", got)
+	}
+}
+
 func TestCaravanTrip(t *testing.T) {
 	e := setup(t)
 	pid := e.scholar()
 	e.give(pid, "bread", 40)
 	e.r.CaravanRng = func() float64 { return 0.999 } // 沒有遇到盜賊
 	v := must[CaravanView](t)(e.r.Caravan(e.ctx, pid))
+	if v.Last != nil {
+		t.Fatalf("還沒出發過：%+v", v.Last)
+	}
 	cargo := []CaravanCargo{{"bread", 20}}
 	q := v.Quote(caravan.Oasis, cargo, 1)
 	depart := func(cargo []CaravanCargo, guard int, most int64) (ActionResult, error) {
@@ -329,6 +356,9 @@ func TestCaravanTrip(t *testing.T) {
 	e.ok(depart(cargo, 1, q.Cost()))
 	if e.gold(pid) != g-int(q.Cost()) || e.qty(pid, "bread") != 20 {
 		t.Fatal("出發要扣路費、護衛費與貨物")
+	}
+	if last := must[CaravanView](t)(e.r.Caravan(e.ctx, pid)).Last; last == nil || last.Route != caravan.Oasis || last.Guard != 1 || len(last.Cargo) != 1 || last.Cargo[0] != cargo[0] {
+		t.Fatalf("重複上次：%+v", last)
 	}
 	r, err := depart(cargo, 1, 1e9)
 	e.raceFailed(r, err, "還沒回來")

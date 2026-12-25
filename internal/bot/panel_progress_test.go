@@ -146,7 +146,9 @@ func fastRuins(t *testing.T, first map[string]int) {
 		{Name: "修補石柱", Materials: map[string]int{"wood": 1}, MaterialOrder: []string{"wood"}},
 		{Name: "喚醒遺跡核心", Materials: map[string]int{"gear": 1}, MaterialOrder: []string{"gear"}},
 	}
-	t.Cleanup(func() { ruins.Stages = old })
+	people, full := ruins.MinPeople, ruins.FullPeople
+	ruins.MinPeople, ruins.FullPeople = 1, 1 // 不依人數縮放
+	t.Cleanup(func() { ruins.Stages, ruins.MinPeople, ruins.FullPeople = old, people, full })
 }
 
 func TestRuinsPageDonateWithButtons(t *testing.T) {

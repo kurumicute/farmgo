@@ -5445,7 +5445,7 @@ if (typeof document !== "undefined") {
         miniTable(["商品", "價格（金幣，0 = 不在商店販售）", "其他取得方式"], k.items.map((it, i) => el("tr", {}, [
           td(`${it.emoji} ${it.name}（${it.code}）`), el("td", {}, [inputs[i]]), td(it.how || "—"),
         ])), "沒有商品")]).flat(),
-      el("p", { className: "muted small", text: "只改外觀、沒有加成。名牌顯示在排行榜、日報與世界 Boss 排行的名字前面；主題換掉整座農場的地面與外圍點綴；帽子與顏色所有寵物共用。價格設為 0 表示不在商店販售（名牌可以從農會聲望或每週拍賣取得）；已經擁有的玩家不受影響。" }),
+      el("p", { className: "muted small", text: "只改外觀、沒有加成。名牌顯示在排行榜、日報與世界 Boss 排行的名字前面；主題換掉整座農場的地面與外圍點綴；帽子與顏色所有寵物共用。價格設為 0 表示不在商店販售（名牌可以從農場聲望或每週拍賣取得）；已經擁有的玩家不受影響。" }),
     ]);
     return featureCard("cosmetics", "🎨 外觀收藏：名牌、農場主題、寵物帽子與顏色的價格", body, () => {
       const value = {};
@@ -5461,9 +5461,8 @@ if (typeof document !== "undefined") {
     });
   }
 
-  // ----- 農場聲望（農會）（Go 版新增，2026-11-19）-----
+  // ----- 農場聲望（Go 版新增，2026-11-19；2026-12-25 起捐給小鎮時累積）-----
   const REPUTATION_FIELDS = [
-    ["min_donation", "一次最少捐多少", 1, 1000000000], ["daily_cap", "每天最多捐多少（0 = 不限）", 0, 1000000000000],
     ["level_base", "Lv.1 需要的聲望", 1, 1000000000], ["level_exp_pct", "等級指數（%，150 = 1.5 次方）", 100, 300],
   ];
   function reputationCard() {
@@ -5471,9 +5470,9 @@ if (typeof document !== "undefined") {
     const inputs = REPUTATION_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
     const body = el("div", {}, [
       el("div", { className: "controls" }, REPUTATION_FIELDS.map(([, label], i) => el("label", { className: "inline", text: label + " " }, [inputs[i]]))),
-      el("p", { className: "muted small", text: "玩家在「🏛️ 農會」捐金幣，1 金 = 1 聲望點，金幣直接消失，不算進「淨賺金幣」排行。第 N 級需要的累積聲望 = Lv.1 需要的聲望 × N^指數。等級獎勵（Lv.5、15、20、30、50、75 稱號；Lv.10、25、40 名牌）固定。調整等級公式會讓所有玩家的等級重新計算，已拿到的獎勵保留。" }),
+      el("p", { className: "muted small", text: "玩家捐金幣給群組小鎮時，1 金 = 1 聲望點（一次最少、每天上限用小鎮的設定）。第 N 級需要的累積聲望 = Lv.1 需要的聲望 × N^指數。等級獎勵（Lv.5、15、20、30、50、75 稱號；Lv.10、25、40 名牌）固定。調整等級公式會讓所有玩家的等級重新計算，已拿到的獎勵保留。" }),
     ]);
-    return featureCard("reputation", "🏛️ 農場聲望（農會）", body, () => {
+    return featureCard("reputation", "🏛️ 農場聲望", body, () => {
       const value = {};
       REPUTATION_FIELDS.forEach(([key, label, low, high], i) => { value[key] = intIn(inputs[i], label, low, high); });
       return [value, REPUTATION_FIELDS.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))).filter(Boolean)];
@@ -5488,12 +5487,12 @@ if (typeof document !== "undefined") {
   function auctionCard() {
     const c = featureKey("auction").current;
     const inputs = AUCTION_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
-    const items = textInput((c.items || []).join(", "), 2000, "例如 decor:golden_windmill, badge:dragon, title:拍賣之王");
+    const items = textInput((c.items || []).join(", "), 2000, "例如 pack:sailing, decor:golden_windmill, badge:dragon, title:拍賣之王");
     items.classList.add("reason-input");
     const body = el("div", {}, [
       el("div", { className: "controls" }, AUCTION_FIELDS.map(([, label], i) => el("label", { className: "inline", text: label + " " }, [inputs[i]]))),
       el("label", { className: "inline", text: "拍賣品輪替順序（逗號分隔） " }, [items]),
-      el("p", { className: "muted small", text: "每週一 00:00 開一場，依週次輪流拍上面的商品；流標時下週換下一件。可以拍的商品：decor:golden_windmill／crystal_fountain／rainbow_arch／dragon_statue（拍賣限定裝飾）、badge:名牌代碼（例如 dragon、unicorn）、title:稱號（最多 20 字，不可和其他稱號重複）。起標價與加價比例在開拍時記下，改設定只影響之後開的拍賣。" }),
+      el("p", { className: "muted small", text: "每週一 00:00 開一場，依週次輪流拍上面的商品；流標時下週換下一件。可以拍的商品：pack:sailing（出航補給箱）／speed（加速補給箱）／treasure（尋寶補給箱）、decor:golden_windmill／crystal_fountain／rainbow_arch／dragon_statue（拍賣限定裝飾）、badge:名牌代碼（例如 dragon、unicorn）、title:稱號（最多 20 字，不可和其他稱號重複）。起標價與加價比例在開拍時記下，改設定只影響之後開的拍賣。" }),
     ]);
     return featureCard("auction", "🔨 每週拍賣", body, () => {
       const value = {};
@@ -6044,7 +6043,7 @@ if (typeof document !== "undefined") {
         ["gear_price", "裝備價格", 1, 10000000], ["gear_uses", "裝備可用場數", 1, 50], ["gear_pct", "裝備加成 %", 0, 50],
         "🏁 比賽與勝率",
         ["entry_fee", "報名費", 0, 10000000], ["entry_fund_pct", "報名費進保底基金 %", 0, 100],
-        ["heat_min", "每組最少（開賽門檻）", 2, 8], ["heat_max", "每組最多", 2, 11], ["style_pct", "跑法與距離相合加成 %", 0, 50],
+        ["heat_min", "每組最少（開賽門檻）", 2, 8], ["heat_max", "每組最多", 2, 11], ["npc_fill", "報名不夠時每組用 NPC 補到幾隻（0 = 不補）", 0, 11], ["style_pct", "跑法與距離相合加成 %", 0, 50],
         ["pony_sunny_pct", "小馬晴天加成 %", 0, 100], ["pig_long_pct", "賽豬長距離加成 %", 0, 100], ["duck_rainy_pct", "賽鴨雨天加成 %", 0, 100],
         ["floor_cap_bp", "保底勝率上限（萬分比）", 0, 5000], ["floor_ratio_pct", "保底勝率 = 平均勝率的 %", 0, 100],
         ["ticket_1", "第 1 名得訓練券", 0, 50], ["ticket_2", "第 2 名得訓練券", 0, 50], ["ticket_3", "第 3 名得訓練券", 0, 50],

@@ -11,6 +11,7 @@ import (
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/aid"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/visit"
 	"farmgm/internal/services"
 )
 
@@ -40,7 +41,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	today := []string{
 		p.f("🎁 送出 %d／%d 份　📥 收到 %d／%d 份", v.GiftSent, c.GiftSendPerDay, v.GiftReceived, c.GiftReceivePerDay),
-		p.f("🌿 幫忙拔草 %d／%d 位　🙏 被拔草 %d／%d 次", v.WeedSent, c.WeedSendPerDay, v.WeedReceived, aid.WeedReceivePerDay),
+		p.f("🌿 幫忙拔草 %d／%d 位　🙏 被拔草 %d／%d 次　👍 還能按讚 %d 次", v.WeedSent, c.WeedSendPerDay, v.WeedReceived, aid.WeedReceivePerDay, v.LikesLeft),
 	}
 	parts := []any{Section{Lines: rules}, Section{Title: p.s("今天（台灣時間 0 點重新計算）"), Lines: today}}
 	if v.Blocked != "" {
@@ -164,6 +165,17 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "🌿", style: ui.Primary, row: 3, disabled: !canWeed})
+		// 按讚（2026-12-25）：幫完忙直接按，不用再進參觀頁；對方關閉參觀時伺服器會說明原因
+		farm, like := target.FarmID, p.f("按讚（+%d 金）", v.LikeGold)
+		if target.Liked {
+			like = p.s("今天已按讚")
+		}
+		p.button(like, func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("like_farm", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().LikeFarm(ctx, *p.groupID, p.playerID, farm, visit.Kinds[0])
+			}), actOpts{noProgress: true})
+			return nil
+		}, btn{emoji: visit.KindEmoji[visit.Kinds[0]], style: ui.Success, row: 3, disabled: target.Liked || v.LikesLeft <= 0})
 		p.button(p.s("參觀農場"), p.visitPlayer(victim), btn{emoji: "🏡", row: 3})
 	} else {
 		p.nav(p.s("參觀農場"), "visit", btn{emoji: "🏡", row: 3}) // 還沒選玩家：看清單（2026-12-22 從「更多功能」併進來）

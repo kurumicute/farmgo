@@ -314,7 +314,7 @@ func Build(day time.Time, data DayData, seed string) News {
 		if n := len(data.Reputation) - 1; n > 0 {
 			more = fmt.Sprintf("，另外還有 %d 位升級", n)
 		}
-		headlines = append(headlines, fmt.Sprintf("🏛️ %s 熱心捐款給農會，聲望升上 **Lv.%d**%s！", who(data, r.FarmID), r.Level, more))
+		headlines = append(headlines, fmt.Sprintf("🏛️ %s 熱心捐款給小鎮，聲望升上 **Lv.%d**%s！", who(data, r.FarmID), r.Level, more))
 	}
 	headlines = append(headlines, data.Town...)
 

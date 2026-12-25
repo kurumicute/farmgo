@@ -56,7 +56,7 @@ func TestRuinsAndGuardian(t *testing.T) {
 		if ids, _ := ContributorFarms(ctx, tx, gid); len(ids) != 2 {
 			t.Fatal(ids)
 		}
-		if n, _ := MemberFarms(ctx, tx, gid); n != 2 {
+		if n, _ := ActiveFarms(ctx, tx, gid, time.Now().AddDate(0, 0, -7)); n != 2 {
 			t.Fatal(n)
 		}
 		g, err := EnsureGuardian(ctx, tx, gid, week, 5000)

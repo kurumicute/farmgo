@@ -13,7 +13,7 @@ import (
 
 func TestCosts(t *testing.T) {
 	c := Current()
-	if c.Toll(3_000) != 1_000 || c.Toll(50_000) != 5_000 || c.GuardFee(50_000, 3) != 7_500 || c.GuardFee(50_000, 0) != 0 {
+	if c.Toll(1_500) != 200 || c.Toll(3_000) != 300 || c.Toll(50_000) != 5_000 || c.GuardFee(50_000, 3) != 7_500 || c.GuardFee(50_000, 0) != 0 {
 		t.Fatal("路費、護衛費不對")
 	}
 	if c.Draws(Oasis, 4_999) != 1 || c.Draws(Oasis, 5_000) != 2 || c.Draws(Port, 100_000) != 3 {

@@ -89,7 +89,7 @@ var intFields = []struct {
 }{
 	{"min_level", "開放等級", 1, 100, 3, func(c *Config) *int { return &c.MinLevel }},
 	{"slot_price", "第 2 支商隊的價格", 1, 1_000_000_000, 500_000, func(c *Config) *int { return &c.SlotPrice }},
-	{"toll_min", "最低路費", 0, 1_000_000, 1_000, func(c *Config) *int { return &c.TollMin }},
+	{"toll_min", "最低路費", 0, 1_000_000, 200, func(c *Config) *int { return &c.TollMin }},
 	{"toll_pct", "路費（貨物價值的 %）", 0, 100, 10, func(c *Config) *int { return &c.TollPct }},
 	{"guard_pct", "每一級護衛（貨物價值的 %）", 0, 50, 5, func(c *Config) *int { return &c.GuardPct }},
 	{"rob_0", "沒有護衛的盜賊機率 %", 0, 100, 30, func(c *Config) *int { return &c.Rob[0] }},

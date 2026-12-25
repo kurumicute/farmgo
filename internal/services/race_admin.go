@@ -72,7 +72,7 @@ type raceMeetAdminRow struct {
 
 const raceMeetAdminSQL = `SELECT m.id, m.starts_at, m.ends_at, m.entry_close_at, m.bet_close_at, m.race_at, m.heat_gap_seconds,
 	m.tick_seconds, m.status, m.distance, m.weather, m.created_at,
-	(SELECT count(*)::int FROM race_entries e WHERE e.meet_id = m.id) AS entrants,
+	(SELECT count(*)::int FROM race_entries e WHERE e.meet_id = m.id AND e.farm_id IS NOT NULL) AS entrants,
 	(SELECT count(*)::int FROM race_heats h WHERE h.meet_id = m.id) AS heats,
 	EXISTS (SELECT 1 FROM race_heats h WHERE h.meet_id = m.id AND h.script IS NOT NULL) AS scripted,
 	(SELECT count(DISTINCT b.farm_id)::int FROM race_bets b WHERE b.meet_id = m.id) AS bettors,
@@ -331,7 +331,7 @@ func (a *AdminService) CancelRaceMeet(ctx context.Context, actor string, id int6
 			return before, err
 		}
 		entries, err := db.QueryStructs[raceCancelEntry](ctx, t,
-			"SELECT racer_id, farm_id, fee, snapshot FROM race_entries WHERE meet_id = $1 ORDER BY racer_id", id)
+			"SELECT racer_id, farm_id, fee, snapshot FROM race_entries WHERE meet_id = $1 AND farm_id IS NOT NULL ORDER BY racer_id", id) // NPC 選手沒有報名費可以退
 		if err != nil {
 			return before, err
 		}
@@ -435,6 +435,9 @@ func (a *AdminService) CancelRaceMeet(ctx context.Context, actor string, id int6
 			}
 			// 刪除分組（下注紀錄跟著刪除，報名的分組欄位清空）；退費已經寫進交易紀錄
 			if _, err := t.Exec(ctx, "DELETE FROM race_heats WHERE meet_id = $1", id); err != nil {
+				return before, err
+			}
+			if _, err := t.Exec(ctx, "DELETE FROM race_entries WHERE meet_id = $1 AND farm_id IS NULL", id); err != nil { // NPC 選手
 				return before, err
 			}
 			if _, err := t.Exec(ctx, `UPDATE race_entries SET lane = NULL, snapshot = NULL, win_bp = NULL, top3_bp = NULL, bet_total = 0

@@ -6,6 +6,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"slices"
 	"time"
 
 	"farmgm/internal/db"
@@ -13,6 +14,7 @@ import (
 	"farmgm/internal/game/aid"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/visit"
 	aidrepo "farmgm/internal/repositories/aid"
 	"farmgm/internal/repositories/crops"
 	"farmgm/internal/repositories/farms"
@@ -24,6 +26,7 @@ import (
 // AidTargetView 可以互助的對象。
 type AidTargetView struct {
 	PlayerID    int64
+	FarmID      int64
 	Name        string
 	FarmName    string
 	Level       int
@@ -32,6 +35,7 @@ type AidTargetView struct {
 	GiftedToday bool   // 今天已經送過禮給他
 	WeededToday bool   // 今天已經幫他拔過草
 	WeedTaken   bool   // 今天已經被別人（或自己）幫忙拔過草（每人每天只能被拔草一次）
+	Liked       bool   // 今天已經幫他的農場按過讚（2026-12-25 起互助頁可以直接按）
 }
 
 // AidGiftItem 可以當禮物的作物（普通品質、沒有突變）。
@@ -51,6 +55,8 @@ type AidView struct {
 	GiftReceived int
 	WeedSent     int
 	WeedReceived int
+	LikesLeft    int // 今天還能按幾次讚（等級或農場天數不夠時是 0）
+	LikeGold     int
 	Targets      []AidTargetView
 	Items        []AidGiftItem
 }
@@ -99,8 +105,16 @@ func (s *GameService) AidOverview(ctx context.Context, groupID, playerID int64) 
 		if err != nil {
 			return AidView{}, err
 		}
+		liked, err := db.QueryValues[int64](ctx, t, "SELECT to_farm_id FROM farm_likes WHERE from_farm_id = $1 AND like_day = $2::date", farm.ID, visit.Day(now))
+		if err != nil {
+			return AidView{}, err
+		}
+		if c := visit.Current(); c.CanLike(farm.Level, farm.CreatedAt, now) == "" {
+			v.LikesLeft, v.LikeGold = max(0, c.LikesPerDay-len(liked)), c.LikeGold
+		}
 		for _, r := range targets {
 			v.Targets = append(v.Targets, AidTargetView{
+				FarmID: r.FarmID, Liked: slices.Contains(liked, r.FarmID),
 				PlayerID: r.PlayerID, Name: r.PlayerName, FarmName: r.FarmName, Level: r.Level, Growing: r.Growing,
 				Blocked:     aidBlocked(ctx, r.PlayerName, r.Level, r.CreatedAt, now),
 				GiftedToday: counts.GiftedTo[r.FarmID], WeededToday: counts.WeededFor[r.FarmID],

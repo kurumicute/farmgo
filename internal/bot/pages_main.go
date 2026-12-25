@@ -99,7 +99,6 @@ func (p *Panel) registerPages() {
 		"achievements":      {p.loadAchievements, p.buildAchievements},
 		"titles":            {p.loadTitles, p.buildTitles},
 		"badges":            {p.loadBadges, p.buildBadges},
-		"reputation":        {p.loadReputation, p.buildReputation},
 		"town":              {p.loadTown, p.buildTown},       // 群組小鎮（2026-11-29）
 		"race":              {p.loadRace, p.buildRace},       // 動物競賽（2026-12-10）
 		"academy":           {p.loadAcademy, p.buildAcademy}, // 農業學院（2026-12-11）

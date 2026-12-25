@@ -96,7 +96,7 @@ func TestHourglassAndLabExpansionPanel(t *testing.T) {
 	e.checkLedger()
 }
 
-// 名牌與農會（2026-11-19）：從成就與圖鑑進入；買名牌後排行榜名字前面顯示；捐款要確認。
+// 名牌（2026-11-19）：從成就與圖鑑進入；買名牌後排行榜名字前面顯示。農場聲望在小鎮頁（2026-12-25，原本是農會頁）。
 func TestBadgeAndReputationPanels(t *testing.T) {
 	e := setup(t)
 	p := e.makePlayer(alice, guildA, "阿明")
@@ -104,16 +104,16 @@ func TestBadgeAndReputationPanels(t *testing.T) {
 	e.setGold(pid, 500_000)
 	p.goPage("progress")
 	p.click("名牌")
-	contains(t, p.Text, "✦ 名牌 ✦", "🍀 **幸運草**", "農會聲望 Lv.10")
+	contains(t, p.Text, "✦ 名牌 ✦", "🍀 **幸運草**", "農場聲望 Lv.10")
 	p.choose("購買名牌", "clover")
 	p.click("確認購買（30,000 金）")
 	contains(t, p.Text, "買下名牌 🍀 幸運草")
-	p.click("農會")
-	contains(t, p.Text, "✦ 農會 ✦", "Lv.0")
-	p.click("捐 10,000")
-	contains(t, p.Text, "確認捐款")
-	p.click("確認捐 10,000 金")
-	contains(t, p.Text, "聲望升到 **Lv.1**", "🍀 阿明")
+	e.exec("UPDATE farms SET level = 5, reputation = 9000 WHERE player_id = $1", pid)
+	p.click("群組小鎮")
+	contains(t, p.Text, "農場聲望", "**Lv.0**（9,000 點）", "還差 **1,000**", "Lv.5：稱號「農會會員」")
+	p.modal("捐款升級", "1,000")
+	p.click("確認捐 1,000 金")
+	contains(t, p.Text, "聲望升到 **Lv.1**", "**Lv.1**（10,000 點）", "🍀 阿明")
 	p.goPage("board") // 排行榜名字前面顯示名牌
 	contains(t, p.Text, "🍀 阿明")
 	e.checkLedger()
@@ -146,16 +146,16 @@ func TestAuctionPanel(t *testing.T) {
 	e.setGold(p.panel.playerID, 500_000)
 	p.goPage("progress")
 	p.click("每週拍賣")
-	contains(t, p.Text, "✦ 每週拍賣 ✦", "本週拍賣品", "還沒有人出價")
+	contains(t, p.Text, "✦ 每週拍賣 ✦", "本週拍賣品", "還沒有人出價", "📦 內容：") // 測試時鐘的這一週是道具包
 	// 自訂出價太低或超過金幣時馬上說，不會等到按「確認出價」（2026-12-22）
-	for _, x := range [][2]string{{"100", "出價至少要 50,000 金幣"}, {"600000", "你最多能出 500,000 金幣"}} {
+	for _, x := range [][2]string{{"100", "出價至少要 10,000 金幣"}, {"600000", "你最多能出 500,000 金幣"}} {
 		if got := p.submitModal(p.click("自訂出價"), x[0]).Text(); !strings.Contains(got, x[1]) {
 			t.Fatal(got)
 		}
 	}
-	p.click("出最低價（50,000）")
+	p.click("出最低價（10,000）")
 	contains(t, p.Text, "確認出價")
-	p.click("確認出價 50,000 金")
+	p.click("確認出價 10,000 金")
 	contains(t, p.Text, "目前最高價", "你是目前的最高出價者")
 	e.checkLedger()
 }

@@ -532,7 +532,7 @@ func TestStressBotPanel(t *testing.T) {
 	}
 }
 
-// playToday 今日功能情境（2026-11-19）：每位玩家依序操作外觀、名牌、農會聲望、每週拍賣、改名、擴建與擴充、庭院擺設、
+// playToday 今日功能情境（2026-11-19）：每位玩家依序操作外觀、名牌、每週拍賣、改名、擴建與擴充、庭院擺設、
 // 種子實驗室批量鑑定，並開啟對應頁面（主題農田圖、英文面板都會實際產生）。所有人搶同一場拍賣。
 func playToday(ctx context.Context, st *stressStats, svc *services.AdminService, pid int64, idx int, goPage func(page, step string)) {
 	ok := func(_ services.ActionResult, err error) error { return err }
@@ -546,8 +546,6 @@ func playToday(ctx context.Context, st *stressStats, svc *services.AdminService,
 	goPage("badges", "今日：名牌頁")
 	st.call("今日：買名牌", func() error { return ok(svc.BuyBadge(ctx, pid, "clover")) })
 	st.call("今日：戴名牌", func() error { return ok(svc.EquipBadge(ctx, pid, "clover")) })
-	goPage("reputation", "今日：農會頁")
-	st.call("今日：捐給農會", func() error { return ok(svc.DonateReputation(ctx, pid, 10_000)) })
 	goPage("auction", "今日：拍賣頁")
 	st.call("今日：拍賣出價", func() error { return ok(svc.PlaceBid(ctx, pid, 50_000+idx*1_000)) })
 	st.call("今日：改名", func() error { return ok(svc.RenameFarm(ctx, pid, fmt.Sprintf("壓測農場%d", idx))) })

@@ -101,8 +101,9 @@ type TownView struct {
 	DonatedToday int // 今天手動捐了多少
 	Points       int // 可用的建設點
 	GoldPerPoint int
-	WeekDonated  int // 本週群組捐款合計
-	WeekRank     int // 本週目前的繁榮榜名次（0 = 還沒有捐款）
+	Reputation   ReputationInfo // 農場聲望（2026-12-25 起捐給小鎮的金幣也算）
+	WeekDonated  int            // 本週群組捐款合計
+	WeekRank     int            // 本週目前的繁榮榜名次（0 = 還沒有捐款）
 	Donors       []TownDonorView
 	Logs         []TownLogView
 	FundWeeks    int
@@ -302,7 +303,7 @@ func (s *GameService) Town(ctx context.Context, playerID int64) (TownView, error
 		if err != nil {
 			return TownView{}, err
 		}
-		v := TownView{Enabled: c.Enabled, Gold: farm.Gold, FarmLevel: farm.Level, MinLevel: c.MinLevel, MinDonation: c.MinDonation,
+		v := TownView{Enabled: c.Enabled, Reputation: reputationInfo(farm.Reputation), Gold: farm.Gold, FarmLevel: farm.Level, MinLevel: c.MinLevel, MinDonation: c.MinDonation,
 			DailyCap: c.DailyCap, GoldPerPoint: c.GoldPerPoint, FundWeeks: c.FundWeeks, StallDays: c.StallDays, VoteHours: c.VoteHours}
 		if farm.HomeGroupID == nil {
 			return v, nil
@@ -689,7 +690,8 @@ func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind
 		if kind == town.KindUpgrade {
 			target, name = d.Code, txt(ctx, d.Name)
 		}
-		if err := s.payTown(ctx, t, farm, gid, target, kind, took, false, now); err != nil {
+		levelUp, err := s.payTown(ctx, t, farm, gid, target, kind, took, false, now)
+		if err != nil {
 			return ActionResult{}, err
 		}
 		gained := (before.DonatedTotal+took)/c.GoldPerPoint - before.DonatedTotal/c.GoldPerPoint
@@ -716,15 +718,17 @@ func (s *GameService) DonateTown(ctx context.Context, playerID int64, code, kind
 		if gained > 0 {
 			msg += txf(ctx, "\n🎁 建設點 +%d", gained)
 		}
+		msg += levelUp
 		return result(msg, farm.Gold, -took, "", 0), nil
 	})
 }
 
-// payTown 扣金幣、寫交易紀錄與捐款紀錄（農場已鎖定）。code 是建築代碼或 town.FundCode（共用維護基金）。
-func (s *GameService) payTown(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64, code, kind string, amount int, auto bool, now time.Time) error {
+// payTown 扣金幣、寫交易紀錄與捐款紀錄、加農場聲望（農場已鎖定）。code 是建築代碼或 town.FundCode（共用維護基金）。
+// 回傳聲望升級的說明（沒有升級時是空字串）。
+func (s *GameService) payTown(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64, code, kind string, amount int, auto bool, now time.Time) (string, error) {
 	farm.Gold -= amount
 	if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
-		return err
+		return "", err
 	}
 	name, _ := town.Label(code)
 	desc := fmt.Sprintf("捐給小鎮的%s %d 金幣（%s）", name, amount, townKindName(context.Background(), kind))
@@ -735,9 +739,12 @@ func (s *GameService) payTown(ctx context.Context, t *db.Tx, farm *models.Farm, 
 		desc = fmt.Sprintf("捐給小鎮的共用維護基金 %d 金幣", amount)
 	}
 	if err := s.record(ctx, t, farm, rules.EvTownDonate, desc, rec{ItemCode: code, Quantity: amount, GoldDelta: -amount}); err != nil {
-		return err
+		return "", err
 	}
-	return townrepo.AddDonation(ctx, t, groupID, code, farm.ID, kind, amount, auto, now)
+	if err := townrepo.AddDonation(ctx, t, groupID, code, farm.ID, kind, amount, auto, now); err != nil {
+		return "", err
+	}
+	return s.addReputation(ctx, t, farm, amount)
 }
 
 // SetTownAutopay 設定每週自動捐進共用維護基金的上限（weeklyMax = 0 取消）。只在有建築快到期、基金不夠時才扣，
@@ -1047,7 +1054,7 @@ func (s *GameService) settleTownBuilding(ctx context.Context, groupID int64, cod
 				if share <= 0 {
 					continue
 				}
-				if err := s.payTown(ctx, t, payers[i], groupID, town.FundCode, town.KindUpkeep, share, true, now); err != nil {
+				if _, err := s.payTown(ctx, t, payers[i], groupID, town.FundCode, town.KindUpkeep, share, true, now); err != nil {
 					return struct{}{}, err
 				}
 				fund += share

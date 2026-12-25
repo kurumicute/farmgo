@@ -3,7 +3,7 @@
 //   - 每個群組同時最多一張：客人要 Lines 種物品、數量很多，DurationHours 小時內大家一起交。交齊或逾時後
 //     CooldownHours 小時，有人打開頁面時才產生下一張（不需要背景工作）。
 //   - 物品從「大家都種得出來」的東西挑：當季、商店買得到種子的作物（呼叫端傳入 eligible：代碼 → 基準售價）。
-//   - 總量依群組人數：每人 ValuePerMember 金幣的物品（人數以 MinMembers～MaxMembers 計），平均分給每一種。
+//   - 總量依群組近 ActiveDays 天有玩的人數：每人 ValuePerMember 金幣的物品（人數以 MinMembers～MaxMembers 計），平均分給每一種。
 //   - 交貨的條件是價值（2026-12-23 使用者要求）：優良以上的每個算比較多，馬上拿的金幣也比較多。
 //   - 交貨：每交一個馬上拿它的價值 × PayPct%（記成 sell，和 NPC 訂單相同）。
 //   - 交齊：有交貨的人各自領完成獎勵 = 自己交的基準價值 × BonusPct%，交的價值達 FlatMinValue 再加 FlatBonus
@@ -26,7 +26,9 @@ import (
 )
 
 const (
-	DurationHours  = 24
+	DurationHours  = 48 // 2026-12-25 使用者要求 24 → 48（102 張過期、只完成 38 張，過期的平均只有 2 人交貨）
+	ActiveDays     = 7  // 人數只算近幾天有玩的成員（2026-12-25；以前連不玩的成員也算）
+	NoticeHours    = 6  // 到期前幾小時還沒交齊就私訊提醒（reminder.KindCoop）
 	CooldownHours  = 2
 	Lines          = 3
 	ValuePerMember = 1_200
@@ -126,7 +128,7 @@ func Find(lines []Line, code string) int {
 
 func pick(n int, u float64) int { return min(n-1, max(0, int(u*float64(n)))) }
 
-// Generate 產生一張訂單的客人與物品；eligible 是可以要的物品 → 基準售價，members 是群組人數。
+// Generate 產生一張訂單的客人與物品；eligible 是可以要的物品 → 基準售價，members 是近 ActiveDays 天有玩的人數。
 // 可以要的物品不到 1 種時回傳 false。
 func Generate(eligible map[string]int, members int, rng func() float64) (string, []Line, bool) {
 	var codes []string

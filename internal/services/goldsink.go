@@ -14,7 +14,6 @@ import (
 	"farmgm/internal/game/cosmetics"
 	"farmgm/internal/game/gameerr"
 	petrules "farmgm/internal/game/pets"
-	"farmgm/internal/game/ranking"
 	"farmgm/internal/game/reputation"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/numfmt"
@@ -199,82 +198,22 @@ func (s *GameService) PlayerNameTags(ctx context.Context, playerIDs []int64) (ti
 	return titles, badges, err
 }
 
-// ---------- 農場聲望（農會） ----------
+// ---------- 農場聲望（捐款給小鎮時累積，2026-12-25 起；原本是獨立的農會頁） ----------
 
-// ReputationRank 農會排行的一列。
-type ReputationRank struct {
-	Rank     int
-	FarmName string
-	Badge    string // emoji
-	Points   int
-	Level    int
+// ReputationInfo 農場聲望（顯示在小鎮頁）。
+type ReputationInfo struct {
+	Points, Level int
+	NextNeed      int // 下一級需要的累積聲望
+	NextReward    *reputation.Reward
 }
 
-// ReputationView 農會頁。
-type ReputationView struct {
-	Gold         int
-	Points       int
-	Level        int
-	NextNeed     int // 下一級需要的累積聲望
-	LevelStart   int // 這一級的起點（進度條用）
-	DonatedToday int
-	DailyCap     int // 0 = 不限
-	MinDonation  int
-	NextReward   *reputation.Reward
-	Board        []ReputationRank // 本群組前 10 名（不在群組中查看時是全部玩家）
-}
-
-// donatedToday 今天（台灣日期）已經捐了多少。
-func (s *GameService) donatedToday(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
-	start, end, err := ranking.PeriodBounds("daily", s.now())
-	if err != nil {
-		return 0, err
+func reputationInfo(points int) ReputationInfo {
+	lv := reputation.Level(points)
+	v := ReputationInfo{Points: points, Level: lv, NextNeed: reputation.Need(lv + 1)}
+	if r, ok := reputation.NextReward(lv); ok {
+		v.NextReward = &r
 	}
-	v, _, err := db.QueryValue[int](ctx, t, `SELECT coalesce(-sum(gold_delta), 0)::int FROM game_transactions
-		WHERE farm_id = $1 AND event_type = $2 AND created_at >= $3 AND created_at < $4`,
-		farmID, string(rules.EvReputationDonate), start, end)
-	return v, err
-}
-
-// Reputation 農會頁的資料（groupID 不為 nil 時排行只算這個群組的成員）。
-func (s *GameService) Reputation(ctx context.Context, groupID *int64, playerID int64) (ReputationView, error) {
-	return inTx(ctx, s, func(t *db.Tx) (ReputationView, error) {
-		farm, err := s.farmOf(ctx, t, playerID)
-		if err != nil {
-			return ReputationView{}, err
-		}
-		c := reputation.Current()
-		lv := reputation.Level(farm.Reputation)
-		v := ReputationView{Gold: farm.Gold, Points: farm.Reputation, Level: lv, NextNeed: reputation.Need(lv + 1),
-			LevelStart: reputation.Need(lv), DailyCap: c.DailyCap, MinDonation: c.MinDonation}
-		if r, ok := reputation.NextReward(lv); ok {
-			v.NextReward = &r
-		}
-		if v.DonatedToday, err = s.donatedToday(ctx, t, farm.ID); err != nil {
-			return ReputationView{}, err
-		}
-		sql := "SELECT f.name, f.badge, f.reputation FROM farms f WHERE f.reputation > 0"
-		args := []any{}
-		if groupID != nil {
-			sql += " AND f.player_id IN (SELECT player_id FROM group_members WHERE group_id = $1)"
-			args = append(args, *groupID)
-		}
-		rows, err := t.Query(ctx, sql+" ORDER BY f.reputation DESC, f.id LIMIT 10", args...)
-		if err != nil {
-			return ReputationView{}, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var r ReputationRank
-			var badge *string
-			if err := rows.Scan(&r.FarmName, &badge, &r.Points); err != nil {
-				return ReputationView{}, err
-			}
-			r.Rank, r.Badge, r.Level = len(v.Board)+1, cosmetics.BadgeEmoji(deref(badge)), reputation.Level(r.Points)
-			v.Board = append(v.Board, r)
-		}
-		return v, rows.Err()
-	})
+	return v
 }
 
 // RewardText 聲望獎勵的說明文字。
@@ -286,56 +225,30 @@ func RewardText(r reputation.Reward) string {
 	return fmt.Sprintf("名牌 %s %s", b.Emoji, b.Name)
 }
 
-// DonateReputation 捐金幣給農會：1 金 = 1 聲望點，金幣直接消失。升級時發放等級獎勵（稱號、名牌）。
-func (s *GameService) DonateReputation(ctx context.Context, playerID int64, amount int) (ActionResult, error) {
-	c := reputation.Current()
-	if amount < c.MinDonation {
-		return ActionResult{}, gameerr.Validationf("一次最少要捐 %s 金幣。", numfmt.Comma(c.MinDonation))
+// addReputation 捐出 amount 金幣得到同樣點數的聲望（farm 已鎖定，金幣由呼叫端扣）；升級時發放等級獎勵（稱號、名牌）。
+// 回傳接在操作結果後面的說明（沒有升級時是空字串）。
+func (s *GameService) addReputation(ctx context.Context, t *db.Tx, farm *models.Farm, amount int) (string, error) {
+	before := reputation.Level(farm.Reputation)
+	farm.Reputation += amount
+	if err := s.saveFarm(ctx, t, farm, db.C("reputation", farm.Reputation)); err != nil {
+		return "", err
 	}
-	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
-		farm, err := s.lockedFarm(ctx, t, playerID)
-		if err != nil {
-			return ActionResult{}, err
+	after := reputation.Level(farm.Reputation)
+	if after <= before {
+		return "", nil
+	}
+	msg := txf(ctx, "\n🎉 聲望升到 **Lv.%d**！", after)
+	var got []string
+	for _, r := range reputation.RewardsBetween(before, after) {
+		if err := s.grantReputationReward(ctx, t, farm, r); err != nil {
+			return "", err
 		}
-		today, err := s.donatedToday(ctx, t, farm.ID)
-		if err != nil {
-			return ActionResult{}, err
-		}
-		if c.DailyCap > 0 && today+amount > c.DailyCap {
-			return ActionResult{}, gameerr.Validationf("每天最多捐 %s 金幣，今天已經捐了 %s，還可以捐 %s。",
-				numfmt.Comma(c.DailyCap), numfmt.Comma(today), numfmt.Comma(max(0, c.DailyCap-today)))
-		}
-		if farm.Gold < amount {
-			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：要捐 %d，目前只有 %d。", amount, farm.Gold)
-		}
-		before := reputation.Level(farm.Reputation)
-		farm.Gold -= amount
-		farm.Reputation += amount
-		if err := s.saveFarm(ctx, t, farm, db.C("gold", farm.Gold), db.C("reputation", farm.Reputation)); err != nil {
-			return ActionResult{}, err
-		}
-		after := reputation.Level(farm.Reputation)
-		desc := fmt.Sprintf("捐給農會 %d 金幣，聲望 %d（Lv.%d）", amount, farm.Reputation, after)
-		if err := s.record(ctx, t, farm, rules.EvReputationDonate, desc, rec{Quantity: amount, GoldDelta: -amount}); err != nil {
-			return ActionResult{}, err
-		}
-		msg := txf(ctx, "🏛️ 捐給農會 %s 金幣，聲望 +%s（共 %s）。", numfmt.Comma(amount), numfmt.Comma(amount), numfmt.Comma(farm.Reputation))
-		if after > before {
-			msg += txf(ctx, "\n🎉 聲望升到 **Lv.%d**！", after)
-			var got []string
-			for _, r := range reputation.RewardsBetween(before, after) {
-				if err := s.grantReputationReward(ctx, t, farm, r); err != nil {
-					return ActionResult{}, err
-				}
-				got = append(got, RewardText(r))
-			}
-			if len(got) > 0 {
-				msg += txt(ctx, "\n🎁 獲得 ") + strings.Join(got, txt(ctx, "、")) + txt(ctx, "（稱號到「🎖️ 稱號」選用，名牌到「📛 名牌」裝備）")
-			}
-		}
-		msg += txf(ctx, "\n下一級 Lv.%d 還差 %s 聲望。", after+1, numfmt.Comma(reputation.Need(after+1)-farm.Reputation))
-		return result(msg, farm.Gold, -amount, "", 0), nil
-	})
+		got = append(got, txt(ctx, RewardText(r)))
+	}
+	if len(got) > 0 {
+		msg += txt(ctx, "\n🎁 獲得 ") + strings.Join(got, txt(ctx, "、")) + txt(ctx, "（稱號到「🎖️ 稱號」選用，名牌到「📛 名牌」裝備）")
+	}
+	return msg, nil
 }
 
 func (s *GameService) grantReputationReward(ctx context.Context, t *db.Tx, farm *models.Farm, r reputation.Reward) error {

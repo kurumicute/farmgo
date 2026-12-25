@@ -10,6 +10,7 @@ package services
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"farmgm/internal/game/beehive"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/npcorder"
 	racing "farmgm/internal/game/race"
@@ -45,6 +47,7 @@ type ReminderWho struct {
 type ReminderChange struct {
 	Enable     *bool
 	ToggleKind string
+	AddKind    string  // 開啟提醒並勾選這一項（功能頁上的「提醒我」按鈕，2026-12-25）
 	Quiet      *[2]int // 台灣時間 [開始, 結束) 的小時
 	QuietOff   bool
 	Resume     bool // 取消暫停
@@ -97,6 +100,12 @@ func (s *GameService) Reminder(ctx context.Context, playerID int64) (ReminderVie
 	})
 }
 
+// remindingKind 有沒有開啟某一項提醒私訊（功能頁上的「提醒我」按鈕用）。
+func remindingKind(ctx context.Context, t *db.Tx, farmID int64, kind string) (bool, error) {
+	on, _, err := db.QueryValue[bool](ctx, t, "SELECT enabled AND $2 = ANY(string_to_array(kinds, ',')) FROM farm_reminders WHERE farm_id = $1", farmID, kind)
+	return on, err
+}
+
 func nilIfEmpty(s string) *string {
 	if s == "" {
 		return nil
@@ -123,11 +132,12 @@ func (s *GameService) UpdateReminder(ctx context.Context, playerID int64, who Re
 			lang = i18n.Default
 		}
 		// 第一次：建立一列（預設關閉、預設項目與安靜時段）；之後鎖定這一列再修改
-		if _, err := t.Exec(ctx, `INSERT INTO farm_reminders (farm_id, discord_user_id, guild_id, channel_id, lang, kinds,
+		created, err := t.Exec(ctx, `INSERT INTO farm_reminders (farm_id, discord_user_id, guild_id, channel_id, lang, kinds,
 				quiet_start, quiet_end, enabled, next_check_at, created_at, updated_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, false, $9, $9, $9) ON CONFLICT (farm_id) DO NOTHING`,
 			farm.ID, who.DiscordUserID, nilIfEmpty(who.GuildID), nilIfEmpty(who.ChannelID), lang,
-			strings.Join(reminder.DefaultKinds, ","), reminder.DefaultQuietStart, reminder.DefaultQuietEnd, now); err != nil {
+			strings.Join(reminder.DefaultKinds, ","), reminder.DefaultQuietStart, reminder.DefaultQuietEnd, now)
+		if err != nil {
 			return ActionResult{}, err
 		}
 		r, err := db.QueryStruct[reminderRow](ctx, t, "SELECT "+reminderCols+" FROM farm_reminders WHERE farm_id = $1 FOR UPDATE", farm.ID)
@@ -136,6 +146,7 @@ func (s *GameService) UpdateReminder(ctx context.Context, playerID int64, who Re
 		}
 		v := r.view()
 		var msg string
+		fresh := ch.Enable != nil && *ch.Enable // 重新開啟
 		switch {
 		case ch.Enable != nil:
 			v.Enabled = *ch.Enable
@@ -162,6 +173,21 @@ func (s *GameService) UpdateReminder(ctx context.Context, playerID int64, who Re
 			if on {
 				msg = txf(ctx, "已勾選提醒：%s", name)
 			}
+		case ch.AddKind != "":
+			if !slices.Contains(reminder.Kinds, ch.AddKind) {
+				return ActionResult{}, gameerr.Validationf("不支援的提醒項目。")
+			}
+			if !reminder.Current().Enabled {
+				return ActionResult{}, gameerr.Validationf("提醒私訊目前暫停開放。")
+			}
+			if created.RowsAffected() > 0 { // 第一次使用提醒：只提醒他按的這一項，不順便開預設項目
+				v.Kinds = nil
+			}
+			if !slices.Contains(v.Kinds, ch.AddKind) {
+				v.Kinds = append(v.Kinds, ch.AddKind)
+			}
+			v.Enabled, fresh = true, true
+			msg = txf(ctx, "🔔 之後「%s」會私訊提醒你（其他提醒項目在總覽「更多功能」的「提醒設定」）。", reminder.KindEmoji[ch.AddKind]+" "+txt(ctx, reminder.KindNames[ch.AddKind]))
 		case ch.Quiet != nil:
 			a, b := ch.Quiet[0], ch.Quiet[1]
 			if a < 0 || a > 23 || b < 0 || b > 23 || a == b {
@@ -180,7 +206,7 @@ func (s *GameService) UpdateReminder(ctx context.Context, playerID int64, who Re
 		}
 		// 開啟中的設定有變動時立刻重新檢查；重新開啟時清掉自動關閉的原因與失敗次數
 		reason, fails := r.DisabledReason, r.FailCount
-		if ch.Enable != nil && *ch.Enable {
+		if fresh {
 			reason, fails = nil, 0
 		}
 		if _, err := db.UpdateWhere(ctx, t, "farm_reminders", []db.Col{
@@ -317,6 +343,13 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
+		// 群組合作訂單（2026-12-25）：主群組進行中的訂單，到期前 NoticeHours 小時還沒交齊就提醒
+		coop, err := groupTimes(ctx, t, `SELECT f.id AS farm_id, o.expires_at - make_interval(hours => $3) AS at
+			FROM farms f JOIN group_orders o ON o.group_id = f.home_group_id AND o.status = 'open' AND o.expires_at > $2
+			WHERE f.id = ANY($1)`, ids, now, grouporder.NoticeHours)
+		if err != nil {
+			return out{}, err
+		}
 		var (
 			uID    []int64
 			uNext  []time.Time
@@ -337,7 +370,7 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 			}
 			snap := reminder.Snapshot{ReadyAt: ready[r.FarmID], LabAt: lab[r.FarmID], MushAt: mush[r.FarmID], HoneyAt: honey[r.FarmID],
 				OrdersAt: orders[r.FarmID], BossAt: boss[r.FarmID], RaceAt: race[r.FarmID], BoatAt: boats[r.FarmID], Coast: coast[r.FarmID],
-				AcademyAt: study[r.FarmID], CaravanAt: trips[r.FarmID], MarketAt: sales[r.FarmID]}
+				AcademyAt: study[r.FarmID], CaravanAt: trips[r.FarmID], MarketAt: sales[r.FarmID], CoopAt: coop[r.FarmID]}
 			if e := explore[r.FarmID]; len(e) > 0 {
 				snap.ExploreAt = &e[0]
 			}

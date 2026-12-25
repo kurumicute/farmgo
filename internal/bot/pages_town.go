@@ -165,6 +165,10 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 	if v.WeekRank > 0 {
 		rank = p.f("本週第 **%d** 名（群組捐款 %s 金）", v.WeekRank, money(v.WeekDonated))
 	}
+	rep := p.f("⭐ **Lv.%d**（%s 點）　下一級還差 **%s**", v.Reputation.Level, money(v.Reputation.Points), money(v.Reputation.NextNeed-v.Reputation.Points))
+	if r := v.Reputation.NextReward; r != nil {
+		rep += "\n" + p.f("🎁 Lv.%d：%s", r.Level, p.s(services.RewardText(*r)))
+	}
 	var logs []string
 	for _, l := range v.Logs {
 		logs = append(logs, p.f("%s %s", ts(&l.At), p.townLogLine(l)))
@@ -177,6 +181,7 @@ func (p *Panel) buildTown(_ context.Context, data any) (*ui.Embed, error) {
 		Section{Title: p.s("🏆 小鎮繁榮榜（跨群組）"), Lines: []string{rank}},
 		Section{Title: p.s("本週捐款排行"), Lines: donors},
 		Section{Title: p.s("最近動態"), Lines: logs},
+		Section{Title: p.s("🏛️ 農場聲望（捐 1 金 = 1 點，升級拿稱號和名牌）"), Lines: []string{rep}},
 	), 4000)
 	for _, b := range v.Buildings {
 		name, value := p.townField(v, b)

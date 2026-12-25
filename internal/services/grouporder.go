@@ -19,6 +19,7 @@ import (
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/questboard"
+	"farmgm/internal/game/reminder"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
 	"farmgm/internal/repositories/catalog"
@@ -64,6 +65,13 @@ func (r *RanchService) groupOrderEligible(ctx context.Context, t *db.Tx) (map[st
 	return out, nil
 }
 
+// groupOrderMembers 群組近 ActiveDays 天有玩的成員數（訂單份量用；不玩的人不算，2026-12-25）。
+func groupOrderMembers(ctx context.Context, t *db.Tx, groupID int64, now time.Time) (int, error) {
+	n, _, err := db.QueryValue[int](ctx, t, `SELECT count(*)::int FROM group_members m JOIN farms f ON f.player_id = m.player_id
+		WHERE m.group_id = $1 AND f.updated_at >= $2`, groupID, now.AddDate(0, 0, -grouporder.ActiveDays))
+	return n, err
+}
+
 // refreshGroupOrder 逾時的訂單改成 expired；沒有進行中的訂單、冷卻也過了時產生下一張。
 func (r *RanchService) refreshGroupOrder(ctx context.Context, t *db.Tx, groupID int64) error {
 	now := r.now()
@@ -79,7 +87,7 @@ func (r *RanchService) refreshGroupOrder(ctx context.Context, t *db.Tx, groupID 
 	if err != nil || (last != nil && now.Before(grouporder.NextAt(*last))) {
 		return err
 	}
-	members, _, err := db.QueryValue[int](ctx, t, "SELECT count(*)::int FROM group_members WHERE group_id = $1", groupID)
+	members, err := groupOrderMembers(ctx, t, groupID, now)
 	if err != nil {
 		return err
 	}
@@ -144,7 +152,8 @@ type GroupOrderView struct {
 	Lines        []GroupOrderLine
 	Top          []GroupOrderContrib // 前 5 名
 	Contributors int
-	Members      int
+	Members      int  // 近 7 天有玩的成員數
+	Reminding    bool // 已經開啟「合作訂單快到期」的提醒私訊
 	MyQty        int
 	MyValue      int
 	MyPaid       int
@@ -172,7 +181,10 @@ func (r *RanchService) GroupOrder(ctx context.Context, groupID, playerID int64) 
 		}
 		now := r.now()
 		v := GroupOrderView{Now: now, Gold: farm.Gold}
-		if v.Members, _, err = db.QueryValue[int](ctx, t, "SELECT count(*)::int FROM group_members WHERE group_id = $1", groupID); err != nil {
+		if v.Members, err = groupOrderMembers(ctx, t, groupID, now); err != nil {
+			return v, err
+		}
+		if v.Reminding, err = remindingKind(ctx, t, farm.ID, reminder.KindCoop); err != nil {
 			return v, err
 		}
 		if v.Claimable, err = r.claimableGroupOrders(ctx, t, groupID, playerID, now); err != nil {
