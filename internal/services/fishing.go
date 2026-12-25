@@ -436,6 +436,8 @@ type FishingOverview struct {
 	TicketOnly bool      // 只因為有出航券才顯示（農場等級還不能組隊）
 	Crew       *CrewView // 組隊出航中（或等隊友回航結算）的隊伍資訊
 	Waiting    bool      // 在船上等出發
+	NotReady   bool      // 在船上等出發，但還沒按「準備好了」（船員）
+	Missed     string    // 🏝️ 沒上船的說明（留在岸上、隊伍解散；沒有時是 ""）
 	ResultNew  bool      // 有還沒看過的組隊結算
 	// 📜 漁會委託（第 8 批）
 	QuestsDone      int // 今天已領取
@@ -816,6 +818,14 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 			p, err := myParty(ctx, t, farm.ID, now)
 			if err != nil {
 				return FishingOverview{}, err
+			}
+			if !ov.OnTrip && (p == nil || p.Status == partyRecruiting) {
+				seat, err := partySeat(ctx, t, farm.ID, now)
+				if err != nil {
+					return FishingOverview{}, err
+				}
+				ov.Missed = missedNote(ctx, seat)
+				ov.NotReady = seat != nil && seat.State == SeatWaiting && !seat.Ready && !seat.IsCaptain
 			}
 			switch {
 			case p == nil:

@@ -87,7 +87,7 @@ func partyMembers(ctx context.Context, t *db.Tx, party *partyRow, now time.Time)
 			(SELECT s.status FROM fishing_sessions s WHERE s.farm_id = m.farm_id AND s.status = ANY($4)
 				AND (s.status <> 'casting' OR s.react_deadline > $3) LIMIT 1) AS fishing
 		FROM fishing_party_members m JOIN farms f ON f.id = m.farm_id JOIN players pl ON pl.id = f.player_id
-		WHERE m.party_id = $1 ORDER BY (m.farm_id = $2) DESC, m.joined_at, m.farm_id`, party.ID, party.CaptainFarm, now, fishing.ActiveStatuses)
+		WHERE m.party_id = $1 AND `+aboardSQL+` ORDER BY (m.farm_id = $2) DESC, m.joined_at, m.farm_id`, party.ID, party.CaptainFarm, now, fishing.ActiveStatuses)
 }
 
 func getParty(ctx context.Context, t *db.Tx, id int64, lock bool) (*partyRow, error) {
@@ -119,7 +119,7 @@ func lockedParty(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (*p
 		return nil, err
 	}
 	if p.expired(now) {
-		return nil, cancelParty(ctx, t, p.ID)
+		return nil, cancelParty(ctx, t, p.ID, now)
 	}
 	if p.Status != partyRecruiting && p.Status != partySailing { // 等鎖的時候已經解散或結算
 		return nil, nil
@@ -127,12 +127,12 @@ func lockedParty(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (*p
 	return p, nil
 }
 
-// cancelParty 解散招募中的隊伍（隊伍已鎖定）：不扣費、不用掉出航券。
-func cancelParty(ctx context.Context, t *db.Tx, id int64) error {
+// cancelParty 解散招募中的隊伍（隊伍已鎖定）：不扣費、不用掉出航券。記下時間，隊員看得到隊伍解散了（party_seat.go）。
+func cancelParty(ctx context.Context, t *db.Tx, id int64, now time.Time) error {
 	if _, err := t.Exec(ctx, "UPDATE fishing_parties SET status = 'cancelled' WHERE id = $1 AND status = 'recruiting'", id); err != nil {
 		return err
 	}
-	_, err := t.Exec(ctx, "UPDATE fishing_party_members SET active = false WHERE party_id = $1 AND active", id)
+	_, err := t.Exec(ctx, "UPDATE fishing_party_members SET active = false, left_at = $2 WHERE party_id = $1 AND active", id, now)
 	return err
 }
 
@@ -314,6 +314,9 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 		if err := db.Insert(ctx, t, "fishing_party_members", db.C("party_id", id), db.C("farm_id", farm.ID), db.C("joined_at", now)); err != nil {
 			return ActionResult{}, err
 		}
+		if err := clearMissed(ctx, t, farm.ID, now); err != nil {
+			return ActionResult{}, err
+		}
 		return result(txf(ctx, "🚢 開始招募去%s的船員！%d 分鐘內按「⛵ 出發」，時間到會自動解散（不扣出航費）。", fishing.SpotLabel(spot), c.RecruitMinutes),
 			farm.Gold, 0, "", 0), nil
 	})
@@ -368,6 +371,9 @@ func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64)
 		if err := db.Insert(ctx, t, "fishing_party_members", db.C("party_id", partyID), db.C("farm_id", farm.ID), db.C("joined_at", now)); err != nil {
 			return ActionResult{}, err
 		}
+		if err := clearMissed(ctx, t, farm.ID, now); err != nil {
+			return ActionResult{}, err
+		}
 		return result(txf(ctx, "🙋 上船了！按「✅ 準備好了」，船長出發時才扣出航費 %s 金幣。", numfmt.Comma(boat.TripFee(p.Spot))), farm.Gold, 0, "", 0), nil
 	})
 }
@@ -388,7 +394,7 @@ func (f *FishingService) LeaveParty(ctx context.Context, playerID int64) (Action
 			return result(txt(ctx, "你現在沒有在船上。"), farm.Gold, 0, "", 0), nil
 		}
 		if p.Status == partyRecruiting {
-			msg, err := f.leaveRecruiting(ctx, t, farm.ID, p)
+			msg, err := f.leaveRecruiting(ctx, t, farm.ID, p, now)
 			return result(msg, farm.Gold, 0, "", 0), err
 		}
 		tool, st, err := lockedBoat(ctx, t, farm.ID)
@@ -413,9 +419,12 @@ func (f *FishingService) LeaveParty(ctx context.Context, playerID int64) (Action
 }
 
 // leaveRecruiting 招募中離開（隊伍已鎖定）：船長離開就解散。
-func (f *FishingService) leaveRecruiting(ctx context.Context, t *db.Tx, farmID int64, p *partyRow) (string, error) {
+func (f *FishingService) leaveRecruiting(ctx context.Context, t *db.Tx, farmID int64, p *partyRow, now time.Time) (string, error) {
 	if p.CaptainFarm == farmID {
-		return txt(ctx, "隊伍解散了，沒有扣出航費。"), cancelParty(ctx, t, p.ID)
+		if err := cancelParty(ctx, t, p.ID, now); err != nil {
+			return "", err
+		}
+		return txt(ctx, "隊伍解散了，沒有扣出航費。"), clearMissed(ctx, t, farmID, now) // 船長自己解散的，不用再說明
 	}
 	_, err := t.Exec(ctx, "DELETE FROM fishing_party_members WHERE party_id = $1 AND farm_id = $2", p.ID, farmID)
 	return txt(ctx, "你離開了這艘船，沒有扣出航費。"), err
@@ -507,13 +516,13 @@ func (f *FishingService) answerParty(ctx context.Context, t *db.Tx, farm *models
 	if passed {
 		return f.partyReady(ctx, t, farm.ID, p)
 	}
-	msg, err := f.leaveRecruiting(ctx, t, farm.ID, p)
+	msg, err := f.leaveRecruiting(ctx, t, farm.ID, p, now)
 	return FishingView{Note: msg}, err
 }
 
 // lockPartyFarms 依編號由小到大鎖定隊伍所有人的農場，再鎖隊伍；隊伍不存在時回傳 nil。
 func lockPartyFarms(ctx context.Context, t *db.Tx, partyID int64) (*partyRow, map[int64]*models.Farm, error) {
-	ids, err := db.QueryValues[int64](ctx, t, "SELECT farm_id FROM fishing_party_members WHERE party_id = $1 ORDER BY farm_id", partyID)
+	ids, err := db.QueryValues[int64](ctx, t, "SELECT farm_id FROM fishing_party_members m WHERE party_id = $1 AND "+aboardSQL+" ORDER BY farm_id", partyID)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -583,7 +592,7 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			farm := crew[m.FarmID]
 			if farm == nil { // 讀名單之後才上船的人：一定還沒準備好
 				ashore = append(ashore, m.Name)
-				if err := leaveAshore(ctx, t, p.ID, m.FarmID); err != nil {
+				if err := leaveAshore(ctx, t, p.ID, m.FarmID, now); err != nil {
 					return FishingView{}, err
 				}
 				continue
@@ -608,7 +617,7 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			}
 			if !isCaptain && (bad != nil || !m.Ready) {
 				ashore = append(ashore, m.Name)
-				if err := leaveAshore(ctx, t, p.ID, farm.ID); err != nil {
+				if err := leaveAshore(ctx, t, p.ID, farm.ID, now); err != nil {
 					return FishingView{}, err
 				}
 				continue
@@ -655,8 +664,9 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 	})
 }
 
-func leaveAshore(ctx context.Context, t *db.Tx, partyID, farmID int64) error {
-	_, err := t.Exec(ctx, "DELETE FROM fishing_party_members WHERE party_id = $1 AND farm_id = $2", partyID, farmID)
+// leaveAshore 出發時留在岸上：資料留著（ends_at 是 NULL），讓玩家知道自己沒上船（party_seat.go；2026-12-25 之前直接刪除，玩家看不出來）。
+func leaveAshore(ctx context.Context, t *db.Tx, partyID, farmID int64, now time.Time) error {
+	_, err := t.Exec(ctx, "UPDATE fishing_party_members SET active = false, left_at = $3 WHERE party_id = $1 AND farm_id = $2", partyID, farmID, now)
 	return err
 }
 
@@ -822,7 +832,7 @@ func (f *FishingService) SettleFishingParties(ctx context.Context) (int, error) 
 			return nil, err
 		}
 		for _, id := range old {
-			if err := cancelParty(ctx, t, id); err != nil {
+			if err := cancelParty(ctx, t, id, now); err != nil {
 				return nil, err
 			}
 		}
@@ -991,6 +1001,7 @@ type PartyRoom struct {
 	Ticket    bool // 出發時會用掉 1 張出航券
 	ExpiresAt time.Time
 	Signal    string // 隊伍目前的狀態（PartySignal），面板用來判斷要不要更新
+	Blocked   string // 船員：現在出發會留在岸上的原因（魚餌用完等；可以上船時是 ""）
 }
 
 // SailView 出航頁。
@@ -1019,6 +1030,7 @@ type SailView struct {
 	ServiceFee  int         // 🔧 要保養才能用自己的船時的保養費
 	Free        int         // 魚簍空位（單人出航前提醒用）
 	BasketWarn  int
+	Missed      string // 🏝️ 沒上船的說明（留在岸上、隊伍解散；沒有時是 ""）
 }
 
 // SailPage 出航頁：單人、組隊、招募中的船、自己的隊伍。
@@ -1066,6 +1078,13 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 		}
 		if p != nil {
 			return f.sailParty(ctx, t, farm, st, p, v, now)
+		}
+		if !v.OnTrip {
+			seat, err := partySeat(ctx, t, farm.ID, now)
+			if err != nil {
+				return v, err
+			}
+			v.Missed = missedNote(ctx, seat)
 		}
 		if v.Result, v.ResultNew, err = lastResult(ctx, t, farm.ID, now); err != nil {
 			return v, err
@@ -1136,6 +1155,8 @@ func (f *FishingService) sailParty(ctx context.Context, t *db.Tx, farm *models.F
 	if room.IsCaptain { // 招募中升級魚艙、保養好船或拿到出航券都會影響出發
 		room.Capacity = boat.HoldCapacity(st.HoldLevel)
 		room.Ticket = !st.OwnBoatReady(p.Spot)
+	} else if room.Blocked, err = crewBlocked(ctx, t, farm, st, p.Spot, now); err != nil {
+		return v, err
 	}
 	v.Room = room
 	return v, nil
@@ -1148,7 +1169,7 @@ func lastResult(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (id 
 		Unseen bool  `db:"unseen"`
 	}
 	r, err := db.QueryStruct[row](ctx, t, `SELECT p.id, m.seen_at IS NULL AS unseen FROM fishing_party_members m JOIN fishing_parties p ON p.id = m.party_id
-		WHERE m.farm_id = $1 AND p.status = 'settled' AND p.settled_at > $2 ORDER BY p.id DESC LIMIT 1`, farmID,
+		WHERE m.farm_id = $1 AND m.ends_at IS NOT NULL AND p.status = 'settled' AND p.settled_at > $2 ORDER BY p.id DESC LIMIT 1`, farmID,
 		now.AddDate(0, 0, -boat.Current().Party.ResultDays))
 	if err != nil || r == nil {
 		return 0, false, err

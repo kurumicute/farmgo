@@ -129,6 +129,7 @@ type ActionResult struct {
 	Quantity  int
 	Extra     []string // 觸發的學院特效（一鍵操作合計用；已經寫在 Message 裡，2026-12-11）
 	Success   bool     // 例如偷菜被防守阻止時為 false（操作本身已完成並記錄）
+	Ask       bool     // 還沒執行，要玩家再確認一次（Message 是要問的話；2026-12-25）
 }
 
 // result 建立成功的 ActionResult（Python 的預設 success=True）。

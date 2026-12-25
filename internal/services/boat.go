@@ -67,8 +67,9 @@ type BoatView struct {
 	// 船上道具（第 3 批）
 	Items      []BoatItemView
 	Active     BoatItemsState
-	TimedSlots int // 集魚燈、冰鮮箱同時可以開幾個
-	HoldLevel  int // 📦 共用魚艙等級（組隊出航；2026-12-22 從釣具商店搬到漁船頁）
+	TimedSlots int    // 集魚燈、冰鮮箱同時可以開幾個
+	HoldLevel  int    // 📦 共用魚艙等級（組隊出航；2026-12-22 從釣具商店搬到漁船頁）
+	Missed     string // 🏝️ 沒上船的說明（用道具前看得到；沒有時是 ""）
 }
 
 // boatUnlocks 各級漁船解鎖的功能（說明文字）。
@@ -164,7 +165,14 @@ func (f *FishingService) FishingBoat(ctx context.Context, playerID int64) (BoatV
 		if err != nil {
 			return BoatView{}, err
 		}
-		return boatView(ctx, t, farm, boat.Parse(toolSettings(tool)), f.now())
+		st, now := boat.Parse(toolSettings(tool)), f.now()
+		v, err := boatView(ctx, t, farm, st, now)
+		if err != nil || st.Level < boat.LevelCoast || st.OnTrip(now) {
+			return v, err
+		}
+		seat, err := partySeat(ctx, t, farm.ID, now)
+		v.Missed = missedNote(ctx, seat)
+		return v, err
 	})
 }
 
@@ -528,6 +536,9 @@ func (f *FishingService) departAndCast(ctx context.Context, t *db.Tx, farm *mode
 	storm := weather.Today(now).Code == weather.Storm
 	st.Depart(spot, storm, now)
 	if err := saveBoat(ctx, t, farm.ID, tool, st, now); err != nil {
+		return FishingView{}, err
+	}
+	if err := clearMissed(ctx, t, farm.ID, now); err != nil {
 		return FishingView{}, err
 	}
 	if err := f.questTrip(ctx, t, farm, now); err != nil { // 教學委託：完成第一次出航（第 9 批）

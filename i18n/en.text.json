@@ -6271,5 +6271,19 @@
  "市集成交": "Market trades",
  "（🎓 產地信譽 +%d%%）": " (🎓 Trusted Grower +%d%%)",
  "大豐收": "Bumper Crop",
- "（🔍 田間拾寶：": " (🔍 Field Finds: "
+ "（🔍 田間拾寶：": " (🔍 Field Finds: ",
+ "🏝️ **你沒有在船上**：隊伍 %s 出發時你還沒按「準備好了」，留在岸上（沒有扣出航費）": "🏝️ **You're not aboard**: you hadn't pressed \"I'm Ready\" when the crew left at %s, so you stayed ashore (no trip fee charged)",
+ "🏝️ **你沒有在船上**：隊伍 %s 出發時你的魚餌、金幣或今天的次數不夠，留在岸上（沒有扣出航費）": "🏝️ **You're not aboard**: you were short on bait, Gold or today's trips when the crew left at %s, so you stayed ashore (no trip fee charged)",
+ "🏝️ **你沒有在船上**：船長 %s 解散了隊伍（沒有扣出航費）": "🏝️ **You're not aboard**: the captain disbanded the crew at %s (no trip fee charged)",
+ "🏝️ **你沒有在船上**：招募時間到了還沒出發，隊伍 %s 解散了（沒有扣出航費）": "🏝️ **You're not aboard**: recruiting ran out before departure, so the crew disbanded at %s (no trip fee charged)",
+ "⚠️ 道具還沒用掉。現在用只對海岸有效，還是要用就按「還是要用」。": "⚠️ The item hasn't been used yet. Using it now only helps at the Coast — press \"Use anyway\" if you still want to.",
+ "⚠️ 道具還沒用掉：你還沒按「準備好了」，船長出發時你會留在岸上。先去準備，還是要用就按「還是要用」。": "⚠️ The item hasn't been used yet: you haven't pressed \"I'm Ready\", so you'll stay ashore when the captain departs. Get ready first, or press \"Use anyway\".",
+ "⚠️ 道具還沒用掉：現在出發你會留在岸上，因為%s": "⚠️ The item hasn't been used yet: you'd stay ashore if the ship left now. %s",
+ "⏱️ 船還沒出發，道具的時間現在就開始算了。": "⏱️ The ship hasn't left yet — the item's timer is already running.",
+ "\n⚠️ 你在船上，但還沒按「準備好了」：船長出發時你會留在岸上，按「等待出發」去準備": "\n⚠️ You've joined a crew but haven't pressed \"I'm Ready\": you'll stay ashore when the captain departs. Open \"Waiting to Depart\" to get ready",
+ "去出航頁": "Open Set Sail",
+ "還是要用 %s": "Use anyway: %s",
+ "⚠️ 現在出發你會留在岸上：%s": "⚠️ You'd stay ashore if the ship left now: %s",
+ "⏰ 等很久了，畫面不再自動更新。你還在船上，按「重新整理」就會繼續更新。": "⏰ It's been a while, so this page stopped updating by itself. You're still aboard — press \"Refresh\" to keep it updating.",
+ "⏰ 面板已逾時，但沒有讓你下船。請重新輸入 /farm 看看出發了沒": "⏰ This panel expired, but you were not taken off the ship. Type /farm again to see whether it has left"
 }

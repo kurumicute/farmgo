@@ -171,7 +171,8 @@ func (f *FishingService) BuyBoatItem(ctx context.Context, playerID int64, code s
 }
 
 // UseBoatItem 使用船上道具（保險扣是自動的，不能按）。
-func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code string) (ActionResult, error) {
+// 組隊出航沒上船、或現在出發會被留在岸上時，sure 為 false 就不用掉道具，只回傳要問的話（Ask；2026-12-25 玩家反映開完道具才知道沒上船）。
+func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code string, sure bool) (ActionResult, error) {
 	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := f.lockedFarm(ctx, t, playerID)
 		if err != nil {
@@ -188,6 +189,23 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 		}
 		if err := st.UseError(code, have, now); err != nil {
 			return ActionResult{}, err
+		}
+		seat, err := partySeat(ctx, t, farm.ID, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if !sure {
+			ask, err := boatItemAsk(ctx, t, farm, st, seat, now)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if ask != "" {
+				return ActionResult{Message: ask, Gold: farm.Gold, ItemCode: code, Ask: true}, nil
+			}
+		} else if seat.Missed() { // 已經知道自己沒上船，不用再說明
+			if err := clearMissed(ctx, t, farm.ID, now); err != nil {
+				return ActionResult{}, err
+			}
 		}
 		ok, err := inventory.Remove(ctx, t, farm.ID, code, 1, "normal", "none")
 		if err != nil {
@@ -214,6 +232,9 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 			msg = txf(ctx, "🔦 打開集魚燈：%s 前史詩、傳說魚變多（海岸以上）。", tsText(st.LampUntil))
 		case boat.ItemIce:
 			msg = txf(ctx, "🧊 打開冰鮮箱：%s 前釣到的魚售價 +%d%%（海岸以上）。", tsText(st.IceUntil), boat.Current().IcePct)
+		}
+		if seat != nil && seat.State == SeatWaiting && (code == boat.ItemLamp || code == boat.ItemIce) {
+			msg += "\n" + txt(ctx, "⏱️ 船還沒出發，道具的時間現在就開始算了。")
 		}
 		return result(msg, farm.Gold, 0, code, -1), nil
 	})

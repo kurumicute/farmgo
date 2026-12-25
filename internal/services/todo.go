@@ -15,6 +15,7 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/npcorder"
@@ -64,8 +65,10 @@ type TodoSummary struct {
 	StewBowl  bool          // 煮好了、自己有一碗還沒盛（今天還沒吃過）
 	StewBuff  *stewpot.Dish // 生效中的大鍋菜增益
 	StewUntil *time.Time    // 增益結束的時間
-	// 組隊出航（2026-12-22）：有還沒看過的結算
+	// 組隊出航（2026-12-22）：有還沒看過的結算；現在在不在船上（2026-12-25，沒有隊伍時 nil）與沒上船的說明
 	PartyResult bool
+	Seat        *PartySeat
+	Missed      string
 	// 魚塘（2026-11-24）：只在記憶體裡結算（不寫入、不繁殖），農場 Lv.pond.UnlockLevel 以上才查
 	PondBuilt     bool
 	PondFish      int
@@ -125,7 +128,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 					AND NOT EXISTS (SELECT 1 FROM group_pot_contribs WHERE player_id = $8 AND eaten_at >= $10),
 				st.effect_code, st.expires_at,
 				EXISTS (SELECT 1 FROM fishing_party_members pm JOIN fishing_parties fp ON fp.id = pm.party_id
-					WHERE pm.farm_id = $1 AND pm.seen_at IS NULL AND fp.status = 'settled' AND fp.settled_at > $12)
+					WHERE pm.farm_id = $1 AND pm.seen_at IS NULL AND pm.ends_at IS NOT NULL AND fp.status = 'settled' AND fp.settled_at > $12)
 			FROM (SELECT 1) AS one LEFT JOIN seed_labs l ON l.farm_id = $1
 			LEFT JOIN exploration_logs e ON e.farm_id = $1 AND e.claimed_at IS NULL
 			LEFT JOIN LATERAL (SELECT effect_code, expires_at FROM farm_effects WHERE farm_id = $1 AND effect_code = ANY($11)
@@ -137,6 +140,12 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw, &v.MarketSold, &v.MarketGoods, &v.MarketPending,
 			&v.StewBowl, &stewRaw, &v.StewUntil, &v.PartyResult); err != nil {
 			return v, err
+		}
+		if farm.Level >= boat.CrewFarmLevel(fishing.SpotOffshore) { // 等級不夠不會在船上
+			if v.Seat, err = partySeat(ctx, t, farm.ID, now); err != nil {
+				return v, err
+			}
+			v.Missed = missedNote(ctx, v.Seat)
 		}
 		if stewRaw != nil {
 			if d, ok := stewpot.DishByEffect(*stewRaw); ok {

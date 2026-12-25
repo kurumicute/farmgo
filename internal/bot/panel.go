@@ -254,6 +254,9 @@ func (p *Panel) onTimeout(ctx context.Context) {
 		if p.lastEmbed != nil {
 			e := *p.lastEmbed
 			e.Footer = p.s("⏰ 面板已逾時，請重新輸入 /farm")
+			if p.Page == "sail" && p.crewSignal != "" { // 等出發時：面板逾時不會讓人下船
+				e.Footer = p.s("⏰ 面板已逾時，但沒有讓你下船。請重新輸入 /farm 看看出發了沒")
+			}
 			msg.Embed = &e
 		}
 		_ = p.message.Edit(ctx, msg)

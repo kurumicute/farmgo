@@ -90,6 +90,9 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 			lines = append(lines, Line, why)
 		}
 	}
+	if v.Missed != "" { // 🏝️ 沒上船（2026-12-25）：最後一行，貼近按鈕
+		lines = append(lines, Line, v.Missed)
+	}
 	e.Description = runes(strings.Join(lines, "\n"), 4000)
 	busy := v.OnTrip || v.Active || v.TripsLeft <= 0 || v.NextTripAt != nil
 	for _, t := range v.Solo {
@@ -239,6 +242,8 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 		hint = p.f("👇 還有 %d 人沒準備好，現在出發他們會留在岸上", len(r.Members)-1-ready)
 	case r.IsCaptain:
 		hint = p.s("👇 大家都準備好了，按「出發」")
+	case r.Blocked != "":
+		hint = p.f("⚠️ 現在出發你會留在岸上：%s", cleanMessage(r.Blocked))
 	case r.Ready:
 		hint = p.s("✅ 你準備好了，等船長出發（畫面會自動更新）")
 	default:
@@ -320,20 +325,28 @@ func (p *Panel) scheduleCrewPoll(it ui.Interaction) {
 	view := p.View
 	p.fishTimer = time.AfterFunc(crewPollEvery, func() {
 		p.cmds.Registry.RunFor(context.Background(), it, view, func(ctx context.Context) error {
-			if p.Page != "sail" || p.crewSignal == "" || view.Stopped() {
-				return nil
+			if p.Page == "sail" && p.crewSignal != "" && !view.Stopped() {
+				p.crewPoll(ctx, it)
 			}
-			now, err := Call(ctx, p.cmds.Runner, "party_signal", func(ctx context.Context) (string, error) {
-				return p.svc().PartySignal(ctx, p.playerID)
-			})
-			if err != nil || now == p.crewSignal {
-				p.scheduleCrewPoll(it)
-				return nil
-			}
-			p.refresh(ctx, it, "", nil, "", time.Time{})
 			return nil
 		})
 	})
+}
+
+// crewPoll 檢查一次隊伍有沒有變化。快到更新上限（互動憑證 15 分鐘就失效）又沒有變化時，最後畫一次並說明還在船上（2026-12-25）。
+func (p *Panel) crewPoll(ctx context.Context, it ui.Interaction) {
+	now, err := Call(ctx, p.cmds.Runner, "party_signal", func(ctx context.Context) (string, error) {
+		return p.svc().PartySignal(ctx, p.playerID)
+	})
+	switch {
+	case err == nil && now != p.crewSignal:
+		p.refresh(ctx, it, "", nil, "", time.Time{})
+	case time.Since(p.crewSince)+crewPollEvery > crewPollLimit:
+		p.crewSince = time.Now().Add(-crewPollLimit - time.Second)
+		p.refresh(ctx, it, p.s("⏰ 等很久了，畫面不再自動更新。你還在船上，按「重新整理」就會繼續更新。"), nil, "", time.Time{})
+	default:
+		p.scheduleCrewPoll(it)
+	}
 }
 
 // JoinFromCard 按了招募卡的「上船」：加入那艘船，並開一個自己的私密面板（已經開著的面板不受影響）。

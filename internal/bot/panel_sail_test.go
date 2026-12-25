@@ -172,6 +172,76 @@ func TestSoloTripFromSailPage(t *testing.T) {
 	notContains(t, a.Text, "魚艙")
 }
 
+// TestMissedBoatPanel 玩家反映的情況（2026-12-25）：等出發時面板重置，回來後在漁船頁開道具，船長已經出發、自己不在船上。
+func TestMissedBoatPanel(t *testing.T) {
+	e := setup(t)
+	a, b := e.sailorOf(alice, "阿明"), e.sailorOf(bob, "小美")
+	must[services.ActionResult](t)(e.admin.UpgradeBoat(e.ctx, b.panel.playerID))
+	e.setInventory(b.panel.playerID, boat.ItemLamp, 2)
+	e.setInventory(a.panel.playerID, boat.ItemTicketAbyss, 1)
+	lamps := func() int64 {
+		return e.scalar("SELECT COALESCE(sum(quantity), 0)::bigint FROM inventory_items WHERE item_code = $1", boat.ItemLamp).(int64)
+	}
+	// reopen 按到失效的面板：在同一則訊息重開，回傳新的面板
+	reopen := func() *Panel {
+		var got *Panel
+		restore := e.cmds.onPanel
+		e.cmds.onPanel = func(p *Panel) { got = p }
+		defer func() { e.cmds.onPanel = restore }()
+		it := uitest.New(t, e.cmds.Registry, bob, guildA)
+		e.cmds.ReopenPanel(e.ctx, it)
+		b.update(it)
+		return got
+	}
+	a.goPage("sail")
+	a.click("組隊・深海")
+	if p := reopen(); p.Page != "main" || strings.Contains(b.Text, "你沒有在船上") {
+		t.Fatal("沒有組隊時維持回到總覽", p.Page)
+	}
+	b.goPage("sail")
+	b.choose("選一艘船上船", b.options("選一艘船上船")[0])
+	contains(t, b.Text, "按「準備好了」")
+	b.goPage("main")
+	contains(t, b.Text, "你在船上，但還沒按「準備好了」")
+	b.goPage("fishing")
+	contains(t, b.Text, "你在船上，但還沒按「準備好了」")
+	// 面板重置：直接回到船上的畫面，不會下船
+	if p := reopen(); p.Page != "sail" {
+		t.Fatal("還在船上要回到出航頁", p.Page)
+	}
+	contains(t, b.Text, "已經幫你重新開啟", "⏳ 小美", "按「準備好了」")
+
+	// 小美停在漁船頁，船長出發了
+	b.goPage("boat")
+	a.goPage("sail")
+	a.click("出發")
+	contains(t, a.Text, "留在岸上", "小美")
+	b.choose("使用道具", boat.ItemLamp)
+	contains(t, b.Text, "你沒有在船上", "還沒按「準備好了」", "道具還沒用掉")
+	notContains(t, b.Text, "✅ 🏝️")
+	if n := lamps(); n != 2 {
+		t.Fatal("還沒確認不能用掉道具", n)
+	}
+	b.click("取消")
+	contains(t, b.Text, "你沒有在船上")
+	for _, page := range []string{"main", "fishing", "sail", "boat"} {
+		b.goPage(page)
+		contains(t, b.Text, "你沒有在船上")
+	}
+	if p := reopen(); p.Page != "main" {
+		t.Fatal(p.Page)
+	}
+	contains(t, b.Text, "已經幫你重新開啟", "你沒有在船上")
+	b.goPage("boat")
+	b.choose("使用道具", boat.ItemLamp)
+	b.click("還是要用")
+	contains(t, b.Text, "✅ 🔦 打開集魚燈")
+	notContains(t, b.Text, "你沒有在船上")
+	if n := lamps(); n != 1 {
+		t.Fatal("確認後用掉 1 個", n)
+	}
+}
+
 // TestCrewPollOnlyWhileWaiting 等出發時才自動更新，換頁就停。
 func TestCrewPollOnlyWhileWaiting(t *testing.T) {
 	e := setup(t)
@@ -187,6 +257,20 @@ func TestCrewPollOnlyWhileWaiting(t *testing.T) {
 	if a.panel.fishTimer == nil || a.panel.crewSignal == "" {
 		t.Fatal("等出發時要自動更新")
 	}
+	// 快到上限：最後畫一次，說明還在船上，之後不再更新
+	it := a.interaction()
+	a.panel.scheduleCrewPoll(it)
+	a.panel.crewPoll(e.ctx, it)
+	if a.panel.fishTimer == nil || len(it.Entries()) != 0 {
+		t.Fatal("沒有變化時不重畫，繼續檢查")
+	}
+	a.panel.crewSince = time.Now().Add(-crewPollLimit + time.Second)
+	a.panel.crewPoll(e.ctx, it)
+	a.update(it)
+	contains(t, a.Text, "你還在船上", "👑 阿明")
+	if a.panel.fishTimer != nil {
+		t.Fatal("最後一次之後不再更新")
+	}
 	a.panel.crewSince = time.Now().Add(-crewPollLimit - time.Second) // 太久沒點：互動憑證快失效，不再更新
 	a.panel.scheduleCrewPoll(a.panel.crewIt)
 	if a.panel.fishTimer != nil {
@@ -195,6 +279,17 @@ func TestCrewPollOnlyWhileWaiting(t *testing.T) {
 	a.goPage("fishing")
 	if a.panel.fishTimer != nil {
 		t.Fatal("離開後要停")
+	}
+	// 面板逾時：說明沒有讓人下船
+	a.goPage("sail")
+	m := &fakeMessage{}
+	a.panel.message = m
+	a.panel.onTimeout(e.ctx)
+	if n := len(m.edits); n != 1 || !strings.Contains(m.edits[0].Embed.Footer, "沒有讓你下船") {
+		t.Fatalf("%d %+v", n, m.edits)
+	}
+	if v := must[services.SailView](t)(e.admin.SailPage(e.ctx, a.panel.playerID)); v.Room == nil {
+		t.Fatal("面板逾時不能下船")
 	}
 }
 
@@ -228,7 +323,8 @@ func TestSailPagesTranslated(t *testing.T) {
 	room := services.PartyRoom{ID: 1, Spot: abyss, Captain: "A", IsCaptain: true, Members: members[:3], MaxCrew: 6, Capacity: 200, Enough: 210, Fee: 15_000, Ticket: true, ExpiresAt: later}
 	for _, change := range []func(*services.PartyRoom){func(*services.PartyRoom) {}, func(r *services.PartyRoom) { r.Members = r.Members[:1] },
 		func(r *services.PartyRoom) { r.Members = r.Members[:2] }, func(r *services.PartyRoom) { r.IsCaptain = false },
-		func(r *services.PartyRoom) { r.IsCaptain, r.Ready = false, true }} {
+		func(r *services.PartyRoom) { r.IsCaptain, r.Ready = false, true },
+		func(r *services.PartyRoom) { r.IsCaptain, r.Ready, r.Blocked = false, true, "⚠️ No bait." }} {
 		r := room
 		change(&r)
 		views = append(views, services.SailView{Room: &r, Active: r.Ready})
@@ -256,7 +352,7 @@ func TestSailPagesTranslated(t *testing.T) {
 	emptySailing := empty
 	emptySailing.Settled = false
 
-	overviews := []services.FishingOverview{{SailOpen: true}, {SailOpen: true, Waiting: true}, {SailOpen: true, ResultNew: true}, {SailOpen: true, Crew: &full},
+	overviews := []services.FishingOverview{{SailOpen: true}, {SailOpen: true, Waiting: true}, {SailOpen: true, Waiting: true, NotReady: true}, {SailOpen: true, ResultNew: true}, {SailOpen: true, Crew: &full},
 		{SailOpen: true, OnTrip: true, SpotLabel: fishing.SpotLabel(abyss), BoatLabel: boat.Label(5), Spot: abyss, Crew: crew}}
 	notes := []string{"共用魚艙要農場 Lv.12（目前 Lv.10）。", "共用魚艙已經是最高等級了。", "📦 共用魚艙升到 Lv.2：300 格（花費 100,000 金幣），下一次當船長時生效。",
 		"你已經在一艘船上等出發了，要先離開那艘船。", "🚢 開始招募去🌀 深海的船員！20 分鐘內按「⛵ 出發」，時間到會自動解散（不扣出航費）。",
@@ -291,6 +387,18 @@ func TestSailPagesTranslated(t *testing.T) {
 					t.Error(text)
 				}
 			}
+		}
+		seats := []services.PartySeat{{State: services.SeatWaiting, At: later}, {State: services.SeatWaiting, At: later, Ready: true},
+			{State: services.SeatWaiting, At: later, IsCaptain: true}, {State: services.SeatSailing, At: later}}
+		for i, s := range seats { // 總覽的提示（2026-12-25）
+			hints, goes := todoHints(lang, mainData{todo: services.TodoSummary{Seat: &s}})
+			if len(hints) != 1 || len(goes) != 1 || goes[0].page != "sail" {
+				t.Fatal(i, hints, goes)
+			}
+			checkEnglish(t, lang, fmt.Sprint("總覽 ", i), hints[0]+goes[0].label)
+		}
+		if hints, _ := todoHints(lang, mainData{todo: services.TodoSummary{Seat: &services.PartySeat{State: services.SeatSailing, At: now}}}); len(hints) != 0 {
+			t.Fatal("回航了就不用提示", hints)
 		}
 		p := offlinePanel(lang)
 		card := p.partyCard(&room)

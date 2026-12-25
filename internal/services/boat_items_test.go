@@ -58,30 +58,30 @@ func TestBoatItemsBuyAndUse(t *testing.T) {
 	e.farmLevel(pid, 30, 1_000_000)
 
 	// 使用：誘魚粉累加次數；限時道具 Lv.1 只能開 1 個，冷藏艙可以開 2 個
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder))
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder, false))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder, false))
 	if st := e.boatState(pid); st.PowderLeft != 2*boat.Current().PowderCasts {
 		t.Fatal(st.PowderLeft)
 	}
-	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder)
+	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder, false)
 	wantKind(t, err, gameerr.InsufficientItems)
 	e.give(pid, boat.ItemLamp, 2)
 	e.give(pid, boat.ItemIce, 1)
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemLamp))
-	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemIce)
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemLamp, false))
+	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemIce, false)
 	wantMsg(t, err, gameerr.Validation, "只能開 1 個")
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemLamp)) // 同一個限時道具：延長
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemLamp, false)) // 同一個限時道具：延長
 	if st := e.boatState(pid); st.LampUntil.Sub(e.clock.Now()) != 2*time.Duration(boat.Current().LampMinutes)*time.Minute {
 		t.Fatal(st.LampUntil)
 	}
 	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{level}', '4')::json WHERE tool_code = $1", boat.ToolCode)
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemIce))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemIce, false))
 	// 保險扣不能按；海圖要在整備中才能用
 	e.give(pid, boat.ItemClip, 1)
 	e.give(pid, boat.ItemChart, 1)
-	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemClip)
+	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemClip, false)
 	wantMsg(t, err, gameerr.Validation, "自動")
-	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemChart)
+	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemChart, false)
 	wantMsg(t, err, gameerr.Validation, "不用海圖")
 	bv := must[BoatView](t)(e.f.FishingBoat(e.ctx, pid))
 	if len(bv.Items) != 7 || bv.TimedSlots != 2 || bv.Active.LampUntil == nil || bv.Active.IceUntil == nil || bv.Active.Clips != 1 {
@@ -100,11 +100,11 @@ func TestBoatItemsOnlyWorkFromCoast(t *testing.T) {
 	e.give(pid, boat.ItemPowder, 1)
 	e.give(pid, boat.ItemFloat, 1)
 	e.give(pid, boat.ItemIce, 1)
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder))
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat))
-	_, err := e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat)
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder, false))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat, false))
+	_, err := e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat, false)
 	wantKind(t, err, gameerr.InsufficientItems) // 只有 1 個，已經用掉
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemIce))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemIce, false))
 
 	// 小溪：不扣次數、不用掉幸運浮標
 	v := e.view(e.f.StartFishing(e.ctx, pid))
@@ -189,7 +189,7 @@ func TestTridentAndBottle(t *testing.T) {
 	e.setFishingSettings(successPct(100))
 	e.ok(e.f.SetFishingSpot(e.ctx, pid, fishing.SpotCoast))
 	e.give(pid, boat.ItemTrident, 1)
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemTrident))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemTrident, false))
 	before := e.fov(pid).Basket
 	r := e.fight(pid, e.castAndHook(pid))
 	if r.Status != "landed" || !strings.Contains(r.Boat, "三叉鉤") || !strings.Contains(r.Boat, "漂流瓶") {
@@ -244,13 +244,13 @@ func TestSeaChartEndsCooldown(t *testing.T) {
 	pid := e.sailor(3, "deep_sea_bait")
 	e.give(pid, boat.ItemChart, 1)
 	v := e.view(e.f.DepartFishing(e.ctx, pid, fishing.SpotOffshore))
-	_, err := e.f.UseBoatItem(e.ctx, pid, boat.ItemChart)
+	_, err := e.f.UseBoatItem(e.ctx, pid, boat.ItemChart, false)
 	wantMsg(t, err, gameerr.Validation, "出航中")
 	e.giveUp(pid, v)
 	e.clock.Advance(float64((boat.Current().TripMinutes + 1) * 60))
 	_, err = e.f.DepartFishing(e.ctx, pid, fishing.SpotOffshore)
 	wantMsg(t, err, gameerr.Validation, "整備")
-	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemChart))
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemChart, false))
 	if ov := e.fov(pid); ov.NextTripAt != nil || ov.TripsLeft != boat.Current().TripsPerDay-1 {
 		t.Fatalf("%+v", ov)
 	}

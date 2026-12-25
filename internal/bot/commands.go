@@ -231,7 +231,24 @@ func (c *Commands) ReopenPanel(ctx context.Context, it ui.Interaction) {
 			p.Page, p.fishCache = "fish_game", v
 		}
 	}
-	p.refresh(ctx, it, "🔄 剛才的面板已失效（Bot 更新或閒置太久），已經幫你重新開啟。", nil, "", time.Time{})
+	notice := "🔄 剛才的面板已失效（Bot 更新或閒置太久），已經幫你重新開啟。"
+	if p.Page == "main" { // 組隊出航：直接回到船上的畫面；沒上船的寫出原因（2026-12-25 玩家反映面板重置後不知道自己沒上船）
+		var seat *services.PartySeat
+		missed, err := p.call("party_status", func(ctx context.Context) (services.ActionResult, error) {
+			s, note, err := p.svc().PartyStatus(ctx, p.playerID)
+			seat = s
+			return services.ActionResult{Message: note}, err
+		})(ctx)
+		switch {
+		case err != nil:
+			logUnexpected(err, "讀取組隊出航狀態失敗", "player", p.playerID)
+		case seat.Aboard(c.now()):
+			p.Page = "sail"
+		case missed != "":
+			notice = p.s(notice) + "\n" + missed
+		}
+	}
+	p.refresh(ctx, it, notice, nil, "", time.Time{})
 	c.Latency.Record("重開面板", msSince(started), true)
 }
 

@@ -208,7 +208,7 @@ func useItems(e *env, pid int64, codes []string) {
 	e.t.Helper()
 	for _, code := range codes {
 		e.ok(e.f.BuyBoatItem(e.ctx, pid, code, 1))
-		e.ok(e.f.UseBoatItem(e.ctx, pid, code))
+		e.ok(e.f.UseBoatItem(e.ctx, pid, code, false))
 	}
 }
 

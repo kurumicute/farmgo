@@ -618,6 +618,10 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 			goes = append(goes, g)
 		}
 	}
+	seat := seatHint(t, d.todo, time.Now())
+	if seat != "" { // 組隊出航（2026-12-25）：會過期，按鈕排第一個、文字放最後（貼近按鈕）
+		add(todoGo{label: t("go_sail"), page: "sail", emoji: "⛵"})
+	}
 	a := d.animals
 	if n := a.Counts["ready"]; n > 0 {
 		hints = append(hints, t("animals_ready", "n", n))
@@ -739,7 +743,28 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 		hints = append(hints, t("rainbow"))
 		add(todoGo{label: t("go_treasure"), page: "treasure", emoji: "🌈"})
 	}
+	if seat != "" {
+		hints = append(hints, seat)
+	}
 	return hints, goes
+}
+
+// seatHint 組隊出航的提示：等出發（還沒準備好的特別寫出來）、出航中，或沒上船的原因；沒有時是空的。
+func seatHint(t func(key string, args ...any) string, td services.TodoSummary, now time.Time) string {
+	s := td.Seat
+	switch {
+	case td.Missed != "":
+		return td.Missed
+	case !s.Aboard(now):
+		return ""
+	case s.State == services.SeatSailing:
+		return t("party_sailing", "time", ts(&s.At))
+	case s.IsCaptain:
+		return t("party_captain", "time", ts(&s.At))
+	case !s.Ready:
+		return t("party_not_ready")
+	}
+	return t("party_waiting", "time", ts(&s.At))
 }
 
 // recentButtons 「更多功能」裡最近用過的入口（最多 3 個）放在最下面一列，常用的功能不用每次都打開選單。

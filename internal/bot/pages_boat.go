@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
@@ -62,6 +63,9 @@ func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 		parts = append(parts, need)
 	} else {
 		parts = append(parts, p.s("🏆 漁船已經是最高等級了！"))
+	}
+	if v.Missed != "" && !strings.HasPrefix(p.confirm, "use_item:") { // 正在確認要不要用道具時，下面的提示已經寫了
+		parts = append(parts, v.Missed)
 	}
 	e.Description = runes(sections(parts...), 4000)
 	if n := v.Next; n != nil {
@@ -159,6 +163,13 @@ func (p *Panel) spotLine(o services.FishingOverview) string {
 
 // tripLine 釣魚中心最下面、貼近按鈕的出航狀態（前面帶換行；沒有專業漁船時是空的）。
 func (p *Panel) tripLine(o services.FishingOverview) string {
+	if o.Missed != "" { // 🏝️ 沒上船（2026-12-25）：寫在一般的出航狀態前面
+		return "\n" + o.Missed + p.tripState(o)
+	}
+	return p.tripState(o)
+}
+
+func (p *Panel) tripState(o services.FishingOverview) string {
 	if o.OnTrip {
 		line := p.f("⛵ **%s出航中**，%s回到海岸", p.s(o.SpotLabel), tsv(o.TripEndsAt, "R"))
 		if o.TripStorm {
@@ -172,6 +183,8 @@ func (p *Panel) tripLine(o services.FishingOverview) string {
 	switch {
 	case o.Crew != nil:
 		return p.s("\n⛵ 你回來了，等隊友都回航就會結算")
+	case o.NotReady:
+		return p.s("\n⚠️ 你在船上，但還沒按「準備好了」：船長出發時你會留在岸上，按「等待出發」去準備")
 	case o.Waiting:
 		return p.s("\n🚢 你在船上等出發，按「等待出發」查看")
 	case o.ResultNew:
@@ -276,6 +289,22 @@ func (p *Panel) itemsLine(s services.BoatItemsState) string {
 	return "\n🧰 " + strings.Join(parts, "　")
 }
 
+// useBoatItem 使用船上道具；服務層回傳 Ask（不在船上等）時不用掉，改成顯示確認按鈕。
+func (p *Panel) useBoatItem(ctx context.Context, it ui.Interaction, code string, sure bool) {
+	ask := false
+	use := func(ctx context.Context) (string, error) {
+		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "use_boat_item", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().UseBoatItem(ctx, p.playerID, code, sure)
+		})
+		if ask = err == nil && r.Ask; ask {
+			p.confirm = "use_item:" + code
+			return r.Message, nil
+		}
+		return "✅ " + r.Message, err
+	}
+	p.act(ctx, it, use, actOpts{plain: true})
+}
+
 // boatItemControls 使用道具、買道具的選單；選了要買的道具後出現數量按鈕（第 3 列）。
 func (p *Panel) boatItemControls(v services.BoatView) {
 	var use, buy []option
@@ -287,12 +316,14 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 			buy = append(buy, option{p.f("買 %s（%s 金）", p.s(i.Label), money(i.Price)), i.Code, runes(p.s(i.Desc), 100), ""})
 		}
 	}
+	asking := strings.TrimPrefix(p.confirm, "use_item:")
+	if asking == p.confirm {
+		asking = ""
+	}
 	p.selectMenu(p.s("🧰 使用道具…"), use, func(ctx context.Context, it ui.Interaction, code string) error {
-		p.act(ctx, it, p.call("use_boat_item", func(ctx context.Context) (services.ActionResult, error) {
-			return p.svc().UseBoatItem(ctx, p.playerID, code)
-		}), actOpts{})
+		p.useBoatItem(ctx, it, code, false)
 		return nil
-	}, 1, "")
+	}, 1, asking)
 	selected := strings.TrimPrefix(p.confirm, "buy_item:")
 	if selected == p.confirm {
 		selected = ""
@@ -302,6 +333,18 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 		p.refresh(ctx, it, p.s("👇 選擇要買幾個"), nil, p.s("重繪"), time.Time{})
 		return nil
 	}, 2, selected)
+	if asking != "" { // 組隊出航沒上船（或還沒準備好）：按了才真的用掉
+		p.nav(p.s("去出航頁"), "sail", btn{emoji: "⛵", style: ui.Primary, row: 3})
+		p.button(p.f("還是要用 %s", p.s(boat.ItemLabel(asking))), func(ctx context.Context, it ui.Interaction) error {
+			p.useBoatItem(ctx, it, asking, true)
+			return nil
+		}, btn{style: ui.Danger, row: 3})
+		p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
+			p.confirm = ""
+			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+			return nil
+		}, btn{emoji: "✖️", row: 3})
+	}
 	if selected == "" {
 		return
 	}
