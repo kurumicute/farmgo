@@ -741,6 +741,7 @@
   - 合計直接呼叫遊戲實際計算的函式，不另外寫一套公式。為了共用，把 `growBoosts.reductions`、`academyHarvestPct`、`castMethod`、`castBiteEffects`、`maxBiteSpeedPct` 從原本的計算裡抽出來，數值不變。
   - **種子庫滿了**（含培育中的種子）：實驗室的鑑定選單原本整個消失，玩家不知道原因；改成留在原位、停用，並寫「種子庫滿了，空出位置才能鑑定種子」。實驗室頁、種子庫頁在貼近按鈕的地方說明滿了不能做什麼、怎麼空出位置（種下、分享、丟棄、擴充的價格）；總覽的待辦也會提示，並有「種子庫」按鈕（`TodoSummary` 的 `LabSeeds`、`LabCapacity`，合在原本那條查詢，沒有多一次 SQL）。當天正式環境 59 間實驗室有 2 間滿了、12 間用到九成以上。
   - 加成檢查：兩項都只是顯示，沒有改任何時間或加成，疊加上限不變（`TestStackedBonuses*` 通過）。測試：`TestBuffSummary`、`TestBuffSummaryNewFarm`、`TestBuffsPage`、`TestVaultFullNotice`、`TestVaultFullText`。
+  - 2026-12-25 19:58 已部署正式環境（commit d63d517，沒有 Migration，中斷約 10 秒；備份 `/opt/backup/pre_buffs_20261225.dump`、舊映像 `farmgm-go:pre-buffs-20261225`），並發了更新日誌。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
