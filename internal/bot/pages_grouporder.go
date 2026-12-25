@@ -24,8 +24,8 @@ func (p *Panel) loadGroupOrder(ctx context.Context) (any, error) {
 
 func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.s("🤝 ✦ 群組合作訂單 ✦"), Color: Teal}
-	intro := p.f("整個伺服器一起交貨：馬上拿交出價值的 %d%%，品質越好價值越高、需要的數量越少。\n🎉 交齊後再領自己交的價值 ×%d%%（交滿 %d 金再加 %d 金），全伺服器還有 %d 小時的隨機增益。",
-		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus, grouporder.BuffHours)
+	intro := p.f("整個伺服器一起交貨：馬上拿交出價值的 %d%%，品質越好價值越高、需要的數量越少。\n🎉 交齊後再領自己交的價值 ×%d%%（交滿 %d 金再加 %d 金），全伺服器還有 %d 小時的 %d 種增益，可以和委託增益疊加。",
+		grouporder.PayPct, grouporder.BonusPct, grouporder.FlatMinValue, grouporder.FlatBonus, grouporder.BuffHours, grouporder.BuffCount)
 	v, ok := data.(services.GroupOrderView)
 	if !ok || p.groupID == nil {
 		e.Description = intro + "\n\n" + p.s("⚠️ 合作訂單要在伺服器頻道裡打開面板才能使用（私訊沒有群組）。")
@@ -43,9 +43,8 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 			status = p.f("⏰ %s到期（%d 小時內交齊）", tsv(v.Expires), grouporder.DurationHours)
 		case "done":
 			status = p.s("🎉 已經交齊了！謝謝大家。")
-			if v.BuffTier != "" {
-				status += "\n" + p.f("✨ 全伺服器增益：%s %s（%s結束）", questboard.TierEmoji[v.BuffTier],
-					p.s(questboard.Buffs[v.BuffTier].Text), tsv(v.BuffUntil))
+			if len(v.BuffTiers) > 0 {
+				status += "\n" + p.f("✨ 全伺服器增益：%s（%s結束）", p.buffTexts(v.BuffTiers), tsv(v.BuffUntil))
 			}
 		default:
 			status = p.s("⌛ 時間到了，這張沒有交齊（交貨時拿到的金幣照算）。")
@@ -165,6 +164,15 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 	p.nav(p.s("NPC 訂單"), "orders", btn{emoji: "🧑‍🌾", row: 3})
 	p.navBack(3)
 	return e, nil
+}
+
+// buffTexts 委託板、合作訂單的增益（questboard 的難度）寫成一行。
+func (p *Panel) buffTexts(tiers []string) string {
+	var out []string
+	for _, tier := range tiers {
+		out = append(out, questboard.TierEmoji[tier]+" "+p.s(questboard.Buffs[tier].Text))
+	}
+	return strings.Join(out, p.s("、"))
 }
 
 // presetsUpTo 數量按鈕：比最多數量小的預設值，最後加上「全部」（最多數量）。

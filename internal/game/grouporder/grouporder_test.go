@@ -1,8 +1,12 @@
 package grouporder
 
 import (
+	"slices"
 	"testing"
 	"time"
+
+	"farmgm/i18n"
+	"farmgm/internal/game/questboard"
 )
 
 func seq(values ...float64) func() float64 {
@@ -46,6 +50,43 @@ func TestGenerate(t *testing.T) {
 		if a[i] != b[i] || a[i].Qty != min(MaxQty, max(MinQty, (ValuePerMember*MaxMembers/Lines+eligible[a[i].Code]-1)/eligible[a[i].Code])) {
 			t.Fatal(a, b)
 		}
+	}
+}
+
+// 交齊後的增益：每張 BuffCount 種、不重複、依難度排序、同一張固定；三種都會出現。數值和委託板相同，活動 ID 不同（可以疊加）。
+func TestBuffTiers(t *testing.T) {
+	seen := map[string]int{}
+	for id := range int64(300) {
+		got := BuffTiers(id)
+		if len(got) != BuffCount || !slices.Equal(got, BuffTiers(id)) {
+			t.Fatal(id, got)
+		}
+		last := -1
+		for _, tier := range got {
+			i := slices.Index(questboard.Tiers, tier)
+			if i <= last {
+				t.Fatal(id, got)
+			}
+			last = i
+			seen[tier]++
+		}
+	}
+	ids := map[int64]bool{}
+	for _, tier := range questboard.Tiers {
+		if seen[tier] < 150 { // 平均 200 次
+			t.Fatal(seen)
+		}
+		a, b := questboard.Buffs[tier].Event(tier), BuffEvent(tier)
+		if a.SellPricePct != b.SellPricePct || a.GrowReductionPct != b.GrowReductionPct || a.MutationBonusBP != b.MutationBonusBP || a.Name == b.Name {
+			t.Fatal(a, b)
+		}
+		if i18n.Texts(i18n.English)[b.Name] == "" {
+			t.Fatal("沒有英文", b.Name)
+		}
+		ids[a.ID], ids[b.ID] = true, true
+	}
+	if len(ids) != 2*len(questboard.Tiers) || ids[-1] || ids[-10] {
+		t.Fatal(ids)
 	}
 }
 

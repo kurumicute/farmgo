@@ -3,6 +3,8 @@ package services
 // 群組合作訂單（2026-12-06，Migration 0053）：產生、只有成員能看、多人交貨、交齊後各自領獎、冷卻後下一張、逾時。
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -73,48 +75,71 @@ func TestGroupOrder(t *testing.T) {
 	if !strings.Contains(r.Message, "交齊了") || !strings.Contains(r.Message, "全伺服器獲得增益") {
 		t.Fatal(r.Message)
 	}
-	// 交齊後群組 12 小時有一個委託增益（2026-12-17）：頁面、總覽與生效中的活動都看得到
-	tier := grouporder.BuffTier(v.ID)
-	if got := view(a); got.BuffTier != tier || !got.BuffUntil.Equal(got.Now.Add(grouporder.BuffHours*time.Hour)) {
+	// 交齊後群組 12 小時有 2 種增益（2026-12-17；2026-12-25 起 2 種）：頁面、總覽與生效中的活動都看得到
+	tiers := grouporder.BuffTiers(v.ID)
+	for _, tier := range tiers {
+		if !strings.Contains(r.Message, questboard.Buffs[tier].Text) {
+			t.Fatal(r.Message)
+		}
+	}
+	if got := view(a); len(tiers) != 2 || !slices.Equal(got.BuffTiers, tiers) || !got.BuffUntil.Equal(got.Now.Add(grouporder.BuffHours*time.Hour)) {
 		t.Fatalf("%+v", got)
 	}
-	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); len(todo.OrderBuffs) != 1 || todo.OrderBuffs[0] != tier {
+	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); !slices.Equal(todo.OrderBuffs, tiers) {
 		t.Fatalf("%+v", todo.OrderBuffs)
 	}
 	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, c)); len(todo.OrderBuffs) != 0 {
 		t.Fatal("別的群組沒有增益", todo.OrderBuffs)
 	}
-	buffs := func(pid int64) []int64 {
-		evs := must[[]*eventrules.Event](t)(inTx(e.ctx, e.s, func(tx *db.Tx) ([]*eventrules.Event, error) {
+	active := func(pid int64) []*eventrules.Event {
+		return must[[]*eventrules.Event](t)(inTx(e.ctx, e.s, func(tx *db.Tx) ([]*eventrules.Event, error) {
 			farm, err := e.s.farmOf(e.ctx, tx, pid)
 			if err != nil {
 				return nil, err
 			}
 			return e.s.activeEvents(e.ctx, tx, farm)
 		}))
-		var ids []int64
-		for _, ev := range evs {
-			if ev.ID <= -2 && ev.ID >= -4 {
-				ids = append(ids, ev.ID)
-			}
-		}
-		return ids
 	}
-	if ids := buffs(a); len(ids) != 1 || ids[0] != questboard.Buffs[tier].EventID {
-		t.Fatal(ids)
+	bonus := func(pid int64) map[string]int { // 每種增益目前的合計
+		evs := active(pid)
+		return map[string]int{"easy": eventrules.BonusOf(evs, "grow_reduction_pct", nil).Value,
+			"normal": eventrules.BonusOf(evs, "sell_price_pct", nil).Value, "hard": eventrules.BonusOf(evs, "mutation_bonus_bp", nil).Value}
 	}
-	// 委託板完成同一種時不重複疊加，總覽也只列在委託增益
+	unit := map[string]int{"easy": 5, "normal": 5, "hard": 50}
+	want := map[string]int{"easy": 0, "normal": 0, "hard": 0}
+	for _, tier := range tiers {
+		want[tier] = unit[tier]
+	}
+	if got := bonus(a); !maps.Equal(got, want) {
+		t.Fatal(got, want)
+	}
+	// 委託板完成同一種時疊加（2026-12-25），總覽兩邊都列
+	tier := tiers[0]
 	if _, err := e.s.EnsureWeeklyQuestBoards(e.ctx); err != nil {
 		t.Fatal(err)
 	}
 	e.exec("UPDATE quests SET status = 'completed', completed_at = $1 WHERE group_id = $2 AND created_by = $3",
 		e.clock.Now(), g, questboard.CreatorPrefix+tier)
-	if ids := buffs(a); len(ids) != 1 {
-		t.Fatal("同一種增益只算一次", ids)
+	want[tier] = 2 * unit[tier]
+	if got := bonus(a); !maps.Equal(got, want) {
+		t.Fatal("和委託的同一種疊加", got, want)
 	}
-	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); len(todo.OrderBuffs) != 0 || len(todo.BoardBuffs) != 1 {
+	if todo := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, a)); !slices.Equal(todo.OrderBuffs, tiers) || len(todo.BoardBuffs) != 1 {
 		t.Fatalf("%+v %+v", todo.BoardBuffs, todo.OrderBuffs)
 	}
+	// 12 小時內又交齊一張：同一種合作訂單增益只算一次，不會一直往上疊
+	e.exec(`INSERT INTO group_orders (group_id, client, items, status, created_at, expires_at, ended_at)
+		SELECT group_id, client, items, 'done', created_at, expires_at, ended_at - interval '1 hour' FROM group_orders, generate_series(1, 6)`)
+	for got, k := bonus(a), 0; k < len(questboard.Tiers); k++ {
+		most := unit[questboard.Tiers[k]]
+		if questboard.Tiers[k] == tier {
+			most *= 2
+		}
+		if got[questboard.Tiers[k]] > most {
+			t.Fatal("合作訂單的同一種增益不重複", got)
+		}
+	}
+	e.exec("DELETE FROM group_orders WHERE id <> $1", v.ID)
 	e.exec("UPDATE quests SET status = 'active', completed_at = NULL")
 	v = view(a)
 	if v.Status != "done" || v.Contributors != 2 || v.MyValue != l0.Price*(l0.Qty-1) || v.Top[0].PlayerID != b ||
@@ -153,6 +178,40 @@ func TestGroupOrder(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	e.invariant()
+}
+
+// TestOrdersAcceptMutations 巨型、快速生長、水晶、豐收作物都能交（單價和普通的相同）；黃金、夜光、珍稀變種不收（2026-12-25）。
+func TestOrdersAcceptMutations(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	a := e.farmer("阿明", g)
+	e.s.TreasureRng = func() float64 { return 0 }
+	e.exec("UPDATE farms SET warehouse_capacity = 5000")
+	v := must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a))
+	l0 := v.Lines[0]
+	put := func(mutation string, n int) { // 管理員方法不收實驗室突變，直接寫資料庫
+		e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
+			SELECT id, $2, 'normal', $3, $4 FROM farms WHERE player_id = $1`, a, l0.Code, mutation, n)
+	}
+	put("golden", 3)
+	put("glow", 3)
+	_, err := e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0)
+	wantKind(t, err, gameerr.InsufficientItems)
+	for _, m := range []string{"giant", "fast", "crystal", "bountiful"} {
+		put(m, 1)
+	}
+	if v = must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, a)); v.Lines[0].Have != 4 || v.Lines[0].HaveValue != 4*l0.Price {
+		t.Fatalf("%+v", v.Lines[0])
+	}
+	if r := e.ok(e.r.DeliverGroupOrder(e.ctx, g, a, v.ID, l0.Code, 0)); r.GoldDelta != grouporder.Pay(l0.Price, 400) {
+		t.Fatal(r.Message, r.GoldDelta)
+	}
+	for m, want := range map[string]int{"golden": 3, "glow": 3, "giant": 0, "fast": 0, "crystal": 0, "bountiful": 0} { // 不收的原封不動
+		if n := e.scalar(`SELECT coalesce(sum(i.quantity), 0)::int FROM inventory_items i JOIN farms f ON f.id = i.farm_id
+			WHERE f.player_id = $1 AND i.item_code = $2 AND i.mutation = $3`, a, l0.Code, m); n != want {
+			t.Fatal(m, n, want)
+		}
+	}
 }
 
 // TestGroupOrderQualityCrops 有品質的作物也能交合作訂單（2026-12-19 確認）：先交普通品質，不夠才交優良以上；

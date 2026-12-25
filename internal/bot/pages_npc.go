@@ -23,6 +23,7 @@ func (p *Panel) loadOrders(ctx context.Context) (any, error) {
 }
 
 // orderHints 訂單要的作物（農田頁）或加工品（加工頁），2026-12-24；沒有訂單時回傳空的區塊（sections 會略過）。
+// 和訂單頁一樣寫價值（2026-12-25）。NPC 訂單夠了是 ✅；合作訂單有東西可以交是 📦（✅ 在合作訂單頁代表已經交齊，交齊的不列）。
 func (p *Panel) orderHints(title string, hints []services.OrderHint) Section {
 	var lines []string
 	for _, h := range hints {
@@ -30,10 +31,18 @@ func (p *Panel) orderHints(title string, hints []services.OrderHint) Section {
 		if h.Enough {
 			mark = "✅"
 		}
-		item := p.f("**%s** ×%d（持有 %d）", p.s(h.Name), h.Qty, h.Have)
-		if h.Group {
+		var item string
+		switch {
+		case h.Group:
 			from = p.s("🤝 合作訂單")
-			item = p.f("**%s** 還差 %d 個（持有 %d）", p.s(h.Name), h.Qty, h.Have)
+			if h.Enough {
+				mark = "📦"
+			}
+			item = p.f("**%s** 價值 %s／%s（你有 %d 個，價值 %s）", p.s(h.Name), money(h.Done), money(h.Need), h.Have, money(h.HaveValue))
+		case h.Enough:
+			item = p.f("**%s** 價值 %s（會交出 %d 個，持有 %d 個）", p.s(h.Name), money(h.Need), h.Use, h.Have)
+		default:
+			item = p.f("**%s** 價值 %s，約普通品質 %d 個（持有 %d 個，價值 %s）", p.s(h.Name), money(h.Need), h.Qty, h.Have, money(h.HaveValue))
 		}
 		lines = append(lines, fmt.Sprintf("%s %s｜%s｜⏰ %s", mark, item, from, tsv(h.Expires, "R")))
 	}

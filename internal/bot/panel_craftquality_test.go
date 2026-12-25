@@ -4,6 +4,7 @@ package bot
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -84,15 +85,27 @@ func TestOrderHintsOnPages(t *testing.T) {
 	}
 	e.exec("UPDATE farm_tools SET settings = $1::json WHERE tool_code = $2", string(raw), npcorder.ToolCode)
 	e.setInventory(pid, "wheat", 12)
+	price := func(code string) int {
+		n, _ := e.scalar("SELECT sell_price FROM crop_types WHERE code = $1", code).(int32)
+		return int(n)
+	}
 	p.goPage("plots")
-	contains(t, p.Text, "訂單要的作物", "✅ **小麥** ×10（持有 12）")
+	contains(t, p.Text, "訂單要的作物", fmt.Sprintf("✅ **小麥** 價值 %s（會交出 10 個，持有 12 個）", money(10*price("wheat"))))
 	notContains(t, p.Text, "麵粉")
 	p.goPage("craft")
-	contains(t, p.Text, "訂單要的加工品", "⬜ **麵粉** ×2（持有 0）")
+	contains(t, p.Text, "訂單要的加工品", "⬜ **麵粉** 價值 ", "約普通品質 2 個（持有 0 個，價值 0）")
 	p.click("交訂單")
 	contains(t, p.Text, "NPC 訂單")
 	p.goPage("plots")
 	p.click("交訂單")
 	p.click("交貨 #1")
 	contains(t, p.Text, "✅")
+	// 合作訂單：手上有可以交的是 📦，價值寫法和合作訂單頁相同（2026-12-25）
+	p.goPage("group_order")
+	code, _ := e.scalar("SELECT items->0->>'code' FROM group_orders").(string)
+	qty, _ := e.scalar("SELECT (items->0->>'qty')::int FROM group_orders").(int32)
+	e.setInventory(pid, code, 3)
+	want := fmt.Sprintf(" 價值 0／%s（你有 3 個，價值 %s）｜🤝 合作訂單", money(int(qty)*price(code)), money(3*price(code)))
+	p.goPage("plots")
+	contains(t, p.Text, "📦 **", want)
 }

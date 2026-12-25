@@ -28,7 +28,7 @@ import (
 	"farmgm/internal/repositories/titles"
 )
 
-// academyEventID 學院・種植（品質、突變提升）的虛擬活動 ID（負數；天氣 -1、委託板 -2～-4、小鎮 -10～-13）。
+// academyEventID 學院・種植（品質、突變提升）的虛擬活動 ID（負數；天氣 -1、委託板 -2～-4、合作訂單 -5～-7、小鎮 -10～-13）。
 const academyEventID int64 = -20
 
 // academyTitleSource 農學博士稱號的來源。

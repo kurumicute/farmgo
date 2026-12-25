@@ -2,6 +2,7 @@ package services
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,18 +52,29 @@ func TestOrderHints(t *testing.T) {
 	e.give(pid, "carrot", 3)
 	e.give(pid, "wheat", 4)
 	h := hints()
+	page := must[NpcOrdersView](t)(e.r.NpcOrders(e.ctx, pid)) // 價值和訂單頁相同（2026-12-25）
+	for i, l := range []NpcOrderLine{page.Orders[0].Items[0], page.Orders[1].Items[0]} {
+		if x := h.Crops[i]; x.Need != l.Need || x.HaveValue != l.HaveValue || x.Use != l.Use || x.Need == 0 {
+			t.Fatalf("%+v %+v", x, l)
+		}
+	}
 	if len(h.Crops) != 2 || len(h.Goods) != 1 || h.Crops[0].Name != "小麥" || h.Crops[0].Qty != 10 || h.Crops[0].Have != 4 ||
 		h.Crops[0].Enough || h.Crops[0].Ready || !h.Crops[1].Enough || !h.Crops[1].Ready || h.Goods[0].Name != "麵粉" || h.Goods[0].Group {
 		t.Fatalf("%+v", h)
 	}
 	// 合作訂單：還沒交齊的作物；沒有群組時不列
 	v := must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, pid))
+	e.give(pid, v.Lines[0].Code, 5)
+	e.setInv(pid, v.Lines[0].Code, "good", "none", 5)
+	e.ok(e.r.DeliverGroupOrder(e.ctx, g, pid, v.ID, v.Lines[0].Code, 1))
+	v = must[GroupOrderView](t)(e.r.GroupOrder(e.ctx, g, pid))
 	h = hints()
 	group := 0
 	for _, x := range h.Crops {
 		if x.Group {
+			l := v.Lines[slices.IndexFunc(v.Lines, func(l GroupOrderLine) bool { return l.Name == x.Name })]
 			group++
-			if x.Qty <= 0 || x.Name == "" {
+			if x.Need != l.Need || x.Done != l.Done || x.Have != l.Have || x.HaveValue != l.HaveValue || x.Need == 0 {
 				t.Fatalf("%+v", x)
 			}
 		}

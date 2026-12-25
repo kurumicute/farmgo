@@ -446,18 +446,10 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 	// 每日天氣（Go 版新增）：放在最底部（footer 第一行），每天台灣時間 0 點換
 	footer := p.weatherFooter(p.cmds.now())
 	if len(d.todo.BoardBuffs) > 0 { // 委託增益（2026-11-20）：和天氣放在一起
-		var buffs []string
-		for _, tier := range d.todo.BoardBuffs {
-			buffs = append(buffs, questboard.TierEmoji[tier]+" "+p.s(questboard.Buffs[tier].Text))
-		}
-		footer += "\n" + p.f("📜 委託增益（完成後 %d 小時）：%s", questboard.BuffHours, strings.Join(buffs, p.s("、")))
+		footer += "\n" + p.f("📜 委託增益（完成後 %d 小時）：%s", questboard.BuffHours, p.buffTexts(d.todo.BoardBuffs))
 	}
 	if len(d.todo.OrderBuffs) > 0 { // 合作訂單交齊的增益（2026-12-17）
-		var buffs []string
-		for _, tier := range d.todo.OrderBuffs {
-			buffs = append(buffs, questboard.TierEmoji[tier]+" "+p.s(questboard.Buffs[tier].Text))
-		}
-		footer += "\n" + p.f("🤝 合作訂單增益（交齊後 %d 小時）：%s", grouporder.BuffHours, strings.Join(buffs, p.s("、")))
+		footer += "\n" + p.f("🤝 合作訂單增益（交齊後 %d 小時）：%s", grouporder.BuffHours, p.buffTexts(d.todo.OrderBuffs))
 	}
 	if dish, until := d.todo.StewBuff, d.todo.StewUntil; dish != nil && until != nil { // 大鍋菜增益（2026-12-22）；footer 不能用 Discord 的時間標記
 		footer += "\n" + p.f("%s %s：%s（到台灣時間 %s）", dish.Emoji, p.s(dish.Name), p.stewEffect(*dish), until.In(clock.TaipeiTZ).Format("01-02 15:04"))

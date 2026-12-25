@@ -219,13 +219,13 @@ func (p orderPile) unitsFor(need int) int {
 	return units
 }
 
-// orderPiles 每種物品可以拿來交貨的庫存（所有品質、orderMutations）。
+// orderPiles 每種物品可以拿來交貨的庫存（所有品質、deliverMutations）。
 func (r *RanchService) orderPiles(ctx context.Context, t *db.Tx, farmID int64, codes []string) (map[string]orderPile, error) {
 	settings, err := r.geneticsSettings(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	stacks, err := itemStacks(ctx, t, farmID, codes, models.QualityCodes, orderMutations)
+	stacks, err := itemStacks(ctx, t, farmID, codes, models.QualityCodes, deliverMutations)
 	if err != nil {
 		return nil, err
 	}

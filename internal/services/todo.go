@@ -49,7 +49,7 @@ type TodoSummary struct {
 	TreasureReturnAt *time.Time // 尋寶隊回來的時間（尋寶中）
 	RainbowClaimable bool       // 彩虹日、今天還沒領彩虹碎片
 	BoardBuffs       []string   // 所屬群組生效中的委託增益（難度，依 questboard.Tiers 排序）
-	// 所屬群組交齊合作訂單得到的增益（難度，依 questboard.Tiers 排序；2026-12-17）。已經在 BoardBuffs 的不再列出（不重複疊加）
+	// 所屬群組交齊合作訂單得到的增益（難度，依 questboard.Tiers 排序；2026-12-17）。和 BoardBuffs 的同一種疊加（2026-12-25）
 	OrderBuffs []string
 	// 農業學院與商隊（2026-12-11）：和上面合在同一條查詢
 	AcademyReady    bool       // 研究完成、可以領取
@@ -156,11 +156,11 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			var got []string
 			for _, id := range strings.Split(*orderRaw, ",") {
 				if n, err := strconv.ParseInt(id, 10, 64); err == nil {
-					got = append(got, grouporder.BuffTier(n))
+					got = append(got, grouporder.BuffTiers(n)...)
 				}
 			}
 			for _, tier := range questboard.Tiers {
-				if slices.Contains(got, tier) && !slices.Contains(v.BoardBuffs, tier) {
+				if slices.Contains(got, tier) {
 					v.OrderBuffs = append(v.OrderBuffs, tier)
 				}
 			}

@@ -2,6 +2,7 @@ package services
 
 // 訂單直接顯示在相關頁面（2026-12-24 使用者要求）：NPC 訂單與群組合作訂單要的作物列在農田頁，
 // 加工品、動物產品、菇類列在加工頁，不用再打開訂單頁才知道要種什麼、做什麼。交貨仍在訂單頁。
+// 需要多少看價值，和訂單頁的算法、寫法相同（2026-12-25 玩家反映兩邊一個寫數量、一個寫價值）。
 
 import (
 	"context"
@@ -10,6 +11,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/grouporder"
 	"farmgm/internal/game/npcorder"
 	"farmgm/internal/repositories/catalog"
 	"farmgm/internal/repositories/crops"
@@ -20,11 +22,14 @@ type OrderHint struct {
 	NPC     npcorder.NPC // 合作訂單時是空的
 	Group   bool         // 群組合作訂單
 	Name    string
-	Qty     int  // NPC 訂單：要幾個；合作訂單：大家合計還差幾個（都以普通品質計）
+	Qty     int  // NPC 訂單：普通品質要幾個
+	Use     int  // NPC 訂單：現在交貨會交出幾個
 	Have    int  // 持有幾個（可以交的，所有品質）
-	Enough  bool // 這種物品夠了（合作訂單：手上有可以交的）
+	Enough  bool // 這種物品的價值夠了（合作訂單：手上有可以交的）
 	Ready   bool // 整張訂單現在就能交
 	Expires time.Time
+	// 需要、大家已經交的（只有合作訂單）、自己持有的價值（金幣，依目前單價）
+	Need, Done, HaveValue int
 }
 
 // OrderHints 依頁面分好的訂單提示。
@@ -99,8 +104,12 @@ func (r *RanchService) OrderHints(ctx context.Context, playerID int64, groupID *
 		if err != nil {
 			return out, err
 		}
+		prices, err := r.unitSellPrices(ctx, t)
+		if err != nil {
+			return out, err
+		}
 		add := func(code string, h OrderHint) {
-			h.Name, h.Have = ItemName(code, names), piles[code].count()
+			h.Name, h.Have, h.HaveValue = ItemName(code, names), piles[code].count(), grouporder.Value(prices[code], piles[code].points())
 			if slices.ContainsFunc(cropList, func(c models.CropType) bool { return c.Code == code }) {
 				out.Crops = append(out.Crops, h)
 			} else {
@@ -111,14 +120,16 @@ func (r *RanchService) OrderHints(ctx context.Context, playerID int64, groupID *
 			enough := func(l npcorder.Line) bool { return piles[l.Code].points() >= l.Qty*100 }
 			ready := !slices.ContainsFunc(o.Items, func(l npcorder.Line) bool { return !enough(l) })
 			for _, l := range o.Items {
-				add(l.Code, OrderHint{NPC: npcorder.NPCs[o.NPC], Qty: l.Qty, Enough: enough(l), Ready: ready, Expires: o.Expires})
+				add(l.Code, OrderHint{NPC: npcorder.NPCs[o.NPC], Qty: l.Qty, Use: piles[l.Code].unitsFor(l.Qty * 100),
+					Need: l.Qty * prices[l.Code], Enough: enough(l), Ready: ready, Expires: o.Expires})
 			}
 		}
 		if group != nil {
 			for _, l := range group.lines() {
-				if left := l.Left(); left > 0 { // 交齊的不列
-					have := piles[l.Code].count() > 0
-					add(l.Code, OrderHint{Group: true, Qty: (left + 99) / 100, Enough: have, Ready: have, Expires: group.ExpiresAt})
+				if l.Left() > 0 { // 交齊的不列
+					have, price := piles[l.Code].count() > 0, prices[l.Code]
+					add(l.Code, OrderHint{Group: true, Need: l.Qty * price, Done: grouporder.Value(price, l.Progress()),
+						Enough: have, Ready: have, Expires: group.ExpiresAt})
 				}
 			}
 		}

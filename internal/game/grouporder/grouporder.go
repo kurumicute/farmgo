@@ -9,8 +9,9 @@
 //   - 交齊：有交貨的人各自領完成獎勵 = 自己交的基準價值 × BonusPct%，交的價值達 FlatMinValue 再加 FlatBonus
 //     （記成 quest_reward，不算「淨賺金幣」）。ClaimDays 天內可以領。逾時沒交齊只有交貨時已拿的金幣。
 //   - 只交自己的東西，不會把金幣或物品轉給別人，小號沒辦法拿來洗錢。
-//   - 交齊後整個群組 BuffHours 小時有一個委託增益（簡單／普通／困難三種之一，由訂單 ID 決定；2026-12-17 玩家建議）。
-//     和委託板完成的同一種增益不重複疊加。不寫資料庫：由 group_orders 的 status = 'done' 與 ended_at 推算。
+//   - 交齊後整個群組 BuffHours 小時有 BuffCount 種增益（數值同委託板的三種，由訂單 ID 決定哪幾種；2026-12-17 玩家建議，
+//     2026-12-25 使用者要求 1 種 → 2 種，並且可以和委託板的同一種增益疊加）。前後兩張合作訂單的同一種只算一次。
+//     不寫資料庫：由 group_orders 的 status = 'done' 與 ended_at 推算。
 package grouporder
 
 import (
@@ -20,6 +21,7 @@ import (
 	"slices"
 	"time"
 
+	"farmgm/internal/game/events"
 	"farmgm/internal/game/questboard"
 )
 
@@ -38,12 +40,33 @@ const (
 	FlatMinValue   = 300
 	ClaimDays      = 7
 	BuffHours      = 12
+	BuffCount      = 2 // 交齊後給幾種增益（不重複）
 )
 
-// BuffTier 訂單交齊後給群組的委託增益（questboard.Tiers 之一）：由 SHA-256(訂單 ID) 決定，同一張訂單永遠相同。
-func BuffTier(orderID int64) string {
+// BuffTiers 訂單交齊後給群組的 BuffCount 種增益（questboard.Tiers 的難度，依該順序）：由 SHA-256(訂單 ID) 決定，
+// 同一張訂單永遠相同。第一種和 2026-12-25 以前只給一種時相同，更新時還在生效的增益不會不見。
+func BuffTiers(orderID int64) []string {
 	sum := sha256.Sum256(fmt.Appendf(nil, "grouporder-buff-%d", orderID))
-	return questboard.Tiers[binary.BigEndian.Uint64(sum[:8])%uint64(len(questboard.Tiers))]
+	left := slices.Clone(questboard.Tiers)
+	var got []string
+	for i := range min(BuffCount, len(left)) {
+		j := int(binary.BigEndian.Uint64(sum[i*8:i*8+8]) % uint64(len(left)))
+		got = append(got, left[j])
+		left = slices.Delete(left, j, j+1)
+	}
+	slices.SortFunc(got, func(a, b string) int { return slices.Index(questboard.Tiers, a) - slices.Index(questboard.Tiers, b) })
+	return got
+}
+
+// buffEventOffset 合作訂單增益的虛擬活動 ID = 委託板同一種的 ID - 3（-5～-7），所以兩邊的同一種會疊加。
+const buffEventOffset = 3
+
+// BuffEvent 增益的虛擬活動：數值和委託板的同一種相同。
+func BuffEvent(tier string) *events.Event {
+	e := questboard.Buffs[tier].Event(tier)
+	e.ID -= buffEventOffset
+	e.Name, e.CreatedBy = "合作訂單增益・"+questboard.TierNames[tier], "grouporder"
+	return e
 }
 
 // BuffUntil 交齊（ended）後增益的結束時間。

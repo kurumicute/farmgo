@@ -86,7 +86,7 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 		if err != nil {
 			return nil, err
 		}
-		var creators []string
+		var creators, orders []string
 		towns := map[string]int{}
 		for rows.Next() {
 			var kind, code string
@@ -98,9 +98,9 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 			switch kind {
 			case "town":
 				towns[code] = level
-			case "order": // 群組合作訂單交齊的增益（2026-12-17）：和委託同一種時不重複
+			case "order": // 群組合作訂單交齊的增益（2026-12-17）：和委託的同一種疊加（2026-12-25）
 				if id, err := strconv.ParseInt(code, 10, 64); err == nil {
-					creators = append(creators, questboard.CreatorPrefix+grouporder.BuffTier(id))
+					orders = append(orders, grouporder.BuffTiers(id)...)
 				}
 			default:
 				creators = append(creators, code)
@@ -114,6 +114,11 @@ func (s *GameService) boardBuffs(ctx context.Context, t *db.Tx, groupID int64) (
 		for _, tier := range questboard.Tiers {
 			if slices.ContainsFunc(creators, func(c string) bool { got, ok := questboard.TierOf(c); return ok && got == tier }) {
 				out = append(out, questboard.Buffs[tier].Event(tier))
+			}
+		}
+		for _, tier := range questboard.Tiers { // 前後兩張合作訂單的同一種只算一次
+			if slices.Contains(orders, tier) {
+				out = append(out, grouporder.BuffEvent(tier))
 			}
 		}
 		for _, d := range town.Defs { // 依建築的顯示順序
