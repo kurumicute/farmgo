@@ -735,6 +735,7 @@
   - **出發前就看得到**：準備好之後魚餌用完等，等待出發的畫面寫「現在出發你會留在岸上」和原因（`PartyRoom.Blocked`）；總覽、釣魚中心也提示還沒按「準備好了」。
   - **面板重置**：Bot 重啟或閒置後重開面板，還在船上就直接回到出航頁（`PartyStatus`），沒上船就寫原因。等待畫面自動更新到 14 分鐘時說明「你還在船上」，面板逾時的文字也說明沒有讓人下船。
   - 沒有改任何時間或加成，疊加上限不變（`TestStackedBonuses*` 通過）。測試：`TestLeftAshoreIsTold`、`TestDisbandedCrewIsTold`、`TestMissedBoatPanel`、`TestCrewPollOnlyWhileWaiting`。退回舊映像時，如果剛好有還沒結算的隊伍，舊程式會把留在岸上的人也列進隊員（沒有魚，不影響分錢）。
+  - 2026-12-25 12:23 已部署正式環境（commit 67853b6，沒有 Migration，中斷約 15 秒；備份 `/opt/backup/pre_seat_20261225.dump`、舊映像 `farmgm-go:pre-seat-20261225`），並發了更新日誌。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
