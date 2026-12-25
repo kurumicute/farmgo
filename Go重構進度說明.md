@@ -753,6 +753,7 @@
   - 出航頁「招募中的船」列出所有伺服器的船，自己所在群組的排前面，其他的標「🌐 其他伺服器」（`OpenParty.Elsewhere`），最多 25 艘。
   - 交易紀錄（出航費、賣魚、分給船長）：不是船那個群組的成員時，改記在自己的主群組（`partyContext`），不會算進別人的群組。
   - 招募卡、釣魚說明、介紹網站、中英文一起改。加成檢查：沒有改任何時間或加成，疊加上限不變（`TestStackedBonuses*` 通過）。測試：`TestPartyAcrossServers`、`TestPartyOtherServerAndFullShip`、`TestPartyGroupMemberAndCooldown`、`TestCrewTripPanel`。
+  - 2026-12-25 22:15 已部署正式環境（和丟棄背包物品一起，commit e0299b7，沒有 Migration，中斷約 10 秒；備份 `/opt/backup/pre_discard_20261225.dump`、舊映像 `farmgm-go:pre-discard-20261225`），並發了更新日誌。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
