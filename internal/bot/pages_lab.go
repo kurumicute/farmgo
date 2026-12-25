@@ -242,6 +242,18 @@ func (p *Panel) labNav(row int) {
 
 // ---------- 實驗室主頁 ----------
 
+// vaultFull 種子庫滿了的說明（2026-12-25 使用者要求：有些操作會因為滿了用不了，要寫出來）；還有空位時是空字串。
+func (p *Panel) vaultFull(v services.SeedLabView) string {
+	if !v.Built || len(v.Seeds) < v.Capacity {
+		return ""
+	}
+	msg := p.f("⚠️ **種子庫滿了（%d／%d）**：不能鑑定、育苗，也不能收朋友分享或買特殊種子，收成時拿不回種子。", len(v.Seeds), v.Capacity)
+	if v.NextLibraryPrice > 0 {
+		return msg + "\n" + p.f("到「種子庫」種下、分享或丟棄一些，或花 %s 金擴充 %d 格。", money(v.NextLibraryPrice), seedlab.Current().LibraryStep)
+	}
+	return msg + "\n" + p.s("到「種子庫」種下、分享或丟棄一些，就能繼續。")
+}
+
 func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.SeedLabView)
 	e := &ui.Embed{Title: p.s("🧪 ✦ 種子實驗室 ✦"), Color: Teal}
@@ -342,6 +354,7 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		p.f("🌰 種子庫 %d／%d 顆（培育中 %d）　%s", len(v.Seeds), v.Capacity, busy, share),
 		mats,
 		Section{Title: p.s("研究槽"), Lines: slots},
+		p.vaultFull(v),
 	)
 	e.Footer = p.s("研究在背景計時，完成後回來按「領取」。看不懂術語？按「📖 實驗室說明」。")
 
@@ -399,7 +412,11 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		options = append(options, option{p.f("%s（持有 %d，鑑定費 %s 金／顆）", p.s(o.Name), o.Have, money(o.Fee)), o.CropCode,
 			p.f("%s｜這次最多 %d 顆", kind, most), cropEmoji(o.CropCode)})
 	}
-	if room > 0 {
+	if room <= 0 { // 種子庫滿了：選單留在原位並寫出原因（原本整個消失，玩家不知道為什麼；2026-12-25）
+		if s := p.selectMenu(p.s("🔬 種子庫滿了，空出位置才能鑑定種子"), options, func(context.Context, ui.Interaction, string) error { return nil }, 2, ""); s != nil {
+			s.Disabled = true
+		}
+	} else {
 		p.selectMenu(p.s("🔬 鑑定一般種子（背包的種子 → 特殊種子，可以一次鑑定多顆）…"), options, func(ctx context.Context, it ui.Interaction, code string) error {
 			most := limits[code]
 			if most <= 1 { // 只能鑑定 1 顆（或金幣不足）時直接鑑定，錯誤原因由服務層說明
@@ -712,7 +729,10 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 		}
 		parts = append(parts, Section{Title: p.s("選取的種子"), Lines: detail})
 	}
-	e.Description = runes(sections(parts...), 4000)
+	e.Description = runes(sections(parts...), 3700)
+	if full := p.vaultFull(v); full != "" { // 貼近按鈕
+		e.Description += "\n\n" + full
+	}
 	e.Footer = p.f("收成特殊種子有 %s%% 機率取回 1 顆。每天最多分享 %d 顆給朋友。",
 		bpPct(v.Breed.Inherit(cfg.InheritBP)), cfg.ShareSendPerDay)
 

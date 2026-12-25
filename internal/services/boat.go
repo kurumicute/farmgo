@@ -360,7 +360,10 @@ func castStreak(ctx context.Context, t *db.Tx, farmID int64, st boat.State, spot
 	return streak, nil
 }
 
-// withBiteSpeed 漁船的上鉤加速：和魚餌、學院的上鉤速度相加（最多 80%）。
+// maxBiteSpeedPct 上鉤加速的合計上限（%）。
+const maxBiteSpeedPct = 80
+
+// withBiteSpeed 漁船的上鉤加速：和魚餌、學院的上鉤速度相加（最多 maxBiteSpeedPct）。
 func withBiteSpeed(effects fishing.Effects, pct int) fishing.Effects {
 	if pct == 0 {
 		return effects
@@ -369,7 +372,7 @@ func withBiteSpeed(effects fishing.Effects, pct int) fishing.Effects {
 	if out == nil {
 		out = fishing.Effects{}
 	}
-	out["bite_speed_pct"] = min(80, out["bite_speed_pct"]+pct)
+	out["bite_speed_pct"] = min(maxBiteSpeedPct, out["bite_speed_pct"]+pct)
 	return out
 }
 

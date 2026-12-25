@@ -183,6 +183,7 @@ type Panel struct {
 	holdFish      int64
 	raceHeat      int    // 動物競賽頁選取的組別（2026-12-10）
 	academyBranch string // 農業學院頁選取的路線（2026-12-11）
+	buffGroup     string // 增益總表：選取的種類（"" 或 "all" = 全部；2026-12-25）
 	caravanRoute  string // 商隊裝貨頁：路線、貨物、護衛（2026-12-11）
 	caravanCargo  []services.CaravanCargo
 	caravanGuard  int

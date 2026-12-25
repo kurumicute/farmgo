@@ -254,7 +254,7 @@ func (s *GameService) plantWith(ctx context.Context, t *db.Tx, farm *models.Farm
 		quantity += seedlab.YieldBonus(labSeed.GeneYield, crop.HarvestQuantity)
 	}
 	// 農業學院・種植（2026-12-11）：和活動的收成加成合計不超過上限；小數部分換成多 1 個的機率（作物一次只收幾個，直接捨去會沒有效果）
-	if pct := min(perksOf(farm).HarvestPct, balance.EventMaxHarvestBonusPct-h.Value); pct > 0 {
+	if pct := academyHarvestPct(perksOf(farm), h.Value); pct > 0 {
 		quantity += petrules.BonusQuantity(genetics.HarvestQuantity(crop.HarvestQuantity, mutation, settings, 0), pct, s.AcademyRng())
 	}
 	if err := farms.Plant(ctx, t, plot, crop.ID, quantity, now, quality, mutation); err != nil {
@@ -546,20 +546,25 @@ func (s *GameService) growBoostsOf(ctx context.Context, t *db.Tx, farm *models.F
 // seconds 這種作物澆水後的生長秒數（mutation：快速生長突變；labPct：特殊種子的生長基因）。
 func (g growBoosts) seconds(crop *models.CropType, mutation string, labPct int) (int, eventrules.Bonus) {
 	grow := eventrules.BonusOf(g.active, "grow_reduction_pct", &crop.ID)
-	// 兩組相乘（2026-12-23）：永久的（溫室＋生長基因＋群組小鎮的風車）相加，臨時的（天氣、限時活動、灑水器、委託增益）相加。
-	// 原本全部相加會到 100%，48 小時的作物 1 分鐘就成熟。
+	permanent, temp := g.reductions(&crop.ID, labPct)
+	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, permanent, temp), grow
+}
+
+// reductions 兩組生長加速各自的合計 %（cropID 為 nil：不含只限某種作物的活動）；增益總表也用這裡（2026-12-25 抽出）。
+// 兩組相乘（2026-12-23）：永久的（溫室＋生長基因＋群組小鎮的風車）相加，臨時的（天氣、限時活動、灑水器、委託增益）相加。
+// 原本全部相加會到 100%，48 小時的作物 1 分鐘就成熟。
+func (g growBoosts) reductions(cropID *int64, labPct int) (permanent, temp int) {
 	mill, _ := town.Find(town.Windmill)
-	temp := eventrules.BonusOf(withoutEvent(g.active, mill.EventID), "grow_reduction_pct", &crop.ID).Value
+	temp = eventrules.BonusOf(withoutEvent(g.active, mill.EventID), "grow_reduction_pct", cropID).Value
 	windmill := 0
 	for _, e := range g.active {
 		if e.ID == mill.EventID {
-			windmill = eventrules.BonusOf([]*eventrules.Event{e}, "grow_reduction_pct", &crop.ID).Value
+			windmill = eventrules.BonusOf([]*eventrules.Event{e}, "grow_reduction_pct", cropID).Value
 		}
 	}
-	permanent := min(balance.MaxPermanentGrowPct, g.greenhouse+labPct+windmill)
+	permanent = min(balance.MaxPermanentGrowPct, g.greenhouse+labPct+windmill)
 	// 灑水器和晴天一樣算進活動加成的上限（2026-12-22）：陰雨天用灑水器不會比真的晴天更快
-	temp = min(balance.EventMaxGrowReductionPct, temp+g.sprinkler)
-	return genetics.GrowSeconds(crop.GrowSeconds, mutation, g.earthworm, g.settings, permanent, temp), grow
+	return permanent, min(balance.EventMaxGrowReductionPct, temp+g.sprinkler)
 }
 
 // GrowTimes 種植選單用：每種作物種下並澆水後實際需要的生長秒數（限時活動、溫室、蚯蚓、灑水器、天氣等加速都算進去；

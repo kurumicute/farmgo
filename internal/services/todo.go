@@ -38,6 +38,8 @@ type TodoSummary struct {
 	LabReady       int // 完成、可以領取的研究
 	LabNextAt      *time.Time
 	LabFreeSlots   int // 空著的研究槽
+	LabSeeds       int // 種子庫的種子（含培育中）與上限；滿了就不能鑑定、育苗，收成也拿不回種子（2026-12-25）
+	LabCapacity    int
 	BasketCount    int // 魚簍中的魚
 	BasketCapacity int
 	TripArea       string     // 進行中或待領取的探險區域名稱（沒有探險時為空字串）
@@ -103,11 +105,12 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			}
 		}
 		// 實驗室等級、魚簍數量與探險回來時間合成一條查詢（總覽頁每次重繪都會讀，SQL 次數有上限，見 bot/querycount_test.go）
-		var labLevel, labExtra *int
+		var labLevel, labExtra, labLibrary *int
 		var tripArea *string
 		var ordersRaw, treasureRaw map[string]any
 		var boardRaw, orderRaw, stewRaw *string
-		if err := t.QueryRow(ctx, `SELECT l.level, l.extra_slots,
+		if err := t.QueryRow(ctx, `SELECT l.level, l.extra_slots, l.library_level,
+				(SELECT count(*)::int FROM lab_seeds WHERE farm_id = $1 AND status IN ('stored', 'busy')),
 				(SELECT count(*) FROM farm_fish f WHERE f.farm_id = $1 AND `+fishrepo.InBasket("f")+`),
 				e.area_code, e.next_available_at,
 				(SELECT settings FROM farm_tools WHERE farm_id = $1 AND tool_code = $2 ORDER BY id DESC LIMIT 1),
@@ -136,7 +139,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			farm.HomeGroupID, now.Add(-questboard.BuffHours*time.Hour), now, now.Add(-grouporder.BuffHours*time.Hour), playerID,
 			now.Add(-time.Duration(stewpot.Current().EatHours)*time.Hour), taipeiDayStart(now), stewpot.Effects,
 			now.AddDate(0, 0, -boat.Current().Party.ResultDays)).Scan(
-			&labLevel, &labExtra, &v.BasketCount, &tripArea, &v.TripReturnAt, &ordersRaw, &treasureRaw, &boardRaw,
+			&labLevel, &labExtra, &labLibrary, &v.LabSeeds, &v.BasketCount, &tripArea, &v.TripReturnAt, &ordersRaw, &treasureRaw, &boardRaw,
 			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw, &v.MarketSold, &v.MarketGoods, &v.MarketPending,
 			&v.StewBowl, &stewRaw, &v.StewUntil, &v.PartyResult); err != nil {
 			return v, err
@@ -195,7 +198,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			v.TripBack = v.TripReturnAt != nil && !now.Before(*v.TripReturnAt)
 		}
 		if labLevel != nil {
-			v.LabBuilt = true
+			v.LabBuilt, v.LabCapacity = true, seedlab.LibraryCap(deref0(labLibrary))
 			jobs, err := labrepo.OpenJobs(ctx, t, farm.ID)
 			if err != nil {
 				return v, err

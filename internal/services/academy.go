@@ -58,6 +58,11 @@ func academyEvent(farm *models.Farm) *eventrules.Event {
 		QualityBonusBP: p.QualityBP, MutationBonusBP: p.MutationBP, ScheduleType: "once", Enabled: true, CreatedBy: "academy"}
 }
 
+// academyHarvestPct 學院・種植的收成加成 %：和活動的收成加成（eventPct）合計不超過上限。
+func academyHarvestPct(p academy.Perks, eventPct int) int {
+	return max(0, min(p.HarvestPct, balance.EventMaxHarvestBonusPct-eventPct))
+}
+
 // basketCapacity 這座農場的魚簍容量（升級等級、釣魚設定的基本容量、學院「大魚簍」）。
 func basketCapacity(farm *models.Farm, base int) int {
 	return autofish.BasketCapacity(farm.FishBasketLevel, base) + perksOf(farm).BasketPlus

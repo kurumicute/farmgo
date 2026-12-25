@@ -42,7 +42,7 @@ func TestListPagesDoNotQueryPerItem(t *testing.T) {
 	e.exec(`INSERT INTO market_buy_orders (farm_id, kind, item_code, qty_total, qty_left, unit_price, created_at, expires_at)
 		SELECT id, 'crop', 'wheat', 5, 5, n, now(), '2099-01-01' FROM farms, generate_series(1, 30) n WHERE player_id = $1`, b.panel.playerID)
 	for _, page := range []string{"craft", "craft_prices", "build", "machines", "defense", "market", "market_orders", "market_mine",
-		"market_list", "market_order_new", "backpack", "sell"} {
+		"market_list", "market_order_new", "backpack", "sell", "buffs"} {
 		p.goPage(page) // 第一次讀遊戲目錄（之後有快取）
 		dbtest.SQL.Start(t)
 		p.goPage(page)

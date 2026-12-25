@@ -43,6 +43,7 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 	intro := p.f("花金幣研究，每級都是永久加成；每 %d 級多一個特效（要交山洞素材）。一次研究一項。", academy.NodeStep)
 	if v.Level < v.MinLevel {
 		e.Description = intro + "\n\n" + p.f("🔒 農場 Lv.%d 以上才開放（目前 Lv.%d）。", v.MinLevel, v.Level)
+		p.nav(p.s("增益總表"), "buffs", btn{emoji: "📊", row: 0}) // 天氣、活動、寵物的加成不用等學院開放
 		p.navBack(0)
 		return e, nil
 	}
@@ -249,6 +250,7 @@ func (p *Panel) buildAcademy(_ context.Context, data any) (*ui.Embed, error) {
 	if !v.TideEnd.IsZero() {
 		p.nav(p.s("去釣魚"), "fishing", btn{emoji: "🎣", row: 2, style: ui.Primary})
 	}
+	p.nav(p.s("增益總表"), "buffs", btn{emoji: "📊", row: 3, style: ui.Primary})
 	p.nav(p.s("山洞"), "cave", btn{emoji: "⛰️", row: 3})
 	p.navBack(3)
 	return e, nil

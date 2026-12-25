@@ -516,6 +516,8 @@
     "todo.lab_next": "🧪 研究下一項完成 ",
     "todo.lab_free": "🧪 實驗室有 {n} 個研究槽空著",
     "todo.go_lab": "實驗室",
+    "todo.vault_full": "🌰 **種子庫滿了（{n}/{cap}）**，不能鑑定、育苗，收成也拿不回種子",
+    "todo.go_vault": "種子庫",
     "todo.trip_back": "⛰️ **探險隊從{area}回來了，可以領取獎勵**",
     "todo.trip_out": "⛰️ 探險隊（{area}）回來 {time}",
     "todo.go_trip": "領探險獎勵",

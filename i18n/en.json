@@ -516,6 +516,8 @@
     "todo.lab_next": "🧪 Next research done ",
     "todo.lab_free": "🧪 {n} Research Slots are free",
     "todo.go_lab": "Seed Lab",
+    "todo.vault_full": "🌰 **Seed Vault is full ({n}/{cap})** — you can't analyze or propagate, and harvests won't return seeds",
+    "todo.go_vault": "Seed Vault",
     "todo.trip_back": "⛰️ **Your expedition is back from {area} — collect the rewards**",
     "todo.trip_out": "⛰️ Expedition ({area}) returns {time}",
     "todo.go_trip": "Expedition Rewards",

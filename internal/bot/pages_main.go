@@ -102,6 +102,7 @@ func (p *Panel) registerPages() {
 		"town":              {p.loadTown, p.buildTown},       // 群組小鎮（2026-11-29）
 		"race":              {p.loadRace, p.buildRace},       // 動物競賽（2026-12-10）
 		"academy":           {p.loadAcademy, p.buildAcademy}, // 農業學院（2026-12-11）
+		"buffs":             {p.loadBuffs, p.buildBuffs},     // 增益總表（2026-12-25）
 		"caravan":           {p.loadCaravan, p.buildCaravan}, // 商隊貿易（2026-12-11）
 		"caravan_load":      {p.loadCaravanLoad, p.buildCaravanLoad},
 		"town_board":        {p.loadTownBoard, p.buildTownBoard},
@@ -680,6 +681,10 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 		hints = append(hints, t("lab_next")+ts(td.LabNextAt))
 	} else if td.LabBuilt && td.LabFreeSlots > 0 {
 		hints = append(hints, t("lab_free", "n", td.LabFreeSlots))
+	}
+	if td.LabBuilt && td.LabSeeds >= td.LabCapacity { // 種子庫滿了（2026-12-25）
+		hints = append(hints, t("vault_full", "n", td.LabSeeds, "cap", td.LabCapacity))
+		add(todoGo{label: t("go_vault"), page: "lab_seeds", emoji: "🌰"})
 	}
 	if td.TripBack {
 		hints = append(hints, t("trip_back", "area", td.TripArea))

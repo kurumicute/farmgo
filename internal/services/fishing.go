@@ -1256,13 +1256,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	}
 	// 🎯 釣法（第 7 批）：浮釣、底釣、路亞；路亞要裝假餌、不消耗魚餌。
 	// 新手逐步開放（第 9 批）：買漁船之前不能選釣法，裝假餌就是路亞、其他都是浮釣
-	method := fishing.MethodOrDefault(bst.Method)
-	if boat.NoviceEnabled && ship < boat.LevelCoast {
-		method = fishing.MethodFloat
-		if fishing.IsLure(bait.Gear.Code) {
-			method = fishing.MethodLure
-		}
-	}
+	method := castMethod(bst, ship, bait.Gear.Code)
 	catches, err := manualCatches(ctx, t, farm.ID)
 	if err != nil {
 		return FishingView{}, err
@@ -1378,8 +1372,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if err != nil {
 		return FishingView{}, err
 	}
-	biteFx := withBiteSpeed(biteEffects(bait.Gear.Effects, perks), boat.BiteSpeedPct(ship, spot)+items.BitePct+
-		methodBiteSpeed(mc, method, coastTide)+stew)
+	biteFx := castBiteEffects(bait.Gear.Effects, perks, boat.BiteSpeedPct(ship, spot), items.BitePct, methodBiteSpeed(mc, method, coastTide), stew)
 	wait := fishing.BiteWaitSeconds(settings, biteFx, rng)
 	biteAt := now.Add(secondsDur(wait))
 	reactDeadline := biteAt.Add(secondsDur(fishing.ReactionSeconds(settings, equipped["rod"].Gear.Effects)))
@@ -1979,6 +1972,22 @@ func biteEffects(bait fishing.Effects, p academy.Perks) fishing.Effects {
 	}
 	out["bite_speed_pct"] += p.BitePct
 	return out
+}
+
+// castBiteEffects 這一竿的上鉤速度：魚餌、學院，再加上漁船、船上道具、釣法與潮汐、大鍋菜（增益總表也用這裡）。
+func castBiteEffects(bait fishing.Effects, p academy.Perks, ship, items, method, stew int) fishing.Effects {
+	return withBiteSpeed(biteEffects(bait, p), ship+items+method+stew)
+}
+
+// castMethod 這一竿的釣法。新手逐步開放（第 9 批）：買漁船之前不能選釣法，裝假餌就是路亞、其他都是浮釣。
+func castMethod(bst boat.State, ship int, baitCode string) string {
+	if !boat.NoviceEnabled || ship >= boat.LevelCoast {
+		return fishing.MethodOrDefault(bst.Method)
+	}
+	if fishing.IsLure(baitCode) {
+		return fishing.MethodLure
+	}
+	return fishing.MethodFloat
 }
 
 // GiveUpFishing 收竿放棄（已扣的魚餌不退還）。
