@@ -1503,7 +1503,7 @@
  "金幣，之後每級 ×": "Gold, and each level after that costs ×",
  "；第幾級就研究幾小時，最多": "more. A level takes as many hours as its number, up to",
  "小時。「⏳ 加速沙漏」可以縮短研究時間。完成後要領取才會生效。": "hours. “⏳ Speed-Up Hourglass” shortens the wait. Claim finished research to activate it.",
- "每 5 級解鎖一個特效，而且那一級要交山洞素材，例如保鮮手藝、留種、大豐收、健康牧群、滿載加工、惜餌、雙魚上鉤。有些特效只有自己動手收成、釣魚時才有，面板上都有寫。": "Every 5 levels unlocks a special effect and costs Expedition materials — Fresh Keeper, Seed Saver, Bumper Crop, Healthy Herd, Full Batch, Bait Saver, Double Catch and more. Some only work when you harvest or fish by hand; the panel tells you which.",
+ "每 5 級解鎖一個特效，而且那一級要交山洞素材，例如產地信譽（NPC 訂單的金幣變多）、田間拾寶（收成時撿到素材）、產地直銷（作物售價提高）、健康牧群、滿載加工、惜餌、雙魚上鉤。種植的特效用自動收割機一樣有；釣魚的特效大多只有自己動手釣才有。": "Every 5 levels unlocks a special effect and costs Expedition materials — for example Trusted Grower (more Gold from NPC orders), Field Finds (materials turn up as you harvest), Farm Direct (crops sell for more), Healthy Herd, Full Batch, Bait Saver and Double Catch. Planting effects also work with the Auto Harvester; most Fishing effects only work when you fish by hand.",
  "Lv.30 的大師技能：🎆 豐收祭（立刻收成所有成熟作物，數量加倍，": "Master skills at Lv.30: 🎆 Harvest Festival (instantly harvest every ripe crop for double the yield, once every",
  "天一次）、🏰 黃金畜舍（每座畜舍養更多動物）、⚙️ 雙生產線（每種設施同時加工兩張訂單）、🌊 大漁汛（": "days), 🏰 Golden Barn (more animals per Barn), ⚙️ Twin Lines (each facility works on two orders at once), 🌊 Great Fish Run (",
  "分鐘內手動釣魚不會出現普通魚，這段期間的魚不算釣魚大賽成績）、🔬 育種大師（種子實驗室的研究槽 +1）。": "minutes of manual fishing with no Common fish; those catches don't count for the Fishing Cup) and 🔬 Master Breeder (+1 Seed Lab Research Slot).",

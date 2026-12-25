@@ -70,7 +70,7 @@ func TestPerksUnlockByLevel(t *testing.T) {
 		t.Fatalf("沒有學院：%+v", p)
 	}
 	p = c.Perks(Levels{Plant: 24, Ranch: 29, Craft: 19, Fish: 29})
-	if p.HarvestPct != 24 || p.DoublePct != 0 || p.SeedPct != 10 || p.BarnSlots != 4 || p.QueueMax != 10 || p.TwinPct != 5 || p.FishBP["rare"] != 580 {
+	if p.HarvestPct != 24 || p.SellPct != 0 || p.FindPct != 5 || p.OrderPct != 20 || p.BarnSlots != 4 || p.QueueMax != 10 || p.TwinPct != 5 || p.FishBP["rare"] != 580 {
 		t.Fatalf("%+v", p)
 	}
 	p = c.Perks(Levels{Plant: 30, Ranch: 30, Craft: 30, Fish: 30})
@@ -81,7 +81,7 @@ func TestPerksUnlockByLevel(t *testing.T) {
 		t.Fatalf("大師技能：%+v", p)
 	}
 	// 農學博士：機率特效加倍；每級效果、品質突變、時間類不加倍
-	if p.SeedPct != 20 || p.DoublePct != 10 || p.ManurePct != 20 || p.TreatPct != 20 || p.RefundPct != 20 || p.BaitPct != 20 ||
+	if p.FindPct != 10 || p.SellPct != 5 || p.OrderPct != 20 || p.ManurePct != 20 || p.TreatPct != 20 || p.RefundPct != 20 || p.BaitPct != 20 ||
 		p.FragmentBP != 200 || p.TwinPct != 10 || p.HarvestPct != 30 || p.QualityBP != 100 || p.FullRolls != 1 || p.CyclePct != 10 {
 		t.Fatalf("農學博士：%+v", p)
 	}
@@ -90,6 +90,23 @@ func TestPerksUnlockByLevel(t *testing.T) {
 	}
 	if (Perks{}).FeedCost(15) != 15 || (Perks{}).CycleSeconds(100) != 100 {
 		t.Fatal("沒有加成時不能改變")
+	}
+}
+
+// 田間拾寶的比重、產地信譽的報酬（2026-12-25）。
+func TestFindAndOrderReward(t *testing.T) {
+	total, count := 0, map[string]int{}
+	for _, f := range Finds {
+		total += f.Weight
+	}
+	for i := range 1_000 {
+		count[Find((float64(i)+0.5)/1_000)]++
+	}
+	if total != 100 || count["resin"] != 450 || count["herb"] != 450 || count["crystal"] != 100 {
+		t.Fatal(total, count)
+	}
+	if (Perks{}).OrderReward(1_234) != 1_234 || (Perks{OrderPct: 20}).OrderReward(1_234) != 1_480 {
+		t.Fatal("沒有加成時不變；+20% 無條件捨去")
 	}
 }
 

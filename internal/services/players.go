@@ -11,6 +11,7 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/expansion"
+	"farmgm/internal/game/freshness"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/game/seasons"
@@ -482,7 +483,7 @@ func (s *GameService) status(ctx context.Context, t *db.Tx, farm *models.Farm, p
 		return FarmStatus{}, err
 	}
 	infos := make([]PlotInfo, len(plots))
-	fresh := freshnessOf(perksOf(farm)) // 含學院「保鮮手藝」延長的時間
+	fresh := freshness.Current()
 	for i, p := range plots {
 		info := PlotInfo{
 			PlotNumber:        p.PlotNumber,

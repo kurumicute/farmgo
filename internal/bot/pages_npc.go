@@ -91,7 +91,11 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 					l.Have, money(l.HaveValue)))
 			}
 		}
-		lines = append(lines, p.f("💰 報酬 **%s** 金（直接賣約 %s）　⏰ %s到期", money(o.Reward), money(o.Value), tsv(o.Expires)))
+		extra := ""
+		if v.RewardPct > 0 { // 學院「產地信譽」（2026-12-25）：報酬已經含在內
+			extra = p.f("（🎓 產地信譽 +%d%%）", v.RewardPct)
+		}
+		lines = append(lines, p.f("💰 報酬 **%s** 金%s（直接賣約 %s）　⏰ %s到期", money(o.Reward), extra, money(o.Value), tsv(o.Expires)))
 		title := p.f("#%d %s %s", i+1, o.NPC.Emoji, p.s(o.NPC.Name))
 		if o.NPC.VIP {
 			title += p.s("　✨ VIP")

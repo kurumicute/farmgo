@@ -64,8 +64,8 @@ type Config struct {
 	PlantPct, RanchPct, CraftPct  int
 	FishRare, FishEpic, FishLegBP int // 萬分比
 
-	// 種植的特效
-	FreshMinutes, QualityBP, SeedPct, MutationBP, DoublePct int
+	// 種植的特效（2026-12-25：Lv.5、15、25 原本只有手動收成才有，改成自動收割、特殊種子都有效的效果）
+	OrderPct, QualityBP, FindPct, MutationBP, SellPct int
 	// 畜牧的特效
 	ManurePct, CyclePct, FeedPct, TreatPct int
 	// 加工的特效
@@ -97,11 +97,11 @@ var intFields = []struct {
 	{"fish_rare_bp", "釣魚每級稀有 +（萬分比）", 0, 100, 20, func(c *Config) *int { return &c.FishRare }},
 	{"fish_epic_bp", "釣魚每級史詩 +（萬分比）", 0, 50, 8, func(c *Config) *int { return &c.FishEpic }},
 	{"fish_legendary_bp", "釣魚每級傳說 +（萬分比）", 0, 20, 3, func(c *Config) *int { return &c.FishLegBP }},
-	{"fresh_minutes", "保鮮手藝：新鮮收成延長（分鐘）", 0, 1_440, 30, func(c *Config) *int { return &c.FreshMinutes }},
+	{"order_pct", "產地信譽：NPC 訂單的金幣 +%", 0, 100, 20, func(c *Config) *int { return &c.OrderPct }},
 	{"quality_bp", "品質提升（萬分比）", 0, 1_000, 100, func(c *Config) *int { return &c.QualityBP }},
-	{"seed_pct", "留種機率 %", 0, 50, 10, func(c *Config) *int { return &c.SeedPct }},
+	{"find_pct", "田間拾寶機率 %", 0, 50, 5, func(c *Config) *int { return &c.FindPct }},
 	{"mutation_bp", "突變提升（萬分比）", 0, 1_000, 100, func(c *Config) *int { return &c.MutationBP }},
-	{"double_pct", "大豐收機率 %", 0, 50, 5, func(c *Config) *int { return &c.DoublePct }},
+	{"sell_pct", "產地直銷：作物售價 +%", 0, 50, 5, func(c *Config) *int { return &c.SellPct }},
 	{"manure_pct", "天然堆肥機率 %", 0, 50, 10, func(c *Config) *int { return &c.ManurePct }},
 	{"cycle_pct", "健康牧群：生產時間 -%", 0, 50, 10, func(c *Config) *int { return &c.CyclePct }},
 	{"feed_pct", "省飼料：餵食費用 -%", 0, 50, 10, func(c *Config) *int { return &c.FeedPct }},

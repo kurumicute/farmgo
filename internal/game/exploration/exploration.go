@@ -366,7 +366,7 @@ var Machines = map[string]Machine{
 		"自動收集動物的產物，再用金幣餵食"},
 	"auto_harvester": {"auto_harvester", "🚜", "自動收割機", 5,
 		map[string]int{"wood": 20, "iron_ore": 10, "gear": 5}, []string{"wood", "iron_ore", "gear"},
-		"自動收成成熟和乾枯的作物（新鮮收成、大豐收、留種只有手動收成才有）"},
+		"自動收成成熟和乾枯的作物（新鮮收成只有手動收成才有）"},
 	"auto_processor": {"auto_processor", "🏭", "自動加工機", 8,
 		map[string]int{"stone": 15, "copper_ore": 15, "iron_ore": 10, "machine_core": 1},
 		[]string{"stone", "copper_ore", "iron_ore", "machine_core"},

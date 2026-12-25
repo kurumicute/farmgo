@@ -32,13 +32,13 @@ func (l Levels) Doctor() bool { return min(l.Plant, l.Ranch, l.Craft, l.Fish) >=
 // Perks 依等級算好的效果；還沒解鎖的是 0／false（BarnSlots、QueueMax、Lines 是沒有學院時的原始值）。
 type Perks struct {
 	// 種植
-	HarvestPct   int  // 播種時收成數量 +%（小數部分換成多 1 個的機率）
-	FreshMinutes int  // 手動：新鮮收成延長
-	QualityBP    int  // 播種時的品質加成（和活動共用上限）
-	SeedPct      int  // 手動：留種
-	MutationBP   int  // 播種時的突變加成（和活動共用上限）
-	DoublePct    int  // 手動：大豐收
-	Feast        bool // 豐收祭
+	HarvestPct int  // 播種時收成數量 +%（小數部分換成多 1 個的機率）
+	OrderPct   int  // 產地信譽：NPC 訂單的金幣 +%
+	QualityBP  int  // 播種時的品質加成（和活動共用上限）
+	FindPct    int  // 田間拾寶：收成時撿到素材的機率（手動、自動收割都算）
+	MutationBP int  // 播種時的突變加成（和活動共用上限）
+	SellPct    int  // 產地直銷：作物售價 +%（和活動、小鎮相加，共用上限）
+	Feast      bool // 豐收祭
 	// 畜牧
 	RanchPct     int // 收動物產品多 1 份的機率
 	ManurePct    int
@@ -131,19 +131,19 @@ func (c *Config) Perks(l Levels) Perks {
 
 	p.HarvestPct = l.Plant * c.PlantPct
 	if l.Plant >= 5 {
-		p.FreshMinutes = c.FreshMinutes
+		p.OrderPct = c.OrderPct
 	}
 	if l.Plant >= 10 {
 		p.QualityBP = c.QualityBP
 	}
 	if l.Plant >= 15 {
-		p.SeedPct = chance(c.SeedPct)
+		p.FindPct = chance(c.FindPct)
 	}
 	if l.Plant >= 20 {
 		p.MutationBP = c.MutationBP
 	}
 	if l.Plant >= 25 {
-		p.DoublePct = chance(c.DoublePct)
+		p.SellPct = c.SellPct
 	}
 	p.Feast = l.Plant >= MaxLevel
 
@@ -231,6 +231,27 @@ func Hit(pct int, u float64) bool { return pct > 0 && u*100 < float64(pct) }
 // FeedCost 省飼料後的餵食費用（無條件進位）。
 func (p Perks) FeedCost(cost int) int { return (cost*(100-p.FeedPct) + 99) / 100 }
 
+// OrderReward 產地信譽後的 NPC 訂單報酬（無條件捨去）。
+func (p Perks) OrderReward(gold int) int { return gold * (100 + p.OrderPct) / 100 }
+
+// Finds 田間拾寶會撿到的素材與比重（合計 100）；水晶的參考價是其他兩種的十幾倍，所以比較少見。
+var Finds = []struct {
+	Code   string
+	Weight int
+}{{"resin", 45}, {"herb", 45}, {"crystal", 10}}
+
+// Find 撿到哪一種素材（u ∈ [0, 1)）。
+func Find(u float64) string {
+	n := int(u * 100)
+	for _, f := range Finds {
+		if n < f.Weight {
+			return f.Code
+		}
+		n -= f.Weight
+	}
+	return Finds[0].Code
+}
+
 // CycleSeconds 健康牧群後的生產秒數。
 func (p Perks) CycleSeconds(seconds int) int { return seconds * (100 - p.CyclePct) / 100 }
 
@@ -247,11 +268,11 @@ func (c *Config) Nodes(branch string) []Node {
 	switch branch {
 	case Plant:
 		return []Node{
-			{5, "🌿", "保鮮手藝", "新鮮收成的時間延長 %d 分鐘", []any{c.FreshMinutes}},
+			{5, "🧑‍🌾", "產地信譽", "NPC 訂單的金幣報酬 +%d%%", []any{c.OrderPct}},
 			{10, "✨", "品質提升", "品質機率 +%g%%", []any{bp(c.QualityBP)}},
-			{15, "🌰", "留種", "手動收成每格 %d%% 機率拿回 1 顆種子", []any{c.SeedPct}},
+			{15, "🔍", "田間拾寶", "每收成 1 格 %d%% 機率撿到樹脂、藥草或水晶（水晶較少見）", []any{c.FindPct}},
 			{20, "🧬", "突變提升", "突變機率 +%g%%", []any{bp(c.MutationBP)}},
-			{25, "🌟", "大豐收", "手動收成每格 %d%% 機率數量加倍", []any{c.DoublePct}},
+			{25, "🏷️", "產地直銷", "作物售價 +%d%%", []any{c.SellPct}},
 			{30, "🎆", "豐收祭", "每 %d 天 1 次，立刻收成所有成熟作物，數量 ×%d", []any{c.FeastDays, c.FeastMult}},
 		}
 	case Ranch:

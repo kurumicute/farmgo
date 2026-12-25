@@ -90,9 +90,15 @@ func TestAcademyHelpers(t *testing.T) {
 	if s.academyHit(0) {
 		t.Error("0% 不會中")
 	}
-	note := AcademyNote(i18n.Default, []HarvestDetail{{Doubled: true}, {SeedBack: true}, {Doubled: true, SeedBack: true}})
-	if !strings.Contains(note, "2 格數量加倍") || !strings.Contains(note, "2 顆種子") {
+	note := AcademyNote(i18n.Default, []HarvestDetail{{Found: "herb"}, {}, {Found: "crystal"}, {Found: "herb"}})
+	if !strings.Contains(note, "藥草 ×2") || !strings.Contains(note, "水晶 ×1") || strings.Contains(note, "樹脂") {
 		t.Error(note)
+	}
+	if en := AcademyNote("en", []HarvestDetail{{Found: "resin"}}); !strings.Contains(en, "Field Finds") || !strings.Contains(en, "Resin") {
+		t.Error(en)
+	}
+	if AcademyNote(i18n.Default, []HarvestDetail{{}, {}}) != "" {
+		t.Error("沒撿到東西就不寫")
 	}
 }
 
@@ -204,7 +210,7 @@ func TestAcademyResearch(t *testing.T) {
 	if td := must[TodoSummary](t)(e.s.TodoSummary(e.ctx, pid)); !td.AcademyReady {
 		t.Fatal("待辦要提示研究完成")
 	}
-	if r := e.ok(e.s.ClaimResearch(e.ctx, pid)); !strings.Contains(r.Message, "保鮮手藝") {
+	if r := e.ok(e.s.ClaimResearch(e.ctx, pid)); !strings.Contains(r.Message, "產地信譽") {
 		t.Fatal(r.Message)
 	}
 
@@ -407,7 +413,7 @@ func TestAcademyFishing(t *testing.T) {
 	e.raceFailed(r, err, "冷卻")
 }
 
-// 自動加工機填滿兩條生產線；自動收割機收成不觸發大豐收。
+// 自動加工機填滿兩條生產線；自動收割機收成不加倍，但一樣有田間拾寶。
 func TestAcademyMachines(t *testing.T) {
 	e := setup(t)
 	pid := e.scholar()
@@ -434,6 +440,57 @@ func TestAcademyMachines(t *testing.T) {
 	e.run(pid)
 	if got := e.qty(pid, "wheat") - wheat; got != per {
 		t.Fatalf("自動收割不加倍：收了 %d，應該是 %d", got, per)
+	}
+	if n := e.bpQty(pid, "resin"); n != 1 {
+		t.Fatalf("自動收割也有田間拾寶：樹脂 %d", n)
+	}
+}
+
+// 種植的三個特效（2026-12-25 換掉只有手動收成才有的）：特殊種子也有田間拾寶、素材背包滿了不影響收成；
+// 作物售價 +5%；NPC 訂單金幣 +20%，頁面顯示的和實際拿到的一樣。
+func TestAcademyPlantPerks(t *testing.T) {
+	e := setup(t)
+	pid := e.scholar()
+	price := func() int { return e.ok(e.s.SellCrop(e.ctx, pid, "watermelon", 1, "normal", "none")).GoldDelta }
+	e.give(pid, "watermelon", 2) // 單價取整數，太便宜的作物看不出 5%
+	e.academyAt(pid, 24, 0, 0, 0)
+	base := price()
+	e.academyAt(pid, 25, 0, 0, 0)
+	if got := price(); got <= base || got > base*105/100+1 {
+		t.Fatalf("售價 +5%%：%d → %d", base, got)
+	}
+
+	// 手動收成：一般種子與特殊種子都會撿到；這格的明細寫出素材
+	e.s.AcademyRng = func() float64 { return 0 }
+	e.grow(pid, 1, "wheat")
+	e.clock.Advance(3 * 3600)
+	r := e.ok(e.s.HarvestAll(e.ctx, pid))
+	if e.bpQty(pid, "resin") != 1 || !strings.Contains(r.Message, "田間拾寶") {
+		t.Fatal(e.bpQty(pid, "resin"), r.Message)
+	}
+	// 素材背包滿了：照常收成，只是沒有撿到
+	e.grow(pid, 1, "wheat") // 買種子也要背包空間，所以先種
+	e.give(pid, "wood", 1_000_000)
+	e.clock.Advance(3 * 3600)
+	if r := e.ok(e.s.HarvestAll(e.ctx, pid)); e.bpQty(pid, "resin") != 1 || strings.Contains(r.Message, "田間拾寶") {
+		t.Fatal(e.bpQty(pid, "resin"), r.Message)
+	}
+
+	// NPC 訂單
+	e.exec("DELETE FROM inventory_items WHERE item_code = 'wood'")
+	e.academyAt(pid, 4, 0, 0, 0)
+	before := must[NpcOrdersView](t)(e.r.NpcOrders(e.ctx, pid))
+	e.academyAt(pid, 5, 0, 0, 0)
+	after := must[NpcOrdersView](t)(e.r.NpcOrders(e.ctx, pid))
+	o := after.Orders[0]
+	if after.RewardPct != 20 || o.Reward != before.Orders[0].Reward*120/100 {
+		t.Fatalf("%d → %d", before.Orders[0].Reward, o.Reward)
+	}
+	for _, l := range o.Items {
+		e.give(pid, l.Code, l.Qty)
+	}
+	if got := e.ok(e.r.DeliverNpcOrder(e.ctx, pid, o.ID)); got.GoldDelta != o.Reward {
+		t.Fatalf("拿到 %d，頁面寫 %d", got.GoldDelta, o.Reward)
 	}
 }
 

@@ -146,6 +146,7 @@ type NpcOrdersView struct {
 	Streak    int
 	Gold      int
 	Rainbow   bool // 彩虹日（碎片掉率加倍）
+	RewardPct int  // 學院「產地信譽」的加成（報酬已經含在內）
 	// Market 還不夠的物品在市集目前的最低價（2026-12-25）
 	Market map[string]MarketHint
 }
@@ -181,9 +182,9 @@ func (r *RanchService) NpcOrders(ctx context.Context, playerID int64) (NpcOrders
 			return NpcOrdersView{}, err
 		}
 		v := NpcOrdersView{Now: now, RefillAt: st.RefillAt, RerollFee: st.RerollFeeToday(weather.DayKey(now)),
-			Streak: st.Streak, Gold: farm.Gold, Rainbow: weather.HasLuck(now, weather.LuckRainbow)}
+			Streak: st.Streak, Gold: farm.Gold, RewardPct: perksOf(farm).OrderPct, Rainbow: weather.HasLuck(now, weather.LuckRainbow)}
 		for _, o := range st.Orders {
-			ov := NpcOrderView{ID: o.ID, NPC: npcorder.NPCs[o.NPC], Reward: o.Reward, Expires: o.Expires, Ready: true,
+			ov := NpcOrderView{ID: o.ID, NPC: npcorder.NPCs[o.NPC], Reward: perksOf(farm).OrderReward(o.Reward), Expires: o.Expires, Ready: true,
 				Value: npcorder.Value(o.Items, prices)}
 			for _, l := range o.Items {
 				pile, price := piles[l.Code], prices[l.Code]
@@ -265,12 +266,13 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 			}
 		}
 		st.Streak++
+		reward := perksOf(farm).OrderReward(o.Reward) // 學院「產地信譽」（2026-12-25）
 		bonus := 0
 		if st.Streak >= npcorder.StreakTarget {
-			bonus = o.Reward * npcorder.StreakBonusPct / 100
+			bonus = reward * npcorder.StreakBonusPct / 100
 			st.Streak = 0
 		}
-		total := o.Reward + bonus
+		total := reward + bonus
 		farm.Gold += total
 		if err := r.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 			return ActionResult{}, err
@@ -290,7 +292,7 @@ func (r *RanchService) DeliverNpcOrder(ctx context.Context, playerID int64, orde
 		if err != nil {
 			return ActionResult{}, err
 		}
-		msg := txf(ctx, "%s %s：「謝謝你！」交出 %s，得到 💰 %d 金幣。", npc.Emoji, txt(ctx, npc.Name), got, o.Reward)
+		msg := txf(ctx, "%s %s：「謝謝你！」交出 %s，得到 💰 %d 金幣。", npc.Emoji, txt(ctx, npc.Name), got, reward)
 		if bonus > 0 {
 			msg += txf(ctx, "\n🔥 連續完成 %d 張訂單，額外獎勵 %d 金幣！", npcorder.StreakTarget, bonus)
 		}

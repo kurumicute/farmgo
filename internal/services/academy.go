@@ -28,7 +28,7 @@ import (
 	"farmgm/internal/repositories/titles"
 )
 
-// academyEventID 學院・種植（品質、突變提升）的虛擬活動 ID（負數；天氣 -1、委託板 -2～-4、合作訂單 -5～-7、小鎮 -10～-13）。
+// academyEventID 學院・種植（品質、突變、售價提升）的虛擬活動 ID（負數；天氣 -1、委託板 -2～-4、合作訂單 -5～-7、小鎮 -10～-13）。
 const academyEventID int64 = -20
 
 // academyTitleSource 農學博士稱號的來源。
@@ -48,13 +48,13 @@ func perksOf(f *models.Farm) academy.Perks { return academy.Current().Perks(acad
 // academyHit 機率 pct% 有沒有中；pct 是 0 時不擲骰（沒有學院的農場不消耗亂數）。
 func (s *GameService) academyHit(pct int) bool { return pct > 0 && academy.Hit(pct, s.AcademyRng()) }
 
-// academyEvent 種植 Lv.10、20 的品質與突變提升：做成虛擬活動，和活動、天氣、小鎮共用上限；沒有時 nil。
+// academyEvent 種植 Lv.10、20、25 的品質、突變與售價提升：做成虛擬活動，和活動、天氣、小鎮共用上限；沒有時 nil。
 func academyEvent(farm *models.Farm) *eventrules.Event {
 	p := perksOf(farm)
-	if p.QualityBP == 0 && p.MutationBP == 0 {
+	if p.QualityBP == 0 && p.MutationBP == 0 && p.SellPct == 0 {
 		return nil
 	}
-	return &eventrules.Event{ID: academyEventID, Name: "農業學院・種植", Description: "種下的作物品質與突變機率提高", SellPricePct: 100,
+	return &eventrules.Event{ID: academyEventID, Name: "農業學院・種植", Description: "種下的作物品質與突變機率、作物售價提高", SellPricePct: 100 + p.SellPct,
 		QualityBonusBP: p.QualityBP, MutationBonusBP: p.MutationBP, ScheduleType: "once", Enabled: true, CreatedBy: "academy"}
 }
 

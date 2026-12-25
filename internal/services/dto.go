@@ -114,11 +114,10 @@ type HarvestDetail struct {
 	LostEvent bool // 損失來自限時活動（蟲害），不是只有暴風
 	Value     int  // 依目前售價估計的價值；自動販售時為實際收入
 	Sold      bool
-	Fresh     bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
-	FreshUp   bool // 新鮮收成讓這格品質提升一級
-	Doubled   bool // 學院「大豐收」讓這格數量加倍（2026-12-11）
-	SeedBack  bool // 學院「留種」拿回 1 顆種子
-	Reserved  bool // 本來會自動賣掉，留給自動加工機當原料（2026-12-22）
+	Fresh     bool   // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
+	FreshUp   bool   // 新鮮收成讓這格品質提升一級
+	Found     string // 學院「田間拾寶」撿到的素材（2026-12-25；"" = 沒有）
+	Reserved  bool   // 本來會自動賣掉，留給自動加工機當原料（2026-12-22）
 }
 
 // ActionResult 一次成功的遊戲操作結果。ItemCode 為 "" 表示 None。

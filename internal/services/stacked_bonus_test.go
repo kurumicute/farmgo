@@ -171,7 +171,7 @@ func TestStackedBonusesClassified(t *testing.T) {
 		return out
 	}
 	check("農業學院", fields(academy.Perks{}), []string{"CyclePct", "BitePct", "Breed"},
-		[]string{"HarvestPct", "FreshMinutes", "QualityBP", "SeedPct", "MutationBP", "DoublePct", "Feast", "RanchPct", "ManurePct",
+		[]string{"HarvestPct", "OrderPct", "QualityBP", "FindPct", "MutationBP", "SellPct", "Feast", "RanchPct", "ManurePct",
 			"RanchMachine", "FeedPct", "TreatPct", "BarnSlots", "CraftPct", "RefundPct", "CraftMachine", "FullRolls", "QueueMax",
 			"GlassPerDay", "Lines", "FishBP", "BaitPct", "FragmentBP", "BasketPlus", "TwinPct", "Tide"})
 	check("植物育種家", fields(academy.Breeder{}), []string{"TimePct"},

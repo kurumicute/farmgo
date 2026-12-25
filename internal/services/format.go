@@ -3,19 +3,20 @@ package services
 // 訊息格式化（對應 Python game_service.py 模組層級的函式）。
 
 import (
-	"farmgm/i18n"
 	"fmt"
 	"math/big"
 	"slices"
 	"strings"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/clock"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
+	eventrules "farmgm/internal/game/events"
+	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/rules"
 	"farmgm/internal/numfmt"
-
-	eventrules "farmgm/internal/game/events"
 )
 
 var (
@@ -373,25 +374,22 @@ func HiveNote(lang string, details []HarvestDetail) string {
 	return i18n.Sprintf(lang, "\n🐝 蜜蜂授粉多收 +%d 個", n)
 }
 
-// AcademyNote 一鍵收成摘要裡學院特效的格數（大豐收、留種；2026-12-11）。
+// AcademyNote 一鍵收成摘要裡學院「田間拾寶」撿到的素材（2026-12-25）。
 func AcademyNote(lang string, details []HarvestDetail) string {
-	doubled, seeds := 0, 0
+	count := map[string]int{}
 	for _, d := range details {
-		if d.Doubled {
-			doubled++
+		count[d.Found]++
+	}
+	var parts []string
+	for _, f := range academy.Finds {
+		if n := count[f.Code]; n > 0 {
+			parts = append(parts, fmt.Sprintf("%s %s ×%d", materialEmoji[f.Code], i18n.Text(lang, exploration.Materials[f.Code].Name), n))
 		}
-		if d.SeedBack {
-			seeds++
-		}
 	}
-	text := ""
-	if doubled > 0 {
-		text += i18n.Sprintf(lang, "\n🌟 大豐收！%d 格數量加倍", doubled)
+	if len(parts) == 0 {
+		return ""
 	}
-	if seeds > 0 {
-		text += i18n.Sprintf(lang, "\n🌰 留種拿回 %d 顆種子", seeds)
-	}
-	return text
+	return i18n.Sprintf(lang, "\n🔍 田間拾寶：%s", strings.Join(parts, "  "))
 }
 
 // ReservedNote 自動販售機沒賣、留給自動加工機當原料的數量（2026-12-22）。
