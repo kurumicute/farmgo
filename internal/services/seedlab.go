@@ -225,6 +225,8 @@ type SeedLabView struct {
 	Breed academy.Breeder
 	// TownLab 主群組的小鎮種子實驗室運轉中時的等級（0 = 沒有；加成已算進 Breed；2026-12-19）
 	TownLab int
+	// Market 用完的培育材料在市集目前的最低價（2026-12-25）
+	Market map[string]MarketHint
 }
 
 // LabRecordView 一筆培育紀錄。
@@ -447,6 +449,15 @@ func (s *GameService) SeedLab(ctx context.Context, playerID int64) (SeedLabView,
 			v.NextSlotPrice, _ = seedlab.NextExtraSlot(lab.ExtraSlots)
 		}
 		if v.KnownHybrids, err = knownHybrids(ctx, t, farm.ID); err != nil {
+			return v, err
+		}
+		var out []string // 用完的材料：提示市集有沒有人賣
+		for _, code := range labMaterialOrder {
+			if v.Materials[code] == 0 {
+				out = append(out, code)
+			}
+		}
+		if v.Market, err = s.marketCheapest(ctx, t, farm, out); err != nil {
 			return v, err
 		}
 		jobs, err := labrepo.OpenJobs(ctx, t, farm.ID)
@@ -2084,9 +2095,15 @@ func (s *GameService) DiscardLabSeeds(ctx context.Context, playerID int64, seedI
 }
 
 // labBreeder 種子實驗室的加成：農業學院・植物育種家，加上主群組運轉中的小鎮種子實驗室（2026-12-19）。
-// townLab 是小鎮種子實驗室的等級（沒有運轉時 0）。研究時間的縮短合計最多 80%。
+// 限時活動的研究時間縮短也在這裡算（labTimePct）。townLab 是小鎮種子實驗室的等級（沒有運轉時 0）。
 func (s *GameService) labBreeder(ctx context.Context, t *db.Tx, farm *models.Farm) (b academy.Breeder, townLab int, err error) {
 	b = perksOf(farm).Breed
+	study, err := s.eventEffect(ctx, t, "lab_time_pct", s.now()) // 限時活動（2026-12-25）
+	if err != nil {
+		return b, 0, err
+	}
+	permanent := b.TimePct
+	b.TimePct = labTimePct(permanent, study.Value)
 	if farm.HomeGroupID == nil {
 		return b, 0, nil
 	}
@@ -2102,10 +2119,16 @@ func (s *GameService) labBreeder(ctx context.Context, t *db.Tx, farm *models.Far
 		b.ThreeBP += e.LabThreeBP
 		b.FourBP += e.LabFourBP
 		b.CrossBP += e.LabCrossBP
-		if e.LabTimePct > 0 {
-			b.TimePct = min(80, b.TimePct+e.LabTimePct)
-		}
+		permanent += max(0, e.LabTimePct)
 		townLab = e.TownLevel
 	}
+	b.TimePct = labTimePct(permanent, study.Value)
 	return b, townLab, nil
+}
+
+// labTimePct 研究時間總共縮短幾 %：永久的（農業學院＋群組小鎮，相加）和限時活動相乘，不是全部相加
+// （和作物生長同樣的做法，全部相加疊滿時研究會變得太快；2026-12-25）。合計最多 80%。
+func labTimePct(permanent, event int) int {
+	left := (100 - min(80, max(0, permanent))) * (100 - min(100, max(0, event)))
+	return min(80, 100-(left+99)/100)
 }

@@ -312,9 +312,10 @@ func (s *GameService) crop(ctx context.Context, t *db.Tx, key string, requireAct
 // ---------- 一鍵操作的交易內快取（說明見 db/txcache.go） ----------
 
 type (
-	eventsKey   struct{}
-	geneticsKey struct{}
-	toolKey     struct {
+	eventsKey        struct{}
+	enabledEventsKey struct{}
+	geneticsKey      struct{}
+	toolKey          struct {
 		farmID int64
 		code   string
 	}
@@ -353,16 +354,28 @@ func (s *GameService) activeEvents(ctx context.Context, t *db.Tx, farm *models.F
 func (s *GameService) globalEvents(ctx context.Context, t *db.Tx) ([]*eventrules.Event, error) {
 	return db.Memo(t, eventsKey{}, func() ([]*eventrules.Event, error) {
 		now := s.now()
-		list, err := events.Active(ctx, t, now)
+		all, err := s.enabledEvents(ctx, t)
 		if err != nil {
 			return nil, err
 		}
+		list := eventrules.ActiveAt(all, now)
 		// 每日天氣（Go 版新增）：當成一個虛擬事件加進去，效果與管理員開的活動相加、共用上限
 		if ev := weather.Today(now).Event(); ev != nil {
 			list = append(list, ev)
 		}
 		return list, nil
 	})
+}
+
+// enabledEvents 啟用的活動（含不在時段內的；自動釣魚機要看每一條魚釣到時的活動）。
+func (s *GameService) enabledEvents(ctx context.Context, t *db.Tx) ([]*eventrules.Event, error) {
+	return db.Memo(t, enabledEventsKey{}, func() ([]*eventrules.Event, error) { return events.Enabled(ctx, t) })
+}
+
+// eventEffect 活動裡和作物無關的效果（加工時間、研究時間、釣魚稀有度）在 at 這個時間的加總（2026-12-25）。
+func (s *GameService) eventEffect(ctx context.Context, t *db.Tx, effect string, at time.Time) (eventrules.Bonus, error) {
+	all, err := s.enabledEvents(ctx, t)
+	return eventrules.BonusOf(eventrules.ActiveAt(all, at), effect, nil), err
 }
 
 // geneticsSettings 目前生效的品質與突變設定（最新版本）。

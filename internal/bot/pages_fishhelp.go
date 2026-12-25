@@ -123,7 +123,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		q := boat.Current().Quests
 		return p.f("📜 漁會每天（台灣時間 00:00）給 %d 個委託，買了漁船才開放；還沒有漁船時先做 📘 教學委託\n"+
 			"・釣魚時自動記進度，完成後到「📜 委託」領金幣或道具\n"+
-			"・🧺 交魚的委託：領獎時會收走魚，並用售價的 %d%% 付錢\n"+
+			"・🧺 交魚的委託看價值，魚越大條、品相越好算越多；領獎時從最便宜的開始收，並用售價的 %d%% 付錢\n"+
 			"・不想做的委託可以花金幣換一個（每天第一次 %s 金幣，越換越貴；教學委託不能換）",
 			boat.QuestsPerDay, q.DeliverPct, money(q.RerollCostAt(0)))
 	default:

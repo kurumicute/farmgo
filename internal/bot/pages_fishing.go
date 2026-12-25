@@ -185,7 +185,7 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 		"%s｜%s%s｜🪱 %s\n🧺 魚簍：**%d / %d**%s\n🎲 總品質機率：%s\n%s\n🌊 目前狀態：**%s**",
 		p.s(gearText(o.Rod)), p.s(gearText(o.Line)), method, bait, o.Basket, o.BasketCapacity, autoFishAlert(o.AutoFish), p.chanceText(o),
 		// 週末釣魚大賽（2026-12-04）：放在分隔線上方，目前狀態仍是最後一行
-		p.cupLine(o.Cup)+Line+p.questHints(o.Quests)+p.tripLine(o)+p.itemsLine(o.Items), status)}
+		p.luckLine(o.LuckEvent)+p.cupLine(o.Cup)+Line+p.questHints(o.Quests)+p.tripLine(o)+p.itemsLine(o.Items), status)}
 	// 目前狀態（下一步要做什麼）放在最後一行，緊貼按鈕；拉扯規則在搏鬥畫面第 1 回合顯示
 	if o.Active {
 		p.button(p.s("繼續釣魚"), func(ctx context.Context, it ui.Interaction) error {
@@ -1318,6 +1318,14 @@ func (p *Panel) sellGearRow(e *ui.Embed, items []services.GearView, row int) {
 // ======================================================================
 // 週末釣魚大賽（Go 版新增，2026-12-04）
 // ======================================================================
+
+// luckLine 釣魚中心：今天有提高稀有度的限時活動（"" = 沒有；不是空字串時結尾有換行；2026-12-25）。
+func (p *Panel) luckLine(event string) string {
+	if event == "" {
+		return ""
+	}
+	return p.f("🔥 **%s**：稀有以上的機率提高，已經算進上面的機率\n", p.s(event))
+}
 
 // cupLine 釣魚中心的大賽狀態（"" = 關閉；不是空字串時結尾有換行）。
 func (p *Panel) cupLine(c *services.CupStatus) string {

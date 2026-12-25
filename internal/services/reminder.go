@@ -292,10 +292,11 @@ func (s *GameService) ClaimDueReminders(ctx context.Context, limit int) ([]Remin
 		if err != nil {
 			return out{}, err
 		}
-		// 玩家市集（2026-12-18）：賣場還沒看過的成交
+		// 玩家市集（2026-12-18）：賣場還沒看過的成交、收購單收到還沒領取的（2026-12-25）
 		sales, err := groupTimes(ctx, t, `SELECT tr.seller_farm_id AS farm_id, tr.created_at AS at FROM market_trades tr
 			JOIN market_shops sh ON sh.farm_id = tr.seller_farm_id
-			WHERE tr.seller_farm_id = ANY($1) AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)`, ids)
+			WHERE tr.seller_farm_id = ANY($1) AND tr.listing_id IS NOT NULL AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)
+			UNION ALL SELECT buyer_farm_id, created_at FROM market_trades WHERE buyer_farm_id = ANY($1) AND pending_qty > 0`, ids)
 		if err != nil {
 			return out{}, err
 		}

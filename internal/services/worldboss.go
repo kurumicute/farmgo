@@ -1577,6 +1577,7 @@ type WorldBossSettlement struct {
 	Popular          int      // 這次頒發的人氣王名牌數（每週一，2026-12-04）
 	Race             RaceTick // 動物競賽：建立新一期、報名截止、產生劇本、公布（2026-12-10）
 	FishParties      int      // 這次結算的組隊出航隊伍數（2026-12-22）
+	BuyOrders        int      // 這次到期退款的市集收購單數（2026-12-25）
 	AutoPlanted      int      // 自動播種機背景補種的格數（空地空滿 1 小時，2026-12-19）
 	AutoHarvested    int      // 自動收割機-改背景收成的農場數（每座最多每 30 分鐘一次，2026-12-19）
 }
@@ -1616,6 +1617,9 @@ func (w *WorldBossService) RunBackgroundSettlement(ctx context.Context, actor st
 		return out, err
 	}
 	if out.Race, err = w.SettleRaces(ctx); err != nil { // 動物競賽（2026-12-10）
+		return out, err
+	}
+	if out.BuyOrders, err = w.SettleBuyOrders(ctx); err != nil { // 市集收購單：到期退款、建立今天的官方收購（2026-12-25）
 		return out, err
 	}
 	if out.AutoHarvested, err = w.SettleAutoHarvesters(ctx); err != nil { // 自動收割機-改：背景收成（2026-12-19）

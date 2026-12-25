@@ -4,6 +4,7 @@ package services
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -117,6 +118,42 @@ func TestStewPotSoloServer(t *testing.T) {
 	e.clock.Advance(24 * 3600)
 	if v = e.stew(pid); !v.Cooking || v.PotID != 0 || v.Done != nil || v.Buff != nil {
 		t.Fatalf("%+v", v)
+	}
+}
+
+// 份量看價值（2026-12-25）：品質越好每個算越多，先放品質低的；豐收作物也收。
+func TestStewPotCountsQuality(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.farmLevel(pid, 5, 0)
+	put := func(code, quality, mutation string, n int) {
+		e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity)
+			SELECT id, $2, $3, $4, $5 FROM farms WHERE player_id = $1`, pid, code, quality, mutation, n)
+	}
+	put("wheat", "legendary", "none", 2)
+	put("wheat", "good", "none", 1)
+	put("wheat", "normal", "bountiful", 1)
+	put("wheat", "normal", "golden", 5)
+	put("flour", "rare", "none", 1)
+	put("flour", "normal", "none", 1)
+	food := func(slot int) StewFood { t.Helper(); return e.stew(pid).Slots[slot].Foods[0] }
+	wheat, flour := food(0), food(2)
+	p, q := wheat.Prices[0], flour.Prices[0]
+	if want := []int{p, p * 120 / 100, p * 2, p * 2}; !slices.Equal(wheat.Prices, want) || wheat.Have != 4 {
+		t.Fatalf("%+v", wheat)
+	}
+	if want := []int{q, q * 150 / 100}; !slices.Equal(flour.Prices, want) {
+		t.Fatalf("%+v", flour)
+	}
+	e.ok(e.r.PutStew(e.ctx, pid, stewpot.Garden, stewpot.Veg, "wheat", 3)) // 豐收、優良、1 個傳說
+	if v := e.stew(pid); v.Slots[0].Amount != wheat.Value(3) || v.Slots[0].Mine != wheat.Value(3) {
+		t.Fatalf("%+v", v.Slots[0])
+	}
+	if n := e.scalar("SELECT quantity FROM inventory_items WHERE item_code = 'wheat' AND quality = 'legendary'"); n != 1 {
+		t.Fatal(n)
+	}
+	if n := e.scalar("SELECT quantity FROM inventory_items WHERE item_code = 'wheat' AND mutation = 'golden'"); n != 5 {
+		t.Fatal("黃金作物不收", n)
 	}
 }
 

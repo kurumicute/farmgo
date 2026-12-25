@@ -68,7 +68,10 @@ func marketSiteInfo() map[string]any {
 		"buyer_day_cap": c.BuyerDayCap, "pair_day_cap": c.PairDayCap, "resale_hours": c.ResaleHours, "min_level": c.MinLevel,
 		"min_farm_days": c.MinFarmDays, "pollen_system_fee": c.PollenSystemFee, "pollen_fee_pct": c.PollenFeePct,
 		"pollen_fee_x": c.PollenFeeX, "pollen_open_max": c.PollenOpenMax, "pollen_per_seed_day": c.PollenPerSeedDay,
-		"pollen_per_borrow_day": c.PollenPerBorrowDay}
+		"pollen_per_borrow_day": c.PollenPerBorrowDay,
+		// 小攤位、收購單、官方收購（2026-12-25）
+		"stall_slots": c.StallSlots, "order_slots": c.OrderSlots, "order_hours": c.OrderHours, "official_count": c.OfficialCount,
+		"official_value": c.OfficialValue, "official_pct": c.OfficialPct, "official_share_pct": c.OfficialSharePct}
 }
 
 func academySiteInfo() map[string]any {

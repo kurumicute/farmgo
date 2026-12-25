@@ -24,7 +24,7 @@ func (p *Panel) questHints(quests []services.FishQuestView) string {
 			lines = append(lines, p.f("🎁 %s：完成了，到「📜 委託」領獎", q.Text))
 			continue
 		}
-		line := p.f("📜 %s（%d / %d）", q.Text, q.Have, q.Need)
+		line := p.f("📜 %s（%s / %s）", q.Text, money(q.Have), money(q.Need)) // 交魚委託是價值，可能上千
 		if q.Where != "" {
 			line += " 📍 " + q.Where
 		}
@@ -48,7 +48,7 @@ func (p *Panel) buildFishQuests(_ context.Context, data any) (*ui.Embed, error) 
 			mark = "🎁"
 		}
 		if q.Kind == "deliver" && !q.Claimed {
-			progress = p.f("魚簍裡有 **%d / %d** 條", q.InBasket, q.Need)
+			progress = p.f("魚簍裡有 %d 條，價值 **%s／%s**", q.InBasket, money(q.Have), money(q.Need))
 		}
 		line := p.f("%s **%s.** %s\n　%s｜%s", mark, n, q.Text, progress, q.Reward)
 		if q.Where != "" && !q.Claimed && !q.Done { // 去哪裡釣（2026-12-24）

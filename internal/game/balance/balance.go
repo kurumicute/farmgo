@@ -655,7 +655,10 @@ var (
 	EventMutationBonusBPRange  = Range{0, 3000}  // 突變機率加成（萬分比，依各突變比例分配）
 	EventHarvestBonusPctRange  = Range{0, 200}   // 收成數量加成（%）
 	EventFreeWaterRange        = Range{0, 1}     // 1 = 免澆水：活動期間種下的作物立即開始生長
-	EventHarvestLossRange      = Range{0, 10}    // 大風颳走：收成時每格少 N 個（至少保留 1 個）
+	EventHarvestLossRange      = Range{0, 10}    // 收成損失：收成時每格少 N 個（至少保留 1 個）
+	EventCraftCutPctRange      = Range{0, 50}    // 加工時間減少（%）；以下三種是 2026-12-25 新增（Migration 0069）
+	EventLabTimePctRange       = Range{0, 50}    // 種子實驗室研究時間減少（%）
+	EventFishLuckBPRange       = Range{0, 1000}  // 釣魚稀有度（萬分比）：稀有 +X、史詩 +X/3、傳說 +X/10
 )
 
 // 多個事件同時生效時加總，但不超過下列上限
@@ -668,6 +671,9 @@ const (
 	EventMaxHarvestBonusPct  = 200
 	EventMaxFreeWater        = 1
 	EventMaxHarvestLoss      = 10
+	EventMaxCraftCutPct      = 50
+	EventMaxLabTimePct       = 50
+	EventMaxFishLuckBP       = 1000
 )
 
 // ---------- 管理員調整 ----------

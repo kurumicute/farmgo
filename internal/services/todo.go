@@ -58,6 +58,7 @@ type TodoSummary struct {
 	CaravanReturnAt *time.Time // 下一支商隊回來的時間
 	// 玩家市集（2026-12-18）：和上面合在同一條查詢
 	MarketSold    int // 賣場還沒看過的成交筆數
+	MarketGoods   int // 收購單收到、還沒領取的數量（2026-12-25）
 	MarketPending int // 待取回的格數（到期或下架）
 	// 大鍋菜（2026-12-22）：和上面合在同一條查詢
 	StewBowl  bool          // 煮好了、自己有一碗還沒盛（今天還沒吃過）
@@ -115,7 +116,8 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 				(SELECT min(return_at) FROM farm_caravans WHERE farm_id = $1 AND claimed_at IS NULL AND return_at > $6),
 				(SELECT string_agg(id::text, ',') FROM group_orders WHERE group_id = $4 AND status = 'done' AND ended_at > $7),
 				(SELECT count(*)::int FROM market_trades tr JOIN market_shops sh ON sh.farm_id = tr.seller_farm_id
-					WHERE tr.seller_farm_id = $1 AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)),
+					WHERE tr.seller_farm_id = $1 AND tr.listing_id IS NOT NULL AND tr.created_at > COALESCE(sh.sales_seen_at, sh.created_at)),
+				(SELECT COALESCE(sum(pending_qty), 0)::int FROM market_trades WHERE buyer_farm_id = $1 AND pending_qty > 0),
 				(SELECT count(*)::int FROM market_listings WHERE farm_id = $1 AND qty_left > 0
 					AND (status = 'cancelled' OR (status = 'open' AND expires_at <= $6))),
 				EXISTS (SELECT 1 FROM group_pot_contribs c JOIN group_pots gp ON gp.id = c.pot_id WHERE c.player_id = $8 AND c.bowl
@@ -132,7 +134,7 @@ func (s *GameService) TodoSummary(ctx context.Context, playerID int64) (TodoSumm
 			now.Add(-time.Duration(stewpot.Current().EatHours)*time.Hour), taipeiDayStart(now), stewpot.Effects,
 			now.AddDate(0, 0, -boat.Current().Party.ResultDays)).Scan(
 			&labLevel, &labExtra, &v.BasketCount, &tripArea, &v.TripReturnAt, &ordersRaw, &treasureRaw, &boardRaw,
-			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw, &v.MarketSold, &v.MarketPending,
+			&v.AcademyNextAt, &v.CaravanReady, &v.CaravanReturnAt, &orderRaw, &v.MarketSold, &v.MarketGoods, &v.MarketPending,
 			&v.StewBowl, &stewRaw, &v.StewUntil, &v.PartyResult); err != nil {
 			return v, err
 		}

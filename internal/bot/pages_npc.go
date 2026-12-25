@@ -104,7 +104,17 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	streak := p.f("🔥 連續完成 %d／%d 張（滿 %d 張多 %d%% 報酬，訂單過期就重算）",
 		v.Streak, npcorder.StreakTarget, npcorder.StreakTarget, npcorder.StreakBonusPct)
 	refill := p.f("🕓 下次補單 %s（補到 %d 張）", tsv(v.RefillAt), npcorder.Slots)
-	parts = append(parts, streak+"\n"+refill)
+	var short [][2]string // 還缺的物品：市集有人賣就提示（2026-12-25）
+	for _, o := range v.Orders {
+		for _, l := range o.Items {
+			short = append(short, [2]string{l.Code, l.Name})
+		}
+	}
+	status := streak + "\n" + refill
+	if hint := p.marketHint(v.Market, short); hint != "" {
+		status += "\n" + hint
+	}
+	parts = append(parts, status)
 	e.Description = runes(sections(parts...), 4096)
 	fee := p.s("今天的免費換單還沒用")
 	if v.RerollFee > 0 {
@@ -153,6 +163,7 @@ func (p *Panel) buildOrders(_ context.Context, data any) (*ui.Embed, error) {
 	}, 1, "")
 	p.nav(p.s("藏寶圖"), "treasure", btn{emoji: "🗺️", row: 2})
 	p.nav(p.s("群組合作訂單"), "group_order", btn{emoji: "🤝", row: 2, disabled: p.groupID == nil}) // 2026-12-06
+	p.marketHintButton(v.Market, btn{row: 2})
 	p.navBack(2)
 	return e, nil
 }

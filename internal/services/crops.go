@@ -3,6 +3,7 @@ package services
 // 商店與倉庫、種植與收成、一鍵操作、販售與擴建（對應 Python GameService 的同名段落）。
 
 import (
+	"cmp"
 	"context"
 	"farmgm/i18n"
 	"fmt"
@@ -770,7 +771,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	if err != nil {
 		return "", 0, "", err
 	}
-	// 大風颳走：收成時每格少 N 個，至少保留 1 個（在收成當下判斷）
+	// 暴風、限時活動（蟲害）：收成時每格少 N 個，至少保留 1 個（在收成當下判斷）
 	wind := eventrules.BonusOf(active, "harvest_loss", &crop.ID)
 	// 暴風（每日天氣）：每種守護這格的防守設施擋下 weather.StormDefenseBlock 個（只減輕天氣造成的部分）
 	blocked, blocker := 0, "防守設施"
@@ -780,7 +781,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 			return "", 0, "", err
 		}
 		blocked = min(storm, guards*weather.StormDefenseBlock)
-		// 雨衣稻草人（2026-11-18）：效果期間暴風完全吹不壞（限時活動的大風照常）
+		// 雨衣稻草人（2026-11-18）：效果期間暴風完全吹不壞（限時活動的損失照常）
 		guard, err := s.boostActive(ctx, t, farm.ID, balance.ItemStormGuard, s.now())
 		if err != nil {
 			return "", 0, "", err
@@ -891,12 +892,17 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 	if err := farms.Clear(ctx, t, plot); err != nil { // 收成後土地清空，同一批作物不會再發放
 		return "", 0, "", err
 	}
-	note := ""
+	note, lostEvent := "", false
 	if stolen > 0 {
 		note = fmt.Sprintf("（已被偷走 %d 個）", stolen)
 	}
 	if lost > 0 {
-		note += fmt.Sprintf("（大風颳走 %d 個）", lost)
+		if weatherLoss(active) == wind.Value { // 只有暴風
+			note += fmt.Sprintf("（大風颳走 %d 個）", lost)
+		} else { // 限時活動，例如蟲害警報（2026-12-25）
+			lostEvent = true
+			note += fmt.Sprintf("（活動損失 %d 個）", lost)
+		}
 	}
 	if blocked > 0 && remaining > 1 {
 		note += fmt.Sprintf("（🛡️ %s擋下暴風 %d 個）", blocker, min(blocked, remaining-1))
@@ -956,7 +962,7 @@ func (s *GameService) harvestLocked(ctx context.Context, t *db.Tx, farm *models.
 			shown = ProduceNameLang(lang, crop.Code, crop.Name, crop.VariantCode, crop.VariantName, mutation) + GeneticsLabelLang(lang, quality, mutation)
 		}
 		*details = append(*details, HarvestDetail{Name: shown, Quantity: quantity, Quality: quality, Mutation: mutation, CatBonus: catBonus, HiveBonus: hiveBonus,
-			Hedgehog: upgraded, Stolen: stolen, Lost: lost, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp,
+			Hedgehog: upgraded, Stolen: stolen, Lost: lost, LostEvent: lostEvent, Value: value, Sold: autoSell, Fresh: fresh, FreshUp: freshUp,
 			Doubled: doubled, SeedBack: seedBack, Reserved: reserved})
 	}
 	return message, quantity, item, nil
@@ -1229,8 +1235,8 @@ func (s *GameService) HarvestAll(ctx context.Context, playerID int64) (ActionRes
 }
 
 // HarvestAndReplant 一鍵收成並在收成的土地重種同一種作物（Go 版新增，2026-11-18）：同一筆交易中完成，
-// 種子不夠時自動補買（同「種滿空地」）；特殊種子（種子實驗室）種的土地、非當季或買不到種子的作物不重種，
-// 空著的土地之後再交給自動播種機。
+// 種子不夠時自動補買（同「種滿空地」）；特殊種子（種子實驗室）種的土地種回同一種特殊種子（replantLabSeeds，2026-12-25）；
+// 非當季或買不到種子的作物不重種，空著的土地之後再交給自動播種機。
 func (s *GameService) HarvestAndReplant(ctx context.Context, playerID int64) (ActionResult, error) {
 	return s.harvestAll(ctx, playerID, true)
 }
@@ -1257,7 +1263,7 @@ func (s *GameService) harvestAll(ctx context.Context, playerID int64, replant bo
 				if err != nil {
 					return err
 				}
-				fromLab := plot.LabSeedID != nil // 收成會清掉土地，先記下是不是特殊種子種的
+				labSeed := plot.LabSeedID // 收成會清掉土地，先記下是用哪一顆特殊種子種的（nil = 一般種子）
 				_, quantity, _, err := s.harvestLocked(ctx, t, farm, plot, crop, &details, harvestManual)
 				if gameerr.Is(err, gameerr.WarehouseFull) {
 					stopped = tr(ctx, "svc.harvest.stopped", "n", len(plots)-done, "reason", err.Error())
@@ -1268,8 +1274,8 @@ func (s *GameService) harvestAll(ctx context.Context, playerID int64, replant bo
 				}
 				done++
 				total += quantity
-				if replant && !fromLab {
-					again = append(again, replantPlot{plot.PlotNumber, crop})
+				if replant {
+					again = append(again, replantPlot{plot.PlotNumber, crop, labSeed})
 				}
 			}
 			if done == 0 {
@@ -1304,6 +1310,7 @@ func (s *GameService) harvestAll(ctx context.Context, playerID int64, replant bo
 type replantPlot struct {
 	plotNumber int
 	crop       *models.CropType
+	labSeed    *int64 // 原本種的特殊種子（nil = 一般種子）
 }
 
 // replantLocked 在收成完的土地重種原本的作物（農場已鎖定）：同一種作物一起種（種子不夠時自動補買），
@@ -1328,9 +1335,14 @@ func (s *GameService) replantLocked(ctx context.Context, t *db.Tx, farm *models.
 	}
 	var order []*models.CropType
 	byCrop := map[int64][]*models.FarmPlot{}
+	var lab []replantPlot
 	for _, a := range again {
 		plot := empty[a.plotNumber]
 		if plot == nil {
+			continue
+		}
+		if a.labSeed != nil {
+			lab = append(lab, a)
 			continue
 		}
 		if _, ok := byCrop[a.crop.ID]; !ok {
@@ -1358,7 +1370,123 @@ func (s *GameService) replantLocked(ctx context.Context, t *db.Tx, farm *models.
 		}
 		parts = append(parts, text)
 	}
-	return strings.Join(parts, "\n"), nil
+	special, err := s.replantLabSeeds(ctx, t, farm, lab, empty)
+	if err != nil {
+		return "", err
+	}
+	return strings.Join(append(parts, special...), "\n"), nil
+}
+
+// replantLabSeeds 特殊種子種的土地收成後，種回種子庫裡同作物、同突變的特殊種子（2026-12-25 使用者要求）：
+// 四種基因不用相同。每一種（同作物、同突變）基因合計最高的那 1 顆留著育苗、雜交，其他的從合計高的開始種。
+// 開放借花粉、在自動播種機-改鎖定的不種；它們就是最好的那顆時，留下的就是它。
+// 不夠的格子留空並說明，不改種一般種子或別種突變。empty 是現在的空地（依土地編號）。
+func (s *GameService) replantLabSeeds(ctx context.Context, t *db.Tx, farm *models.Farm, again []replantPlot,
+	empty map[int]*models.FarmPlot) ([]string, error) {
+	if len(again) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, len(again))
+	for i, a := range again {
+		ids[i] = *a.labSeed
+	}
+	old, err := labrepo.MutationsOf(ctx, t, ids)
+	if err != nil {
+		return nil, err
+	}
+	seeds, err := labrepo.ListSeeds(ctx, t, farm.ID)
+	if err != nil {
+		return nil, err
+	}
+	tool, err := planterPlus(ctx, t, farm.ID)
+	if err != nil {
+		return nil, err
+	}
+	locked := map[int64]bool{}
+	if tool != nil {
+		locked = planterKeep(tool)
+	}
+	type kind struct{ crop, mutation string }
+	stored := map[kind][]*models.LabSeed{} // 種子庫裡的（含不能種的）
+	for i := range seeds {
+		if x := &seeds[i]; x.Status == models.LabSeedStored {
+			k := kind{x.CropCode, x.Mutation}
+			stored[k] = append(stored[k], x)
+		}
+	}
+	fixed := func(x *models.LabSeed) bool { return x.PollenOpen || locked[x.ID] } // 本來就不會種的
+	first := func(a, b bool) int {                                                // true 的排前面
+		switch {
+		case a == b:
+			return 0
+		case a:
+			return -1
+		}
+		return 1
+	}
+	total := func(x *models.LabSeed) int { return labrepo.GenesOf(x).Total() }
+	var order []kind
+	plots := map[kind][]replantPlot{}
+	for _, a := range again {
+		k := kind{a.crop.Code, old[*a.labSeed]}
+		if len(plots[k]) == 0 {
+			order = append(order, k)
+		}
+		plots[k] = append(plots[k], a)
+	}
+	var parts []string
+	for _, k := range order {
+		list, crop := plots[k], plots[k][0].crop
+		name := txf(ctx, "特殊%s", cropNameCtx(ctx, crop))
+		if k.mutation != "none" {
+			name += "✨" + txt(ctx, balance.Mutations[k.mutation])
+		}
+		if !crop.Active {
+			parts = append(parts, name+txt(ctx, "已停用，沒有重種"))
+			continue
+		}
+		if err := s.checkSeason(crop); err != nil {
+			parts = append(parts, name+txt(ctx, "現在不能種，沒有重種"))
+			continue
+		}
+		// 基因合計高的在前；一樣好時本來就不會種的、能育苗的在前，第 1 顆就是要留下的
+		pool := stored[k]
+		slices.SortStableFunc(pool, func(a, b *models.LabSeed) int {
+			return cmp.Or(total(b)-total(a), first(fixed(a), fixed(b)), first(!a.NoClone, !b.NoClone))
+		})
+		if len(pool) > 0 {
+			pool = slices.DeleteFunc(slices.Clone(pool[1:]), fixed)
+		}
+		n := min(len(list), len(pool))
+		if n == 0 {
+			parts = append(parts, name+txt(ctx, "的種子不夠（最好的 1 顆會留著），沒有重種"))
+			continue
+		}
+		watered := 0
+		for i, seed := range pool[:n] {
+			if err := labrepo.SetStatus(ctx, t, seed.ID, models.LabSeedPlanted, s.now()); err != nil {
+				return nil, err
+			}
+			_, seconds, err := s.plantWith(ctx, t, farm, empty[list[i].plotNumber], crop, "", seed)
+			if err != nil {
+				return nil, err
+			}
+			if seconds != nil {
+				watered++
+			}
+		}
+		text := "🧪 " + tr(ctx, "svc.plant.done", "n", n, "crop", name)
+		if n < len(list) {
+			text += tr(ctx, "svc.plant.left_empty", "reason", txt(ctx, "種子不夠（最好的 1 顆會留著）"), "n", len(list)-n)
+		}
+		if watered == n {
+			text += tr(ctx, "svc.plant.watered")
+		} else {
+			text += tr(ctx, "svc.plant.remember_water")
+		}
+		parts = append(parts, text)
+	}
+	return parts, nil
 }
 
 func (s *GameService) ClearAllWithered(ctx context.Context, playerID int64) (ActionResult, error) {

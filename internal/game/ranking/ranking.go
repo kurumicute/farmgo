@@ -53,6 +53,7 @@ var (
 		"academy_research", "caravan_depart", "caravan_upgrade", "caravan_reward",
 		// 玩家市集、借花粉（2026-12-18）：玩家之間的買賣與謝禮，避免靠互相買賣衝排行
 		"market_shop", "market_list_fee", "market_sale", "market_purchase", "pollen_fee", "pollen_reward",
+		"market_order", "market_official", // 收購單與官方收購（2026-12-25）
 	}
 )
 

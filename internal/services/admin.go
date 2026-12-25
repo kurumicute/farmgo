@@ -1150,6 +1150,7 @@ func applyEvent(e *models.GameEvent, v eventrules.Settings, cropTypeID *int64) {
 	e.SellPricePct, e.GrowReductionPct = v.Effects["sell_price_pct"], v.Effects["grow_reduction_pct"]
 	e.QualityBonusBP, e.MutationBonusBP = v.Effects["quality_bonus_bp"], v.Effects["mutation_bonus_bp"]
 	e.HarvestBonusPct, e.FreeWater, e.HarvestLoss = v.Effects["harvest_bonus_pct"], v.Effects["free_water"], v.Effects["harvest_loss"]
+	e.CraftCutPct, e.LabTimePct, e.FishLuckBP = v.Effects["craft_cut_pct"], v.Effects["lab_time_pct"], v.Effects["fish_luck_bp"]
 	e.ScheduleType, e.StartsAt, e.EndsAt = v.ScheduleType, v.StartsAt, v.EndsAt
 	e.StartMinute, e.EndMinute, e.Weekdays, e.Enabled = v.StartMinute, v.EndMinute, v.Weekdays, v.Enabled
 }

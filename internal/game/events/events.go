@@ -3,7 +3,9 @@
 // 事件只在「操作當下」判斷是否生效：
 //   - 播種時：品質加成、突變加成、收成數量加成（結果固定在土地上，之後事件結束也不變）。
 //   - 澆水時：生長時間減少（成熟時間在澆水時決定）；免澆水活動期間種下的作物立即澆水。
-//   - 收成時：大風颳走（每格少 N 個，至少保留 1 個）。
+//   - 收成時：收成損失（每格少 N 個，至少保留 1 個）。
+//   - 開始加工、開始研究時：加工時間、種子實驗室研究時間減少（2026-12-25）。
+//   - 釣到魚時：稀有度提高（自動釣魚機以每一條的釣到時間判斷；2026-12-25）。
 //   - 販售作物時：售價倍率（實際成交單價寫入交易紀錄）。
 //
 // 多個事件同時生效時加成相加，但各自有上限（balance.EventMax*）。
@@ -33,7 +35,7 @@ type Effect struct {
 // EffectOrder 效果欄位順序（Python EFFECTS 的 dict 順序）。
 var EffectOrder = []string{
 	"sell_price_pct", "grow_reduction_pct", "quality_bonus_bp", "mutation_bonus_bp", "harvest_bonus_pct",
-	"free_water", "harvest_loss",
+	"free_water", "harvest_loss", "craft_cut_pct", "lab_time_pct", "fish_luck_bp",
 }
 
 var Effects = map[string]Effect{
@@ -45,7 +47,11 @@ var Effects = map[string]Effect{
 	// 0／1：活動期間種下的作物立即澆水並開始生長
 	"free_water": {"免澆水", balance.EventFreeWaterRange, 0, balance.EventMaxFreeWater},
 	// 收成時每格少 N 個（至少保留 1 個）；屬於負面效果，但同樣以「大於 0 才生效」處理
-	"harvest_loss": {"大風颳走", balance.EventHarvestLossRange, 0, balance.EventMaxHarvestLoss},
+	"harvest_loss": {"收成損失", balance.EventHarvestLossRange, 0, balance.EventMaxHarvestLoss},
+	// Go 版新增（2026-12-25，Migration 0069）
+	"craft_cut_pct": {"加工時間減少", balance.EventCraftCutPctRange, 0, balance.EventMaxCraftCutPct},
+	"lab_time_pct":  {"研究時間減少", balance.EventLabTimePctRange, 0, balance.EventMaxLabTimePct},
+	"fish_luck_bp":  {"釣魚稀有度", balance.EventFishLuckBPRange, 0, balance.EventMaxFishLuckBP},
 }
 
 var PlantEffects = []string{"quality_bonus_bp", "mutation_bonus_bp", "harvest_bonus_pct"}
@@ -63,6 +69,9 @@ type Event struct {
 	HarvestBonusPct  int
 	FreeWater        int
 	HarvestLoss      int
+	CraftCutPct      int // 加工時間 -%（欄位 craft_cut_pct）
+	StudyCutPct      int // 種子實驗室研究時間 -%（欄位 lab_time_pct；LabTimePct 是群組小鎮的加成）
+	FishLuckBP       int // 釣魚稀有度（欄位 fish_luck_bp）
 	ScheduleType     string
 	StartsAt         *time.Time
 	EndsAt           *time.Time
@@ -98,6 +107,12 @@ func (e *Event) EffectValue(key string) int {
 		return e.FreeWater
 	case "harvest_loss":
 		return e.HarvestLoss
+	case "craft_cut_pct":
+		return e.CraftCutPct
+	case "lab_time_pct":
+		return e.StudyCutPct
+	case "fish_luck_bp":
+		return e.FishLuckBP
 	}
 	return 0
 }
@@ -315,6 +330,20 @@ func IsActive(e *Event, now time.Time) bool {
 	return true
 }
 
+// ActiveAt evs 裡在 at 這個時間生效的事件。
+func ActiveAt(evs []*Event, at time.Time) []*Event {
+	var out []*Event
+	for _, e := range evs {
+		if IsActive(e, at) {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// FishLuck 釣魚稀有度 bp 對應的稀有、史詩、傳說機率（萬分比）：X、X/3、X/10，和雨天的比例相同。
+func FishLuck(bp int) (rare, epic, legendary int) { return bp, bp / 3, bp / 10 }
+
 // AppliesToCrop cropTypeID 為 nil 表示 None。
 func AppliesToCrop(e *Event, cropTypeID *int64) bool {
 	if e.CropTypeID == nil {
@@ -423,7 +452,18 @@ func EffectsText(e *Event) string {
 		parts = append(parts, "免澆水（種下立即生長）")
 	}
 	if e.HarvestLoss != 0 {
-		parts = append(parts, fmt.Sprintf("收成時每格被吹走 %d 個", e.HarvestLoss))
+		parts = append(parts, fmt.Sprintf("收成時每格少 %d 個", e.HarvestLoss))
+	}
+	if e.CraftCutPct != 0 {
+		parts = append(parts, fmt.Sprintf("加工時間 -%d%%", e.CraftCutPct))
+	}
+	if e.StudyCutPct != 0 {
+		parts = append(parts, fmt.Sprintf("育苗、雜交、突變研究時間 -%d%%", e.StudyCutPct))
+	}
+	if e.FishLuckBP != 0 {
+		rare, epic, legendary := FishLuck(e.FishLuckBP)
+		pct := func(bp int) string { return pyG(float64(bp) / 100) }
+		parts = append(parts, fmt.Sprintf("釣魚機率：稀有 +%s%%、史詩 +%s%%、傳說 +%s%%", pct(rare), pct(epic), pct(legendary)))
 	}
 	return strings.Join(parts, "、")
 }

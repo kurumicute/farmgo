@@ -204,6 +204,15 @@ func (p orderPile) pointsOf(units int) int {
 	return total
 }
 
+// prices 依序每一個的價值（金幣；price 是普通品質的單價），大鍋菜用。
+func (p orderPile) prices(price int) []int {
+	out := make([]int, 0, p.count())
+	for _, s := range p.stacks {
+		out = append(out, slices.Repeat([]int{price * p.worth(s.Quality) / 100}, s.Quantity)...)
+	}
+	return out
+}
+
 // unitsFor 依序要交幾個才會達到 need；全部交了還不夠時回傳全部的數量。
 func (p orderPile) unitsFor(need int) int {
 	units := 0
@@ -219,13 +228,13 @@ func (p orderPile) unitsFor(need int) int {
 	return units
 }
 
-// orderPiles 每種物品可以拿來交貨的庫存（所有品質、deliverMutations）。
+// orderPiles 每種物品可以拿來交貨的庫存（所有品質、orderMutations）。
 func (r *RanchService) orderPiles(ctx context.Context, t *db.Tx, farmID int64, codes []string) (map[string]orderPile, error) {
 	settings, err := r.geneticsSettings(ctx, t)
 	if err != nil {
 		return nil, err
 	}
-	stacks, err := itemStacks(ctx, t, farmID, codes, models.QualityCodes, deliverMutations)
+	stacks, err := itemStacks(ctx, t, farmID, codes, models.QualityCodes, orderMutations)
 	if err != nil {
 		return nil, err
 	}

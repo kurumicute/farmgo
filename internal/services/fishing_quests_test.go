@@ -191,10 +191,13 @@ func TestFishingQuestDeliver(t *testing.T) {
 	code := e.text(`SELECT f.fish_code FROM farm_fish f JOIN farms m ON m.id = f.farm_id WHERE m.player_id = $1
 		GROUP BY f.fish_code ORDER BY count(*) DESC LIMIT 1`, pid)
 	have := e.scalar(`SELECT count(*) FROM farm_fish f JOIN farms m ON m.id = f.farm_id WHERE m.player_id = $1 AND f.fish_code = $2`, pid, code)
+	low := e.scalar("SELECT min_price FROM fish_types WHERE code = $1", code)
+	e.exec("UPDATE farm_fish SET price = $2 WHERE fish_code = $1", code, low) // 都是最便宜的：剛好 have 條才夠
 	e.setQuests(pid, boat.Quest{ID: 1, Kind: boat.QDeliver, Fish: code, Need: have, Gold: 300},
 		boat.Quest{ID: 2, Kind: boat.QDeliver, Fish: code, Need: have + 1, Gold: 300})
 	b := must[QuestBoard](t)(e.f.FishingQuests(e.ctx, pid))
-	if !b.Quests[0].Done || b.Quests[1].Done || b.Claimable != 1 || b.Quests[0].InBasket != have {
+	if !b.Quests[0].Done || b.Quests[1].Done || b.Claimable != 1 || b.Quests[0].InBasket != have ||
+		b.Quests[0].Need != have*low || b.Quests[1].Have != have*low || b.Quests[1].Need != (have+1)*low {
 		t.Fatalf("%+v", b)
 	}
 	_, err := e.f.ClaimFishingQuest(e.ctx, pid, 2)
@@ -211,6 +214,41 @@ func TestFishingQuestDeliver(t *testing.T) {
 	if n := e.scalar(`SELECT count(*) FROM farm_fish f JOIN farms m ON m.id = f.farm_id WHERE m.player_id = $1 AND f.fish_code = $2
 		AND f.sold_at IS NULL`, pid, code); n != 0 {
 		t.Fatal(n)
+	}
+}
+
+// 交魚看價值（2026-12-25）：大條的算比較多，交到夠為止，從最便宜的開始收；比最低價還便宜的魚照最低價算，所以交滿條數一定夠。
+func TestFishingQuestDeliverByValue(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	low := e.scalar("SELECT min_price FROM fish_types WHERE code = 'loach'")
+	quest := func() { e.setQuests(pid, boat.Quest{ID: 1, Kind: boat.QDeliver, Fish: "loach", Need: 3, Gold: 300}) }
+	left := func() int {
+		return e.scalar("SELECT count(*) FROM farm_fish WHERE fish_code = 'loach' AND sold_at IS NULL")
+	}
+	quest()
+	e.addFish(pid, "loach", "common", 100, low*2-1)
+	if q := must[QuestBoard](t)(e.f.FishingQuests(e.ctx, pid)).Quests[0]; q.Done || q.Need != low*3 || q.Have != low*2-1 || q.InBasket != 1 {
+		t.Fatalf("%+v", q)
+	}
+	_, err := e.f.ClaimFishingQuest(e.ctx, pid, 1)
+	wantMsg(t, err, gameerr.Validation, "要價值")
+	e.addFish(pid, "loach", "common", 100, low+1)
+	e.addFish(pid, "loach", "common", 100, low*9) // 最貴的留著
+	gold, pct := e.gold(pid), boat.Current().Quests.DeliverPct
+	r := e.ok(e.f.ClaimFishingQuest(e.ctx, pid, 1))
+	if want := 300 + (low+1)*pct/100 + (low*2-1)*pct/100; e.gold(pid) != gold+want || left() != 1 || !strings.Contains(r.Message, "交出 2 條") {
+		t.Fatal(r.Message, e.gold(pid)-gold, want, left())
+	}
+	// 都是很便宜的魚：交滿 3 條就夠
+	e.exec("DELETE FROM farm_fish")
+	quest()
+	for range 4 {
+		e.addFish(pid, "loach", "common", 100, 1)
+	}
+	e.ok(e.f.ClaimFishingQuest(e.ctx, pid, 1))
+	if left() != 1 {
+		t.Fatal(left())
 	}
 }
 

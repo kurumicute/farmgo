@@ -1,10 +1,11 @@
 package bot
 
 // 玩家市集與借花粉（Go 版新增，2026-12-18；規則見 game/market、services/market.go、services/pollen.go）。
-//   - 「market」：市集總覽（所有群組的賣場，本群組排前面；篩選、每頁 10 間、⬅️／➡️ 翻頁）。
+//   - 「market」：市集總覽（直接列商品，同樣的商品便宜的在前；篩選、每頁 10 件、⬅️／➡️ 翻頁；2026-12-25 前是列賣場）。
 //   - 「market_shop」：一間賣場的商品，選商品 → 選數量 → 確定購買。
-//   - 「market_mine」：我的賣場（開店、下架、取回、改標題、升級、營業開關）。
+//   - 「market_mine」：我的賣場（開店、下架、取回、改標題、升級、營業開關）；沒開店的人是免費小攤位（2026-12-25）。
 //   - 「market_list」：上架（選種類 → 選物品 → 輸入數量與單價 → 確定）。
+//   - 收購單的頁面在 pages_marketorder.go（2026-12-25）。
 //   - 「lab_pollen」：用借來的花粉雜交（只列出和自己有共同群組的玩家）。
 // 提示與待辦都放在畫面最下面、貼近按鈕。
 
@@ -25,9 +26,10 @@ import (
 // marketState 市集的頁面狀態。
 type marketState struct {
 	filter   string
-	page     int   // 總覽的頁碼（從 0 開始）
-	shop     int64 // 正在逛的賣場（農場 ID）
-	item     int64 // 選取的商品
+	page     int      // 總覽的頁碼（從 0 開始）
+	codes    []string // 只看這些東西（從訂單、實驗室的「去市集買」進來；換篩選時清掉）
+	shop     int64    // 正在逛的賣場（農場 ID）
+	item     int64    // 選取的商品
 	itemPage int
 	qty      int // 要買的數量（0 = 還沒選）
 	// 上架
@@ -38,6 +40,11 @@ type marketState struct {
 	listPage  int
 	// 我的賣場：下架選單的頁碼
 	cancelPage int
+	// 收購單（2026-12-25）
+	want                                int64 // 選取的收購單
+	wantPage                            int
+	orderKind, orderCode, orderQuality  string // 貼收購單
+	orderQty, orderPrice, orderItemPage int
 	// 借花粉
 	pollenMother     int64
 	pollenSeed       int64
@@ -69,16 +76,22 @@ var marketKindOrder = []string{models.MarketKindSeed, models.MarketKindCrop, mod
 
 // marketItemEmoji 商品的圖示。
 func marketItemEmoji(x services.MarketItemView) string {
-	switch x.Kind {
-	case models.MarketKindSeed:
+	if x.Kind == models.MarketKindSeed {
 		if x.Hybrid {
 			return "🧬"
 		}
 		return "🌰"
+	}
+	return marketEmoji(x.Kind, x.ItemCode)
+}
+
+// marketEmoji 作物、加工品、素材的圖示。
+func marketEmoji(kind, code string) string {
+	switch kind {
 	case models.MarketKindCrop:
-		return lookupOr(CropEmoji, x.ItemCode, "🌾")
+		return lookupOr(CropEmoji, code, "🌾")
 	case models.MarketKindMaterial:
-		return lookupOr(MaterialEmoji, x.ItemCode, "⛏️")
+		return lookupOr(MaterialEmoji, code, "⛏️")
 	}
 	return "📦"
 }
@@ -107,7 +120,7 @@ func (p *Panel) seedCredit(s services.LabSeedView, selfFarm int64) string {
 // ---------- 市集總覽 ----------
 
 func (p *Panel) loadMarket(ctx context.Context) (any, error) {
-	return p.svc().MarketOverview(ctx, p.playerID, p.mkt.filter, p.mkt.page)
+	return p.svc().MarketOverview(ctx, p.playerID, services.MarketQuery{Filter: p.mkt.filter, Page: p.mkt.page, Codes: p.mkt.codes})
 }
 
 func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
@@ -115,33 +128,56 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 	p.mkt.page, p.mkt.filter = v.Page, v.Filter
 	cfg := market.Current()
 	e := &ui.Embed{Title: p.s("🏪 ✦ 玩家市集 ✦"), Color: Gold}
-	head := []string{p.f("🌏 市集不分群組：所有群組的賣場都看得到、買得到（目前在 **%s**）", p.groupName),
-		p.f("今天營業的賣場：**%d** 間（本群組 %d 間）", v.OpenShops, v.GroupShops)}
+	head := []string{p.f("🌏 所有群組的商品都看得到、買得到：**%d** 間賣場與攤位（本群組 %d 間 🏠）", v.OpenShops, v.GroupShops)}
 	if !v.Enabled {
 		head = append(head, p.s("⚠️ 玩家市集目前暫停開放。"))
 	}
-	var lines []string
-	for i, c := range v.Shops {
-		home := ""
-		if c.SameGroup {
-			home = "🏠 "
+	var wants []string
+	for i, w := range v.Wants {
+		if i == 4 {
+			wants = append(wants, p.f("…還有 %d 張，按「📢 收購單」看全部", len(v.Wants)-i))
+			break
 		}
-		lines = append(lines, p.f("`%2d` %s**%s** ─ %s ・ %d 件 ・ 最低 %s 金", v.Page*market.PageSize+i+1, home,
-			escapeMD(c.Title), escapeMD(c.Owner), c.Items, money(c.MinPrice)))
+		wants = append(wants, p.wantLine(w))
+	}
+	label := marketFilterLabels[v.Filter]
+	title, holder, current := label[1]+" "+p.s(label[0]), p.f("篩選：%s", p.s(label[0])), v.Filter
+	if len(v.Codes) > 0 {
+		title, holder, current = p.s("🔎 只看你缺的東西"), p.s("🔎 只看你缺的東西（選這裡看其他商品）"), ""
+	}
+	var lines []string
+	for i, x := range v.Offers {
+		name := fmt.Sprintf("%s **%s**", marketItemEmoji(x.MarketItemView), x.Name)
+		if x.Seed != nil {
+			name += " " + x.Seed.Genes.Stars()
+		}
+		if x.Again { // 同樣的商品只寫一次名稱
+			name = "　↳"
+		}
+		owner := escapeMD(x.Owner)
+		switch {
+		case x.Mine:
+			owner = p.s("自己賣的")
+		case x.SameGroup:
+			owner = "🏠 " + owner
+		}
+		lines = append(lines, p.f("`%2d` %s **%s** 金 ×%d ・ %s", v.Page*market.PageSize+i+1, name, money(x.UnitPrice), x.QtyLeft, owner))
 	}
 	if len(lines) == 0 {
-		lines = []string{p.s("目前沒有符合條件的賣場。")}
+		lines = []string{p.s("目前沒有符合條件的商品。想要什麼，可以貼「📢 收購單」請別人賣給你。")}
 	}
-	lines = append(lines, p.f("第 %d／%d 頁（共 %d 間）", v.Page+1, v.Pages, v.Total))
-
-	label := marketFilterLabels[v.Filter]
-	e.Description = sections(Section{Lines: head}, Section{Title: label[1] + " " + p.s(label[0]), Lines: lines})
+	lines = append(lines, p.f("第 %d／%d 頁（共 %d 件，同樣的商品便宜的在前）", v.Page+1, v.Pages, v.Total))
+	e.Description = runes(sections(Section{Lines: head}, Section{Title: p.s("📢 正在收購（不用開店就能賣）"), Lines: wants},
+		Section{Title: title, Lines: lines}), 3700)
 	var notes []string
 	if v.UnseenSales > 0 {
 		notes = append(notes, p.f("🏪 你的賣場有 %d 筆商品賣出了", v.UnseenSales))
 	}
 	if v.PendingReturn > 0 {
 		notes = append(notes, p.f("📦 賣場有 %d 格到期或下架，可以取回", v.PendingReturn))
+	}
+	if v.Received > 0 {
+		notes = append(notes, p.f("📢 你的收購單收到 %d 個，到「📢 收購單 → 我的收購單」領取", v.Received))
 	}
 	if len(notes) > 0 {
 		e.Description += "\n" + Line + "\n" + strings.Join(notes, "\n")
@@ -157,22 +193,25 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 		l := marketFilterLabels[f]
 		filters = append(filters, option{p.s(l[0]), f, "", l[1]})
 	}
-	p.selectMenu(p.f("篩選：%s", p.s(label[0])), filters, func(ctx context.Context, it ui.Interaction, value string) error {
-		p.mkt.filter, p.mkt.page = value, 0 // 換篩選時回到第 1 頁
+	p.selectMenu(holder, filters, func(ctx context.Context, it ui.Interaction, value string) error {
+		p.mkt.filter, p.mkt.page, p.mkt.codes = value, 0, nil // 換篩選時回到第 1 頁
 		p.goTo(ctx, it, "market", "")
 		return nil
-	}, 0, v.Filter)
+	}, 0, current)
 	var opts []option
-	for _, c := range v.Shops {
-		emoji := "🏪"
-		if c.SameGroup {
-			emoji = "🏠"
+	for i, x := range v.Offers {
+		desc := p.f("%s 金 ×%d｜%s", money(x.UnitPrice), x.QtyLeft, x.Owner)
+		if x.Seed != nil {
+			desc += "｜" + seedOptionDesc(*x.Seed)
 		}
-		opts = append(opts, option{cut(c.Title, 80), fmt.Sprint(c.FarmID), p.f("%s｜%d 件｜最低 %s 金", c.Owner, c.Items, money(c.MinPrice)), emoji})
+		opts = append(opts, option{cut(fmt.Sprintf("%d. %s", v.Page*market.PageSize+i+1, x.Name), 80),
+			fmt.Sprintf("%d:%d", x.FarmID, x.ListingID), desc, marketItemEmoji(x.MarketItemView)})
 	}
-	p.selectMenu(p.s("👀 選一間賣場逛逛…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
-		p.mkt.shop, _ = strconv.ParseInt(value, 10, 64)
-		p.mkt.item, p.mkt.itemPage, p.mkt.qty = 0, 0, 0
+	p.selectMenu(p.s("🛒 選擇要買的商品…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
+		shop, item, _ := strings.Cut(value, ":")
+		p.mkt.shop, _ = strconv.ParseInt(shop, 10, 64)
+		p.mkt.item, _ = strconv.ParseInt(item, 10, 64)
+		p.mkt.itemPage, p.mkt.qty = 0, 0
 		p.goTo(ctx, it, "market_shop", "")
 		return nil
 	}, 1, "")
@@ -186,6 +225,7 @@ func (p *Panel) buildMarket(_ context.Context, data any) (*ui.Embed, error) {
 		p.goTo(ctx, it, "market", "")
 		return nil
 	}, btn{emoji: "➡️", row: 2, disabled: v.Page >= v.Pages-1})
+	p.nav(p.s("收購單"), "market_orders", btn{emoji: "📢", row: 2, style: ui.Primary})
 	p.nav(p.s("我的賣場"), "market_mine", btn{emoji: "🏠", row: 2, style: ui.Primary})
 	p.navBack(2)
 	return e, nil
@@ -339,9 +379,9 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 	v := data.(services.MyMarketShopView)
 	cfg := market.Current()
 	now := time.Now()
+	var rules []string
 	if !v.Exists {
-		e := &ui.Embed{Title: p.s("🏠 ✦ 我的賣場 ✦"), Color: Gold}
-		rules := []string{
+		rules = []string{
 			p.f("🏪 開店 **%s** 金，一開始可以放 **%d** 件商品，每升一級 +%d 格，最多 %d 格。", money(v.OpenGold), cfg.Slots(1),
 				cfg.SlotStep, cfg.Slots(market.MaxLevel)),
 			listRule(p, cfg),
@@ -349,19 +389,6 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 				cfg.MinLevel, cfg.MinFarmDays, cfg.ItemPriceX, cfg.SeedPriceX),
 			p.s("🧬 雜交種子賣出後，買家只能種下或再上架，不能育苗、雜交、分享。"),
 		}
-		e.Description = sections(Section{Title: p.s("開店說明"), Lines: rules})
-		if v.Blocked != "" {
-			e.Description += "\n" + Line + "\n⚠️ " + v.Blocked
-		}
-		p.button(p.f("開店（%s 金）", money(v.OpenGold)), func(ctx context.Context, it ui.Interaction) error {
-			p.act(ctx, it, p.call("market_open", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().OpenMarketShop(ctx, p.playerID)
-			}), actOpts{noProgress: true})
-			return nil
-		}, btn{emoji: "🏪", row: 0, style: ui.Success, disabled: !v.Enabled || v.Blocked != "" || v.Gold < v.OpenGold})
-		p.nav(p.s("回市集"), "market", btn{emoji: "⬅️", row: 0})
-		p.navBack(0)
-		return e, nil
 	}
 	status := p.s("營業中")
 	switch {
@@ -371,6 +398,12 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 		status = p.s("休息中")
 	}
 	e := &ui.Embed{Title: p.f("🏠 我的賣場 ─「%s」Lv.%d（%d 格）%s", escapeMD(v.Title), v.Level, v.Slots, status), Color: Gold}
+	if !v.Exists { // 免費小攤位（2026-12-25）
+		e.Title = p.f("🧺 我的小攤位（免費 %d 格）", v.Slots)
+		if v.AdminClosed {
+			e.Title += " " + status
+		}
+	}
 	var active []string
 	for i, x := range v.Active {
 		active = append(active, fmt.Sprintf("%d. ", i+1)+p.marketItemLine(x, now))
@@ -378,7 +411,10 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 	for i := len(v.Active); i < v.Slots; i++ {
 		active = append(active, p.f("%d. （空）", i+1))
 	}
-	parts := []any{Section{Title: p.f("上架中 %d／%d", len(v.Active), v.Slots), Lines: active}}
+	var parts []any
+	if v.Slots > 0 || len(v.Active) > 0 {
+		parts = append(parts, Section{Title: p.f("上架中 %d／%d", len(v.Active), v.Slots), Lines: active})
+	}
 	if len(v.Pending) > 0 {
 		var pend []string
 		for _, x := range v.Pending {
@@ -391,8 +427,14 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 		parts = append(parts, Section{Title: p.s("📦 待取回"), Lines: pend})
 	}
 	parts = append(parts, p.f("今天賣出：%d 筆，實拿 %s 金（手續費 %s）", v.TodayCount, money(v.TodayNet), money(v.TodayFee)))
+	if len(rules) > 0 {
+		parts = append(parts, Section{Title: p.s("開店說明"), Lines: rules})
+	}
 	e.Description = runes(sections(parts...), 3500)
 	var bottom []string
+	if !v.Exists && v.Slots > 0 {
+		bottom = append(bottom, p.f("🧺 不用開店也能賣：直接按「➕ 上架」，免費放 %d 件。", v.Slots))
+	}
 	for _, s := range v.NewSales {
 		bottom = append(bottom, p.f("🏪 %s 買了 %s ×%d，你實拿 %s 金", escapeMD(s.Buyer), s.Name, s.Qty, money(s.Total-s.Fee)))
 	}
@@ -407,6 +449,9 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 	if cfg.HasListFee() {
 		e.Footer = p.f("下架時擺攤費不退。休息中別人看不到你的賣場，但上架期限照樣計時。改標題 %s 金，每天 1 次。", money(v.TitleGold))
 		cancel = p.s("➖ 下架商品（擺攤費不退）…")
+	}
+	if !v.Exists {
+		e.Footer = p.s("商品賣完或下架後，格子就空出來，可以再放下一件。")
 	}
 
 	var opts []option
@@ -441,6 +486,18 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 		}), actOpts{noProgress: true})
 		return nil
 	}, btn{emoji: "📦", row: 1, disabled: len(v.Pending) == 0})
+	if !v.Exists {
+		p.button(p.f("開店（%s 金）", money(v.OpenGold)), func(ctx context.Context, it ui.Interaction) error {
+			p.act(ctx, it, p.call("market_open", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().OpenMarketShop(ctx, p.playerID)
+			}), actOpts{noProgress: true})
+			return nil
+		}, btn{emoji: "🏪", row: 1, style: ui.Primary, disabled: !v.Enabled || v.Blocked != "" || v.Gold < v.OpenGold})
+		p.nav(p.s("收購單"), "market_orders", btn{emoji: "📢", row: 2})
+		p.nav(p.s("回市集"), "market", btn{emoji: "⬅️", row: 2})
+		p.navBack(2)
+		return e, nil
+	}
 	p.button(p.s("改標題"), func(ctx context.Context, it ui.Interaction) error {
 		return it.SendModal(ctx, &ui.Modal{
 			Title: cut(p.f("賣場標題（%s 金，每天 1 次）", money(v.TitleGold)), 45),
@@ -483,6 +540,7 @@ func (p *Panel) buildMarketMine(_ context.Context, data any) (*ui.Embed, error) 
 		}), actOpts{noProgress: true})
 		return nil
 	}, btn{emoji: openEmoji, row: 1, disabled: v.AdminClosed})
+	p.nav(p.s("收購單"), "market_orders", btn{emoji: "📢", row: 2})
 	p.nav(p.s("回市集"), "market", btn{emoji: "⬅️", row: 2})
 	p.navBack(2)
 	return e, nil

@@ -7,6 +7,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/repositories/repotest"
+	"farmgm/internal/services"
 )
 
 // 玩家市集（2026-12-18）：監控頁唯讀；管理員關閉／重新開放賣場與重設標題要登入、參數要檢查。
@@ -24,6 +25,29 @@ func TestMarketAdminAPI(t *testing.T) {
 	var v map[string]any
 	if err := json.Unmarshal(raw, &v); code != 200 || err != nil || len(v["shops"].([]any)) != 1 || len(v["trades"].([]any)) != 0 {
 		t.Fatal(code, string(raw))
+	}
+	// 收購單（2026-12-25）：開著的玩家收購單、今天的官方收購（收滿了也列）與已付出的金幣；過期的不列
+	repotest.Tx(t, e.d, func(ctx context.Context, tx *db.Tx) error {
+		_, err := tx.Exec(ctx, `WITH o AS (INSERT INTO market_buy_orders (farm_id, kind, item_code, quality, qty_total, qty_left, unit_price, status,
+				official_day, official_slot, created_at, expires_at)
+			VALUES (NULL, 'crop', 'wheat', 'normal', 8, 0, 24, 'filled', '2026-01-01', 0, now(), '2099-01-01'),
+				($1, 'material', 'wood', 'normal', 5, 5, 10, 'open', NULL, NULL, now(), '2099-01-01'),
+				($1, 'material', 'wood', 'normal', 5, 5, 10, 'open', NULL, NULL, now(), '2000-01-01') RETURNING id, farm_id)
+			INSERT INTO market_official_fills (order_id, farm_id, qty, total) SELECT id, $1, 2, 48 FROM o WHERE farm_id IS NULL`, farmID)
+		return err
+	})
+	_, raw = e.callRaw("GET", "/api/monitor/market", nil)
+	var orders struct {
+		Orders []services.MarketOrderJSON `json:"orders"`
+	}
+	if err := json.Unmarshal(raw, &orders); err != nil || len(orders.Orders) != 2 {
+		t.Fatal(err, string(raw))
+	}
+	if o := orders.Orders[0]; o.FarmID != nil || o.Paid != 48 || o.ItemName == "" || o.ItemName == "wheat" {
+		t.Fatalf("%+v", o)
+	}
+	if o := orders.Orders[1]; o.FarmID == nil || *o.FarmID != farmID || o.Paid != 0 || o.QtyLeft != 5 {
+		t.Fatalf("%+v", o)
 	}
 	target := "/api/admin/market/shops/" + itoa(int(farmID))
 	if e.status("POST", target, map[string]any{"action": "close", "reason": "違規"}) != 401 {

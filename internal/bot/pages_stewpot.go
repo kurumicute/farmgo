@@ -67,7 +67,7 @@ func (p *Panel) buildStew(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e.Title += "　" + escapeMD(v.GroupName)
 	c := stewpot.Current()
-	parts := []any{p.f("大家一起湊 4 格食材，煮好後出過力的人都能盛一碗，吃了有 %d 小時的增益。", c.BuffHours)}
+	parts := []any{p.f("大家一起湊 4 格食材，煮好後出過力的人都能盛一碗，吃了有 %d 小時的增益。\n份量看價值，作物和加工品的品質越好算越多，先放品質低的。", c.BuffHours)}
 	if v.Cooking {
 		parts = append(parts, p.stewCooking(v))
 	} else {

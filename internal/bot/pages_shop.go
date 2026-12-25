@@ -609,8 +609,18 @@ func (p *Panel) floatShort(r sellRow) string {
 	return p.f("｜%s 比成本 %+d%%", mark, diff)
 }
 
+type sellData struct {
+	backpack services.Backpack
+	wants    []services.MarketWant // 市集有人在收、自己交得出來的（2026-12-25）
+}
+
 func (p *Panel) loadSell(ctx context.Context) (any, error) {
-	return p.svc().GetBackpack(ctx, p.playerID)
+	bp, err := p.svc().GetBackpack(ctx, p.playerID)
+	if err != nil {
+		return nil, err
+	}
+	wants, err := p.svc().MarketWantsIHave(ctx, p.playerID)
+	return sellData{bp, wants}, err
 }
 
 // sellables 背包中可以賣的農產品與商品（不含賭場獎品）。
@@ -722,7 +732,8 @@ func (p *Panel) sellRows(ctx context.Context, rows []sellRow) (string, error) {
 }
 
 func (p *Panel) buildSell(_ context.Context, data any) (*ui.Embed, error) {
-	bp := data.(services.Backpack)
+	d := data.(sellData)
+	bp := d.backpack
 	rows := sellables(bp)
 	total := 0
 	for _, r := range rows {
@@ -772,6 +783,7 @@ func (p *Panel) buildSell(_ context.Context, data any) (*ui.Embed, error) {
 	e := &ui.Embed{Title: p.s("💰 ✦ 販售 ✦"), Color: Gold, Description: sections(
 		list, floating, value, Section{Title: p.s("🏆 賭場獎品（「全部賣出」不會賣掉）"), Lines: prizeLines},
 	)}
+	p.wantsHint(e, d.wants, 4)
 	if p.picker != nil {
 		text := fmt.Sprintf("**%s**", p.picker.Label)
 		if p.picker.PriceText != "" {

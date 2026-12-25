@@ -30,12 +30,10 @@ import (
 // NPC 限時訂單（Go 版新增，2026-11-20，規則見 game/npcorder）。狀態存在 farm_tools 的 settings；
 // 交貨記成 sell（把東西賣給 NPC，也會算進販賣類的群組任務與競賽），換單費記成 buy_item，都不需要 Migration。
 
-// orderMutations 大鍋菜與增益道具收的突變：和加工原料相同（巨型、快速生長、水晶的售價與普通相同），黃金、珍稀變種不收。
-var orderMutations = CraftMutations
-
-// deliverMutations NPC 訂單與合作訂單收的突變（依扣除順序）：再加上豐收作物（2026-12-25）——和巨型一樣只是收成數量變多，
-// 單價和普通的相同。黃金、夜光、珍稀變種比較貴，不收，避免不小心交出去。
-var deliverMutations = append(slices.Clone(CraftMutations), "bountiful")
+// orderMutations 交貨（NPC 訂單、合作訂單、大鍋菜）收的突變，依扣除順序：加工原料的那幾種（巨型、快速生長、水晶），
+// 再加上豐收作物（2026-12-25）——和巨型一樣只是收成數量變多，單價和普通的相同。
+// 黃金、夜光、珍稀變種比較貴，不收，避免不小心交出去。
+var orderMutations = append(slices.Clone(CraftMutations), "bountiful")
 
 // orderEligible 這座農場現在做得出來的物品 → 基準售價（當季作物、已蓋設施的加工品、有養的動物產品、已開放的菇類）。
 func (r *RanchService) orderEligible(ctx context.Context, t *db.Tx, farm *models.Farm) (map[string]int, error) {
@@ -84,21 +82,6 @@ func (r *RanchService) orderEligible(ctx context.Context, t *db.Tx, farm *models
 		}
 		for _, a := range owned {
 			add(types[a.AnimalCode].ProductCode)
-		}
-	}
-	return out, nil
-}
-
-// orderStock 每種物品可以拿來交貨的數量（任何品質、orderMutations）。
-func orderStock(ctx context.Context, t *db.Tx, farmID int64) (map[string]int, error) {
-	list, err := inventory.ListItems(ctx, t, farmID)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]int{}
-	for _, it := range list {
-		if slices.Contains(orderMutations, it.Mutation) {
-			out[it.ItemCode] += it.Quantity
 		}
 	}
 	return out, nil
@@ -163,6 +146,8 @@ type NpcOrdersView struct {
 	Streak    int
 	Gold      int
 	Rainbow   bool // 彩虹日（碎片掉率加倍）
+	// Market 還不夠的物品在市集目前的最低價（2026-12-25）
+	Market map[string]MarketHint
 }
 
 // NpcOrders 訂單頁；需要補單或移除逾時訂單時順便寫回（第一次打開也會建立）。
@@ -209,7 +194,16 @@ func (r *RanchService) NpcOrders(ctx context.Context, playerID int64) (NpcOrders
 			}
 			v.Orders = append(v.Orders, ov)
 		}
-		return v, nil
+		var short []string
+		for _, o := range v.Orders {
+			for _, l := range o.Items {
+				if !l.Enough {
+					short = append(short, l.Code)
+				}
+			}
+		}
+		v.Market, err = r.marketCheapest(ctx, t, farm, short)
+		return v, err
 	})
 }
 

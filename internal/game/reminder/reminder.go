@@ -59,7 +59,7 @@ var (
 	KindEmoji = map[string]string{KindReady: "🌾", KindWither: "🥀", KindExplore: "⛰️", KindLab: "🧪", KindMush: "🍄", KindHoney: "🍯", KindOrders: "🧑‍🌾", KindBoss: "🐉", KindRace: "🏇", KindAcademy: "🎓", KindCaravan: "🐫", KindMarket: "🏪", KindBoat: "⛵", KindTide: "🌊", KindFishcup: "🎣"}
 	KindNames = map[string]string{KindReady: "作物成熟", KindWither: "作物快乾枯", KindExplore: "探險隊回來",
 		KindLab: "研究完成", KindMush: "菇床長好", KindHoney: "蜂蜜滿了", KindOrders: "NPC 新訂單",
-		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集賣出", KindBoat: "漁船可以出航", KindTide: "海岸漲潮了", KindFishcup: "釣魚大賽開始"}
+		KindBoss: "世界 Boss 開始", KindRace: "動物競賽開跑", KindAcademy: "學院研究完成", KindCaravan: "商隊回來", KindMarket: "市集成交", KindBoat: "漁船可以出航", KindTide: "海岸漲潮了", KindFishcup: "釣魚大賽開始"}
 )
 
 const (
@@ -462,7 +462,7 @@ func Text(lang string, e Event) string {
 	case KindCaravan:
 		return i18n.Sprintf(lang, "🐫 有 %d 支商隊回來了，可以領取獎勵", e.N)
 	case KindMarket:
-		return i18n.Sprintf(lang, "🏪 你的賣場賣出了 %d 筆商品，到「🏪 玩家市集 → 我的賣場」看看", e.N)
+		return i18n.Sprintf(lang, "🏪 玩家市集有 %d 筆新成交（賣出的商品、收購單收到的東西），到「🏪 玩家市集」看看", e.N)
 	case KindBoat:
 		return i18n.Text(lang, "⛵ 漁船整備好了，可以出航到外海、深海了")
 	case KindTide:

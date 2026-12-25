@@ -329,10 +329,18 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		share += p.s("　今天收到：") + strings.Join(v.ReceivedFrom, p.s("、"))
 	}
 	// 研究槽（哪些可以領取、還要多久）放在最後，貼近「領取」按鈕
+	mats := "🧰 " + labMaterialLine(v, seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore)
+	var short [][2]string // 用完的材料：市集有人賣就提示（2026-12-25）
+	for _, code := range []string{seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore} {
+		short = append(short, [2]string{code, lookupOr(v.MaterialNames, code, code)})
+	}
+	if hint := p.marketHint(v.Market, short); hint != "" {
+		mats += "\n" + hint
+	}
 	e.Description = sections(
 		levelLine,
 		p.f("🌰 種子庫 %d／%d 顆（培育中 %d）　%s", len(v.Seeds), v.Capacity, busy, share),
-		"🧰 "+labMaterialLine(v, seedlab.MatResin, seedlab.MatHerb, seedlab.MatCrystal, seedlab.MatAncientCore),
+		mats,
 		Section{Title: p.s("研究槽"), Lines: slots},
 	)
 	e.Footer = p.s("研究在背景計時，完成後回來按「領取」。看不懂術語？按「📖 實驗室說明」。")
@@ -366,6 +374,7 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🔬", row: 0, style: style, disabled: v.Gold < v.NextSlotPrice, fold: 1})
 	}
+	p.marketHintButton(v.Market, btn{row: 0, fold: 1})
 	p.hourglassSelect(v, 4)
 	p.nav(p.f("種子庫（%d）", stored), "lab_seeds", btn{emoji: "🌰", style: ui.Primary, row: 1})
 	p.nav(p.s("雜交培育"), "lab_cross", btn{emoji: "🧬", style: ui.Primary, row: 1, disabled: stored < 2 || v.FreeSlots == 0})

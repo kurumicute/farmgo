@@ -36,103 +36,106 @@ import (
 // registerPages 頁面名稱 → 讀取與建立函式（Python getattr(self, f"_load_{page}")）。
 func (p *Panel) registerPages() {
 	p.pages = map[string]pageDef{
-		"welcome":         {func(context.Context) (any, error) { return nil, nil }, p.buildWelcome},
-		"main":            {p.loadMain, p.buildMain},
-		"plots":           {p.loadPlots, p.buildPlots},
-		"cellar":          {p.loadCellar, p.buildCellar},
-		"orders":          {p.loadOrders, p.buildOrders},
-		"group_order":     {p.loadGroupOrder, p.buildGroupOrder},
-		"stew":            {p.loadStew, p.buildStew},
-		"beehive":         {p.loadBeehive, p.buildBeehive},
-		"uproot":          {p.loadUproot, p.buildUproot},
-		"fertilize":       {p.loadFertilize, p.buildFertilize},
-		"treasure":        {p.loadTreasure, p.buildTreasure},
-		"lab":             {p.loadLab, p.buildLab},
-		"lab_seeds":       {p.loadLabSeeds, p.buildLabSeeds},
-		"lab_cross":       {p.loadLab, p.buildLabCross},
-		"lab_clone":       {p.loadLab, p.buildLabClone},
-		"lab_discard":     {p.loadLab, p.buildLabDiscard},
-		"lab_cancel":      {p.loadLab, p.buildLabCancel},
-		"lab_pollen":      {p.loadLabPollen, p.buildLabPollen}, // 2026-12-18 借花粉
-		"market":          {p.loadMarket, p.buildMarket},       // 2026-12-18 玩家市集
-		"market_shop":     {p.loadMarketShop, p.buildMarketShop},
-		"market_mine":     {p.loadMarketMine, p.buildMarketMine},
-		"market_list":     {p.loadMarketList, p.buildMarketList},
-		"decor":           {p.loadDecor, p.buildDecor},
-		"lab_records":     {p.loadLabRecords, p.buildLabRecords},
-		"lab_help":        {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},
-		"backpack":        {p.loadBackpack, p.buildBackpack},
-		"auto_seller":     {p.loadAutoSeller, p.buildAutoSeller},
-		"auto_planter":    {p.loadAutoPlanter, p.buildAutoPlanter},
-		"boosts":          {p.loadBoosts, p.buildBoosts},
-		"shop":            {p.loadShop, p.buildShop},
-		"prices":          {p.loadPrices, p.buildPrices},
-		"genetics":        {p.loadGenetics, p.buildGenetics},
-		"sell":            {p.loadSell, p.buildSell},
-		"animals":         {p.loadAnimals, p.buildAnimals},
-		"pets":            {p.loadPets, p.buildPets},
-		"craft":           {p.loadCraft, p.buildCraft},
-		"build":           {p.loadBuild, p.buildBuild},
-		"craft_prices":    {p.loadCraftPrices, p.buildCraftPrices},
-		"defense":         {p.loadDefense, p.buildDefense},
-		"steal":           {p.loadSteal, p.buildSteal},
-		"aid":             {p.loadAid, p.buildAid},
-		"steal_farm":      {p.loadStealFarm, p.buildStealFarm},
-		"board":           {p.loadBoard, p.buildBoard},
-		"rewards":         {p.loadRewards, p.buildRewards},
-		"quests":          {p.loadQuests, p.buildQuests},
-		"competition":     {p.loadCompetition, p.buildCompetition},
-		"history":         {p.loadHistory, p.buildHistory},
-		"group":           {p.loadGroup, p.buildGroup},
-		"cave":            {p.loadCave, p.buildCave},
-		"cave_area":       {p.loadCaveArea, p.buildCaveArea},
-		"cave_result":     {p.loadCaveResult, p.buildCaveResult},
-		"cave_log":        {p.loadCaveLog, p.buildCaveLog},
-		"machines":        {p.loadMachines, p.buildMachines},
-		"log":             {p.loadLog, p.buildLog},
-		"shop_special":    {p.loadShopSpecial, p.buildShopSpecial},
-		"progress":        {p.loadProgress, p.buildProgress},
-		"achievements":    {p.loadAchievements, p.buildAchievements},
-		"titles":          {p.loadTitles, p.buildTitles},
-		"badges":          {p.loadBadges, p.buildBadges},
-		"reputation":      {p.loadReputation, p.buildReputation},
-		"town":            {p.loadTown, p.buildTown},       // 群組小鎮（2026-11-29）
-		"race":            {p.loadRace, p.buildRace},       // 動物競賽（2026-12-10）
-		"academy":         {p.loadAcademy, p.buildAcademy}, // 農業學院（2026-12-11）
-		"caravan":         {p.loadCaravan, p.buildCaravan}, // 商隊貿易（2026-12-11）
-		"caravan_load":    {p.loadCaravanLoad, p.buildCaravanLoad},
-		"town_board":      {p.loadTownBoard, p.buildTownBoard},
-		"town_shop":       {p.loadTownShop, p.buildTownShop},
-		"town_records":    {p.loadTownRecords, p.buildTownRecords},
-		"looks":           {p.loadLooks, p.buildLooks},
-		"auction":         {p.loadAuction, p.buildAuction},
-		"codex":           {p.loadCodex, p.buildCodex},
-		"ruins":           {p.loadRuins, p.buildRuins},
-		"boss":            {p.loadBoss, p.buildBoss},
-		"boss_battle":     {p.loadBossBattle, p.buildBossBattle},
-		"boss_donate":     {p.loadBossDonate, p.buildBossDonate},
-		"boss_board":      {p.loadBossBoard, p.buildBossBoard},
-		"boss_live_board": {p.loadBossLiveBoard, p.buildBossLiveBoard},
-		"boss_help":       {p.loadBossHelp, p.buildBossHelp},
-		"fishing":         {p.loadFishing, p.buildFishing},
-		"fish_game":       {p.loadFishGame, p.buildFishGame},
-		"fish_basket":     {p.loadFishBasket, p.buildFishBasket},
-		"pond":            {p.loadPond, p.buildPond},             // 魚塘（2026-11-24）
-		"boat":            {p.loadBoat, p.buildBoat},             // 漁船（2026-12-21）
-		"sail":            {p.loadSail, p.buildSail},             // 出航：單人、組隊（2026-12-22）
-		"party_hold":      {p.loadPartyHold, p.buildPartyHold},   // 組隊出航的共用魚艙與結算（2026-12-22）
-		"fish_quests":     {p.loadFishQuests, p.buildFishQuests}, // 漁會委託（2026-12-21 第 8 批）
-		"autofisher":      {p.loadAutoFisher, p.buildAutoFisher}, // 自動釣魚機組件（2026-12-21）
-		"fish_detail":     {p.loadFishDetail, p.buildFishDetail},
-		"fish_codex":      {p.loadFishCodex, p.buildFishCodex},
-		"fish_rank":       {p.loadFishRank, p.buildFishRank},
-		"fish_cup":        {p.loadFishCup, p.buildFishCup},     // 週末釣魚大賽（2026-12-04）
-		"visit":           {p.loadVisit, p.buildVisit},         // 參觀農場（2026-12-04）
-		"visit_farm":      {p.loadVisitFarm, p.buildVisitFarm}, // 參觀一座農場（2026-12-04）
-		"reminder":        {p.loadReminder, p.buildReminder},   // 提醒設定（2026-12-04）
-		"fish_shop":       {p.loadFishShop, p.buildFishShop},
-		"help":            {p.loadHelp, p.buildHelp},
-		"fish_help":       {p.loadFishHelp, p.buildFishHelp}, // ❓ 釣魚說明（2026-12-21）
+		"welcome":           {func(context.Context) (any, error) { return nil, nil }, p.buildWelcome},
+		"main":              {p.loadMain, p.buildMain},
+		"plots":             {p.loadPlots, p.buildPlots},
+		"cellar":            {p.loadCellar, p.buildCellar},
+		"orders":            {p.loadOrders, p.buildOrders},
+		"group_order":       {p.loadGroupOrder, p.buildGroupOrder},
+		"stew":              {p.loadStew, p.buildStew},
+		"beehive":           {p.loadBeehive, p.buildBeehive},
+		"uproot":            {p.loadUproot, p.buildUproot},
+		"fertilize":         {p.loadFertilize, p.buildFertilize},
+		"treasure":          {p.loadTreasure, p.buildTreasure},
+		"lab":               {p.loadLab, p.buildLab},
+		"lab_seeds":         {p.loadLabSeeds, p.buildLabSeeds},
+		"lab_cross":         {p.loadLab, p.buildLabCross},
+		"lab_clone":         {p.loadLab, p.buildLabClone},
+		"lab_discard":       {p.loadLab, p.buildLabDiscard},
+		"lab_cancel":        {p.loadLab, p.buildLabCancel},
+		"lab_pollen":        {p.loadLabPollen, p.buildLabPollen}, // 2026-12-18 借花粉
+		"market":            {p.loadMarket, p.buildMarket},       // 2026-12-18 玩家市集
+		"market_shop":       {p.loadMarketShop, p.buildMarketShop},
+		"market_mine":       {p.loadMarketMine, p.buildMarketMine},
+		"market_list":       {p.loadMarketList, p.buildMarketList},
+		"market_orders":     {p.loadMarketOrders, p.buildMarketOrders}, // 2026-12-25 收購單
+		"market_order_mine": {p.loadMarketOrderMine, p.buildMarketOrderMine},
+		"market_order_new":  {p.loadMarketOrderNew, p.buildMarketOrderNew},
+		"decor":             {p.loadDecor, p.buildDecor},
+		"lab_records":       {p.loadLabRecords, p.buildLabRecords},
+		"lab_help":          {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},
+		"backpack":          {p.loadBackpack, p.buildBackpack},
+		"auto_seller":       {p.loadAutoSeller, p.buildAutoSeller},
+		"auto_planter":      {p.loadAutoPlanter, p.buildAutoPlanter},
+		"boosts":            {p.loadBoosts, p.buildBoosts},
+		"shop":              {p.loadShop, p.buildShop},
+		"prices":            {p.loadPrices, p.buildPrices},
+		"genetics":          {p.loadGenetics, p.buildGenetics},
+		"sell":              {p.loadSell, p.buildSell},
+		"animals":           {p.loadAnimals, p.buildAnimals},
+		"pets":              {p.loadPets, p.buildPets},
+		"craft":             {p.loadCraft, p.buildCraft},
+		"build":             {p.loadBuild, p.buildBuild},
+		"craft_prices":      {p.loadCraftPrices, p.buildCraftPrices},
+		"defense":           {p.loadDefense, p.buildDefense},
+		"steal":             {p.loadSteal, p.buildSteal},
+		"aid":               {p.loadAid, p.buildAid},
+		"steal_farm":        {p.loadStealFarm, p.buildStealFarm},
+		"board":             {p.loadBoard, p.buildBoard},
+		"rewards":           {p.loadRewards, p.buildRewards},
+		"quests":            {p.loadQuests, p.buildQuests},
+		"competition":       {p.loadCompetition, p.buildCompetition},
+		"history":           {p.loadHistory, p.buildHistory},
+		"group":             {p.loadGroup, p.buildGroup},
+		"cave":              {p.loadCave, p.buildCave},
+		"cave_area":         {p.loadCaveArea, p.buildCaveArea},
+		"cave_result":       {p.loadCaveResult, p.buildCaveResult},
+		"cave_log":          {p.loadCaveLog, p.buildCaveLog},
+		"machines":          {p.loadMachines, p.buildMachines},
+		"log":               {p.loadLog, p.buildLog},
+		"shop_special":      {p.loadShopSpecial, p.buildShopSpecial},
+		"progress":          {p.loadProgress, p.buildProgress},
+		"achievements":      {p.loadAchievements, p.buildAchievements},
+		"titles":            {p.loadTitles, p.buildTitles},
+		"badges":            {p.loadBadges, p.buildBadges},
+		"reputation":        {p.loadReputation, p.buildReputation},
+		"town":              {p.loadTown, p.buildTown},       // 群組小鎮（2026-11-29）
+		"race":              {p.loadRace, p.buildRace},       // 動物競賽（2026-12-10）
+		"academy":           {p.loadAcademy, p.buildAcademy}, // 農業學院（2026-12-11）
+		"caravan":           {p.loadCaravan, p.buildCaravan}, // 商隊貿易（2026-12-11）
+		"caravan_load":      {p.loadCaravanLoad, p.buildCaravanLoad},
+		"town_board":        {p.loadTownBoard, p.buildTownBoard},
+		"town_shop":         {p.loadTownShop, p.buildTownShop},
+		"town_records":      {p.loadTownRecords, p.buildTownRecords},
+		"looks":             {p.loadLooks, p.buildLooks},
+		"auction":           {p.loadAuction, p.buildAuction},
+		"codex":             {p.loadCodex, p.buildCodex},
+		"ruins":             {p.loadRuins, p.buildRuins},
+		"boss":              {p.loadBoss, p.buildBoss},
+		"boss_battle":       {p.loadBossBattle, p.buildBossBattle},
+		"boss_donate":       {p.loadBossDonate, p.buildBossDonate},
+		"boss_board":        {p.loadBossBoard, p.buildBossBoard},
+		"boss_live_board":   {p.loadBossLiveBoard, p.buildBossLiveBoard},
+		"boss_help":         {p.loadBossHelp, p.buildBossHelp},
+		"fishing":           {p.loadFishing, p.buildFishing},
+		"fish_game":         {p.loadFishGame, p.buildFishGame},
+		"fish_basket":       {p.loadFishBasket, p.buildFishBasket},
+		"pond":              {p.loadPond, p.buildPond},             // 魚塘（2026-11-24）
+		"boat":              {p.loadBoat, p.buildBoat},             // 漁船（2026-12-21）
+		"sail":              {p.loadSail, p.buildSail},             // 出航：單人、組隊（2026-12-22）
+		"party_hold":        {p.loadPartyHold, p.buildPartyHold},   // 組隊出航的共用魚艙與結算（2026-12-22）
+		"fish_quests":       {p.loadFishQuests, p.buildFishQuests}, // 漁會委託（2026-12-21 第 8 批）
+		"autofisher":        {p.loadAutoFisher, p.buildAutoFisher}, // 自動釣魚機組件（2026-12-21）
+		"fish_detail":       {p.loadFishDetail, p.buildFishDetail},
+		"fish_codex":        {p.loadFishCodex, p.buildFishCodex},
+		"fish_rank":         {p.loadFishRank, p.buildFishRank},
+		"fish_cup":          {p.loadFishCup, p.buildFishCup},     // 週末釣魚大賽（2026-12-04）
+		"visit":             {p.loadVisit, p.buildVisit},         // 參觀農場（2026-12-04）
+		"visit_farm":        {p.loadVisitFarm, p.buildVisitFarm}, // 參觀一座農場（2026-12-04）
+		"reminder":          {p.loadReminder, p.buildReminder},   // 提醒設定（2026-12-04）
+		"fish_shop":         {p.loadFishShop, p.buildFishShop},
+		"help":              {p.loadHelp, p.buildHelp},
+		"fish_help":         {p.loadFishHelp, p.buildFishHelp}, // ❓ 釣魚說明（2026-12-21）
 	}
 }
 
@@ -701,6 +704,10 @@ func todoHints(lang string, d mainData) (hints []string, goes []todoGo) {
 		}
 		add(todoGo{label: t("go_market"), page: "market_mine", emoji: "🏪"})
 	}
+	if td.MarketGoods > 0 { // 收購單收到的東西（2026-12-25）
+		hints = append(hints, t("market_goods", "n", td.MarketGoods))
+		add(todoGo{label: t("go_market_order"), page: "market_order_mine", emoji: "📢"})
+	}
 	// 蜂箱、NPC 訂單與藏寶圖（2026-11-20）
 	// 2026-11-22 使用者要求：「收蜂蜜」按鈕移到農田頁，總覽只留提示
 	if h := d.status.Beehive; h != nil && h.Honey > 0 {
@@ -787,7 +794,7 @@ var moreEntries = []struct{ page, label, desc, emoji string }{
 	{"aid", "送禮互助・參觀", "【社交】送作物、幫忙拔草、參觀別人的農場", "🤝"},
 	{"town", "群組小鎮", "【社交】大家一起捐款蓋建築，全群組有加成", "🏘️"},
 	{"quests", "任務競賽・群組", "【社交】群組任務與競賽、成員、轉移農場", "📜"},
-	{"market", "玩家市集", "【社交】開賣場賣東西、逛所有群組的賣場、借花粉", "🏪"},
+	{"market", "玩家市集", "【社交】買賣商品、收購單、每日官方收購、免費擺攤", "🏪"},
 	{"boss", "世界Boss・動物競賽", "【冒險】捐物資打 Boss、養選手比賽", "🐉"},
 	{"board", "排行榜・紀錄", "【紀錄】個人、伺服器、群組排行、最近的操作紀錄", "🏆"},
 	{"reminder", "提醒設定", "【紀錄】作物成熟、探險回來時私訊提醒你", "🔔"},
@@ -1215,6 +1222,7 @@ type backpackData struct {
 	backpack services.Backpack
 	fish     services.FishBasket
 	seller   services.AutoSellerView // 自動販售機的販售項目（沒有自動販售機時 Owned 為 false）
+	wants    []services.MarketWant   // 市集有人在收、自己交得出來的（2026-12-25）
 }
 
 func (p *Panel) loadBackpack(ctx context.Context) (any, error) {
@@ -1227,6 +1235,9 @@ func (p *Panel) loadBackpack(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	d := backpackData{backpack: bp, fish: fish}
+	if d.wants, err = p.svc().MarketWantsIHave(ctx, p.playerID); err != nil {
+		return nil, err
+	}
 	for _, t := range bp.Tools {
 		if t.Code == balance.ToolAutoSeller && t.Owned {
 			d.seller, err = p.svc().AutoSeller(ctx, p.playerID)
@@ -1340,6 +1351,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3, fold: 1})
 		}
 	}
+	p.wantsHint(e, d.wants, 4)
 	p.navBack(4)
 	return e, nil
 }
@@ -1447,7 +1459,7 @@ func HelpEmbed() *ui.Embed {
 		"• 「🐝 蜂箱」（Lv.%d）：放在一格空地上，周圍 8 格比較容易突變，會產蜂蜜、叮小偷",
 		seedlab.Unlock(), academy.Current().MinLevel, beehive.UnlockLevel), false)
 	e.AddField("💰 訂單、市集與尋寶", fmt.Sprintf("• 「🧑‍🌾 NPC 訂單」：在期限內交貨，報酬比市價高；每天有免費換單\n"+
-		"• 「🏪 玩家市集」：開自己的賣場定價賣東西，也能逛所有群組的賣場\n"+
+		"• 「🏪 玩家市集」：和所有群組的玩家買賣；缺東西就貼「📢 收購單」，每天還有官方收購，沒開店也能免費擺一件\n"+
 		"• 「⛰️ 山洞」→「🐫 商隊貿易」（Lv.%d）：載貨到遠方，過一段時間換回獎勵\n"+
 		"• 「🧑‍🌾 NPC 訂單」→「🗺️ 藏寶圖」：東南西北 4 種碎片各 1 片就能去挖寶；「🐉 世界Boss」→「🏇 動物競賽」：養選手比賽、押前三名",
 		caravan.Current().MinLevel), false)

@@ -39,6 +39,23 @@ func TestEventValidation(t *testing.T) {
 
 func ip(v int) *int { return &v }
 
+// 2026-12-25 新增的三種效果：說明文字、釣魚稀有度的換算。
+func TestNewEffects(t *testing.T) {
+	e := &Event{SellPricePct: 100, HarvestLoss: 1, CraftCutPct: 25, StudyCutPct: 20, FishLuckBP: 400}
+	want := "收成時每格少 1 個、加工時間 -25%、育苗、雜交、突變研究時間 -20%、釣魚機率：稀有 +4%、史詩 +1.33%、傳說 +0.4%"
+	if got := EffectsText(e); got != want {
+		t.Fatal(got)
+	}
+	for k, v := range map[string]int{"craft_cut_pct": 25, "lab_time_pct": 20, "fish_luck_bp": 400} {
+		if b := BonusOf([]*Event{e}, k, nil); b.Value != v {
+			t.Fatal(k, b)
+		}
+	}
+	if b := BonusOf([]*Event{{ID: 1, FishLuckBP: 900}, {ID: 2, FishLuckBP: 900}}, "fish_luck_bp", nil); b.Value != 1000 {
+		t.Fatal("上限", b)
+	}
+}
+
 func TestIsActiveAndBonus(t *testing.T) {
 	// 2026-01-01 00:00 UTC = 台灣週四 08:00
 	weekly := &Event{ID: 1, Name: "週四", Enabled: true, ScheduleType: "weekly", StartMinute: ip(8 * 60),

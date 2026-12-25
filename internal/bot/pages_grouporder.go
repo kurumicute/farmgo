@@ -76,6 +76,13 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		if v.MyQty > 0 {
 			mine = p.f("你交了 %d 個（價值 %s 金幣），已經拿到 %s 金幣。", v.MyQty, money(v.MyValue), money(v.MyPaid))
 		}
+		var short [][2]string
+		for _, l := range v.Lines {
+			short = append(short, [2]string{l.Code, l.Name})
+		}
+		if hint := p.marketHint(v.Market, short); hint != "" { // 2026-12-25
+			mine += "\n" + hint
+		}
 		parts = append(parts, mine)
 	}
 	if v.Claimable > 0 {
@@ -162,6 +169,7 @@ func (p *Panel) buildGroupOrder(_ context.Context, data any) (*ui.Embed, error) 
 		return nil
 	}, btn{emoji: "🔄", row: 2})
 	p.nav(p.s("NPC 訂單"), "orders", btn{emoji: "🧑‍🌾", row: 3})
+	p.marketHintButton(v.Market, btn{row: 3})
 	p.navBack(3)
 	return e, nil
 }

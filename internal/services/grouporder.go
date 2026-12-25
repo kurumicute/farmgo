@@ -153,6 +153,8 @@ type GroupOrderView struct {
 	// 交齊後給群組的增益（questboard 的難度）與結束時間；增益已經結束或還沒交齊時 BuffTiers 是空的（2026-12-17）
 	BuffTiers []string
 	BuffUntil time.Time
+	// Market 自己手上不夠交齊的物品在市集目前的最低價（2026-12-25）
+	Market map[string]MarketHint
 }
 
 // GroupOrder 群組合作訂單頁：顯示進行中的訂單（沒有時是最近結束的一張）；順便處理逾時與產生下一張。
@@ -210,6 +212,17 @@ func (r *RanchService) GroupOrder(ctx context.Context, groupID, playerID int64) 
 			v.Lines = append(v.Lines, GroupOrderLine{Code: l.Code, Name: ItemName(l.Code, names), Qty: l.Qty, Delivered: l.Delivered,
 				Have: pile.count(), Price: price, Need: l.Qty * price, Done: min(l.Qty*price, grouporder.Value(price, l.Progress())),
 				HaveValue: grouporder.Value(price, pile.points()), Most: pile.unitsFor(l.Left()), Full: l.Left() == 0, pile: pile})
+		}
+		if v.Status == "open" {
+			var short []string
+			for _, l := range v.Lines {
+				if !l.Full && l.HaveValue < l.Need-l.Done {
+					short = append(short, l.Code)
+				}
+			}
+			if v.Market, err = r.marketCheapest(ctx, t, farm, short); err != nil {
+				return v, err
+			}
 		}
 		all, err := db.QueryStructs[GroupOrderContrib](ctx, t, `SELECT c.player_id, coalesce(f.name, p.display_name) AS name,
 			c.quantity, c.value FROM group_order_contribs c JOIN players p ON p.id = c.player_id

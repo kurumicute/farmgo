@@ -448,7 +448,10 @@ func eventData(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 		integer("mutation_bonus_bp").opt(0),
 		integer("harvest_bonus_pct").opt(0),
 		integer("free_water").opt(0),   // 1 = 免澆水
-		integer("harvest_loss").opt(0), // 大風颳走：收成時每格少 N 個
+		integer("harvest_loss").opt(0), // 收成損失：收成時每格少 N 個
+		integer("craft_cut_pct").opt(0),
+		integer("lab_time_pct").opt(0),
+		integer("fish_luck_bp").opt(0),
 		enum("schedule_type", "once", "daily", "weekly"),
 		datetime("starts_at").opt(nil).null(),
 		datetime("ends_at").opt(nil).null(),

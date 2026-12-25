@@ -10,6 +10,7 @@ import (
 	"farmgm/internal/db"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/market"
+	"farmgm/internal/repositories/catalog"
 	"farmgm/internal/repositories/farms"
 )
 
@@ -53,8 +54,25 @@ type MarketPairJSON struct {
 	Total  int    `json:"total" db:"total"`
 }
 
+// MarketOrderJSON 管理網站的一張收購單（開著的玩家收購單、今天的官方收購；2026-12-25）。
+type MarketOrderJSON struct {
+	ID        int64     `json:"id" db:"id"`
+	FarmID    *int64    `json:"farm_id" db:"farm_id"` // null = 官方收購
+	FarmName  *string   `json:"farm_name" db:"farm_name"`
+	ItemCode  string    `json:"-" db:"item_code"`
+	ItemName  string    `json:"item_name" db:"item_name"`
+	Quality   string    `json:"quality" db:"quality"`
+	QtyTotal  int       `json:"qty_total" db:"qty_total"`
+	QtyLeft   int       `json:"qty_left" db:"qty_left"`
+	UnitPrice int       `json:"unit_price" db:"unit_price"`
+	Paid      int       `json:"paid" db:"paid"` // 已經付出去的金幣
+	CreatedAt time.Time `json:"created_at" db:"created_at"`
+	ExpiresAt time.Time `json:"expires_at" db:"expires_at"`
+}
+
 // MarketAdminJSON 管理網站的玩家市集頁。
 type MarketAdminJSON struct {
+	Orders  []MarketOrderJSON `json:"orders"`
 	Shops   []MarketShopJSON  `json:"shops"`
 	Trades  []MarketTradeJSON `json:"trades"`
 	Pairs   []MarketPairJSON  `json:"pairs"`
@@ -63,7 +81,7 @@ type MarketAdminJSON struct {
 
 // Market 管理網站的玩家市集頁（賣場、最近 200 筆成交、7 天內成交最多的 20 對玩家）。
 func (m *MonitorService) Market(ctx context.Context) (MarketAdminJSON, error) {
-	out := MarketAdminJSON{Shops: []MarketShopJSON{}, Trades: []MarketTradeJSON{}, Pairs: []MarketPairJSON{},
+	out := MarketAdminJSON{Orders: []MarketOrderJSON{}, Shops: []MarketShopJSON{}, Trades: []MarketTradeJSON{}, Pairs: []MarketPairJSON{},
 		PairCap: market.Current().PairDayCap}
 	now := m.clock.Now()
 	week := now.Add(-7 * 24 * time.Hour)
@@ -85,6 +103,22 @@ func (m *MonitorService) Market(ctx context.Context) (MarketAdminJSON, error) {
 			FROM market_trades tr JOIN farms s ON s.id = tr.seller_farm_id JOIN farms b ON b.id = tr.buyer_farm_id
 			LEFT JOIN groups g ON g.id = tr.group_id ORDER BY tr.id DESC LIMIT 200`); err != nil {
 			return err
+		}
+		if out.Orders, err = db.QueryStructs[MarketOrderJSON](ctx, t, `SELECT o.id, o.farm_id, f.name AS farm_name, o.item_code,
+				'' AS item_name, o.quality, o.qty_total, o.qty_left, o.unit_price, o.created_at, o.expires_at,
+				CASE WHEN o.farm_id IS NULL THEN (SELECT COALESCE(sum(total), 0)::bigint FROM market_official_fills x WHERE x.order_id = o.id)
+					ELSE (SELECT COALESCE(sum(total), 0)::bigint FROM market_trades x WHERE x.buy_order_id = o.id) END AS paid
+			FROM market_buy_orders o LEFT JOIN farms f ON f.id = o.farm_id
+			WHERE o.expires_at > $1 AND (o.status = 'open' OR o.farm_id IS NULL)
+			ORDER BY o.official_slot NULLS LAST, o.id DESC`, now); err != nil {
+			return err
+		}
+		names, err := catalog.ItemNames(ctx, t)
+		if err != nil {
+			return err
+		}
+		for i := range out.Orders {
+			out.Orders[i].ItemName = ItemName(out.Orders[i].ItemCode, names)
 		}
 		out.Pairs, err = db.QueryStructs[MarketPairJSON](ctx, t, `SELECT fa.name AS a, x.a_id, fb.name AS b, x.b_id, x.trades, x.total
 			FROM (SELECT LEAST(seller_farm_id, buyer_farm_id) AS a_id, GREATEST(seller_farm_id, buyer_farm_id) AS b_id,
@@ -134,6 +168,9 @@ func (a *AdminService) AdminMarketShop(ctx context.Context, actor string, farmID
 			shop.AdminClosed = false
 		case MarketAdminResetTitle:
 			shop.Title = market.DefaultTitle(farm.Name)
+			if shop.Level < 1 { // 免費小攤位
+				shop.Title = market.StallTitle(farm.Name)
+			}
 		}
 		if _, err := t.Exec(ctx, `UPDATE market_shops SET title = $2, admin_closed = $3, is_open = $4, updated_at = $5
 			WHERE farm_id = $1`, farmID, shop.Title, shop.AdminClosed, shop.IsOpen, now); err != nil {

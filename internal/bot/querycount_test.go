@@ -33,12 +33,23 @@ func TestListPagesDoNotQueryPerItem(t *testing.T) {
 	e.exec(`INSERT INTO farm_buildings (farm_id, building_code, slot, built_at) SELECT id, 'mill', 1, now() FROM farms`)
 	e.exec(`INSERT INTO farm_defenses (farm_id, device_code, slot, start_plot, acquired_at) SELECT id, 'scarecrow', 1, 1, now() FROM farms`)
 	e.exec(`INSERT INTO inventory_items (farm_id, item_code, quality, mutation, quantity) SELECT id, 'wheat', 'normal', 'none', 30 FROM farms`)
-	for _, page := range []string{"craft", "craft_prices", "build", "machines", "defense"} {
+	// 市集（2026-12-25）：上架很多商品、開很多收購單時，總覽、收購單、背包、販售頁的次數也不能跟著變多
+	e.exec("UPDATE farms SET created_at = '2000-01-01'")
+	e.exec(`INSERT INTO market_shops (farm_id, title, level, created_at, updated_at) SELECT id, 'x', 7, now(), now() FROM farms`)
+	e.exec(`INSERT INTO market_listings (farm_id, kind, item_code, qty_total, qty_left, unit_price, list_fee, status, created_at, expires_at)
+		SELECT id, 'material', 'wood', 5, 5, 100 + n, 0, 'open', now(), '2099-01-01' FROM farms, generate_series(1, 30) n`)
+	b := e.makePlayer(bob, guildA, "Bob")
+	e.exec(`INSERT INTO market_buy_orders (farm_id, kind, item_code, qty_total, qty_left, unit_price, created_at, expires_at)
+		SELECT id, 'crop', 'wheat', 5, 5, n, now(), '2099-01-01' FROM farms, generate_series(1, 30) n WHERE player_id = $1`, b.panel.playerID)
+	for _, page := range []string{"craft", "craft_prices", "build", "machines", "defense", "market", "market_orders", "market_mine",
+		"market_list", "market_order_new", "backpack", "sell"} {
 		p.goPage(page) // 第一次讀遊戲目錄（之後有快取）
 		dbtest.SQL.Start(t)
 		p.goPage(page)
 		if n := len(dbtest.SQL.Stop()); n > 25 {
 			t.Errorf("%s：%d 條 SQL，超過上限 25", page, n)
+		} else {
+			t.Logf("%s：%d 條 SQL", page, n)
 		}
 	}
 }

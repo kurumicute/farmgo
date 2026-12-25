@@ -180,7 +180,8 @@ func (CropGeneticsSetting) TableName() string { return TableCropGeneticsSetting 
 // ck_game_events_sell_price_pct_range（100–300）、ck_game_events_grow_reduction_pct_range（0–90）、
 // ck_game_events_quality_bonus_bp_range（0–3000）、ck_game_events_mutation_bonus_bp_range（0–3000）、
 // ck_game_events_harvest_bonus_pct_range（0–200）、ck_game_events_free_water_range（0–1）、
-// ck_game_events_harvest_loss_range（0–10）、ix_game_events_crop_type_id。
+// ck_game_events_harvest_loss_range（0–10）、ck_game_events_craft_cut_pct_range（0–50）、ck_game_events_lab_time_pct_range（0–50）、
+// ck_game_events_fish_luck_bp_range（0–1000）、ix_game_events_crop_type_id。
 type GameEvent struct {
 	ID          int64  `db:"id"`
 	Name        string `db:"name"`
@@ -194,6 +195,9 @@ type GameEvent struct {
 	HarvestBonusPct  int        `db:"harvest_bonus_pct"`  // server_default 0
 	FreeWater        int        `db:"free_water"`         // server_default 0；1 = 種下立即澆水
 	HarvestLoss      int        `db:"harvest_loss"`       // server_default 0；收成時每格少 N 個
+	CraftCutPct      int        `db:"craft_cut_pct"`      // server_default 0；加工時間 -%（Migration 0069）
+	LabTimePct       int        `db:"lab_time_pct"`       // server_default 0；種子實驗室研究時間 -%（Migration 0069）
+	FishLuckBP       int        `db:"fish_luck_bp"`       // server_default 0；釣魚稀有度（Migration 0069）
 	ScheduleType     string     `db:"schedule_type"`
 	StartsAt         *time.Time `db:"starts_at"`
 	EndsAt           *time.Time `db:"ends_at"`

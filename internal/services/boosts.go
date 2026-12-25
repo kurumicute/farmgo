@@ -8,6 +8,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
 	"time"
 
 	"farmgm/internal/db"
@@ -21,6 +22,7 @@ import (
 	"farmgm/internal/repositories/items"
 	"farmgm/internal/repositories/pets"
 
+	eventrules "farmgm/internal/game/events"
 	petrules "farmgm/internal/game/pets"
 )
 
@@ -202,7 +204,27 @@ func (s *GameService) fishEffects(ctx context.Context, t *db.Tx, farmID int64, a
 	if err != nil {
 		return nil, err
 	}
-	return withBird(weather.Today(at).FishEffects(bait), pct), nil
+	luck, err := s.eventEffect(ctx, t, "fish_luck_bp", at)
+	if err != nil {
+		return nil, err
+	}
+	return withBird(withEventLuck(weather.Today(at).FishEffects(bait), luck.Value), pct), nil
+}
+
+// withEventLuck 加上限時活動的釣魚稀有度（回傳新的 map；bp 為 0 時原樣回傳；2026-12-25）。
+func withEventLuck(effects fishing.Effects, bp int) fishing.Effects {
+	if bp <= 0 {
+		return effects
+	}
+	out := maps.Clone(effects)
+	if out == nil {
+		out = fishing.Effects{}
+	}
+	rare, epic, legendary := eventrules.FishLuck(bp)
+	out["rare_bp"] += rare
+	out["epic_bp"] += epic
+	out["legendary_bp"] += legendary
+	return out
 }
 
 // withBird 加上小鳥的稀有度加成（回傳新的 map；pct 為 0 時原樣回傳）。

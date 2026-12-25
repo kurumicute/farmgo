@@ -106,7 +106,7 @@ type StewFood struct {
 	Code, Name, Emoji string
 	Have              int
 	Pct               int   // 份量倍率（今日特選時大於 100）
-	Prices            []int // 依放入順序的單價（魚從最便宜的開始放）
+	Prices            []int // 依放入順序的單價（魚從最便宜的、其他從品質最低的開始放）
 }
 
 // Value 放 q 個算多少份量。
@@ -193,10 +193,6 @@ func (r *RanchService) stewFoods(ctx context.Context, t *db.Tx, farm *models.Far
 	if err != nil {
 		return nil, nil, err
 	}
-	stock, err := orderStock(ctx, t, farm.ID)
-	if err != nil {
-		return nil, nil, err
-	}
 	cropList, err := crops.ListAll(ctx, t, true)
 	if err != nil {
 		return nil, nil, err
@@ -242,12 +238,17 @@ func (r *RanchService) stewFoods(ctx context.Context, t *db.Tx, farm *models.Far
 		}
 		return 100
 	}
+	// 份量看價值（2026-12-25 使用者要求和訂單一樣）：品質越好每個算越多，先放品質低的
+	piles, err := r.orderPiles(ctx, t, farm.ID, slices.Concat(codes[stewpot.Veg], codes[stewpot.Wild], codes[stewpot.Staple]))
+	if err != nil {
+		return nil, nil, err
+	}
 	foods = map[string][]StewFood{}
 	for _, slot := range []string{stewpot.Veg, stewpot.Wild, stewpot.Staple} {
 		for _, code := range codes[slot] {
-			if n := stock[code]; n > 0 && prices[code] > 0 {
+			if n := piles[code].count(); n > 0 && prices[code] > 0 {
 				foods[slot] = append(foods[slot], StewFood{Code: code, Name: ItemName(code, names), Have: n, Pct: pct(slot, code),
-					Prices: slices.Repeat([]int{prices[code]}, n)})
+					Prices: piles[code].prices(prices[code])})
 			}
 		}
 	}

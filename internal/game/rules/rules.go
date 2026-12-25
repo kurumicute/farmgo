@@ -122,6 +122,9 @@ const (
 	EvPollenReward   EventType = "pollen_reward"   // 出借花粉：收到謝禮
 	// 組隊出航（Go 版新增，Migration 0067）
 	EvCrewShare EventType = "crew_share" // 船員賣魚分給船長的錢（船員 −、船長 +）
+	// 市集收購單（Go 版新增，Migration 0070）
+	EvMarketOrder    EventType = "market_order"    // 貼收購單先扣住的金幣（−），取消、到期退回（+）
+	EvMarketOfficial EventType = "market_official" // 交貨給每日官方收購的收入
 )
 
 // EventTypeOrder 事件類型的定義順序（Python EventType 列舉順序）。
@@ -138,6 +141,7 @@ var EventTypeOrder = []EventType{
 	EvAcademyResearch, EvCaravanDepart, EvCaravanUpgrade, EvCaravanReward,
 	EvMarketShop, EvMarketListFee, EvMarketSale, EvMarketPurchase, EvPollenFee, EvPollenReward,
 	EvCrewShare,
+	EvMarketOrder, EvMarketOfficial,
 }
 
 var EventTypeLabels = map[EventType]string{
@@ -215,6 +219,8 @@ var EventTypeLabels = map[EventType]string{
 	EvPollenReward:      "出借花粉",
 	EvAidWater:          "幫忙拔草",
 	EvCrewShare:         "出航分帳",
+	EvMarketOrder:       "收購單扣款／退款",
+	EvMarketOfficial:    "官方收購",
 }
 
 func SeedItemCode(cropCode string) string    { return "seed_" + cropCode }

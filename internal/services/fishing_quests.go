@@ -32,9 +32,9 @@ type FishQuestView struct {
 	Kind     string
 	Text     string // 題目，例如「釣到 2 條 1.5 kg 以上的鱸魚」
 	Where    string // 去哪裡釣、怎麼釣比較容易，例如「🌊 海岸・⚓ 底釣容易」（"" = 題目已經寫清楚，2026-12-24）
-	Have     int
-	Need     int
-	Done     bool // 可以領取（交魚委託：魚簍裡的魚夠了）
+	Have     int    // 交魚委託：魚簍裡這種魚的價值（最多到 Need）
+	Need     int    // 交魚委託：要的價值
+	Done     bool   // 可以領取（交魚委託：魚簍裡的魚夠了）
 	Claimed  bool
 	Reward   string // 例如「💰 3,000＋🍾 漂流瓶」
 	Expires  string // 巨物委託的期限說明
@@ -152,7 +152,8 @@ func questText(ctx context.Context, q boat.Quest, types map[string]models.FishTy
 	case boat.QGiant:
 		return txf(ctx, "釣到 %d 條 🐋 巨物", q.Need)
 	case boat.QDeliver:
-		return txf(ctx, "交 %d 條%s給漁會（收購價 ×%s）", q.Need, name, pyG(float64(boat.Current().Quests.DeliverPct)/100))
+		return txf(ctx, "交價值 %s 的%s給漁會（收購價 ×%s）", numfmt.Comma(q.DeliverValue(types[q.Fish].MinPrice)), name,
+			pyG(float64(boat.Current().Quests.DeliverPct)/100))
 	case boat.TCatch: // 📘 教學委託（第 9 批）
 		return txf(ctx, "📘 看準浮標「沉下去」再按拉竿，釣到 %d 條魚", q.Need)
 	case boat.TNet:
@@ -230,11 +231,10 @@ func questReward(ctx context.Context, q boat.Quest) string {
 	return out
 }
 
-// basketCount 魚簍裡某種魚有幾條。
-func basketCount(ctx context.Context, t *db.Tx, farmID int64, code string) (int, error) {
-	v, _, err := db.QueryValue[int](ctx, t, "SELECT count(*) FROM farm_fish WHERE farm_id = $1 AND fish_code = $2 AND "+
-		fishrepo.InBasket(""), farmID, code)
-	return v, err
+// basketPrices 魚簍裡某種魚每一條的價錢（由小到大）。
+func basketPrices(ctx context.Context, t *db.Tx, farmID int64, code string) ([]int, error) {
+	return db.QueryValues[int](ctx, t, "SELECT price FROM farm_fish WHERE farm_id = $1 AND fish_code = $2 AND "+
+		fishrepo.InBasket("")+" ORDER BY price, id", farmID, code)
 }
 
 func (f *FishingService) questBoard(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.QuestState) (QuestBoard, error) {
@@ -268,10 +268,14 @@ func (f *FishingService) questBoard(ctx context.Context, t *db.Tx, farm *models.
 			v.Expires = txf(ctx, "%s 前有效", q.Expires[5:])
 		}
 		if q.Kind == boat.QDeliver && !q.Claimed {
-			if v.InBasket, err = basketCount(ctx, t, farm.ID, q.Fish); err != nil {
+			prices, err := basketPrices(ctx, t, farm.ID, q.Fish)
+			if err != nil {
 				return b, err
 			}
-			v.Have, v.Done = min(v.InBasket, q.Need), v.InBasket >= q.Need
+			low := types[q.Fish].MinPrice
+			v.InBasket, v.Need = len(prices), q.DeliverValue(low)
+			_, value := boat.DeliverTake(prices, low, v.Need)
+			v.Have, v.Done = min(value, v.Need), value >= v.Need
 		}
 		switch {
 		case v.Claimed:
@@ -324,18 +328,25 @@ func (f *FishingService) ClaimFishingQuest(ctx context.Context, playerID int64, 
 			return ActionResult{}, err
 		}
 		gold, extra := q.Gold, ""
-		if q.Kind == boat.QDeliver { // 交魚：從魚簍挑最便宜的幾條，用收購價 ×DeliverPct% 買下
+		if q.Kind == boat.QDeliver { // 交魚：從魚簍挑最便宜的，交到價值夠為止，用收購價 ×DeliverPct% 買下
+			low := types[q.Fish].MinPrice
+			want := q.DeliverValue(low)
 			rows, err := db.QueryStructs[models.FarmFish](ctx, t, "SELECT * FROM farm_fish WHERE farm_id = $1 AND fish_code = $2 AND "+
-				fishrepo.InBasket("")+" ORDER BY price, id LIMIT $3 FOR UPDATE", farm.ID, q.Fish, q.Need)
+				fishrepo.InBasket("")+" ORDER BY price, id LIMIT $3 FOR UPDATE", farm.ID, q.Fish, q.Need) // 每條至少算最低價，最多就是 Need 條
 			if err != nil {
 				return ActionResult{}, err
 			}
-			if len(rows) < q.Need {
-				return ActionResult{}, gameerr.New(gameerr.Validation, "魚簍裡的%s不夠：要 %d 條，現在只有 %d 條。",
-					fishNameOf(ctx, types, q.Fish), q.Need, len(rows))
+			prices := make([]int, len(rows))
+			for i, r := range rows {
+				prices[i] = r.Price
+			}
+			take, value := boat.DeliverTake(prices, low, want)
+			if value < want {
+				return ActionResult{}, gameerr.New(gameerr.Validation, "魚簍裡的%s不夠：要價值 %s，現在 %d 條共 %s。",
+					fishNameOf(ctx, types, q.Fish), numfmt.Comma(want), len(rows), numfmt.Comma(value))
 			}
 			pay := 0
-			for _, r := range rows { // 每條魚記收購價（×DeliverPct%），魚簍與賣魚紀錄都看得到
+			for _, r := range rows[:take] { // 每條魚記收購價（×DeliverPct%），魚簍與賣魚紀錄都看得到
 				each := r.Price * boat.Current().Quests.DeliverPct / 100
 				pay += each
 				if _, err := db.UpdateByID(ctx, t, "farm_fish", r.ID, db.C("sold_at", now), db.C("sold_price", each)); err != nil {
@@ -343,7 +354,7 @@ func (f *FishingService) ClaimFishingQuest(ctx context.Context, playerID int64, 
 				}
 			}
 			gold += pay
-			extra = txf(ctx, "（交魚收購 💰 %s）", numfmt.Comma(pay))
+			extra = txf(ctx, "（交出 %d 條，收購 💰 %s）", take, numfmt.Comma(pay))
 		} else if !q.Done() {
 			return ActionResult{}, gameerr.New(gameerr.Validation, "委託還沒完成（%d / %d）。", q.Have, q.Need)
 		}

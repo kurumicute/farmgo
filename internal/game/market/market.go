@@ -8,6 +8,11 @@
 //   - 最高價 = 參考價 × 倍率（種子與其他商品分開設定），沒有最低價。
 //   - 防止小號轉金幣：雙方等級與建立天數門檻、每人每天買入總額、同一對玩家每天成交總額、買到的東西 24 小時內不能再上架。
 //
+// 讓市集比較多人用（2026-12-25 使用者要求，Migration 0070，見 orders.go）：
+//   - 免費小攤位：沒開店也能放 StallSlots 件（賣場等級 0）。
+//   - 收購單：貼「收什麼、幾個、每個多少」，金幣先扣住；別人直接交貨，不用開店。上限和一般購買算同一個額度。
+//   - 官方收購：每天 OfficialCount 張，單價是參考價的 OfficialPct%，數量固定、每人有上限（會產生金幣，所以總價固定）。
+//
 // 借花粉：開放種子庫的種子讓「和自己有共同群組」的玩家借用花粉來雜交，借的人付謝禮給出借的人，另外付系統手續費；
 // 雜交成功時出借的人也拿到一顆一樣的種子。數值可在管理網站「玩家市集與借花粉」調整（featurecfg key = ConfigKey）。
 package market
@@ -30,7 +35,7 @@ const (
 	MaxLevel = 7
 	// TitleMaxLen 賣場標題最多幾個字。
 	TitleMaxLen = 20
-	// PageSize 市集總覽每頁幾間賣場。
+	// PageSize 市集總覽每頁幾件商品。
 	PageSize = 10
 	// MaxListQty 一格最多上架幾個（輸入框的上限）。
 	MaxListQty = 9999
@@ -59,6 +64,15 @@ type Config struct {
 	MinLevel     int               // 雙方的農場等級門檻
 	MinFarmDays  int               // 雙方的農場至少建立幾天
 	MaterialRefs map[string]int    // 山洞素材的參考價
+
+	// 小攤位、收購單、官方收購（2026-12-25）
+	StallSlots       int // 沒開店的人可以放幾件（0 = 關閉）
+	OrderSlots       int // 每人最多同時幾張收購單（0 = 關閉）
+	OrderHours       int // 收購單期限（小時）
+	OfficialCount    int // 每天幾張官方收購（0 = 關閉）
+	OfficialValue    int // 每張官方收購的總價
+	OfficialPct      int // 官方收購的單價（參考價的 %）
+	OfficialSharePct int // 每人最多交總數的幾 %
 
 	// 借花粉
 	PollenSystemFee    int // 每次借用的固定手續費
@@ -90,6 +104,8 @@ func defaults() featurecfg.Value {
 		"list_fee_max": 10_000, "trade_fee_pct": 5,
 		"seed_price_x": 5, "item_price_x": 5, "suggest_low_pct": 80, "suggest_high_pct": 150,
 		"buyer_day_cap": 600_000, "pair_day_cap": 150_000, "resale_hours": 24, "min_level": 5, "min_farm_days": 3,
+		"stall_slots": 1, "order_slots": 3, "order_hours": 72,
+		"official_count": 3, "official_value": 60_000, "official_pct": 120, "official_share_pct": 25,
 		"pollen_system_fee": 200, "pollen_fee_pct": 10, "pollen_fee_x": 5, "pollen_open_max": 3,
 		"pollen_per_seed_day": 3, "pollen_per_borrow_day": 2, "pollen_pair_day": 1,
 	}
@@ -130,6 +146,13 @@ var fields = []field{
 	{"resale_hours", "買到的東西幾小時內不能再上架", 0, 720, func(c *Config) *int { return &c.ResaleHours }},
 	{"min_level", "等級門檻", 1, 100, func(c *Config) *int { return &c.MinLevel }},
 	{"min_farm_days", "農場至少建立幾天", 0, 365, func(c *Config) *int { return &c.MinFarmDays }},
+	{"stall_slots", "免費小攤位可以放幾件（0 = 關閉）", 0, 5, func(c *Config) *int { return &c.StallSlots }},
+	{"order_slots", "每人最多同時幾張收購單（0 = 關閉）", 0, 10, func(c *Config) *int { return &c.OrderSlots }},
+	{"order_hours", "收購單期限（小時）", 1, 720, func(c *Config) *int { return &c.OrderHours }},
+	{"official_count", "每天幾張官方收購（0 = 關閉）", 0, 6, func(c *Config) *int { return &c.OfficialCount }},
+	{"official_value", "每張官方收購的總價", 100, 10_000_000, func(c *Config) *int { return &c.OfficialValue }},
+	{"official_pct", "官方收購單價（參考價的 %）", 50, 300, func(c *Config) *int { return &c.OfficialPct }},
+	{"official_share_pct", "官方收購每人最多交總數的幾 %", 1, 100, func(c *Config) *int { return &c.OfficialSharePct }},
 	{"pollen_system_fee", "借花粉的固定手續費", 0, 1_000_000, func(c *Config) *int { return &c.PollenSystemFee }},
 	{"pollen_fee_pct", "借花粉另外收謝禮的 %", 0, 100, func(c *Config) *int { return &c.PollenFeePct }},
 	{"pollen_fee_x", "謝禮上限（作物基本售價 ×）", 0, 100, func(c *Config) *int { return &c.PollenFeeX }},
@@ -214,8 +237,11 @@ func Current() *Config {
 
 // ---------- 賣場 ----------
 
-// Slots 賣場 Lv.level 的格數。
+// Slots 賣場 Lv.level 的格數；0 級是免費小攤位。
 func (c *Config) Slots(level int) int {
+	if level <= 0 {
+		return c.StallSlots
+	}
 	return c.BaseSlots + (max(1, level)-1)*c.SlotStep
 }
 
@@ -292,17 +318,21 @@ func CleanTitle(raw string) (string, error) {
 	return s, nil
 }
 
+// StallTitle 免費小攤位的標題「〇〇的小攤位」。
+func StallTitle(farmName string) string { return ownerTitle(farmName, "的小攤位") }
+
 // DefaultTitle 預設標題「〇〇的賣場」（農場名稱太長時截斷）。
-func DefaultTitle(farmName string) string {
+func DefaultTitle(farmName string) string { return ownerTitle(farmName, "的賣場") }
+
+func ownerTitle(farmName, suffix string) string {
 	name, _ := CleanTitle(farmName)
 	name = strings.TrimSuffix(name, "的農場") // 「阿明的農場」→「阿明的賣場」，不要變成「阿明的農場的賣場」
-	suffix := "的賣場"
 	limit := TitleMaxLen - utf8.RuneCountInString(suffix)
 	if r := []rune(name); len(r) > limit {
 		name = string(r[:limit])
 	}
 	if strings.TrimSpace(name) == "" {
-		return "我的賣場"
+		return "我" + suffix
 	}
 	return name + suffix
 }

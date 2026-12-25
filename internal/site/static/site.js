@@ -648,6 +648,12 @@
       setText("g-mk-itemx", mk.item_price_x);
       setText("g-mk-seedx", mk.seed_price_x);
       setText("g-mk-trade", mk.trade_fee_pct);
+      setText("g-mk-stall", mk.stall_slots); // 小攤位、收購單、官方收購（2026-12-25）
+      setText("g-mk-orders", mk.order_slots);
+      setText("g-mk-orderh", mk.order_hours);
+      setText("g-mk-offn", mk.official_count);
+      setText("g-mk-offpct", mk.official_pct);
+      setText("g-mk-offshare", mk.official_share_pct);
       setText("g-mk-hours", mk.list_hours);
       setText("g-mk-buycap", num.format(mk.buyer_day_cap));
       setText("g-mk-paircap", num.format(mk.pair_day_cap));

@@ -85,6 +85,20 @@ func ListSeeds(ctx context.Context, t *db.Tx, farmID int64) ([]models.LabSeed, e
 		"SELECT * FROM lab_seeds WHERE farm_id = $1 AND status IN ('stored', 'busy') ORDER BY id", farmID)
 }
 
+// MutationsOf 這些種子（任何狀態）的突變，依 ID。
+func MutationsOf(ctx context.Context, t *db.Tx, ids []int64) (map[int64]string, error) {
+	type row struct {
+		ID       int64  `db:"id"`
+		Mutation string `db:"mutation"`
+	}
+	rows, err := db.QueryStructs[row](ctx, t, "SELECT id, mutation FROM lab_seeds WHERE id = ANY($1)", ids)
+	out := make(map[int64]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Mutation
+	}
+	return out, err
+}
+
 // CountLibrary 種子庫（含培育中）的數量，用來檢查上限。
 func CountLibrary(ctx context.Context, t *db.Tx, farmID int64) (int, error) {
 	n, _, err := db.QueryValue[int](ctx, t,

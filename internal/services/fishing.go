@@ -397,6 +397,7 @@ type FishingOverview struct {
 	BasketCapacity  int
 	BasketLevel     int
 	AutoFish        AutoFishStatus // 自動釣魚機（Go 版新增）：這次打開時補算的結果
+	LuckEvent       string         // 提高釣魚稀有度的限時活動名稱（沒有時為空；2026-12-25）
 	Active          bool
 	Stats           fishrepo.SessionStats
 	SettingsVersion int
@@ -742,6 +743,13 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		effects, err := f.fishEffects(ctx, t, farm.ID, now, baitEffects) // 天氣＋小鳥（2026-11-18）
 		if err != nil {
 			return FishingOverview{}, err
+		}
+		luck, err := f.eventEffect(ctx, t, "fish_luck_bp", now)
+		if err != nil {
+			return FishingOverview{}, err
+		}
+		if len(luck.Applied) > 0 {
+			ov.LuckEvent = luck.Applied[0].Name
 		}
 		boatTool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
 		if err != nil {

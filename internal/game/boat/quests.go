@@ -29,7 +29,7 @@ const (
 	QTemper  = "temper"  // 指定個性
 	QStars   = "stars"   // 品相 ⭐⭐⭐（海岸以上）
 	QGiant   = "giant"   // 巨物
-	QDeliver = "deliver" // 交魚（收購價 ×DeliverPct%）
+	QDeliver = "deliver" // 交魚（看價值，見 DeliverValue；收購價 ×DeliverPct%）
 )
 
 // QuestBottle 委託獎勵：🍾 漂流瓶（領取時直接打開，開出的道具見 OpenBottle）。
@@ -118,6 +118,21 @@ type Quest struct {
 	Item    string `json:"item,omitempty"`    // 另外給的道具或材料代碼
 	Expires string `json:"expires,omitempty"` // 最後有效日（台灣日期）；空的 = 當天
 	Claimed bool   `json:"claimed,omitempty"`
+}
+
+// DeliverValue 交魚委託要的價值：Need 條這種魚最便宜的價錢（minPrice）。2026-12-25 使用者要求從條數改成價值。
+func (q Quest) DeliverValue(minPrice int) int { return q.Need * max(1, minPrice) }
+
+// DeliverTake 從最便宜的開始交（prices 由小到大），要交幾條才達到 want、總共算多少價值；不夠時是全部。
+// 每條至少算 minPrice，所以不管大小，交滿原本的條數一定夠。
+func DeliverTake(prices []int, minPrice, want int) (n, value int) {
+	for _, p := range prices {
+		if value >= want {
+			break
+		}
+		n, value = n+1, value+max(p, minPrice, 1)
+	}
+	return n, value
 }
 
 // Done 完成了（交魚委託要到領取時才交）。

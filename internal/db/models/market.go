@@ -9,6 +9,7 @@ const (
 	TableMarketListing     = "market_listings"
 	TableMarketListingSeed = "market_listing_seeds"
 	TableMarketTrade       = "market_trades"
+	TableMarketBuyOrder    = "market_buy_orders"
 	TablePollenLoan        = "pollen_loans"
 )
 
@@ -28,7 +29,7 @@ const (
 	ListingReturned  = "returned"  // 剩下的已經取回
 )
 
-// MarketShop 賣場：每座農場一間（主鍵 farm_id）。
+// MarketShop 賣場：每座農場一間（主鍵 farm_id）。等級 0 是沒有開店的免費小攤位（Migration 0070）。
 //
 // 約束：ck_market_shops_level_range。
 type MarketShop struct {
@@ -76,12 +77,45 @@ type MarketListingSeed struct {
 
 func (MarketListingSeed) TableName() string { return TableMarketListingSeed }
 
-// MarketTrade 成交紀錄。group_id 是買家購買時所在的群組（只做紀錄，市集不分群組）。
+// 收購單的狀態（market_buy_orders.status）。
+const (
+	BuyOrderOpen      = "open"
+	BuyOrderFilled    = "filled"    // 收滿了
+	BuyOrderCancelled = "cancelled" // 買家取消（剩下的金幣退回）
+	BuyOrderExpired   = "expired"   // 到期（剩下的金幣退回；官方收購是當天結束）
+)
+
+// MarketBuyOrder 收購單（Migration 0070）：貼單時先扣住 qty_left × unit_price 的金幣。FarmID 是 nil 的是每日官方收購。
 //
-// 約束：ck_market_trades_amount_positive。
+// 約束：ck_market_buy_orders_kind_valid、_quality_valid、_status_valid、_qty_range、_price_positive、_official。
+type MarketBuyOrder struct {
+	ID           int64      `db:"id"`
+	FarmID       *int64     `db:"farm_id"`
+	Kind         string     `db:"kind"`
+	ItemCode     string     `db:"item_code"`
+	Quality      string     `db:"quality"` // 最低品質（這個品質以上都收）
+	QtyTotal     int        `db:"qty_total"`
+	QtyLeft      int        `db:"qty_left"`
+	UnitPrice    int        `db:"unit_price"`
+	Status       string     `db:"status"`
+	OfficialDay  *time.Time `db:"official_day"`
+	OfficialSlot *int       `db:"official_slot"`
+	CreatedAt    time.Time  `db:"created_at"`
+	ExpiresAt    time.Time  `db:"expires_at"`
+	ClosedAt     *time.Time `db:"closed_at"`
+}
+
+func (MarketBuyOrder) TableName() string { return TableMarketBuyOrder }
+
+// MarketTrade 成交紀錄。group_id 是買家購買時所在的群組（收購單是交貨的人；只做紀錄，市集不分群組）。
+// 來源是賣場商品（listing_id）或收購單（buy_order_id），剛好一個；pending_qty 是收購單收到、買家還沒領取的數量。
+//
+// 約束：ck_market_trades_amount_positive、ck_market_trades_source、ck_market_trades_pending_range。
 type MarketTrade struct {
 	ID           int64     `db:"id"`
-	ListingID    int64     `db:"listing_id"`
+	ListingID    *int64    `db:"listing_id"`
+	BuyOrderID   *int64    `db:"buy_order_id"`
+	PendingQty   int       `db:"pending_qty"`
 	SellerFarmID int64     `db:"seller_farm_id"`
 	BuyerFarmID  int64     `db:"buyer_farm_id"`
 	GroupID      *int64    `db:"group_id"`

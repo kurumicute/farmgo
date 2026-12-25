@@ -212,7 +212,7 @@ func TestWindEventBlowsAwayButKeepsOne(t *testing.T) {
 	e.grow(pid, 1, "carrot")
 	e.grow(pid, 2, "carrot")
 	e.clock.Advance(180)
-	if r := e.ok(e.s.HarvestCrop(e.ctx, pid, 1)); !strings.Contains(r.Message, "大風颳走 1 個") || !strings.Contains(r.Message, "獲得 2 個") {
+	if r := e.ok(e.s.HarvestCrop(e.ctx, pid, 1)); !strings.Contains(r.Message, "活動損失 1 個") || !strings.Contains(r.Message, "獲得 2 個") {
 		t.Fatal(r.Message)
 	}
 	e.event("超強風", 0, 10)
@@ -237,6 +237,88 @@ func TestNewEventFieldsValidated(t *testing.T) {
 	wantKind(t, err, gameerr.Validation)
 	_, err = e.createEvent("測試活動", map[string]any{"free_water": 2})
 	wantKind(t, err, gameerr.Validation)
+	for k, high := range map[string]int{"craft_cut_pct": 50, "lab_time_pct": 50, "fish_luck_bp": 1000} { // Migration 0069
+		_, err = e.createEvent("測試活動", map[string]any{k: high + 1})
+		wantKind(t, err, gameerr.Validation)
+		v, err := e.createEvent("測試活動", map[string]any{k: high})
+		if err != nil || v[k] != high {
+			t.Fatal(k, v, err)
+		}
+	}
+}
+
+// 2026-12-25 新增的活動效果：加工時間、種子實驗室研究時間、釣魚稀有度（自動釣魚機看每條魚釣到的時間）。
+func TestEventCraftLabAndFishEffects(t *testing.T) {
+	e := setup(t)
+	pid := e.labOwner("阿明", e.group("主群組"))
+	e.s.LabRng = func() float64 { return 0.1 }
+	e.exec("INSERT INTO farm_buildings (farm_id, building_code, slot, built_at) SELECT id, 'mill', 1, now() FROM farms")
+	e.give(pid, "wheat", 100)
+	wheat := e.identify(pid, "wheat")
+	craft := func() int {
+		e.ok(e.r.StartCraft(e.ctx, pid, "flour", 1))
+		n := e.scalar("SELECT extract(epoch FROM ready_at - started_at)::int FROM craft_orders ORDER BY id DESC LIMIT 1")
+		e.exec("DELETE FROM craft_orders")
+		return n
+	}
+	clone := func() int {
+		e.ok(e.s.StartClone(e.ctx, pid, wheat.ID, 4, false))
+		v := e.lab(pid)
+		n := int(v.Jobs[0].ReadyAt.Sub(e.clock.Now()).Seconds())
+		e.exec("DELETE FROM lab_jobs")
+		e.exec("UPDATE lab_seeds SET status = 'stored'")
+		return n
+	}
+	craft0, clone0, odds0 := craft(), clone(), e.ok2fish(pid)
+	if _, err := e.createEvent("新活動", map[string]any{"craft_cut_pct": 25, "lab_time_pct": 25, "fish_luck_bp": 400}); err != nil {
+		t.Fatal(err)
+	}
+	if n := craft(); n != craft0*75/100 {
+		t.Fatal("加工時間", craft0, n)
+	}
+	for _, x := range must[[]RecipeView](t)(e.r.Recipes(e.ctx, &pid)) {
+		if x.Code == "flour" && x.Seconds != craft0*75/100 {
+			t.Fatal("加工頁顯示縮短後的時間", x.Seconds)
+		}
+	}
+	if n := clone(); n != clone0*75/100 {
+		t.Fatal("研究時間", clone0, n)
+	}
+	odds := e.ok2fish(pid)
+	if d := odds["rare"] - odds0["rare"]; d < 3.9 || d > 4.1 || odds["common"] >= odds0["common"] || odds["legendary"] <= odds0["legendary"] {
+		t.Fatalf("before=%v after=%v", odds0, odds)
+	}
+	if ov := must[FishingOverview](t)(e.f.FishingOverview(e.ctx, pid)); ov.LuckEvent != "新活動" {
+		t.Fatal(ov.LuckEvent)
+	}
+}
+
+func TestAutoFishUsesEventAtCatchTime(t *testing.T) {
+	e := setup(t)
+	pid := e.player()
+	e.autoBait(pid, 1000)
+	e.setGoldRecorded(pid, 200_000)
+	e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoFisher, 1))
+	start := e.clock.Now()
+	// 活動只在 20～40 分鐘之間：這段時間釣到的才有加成
+	if _, err := e.a.CreateEvent(e.ctx, "root", map[string]any{"name": "魚群", "schedule_type": "once", "fish_luck_bp": 1000,
+		"starts_at": start.Add(20 * time.Minute), "ends_at": start.Add(40 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	// 稀有度的亂數固定在「沒有活動是普通、有活動是稀有以上」的位置
+	odds := e.ok2fish(pid)
+	roll := odds["common"]/100 - 0.05
+	e.s.AutoFishRng = func() float64 { return roll }
+	e.clock.Advance((60 * time.Minute).Seconds())
+	if st := e.autoFish(pid); st.Caught < 8 {
+		t.Fatalf("%+v", st)
+	}
+	q := "SELECT count(*)::int FROM farm_fish WHERE auto AND rarity <> 'common' AND caught_at "
+	in := e.scalar(q+">= $1 AND caught_at < $2", start.Add(20*time.Minute), start.Add(40*time.Minute))
+	out := e.scalar(q+"< $1", start.Add(20*time.Minute)) + e.scalar(q+">= $1", start.Add(40*time.Minute))
+	if in == 0 || out != 0 {
+		t.Fatal("活動期間內、外的稀有魚", in, out)
+	}
 }
 
 // TestAutoPlanterLabSeeds 自動播種機-改（2026-12-19）：先隨機種種子庫可以種的特殊種子（開放借花粉的不種），

@@ -331,7 +331,11 @@ func (s *GameService) autoCatch(ctx context.Context, t *db.Tx, farm *models.Farm
 				pools[ft.Rarity] = append(pools[ft.Rarity], ft)
 			}
 		}
-		fx := withBird(weather.Today(at).FishEffects(effects), bird) // 雨天、小鳥：稀有魚機率提高
+		luck, err := s.eventEffect(ctx, t, "fish_luck_bp", at) // 限時活動：看這條魚釣到的時間（2026-12-25）
+		if err != nil {
+			return err
+		}
+		fx := withBird(withEventLuck(weather.Today(at).FishEffects(effects), luck.Value), bird) // 雨天、小鳥：稀有魚機率提高
 		rarityBP := boat.RarityBP(st.Spot, settings.RarityBP)
 		var rarity string
 		if boat.IsSea(st.Spot) { // 外海：傳說魚固定機率（和手動出航一樣）

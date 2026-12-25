@@ -40,7 +40,7 @@ func TestQuestAndCodexPagesTranslated(t *testing.T) {
 				Reward: "💰 3,000＋" + i18n.Text(lang, "🍾 漂流瓶")},
 			{ID: 2, Kind: "giant", Text: i18n.Sprintf(lang, "釣到 %d 條 🐋 巨物", 1), Have: 1, Need: 1, Done: true, Reward: "💰 500",
 				Expires: i18n.Sprintf(lang, "%s 前有效", "12-23")},
-			{ID: 3, Kind: "deliver", Text: i18n.Sprintf(lang, "交 %d 條%s給漁會（收購價 ×%s）", 3, "🐟 "+i18n.Text(lang, "香魚"), "1.5"), Need: 3,
+			{ID: 3, Kind: "deliver", Text: i18n.Sprintf(lang, "交價值 %s 的%s給漁會（收購價 ×%s）", "1,560", "🐟 "+i18n.Text(lang, "香魚"), "1.5"), Have: 700, Need: 1_560,
 				InBasket: 1, Reward: "💰 500" + i18n.Text(lang, "＋交魚收購")},
 			{ID: 4, Kind: "stars", Text: i18n.Sprintf(lang, "在海岸以上釣到 %d 條 ⭐⭐⭐ 品相的魚", 5), Need: 5, Have: 5, Claimed: true, Reward: "💰 500"},
 		}}

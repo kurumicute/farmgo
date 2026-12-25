@@ -1761,9 +1761,15 @@ if (typeof document !== "undefined") {
     const shopState = (s) => s.admin_closed ? badge("管理員關閉", "bad") : s.is_open ? badge("營業中", "good") : badge("休息中", "muted");
     const shops = plainTable(["農場", "標題", "等級", "狀態", "上架中", "7 天賣出", "7 天成交金額", "開店時間", "管理"],
       d.shops.map((s) => el("tr", {}, [
-        td(`#${s.farm_id} ${s.farm_name}`), td(s.title), td(`Lv.${s.level}`), el("td", {}, [shopState(s)]), td(s.active, "num"),
+        td(`#${s.farm_id} ${s.farm_name}`), td(s.title), td(s.level ? `Lv.${s.level}` : "免費攤位"), el("td", {}, [shopState(s)]), td(s.active, "num"),
         td(s.sales_7d, "num"), td(fmtNum(s.revenue_7d), "num"), td(fmtTime(s.created_at)), el("td", {}, marketShopButtons(s)),
       ])), "還沒有人開賣場");
+    // 收購單（2026-12-25）：官方收購的「已付出」是今天發出去的金幣
+    const orders = plainTable(["買家", "收什麼", "最低品質", "收到", "單價", "已付出", "貼出時間", "到期"], d.orders.map((o) => el("tr", {}, [
+      td(o.farm_id ? `#${o.farm_id} ${o.farm_name}` : "🏛️ 官方收購"), td(o.item_name),
+      td({ good: "優良", rare: "稀有", legendary: "傳說" }[o.quality] || "不限"), td(`${o.qty_total - o.qty_left}／${o.qty_total}`, "num"),
+      td(fmtNum(o.unit_price), "num"), td(fmtNum(o.paid), "num"), td(fmtTime(o.created_at)), td(fmtTime(o.expires_at)),
+    ])), "沒有開著的收購單");
     const pairs = plainTable(["玩家 A", "玩家 B", "成交筆數", "成交金額"], d.pairs.map((p) => {
       const tr = el("tr", {}, [td(`#${p.a_farm_id} ${p.a}`), td(`#${p.b_farm_id} ${p.b}`), td(p.trades, "num"), td(fmtNum(p.total), "num")]);
       if (p.total >= d.pair_cap * 5) tr.classList.add("selected"); // 7 天內超過單日上限 5 倍，特別標示
@@ -1774,7 +1780,8 @@ if (typeof document !== "undefined") {
       td(t.item_name), td(t.qty, "num"), td(fmtNum(t.unit_price), "num"), td(fmtNum(t.total), "num"), td(fmtNum(t.fee), "num"),
     ])), "還沒有成交");
     $("market-body").replaceChildren(
-      el("h3", { text: `🏪 賣場（${d.shops.length} 間）` }), shops,
+      el("h3", { text: `🏪 賣場與攤位（${d.shops.length} 間）` }), shops,
+      el("h3", { text: `📢 收購單（${d.orders.length} 張）` }), orders,
       el("h3", { text: `🔍 7 天內成交最多的玩家組合（同一對每天上限 ${fmtNum(d.pair_cap)}，標示的是 7 天超過 5 倍上限）` }), pairs,
       el("h3", { text: `📜 最近成交（${d.trades.length} 筆）` }), trades,
     );
@@ -2164,9 +2171,9 @@ if (typeof document !== "undefined") {
     });
     replaceRows($("event-rows"), rows, "目前沒有限時活動", 7);
     const cap = c.event_caps;
-    $("ev-help").textContent = "活動在操作當下判斷是否生效：播種時決定品質、突變與收成量；澆水時決定生長時間；販售作物時決定單價。"
+    $("ev-help").textContent = "活動在操作當下判斷是否生效：播種時決定品質、突變與收成量；澆水時決定生長時間；販售作物時決定單價；開始加工、開始研究時決定時間；釣到魚時決定稀有度。"
       + `多個活動同時生效時加成相加，上限：售價 +${cap.sell_price_pct}%、生長時間 -${cap.grow_reduction_pct}%、`
-      + `品質 +${cap.quality_bonus_bp / 100}%、突變 +${cap.mutation_bonus_bp / 100}%、收成 +${cap.harvest_bonus_pct}%。每日／每週時段以台灣時間計算。`;
+      + `品質 +${cap.quality_bonus_bp / 100}%、突變 +${cap.mutation_bonus_bp / 100}%、收成 +${cap.harvest_bonus_pct}%、加工時間 -${cap.craft_cut_pct}%、研究時間 -${cap.lab_time_pct}%、釣魚稀有度 +${cap.fish_luck_bp / 100}%。每日／每週時段以台灣時間計算。`;
   }
 
   const cropName = (c, code) => (c.crops.find((x) => x.code === code) || { name: code }).name;
@@ -2184,7 +2191,7 @@ if (typeof document !== "undefined") {
     for (const id of ["ef-name", "ef-desc", "ef-start", "ef-end", "ef-time-start", "ef-time-end"]) $(id).value = "";
     $("ef-crop").value = "";
     $("ef-sell").value = "1";
-    for (const id of ["ef-grow", "ef-quality", "ef-mutation", "ef-harvest", "ef-wind"]) $(id).value = "0";
+    for (const id of ["ef-grow", "ef-quality", "ef-mutation", "ef-harvest", "ef-wind", "ef-craft", "ef-lab", "ef-fish"]) $(id).value = "0";
     $("ef-free-water").checked = false;
     $("ef-schedule").value = "once";
     $("ef-enabled").checked = true;
@@ -2207,6 +2214,9 @@ if (typeof document !== "undefined") {
     $("ef-mutation").value = String(e.mutation_bonus_bp / 100);
     $("ef-harvest").value = String(e.harvest_bonus_pct);
     $("ef-wind").value = String(e.harvest_loss);
+    $("ef-craft").value = String(e.craft_cut_pct);
+    $("ef-lab").value = String(e.lab_time_pct);
+    $("ef-fish").value = String(e.fish_luck_bp / 100);
     $("ef-free-water").checked = Boolean(e.free_water);
     $("ef-schedule").value = e.schedule_type;
     $("ef-start").value = e.starts_at ? localInput(new Date(e.starts_at)) : "";
@@ -2236,6 +2246,9 @@ if (typeof document !== "undefined") {
       mutation_bonus_bp: Math.round(Number($("ef-mutation").value) * 100),
       harvest_bonus_pct: Math.round(Number($("ef-harvest").value)),
       harvest_loss: Math.round(Number($("ef-wind").value)),
+      craft_cut_pct: Math.round(Number($("ef-craft").value)),
+      lab_time_pct: Math.round(Number($("ef-lab").value)),
+      fish_luck_bp: Math.round(Number($("ef-fish").value) * 100),
       free_water: $("ef-free-water").checked ? 1 : 0,
       schedule_type: kind,
       starts_at: isoFromLocal($("ef-start").value),
@@ -2254,7 +2267,9 @@ if (typeof document !== "undefined") {
     ["crop_code", "指定作物", (v) => (v ? ($("ef-crop").querySelector(`option[value="${CSS.escape(v)}"]`)?.textContent || v) : "全部作物")],
     ["sell_price_pct", "售價倍率", (v) => `×${v / 100}`], ["grow_reduction_pct", "生長時間減少", (v) => `${v}%`],
     ["quality_bonus_bp", "品質加成", (v) => `${v / 100}%`], ["mutation_bonus_bp", "突變加成", (v) => `${v / 100}%`],
-    ["harvest_bonus_pct", "收成加成", (v) => `${v}%`], ["harvest_loss", "大風損失", (v) => String(v)],
+    ["harvest_bonus_pct", "收成加成", (v) => `${v}%`], ["harvest_loss", "收成損失", (v) => String(v)],
+    ["craft_cut_pct", "加工時間減少", (v) => `${v}%`], ["lab_time_pct", "研究時間減少", (v) => `${v}%`],
+    ["fish_luck_bp", "釣魚稀有度", (v) => `${v / 100}%`],
     ["free_water", "免費澆水", (v) => (v ? "是" : "否")],
     ["schedule_type", "排程", (v) => $("ef-schedule").querySelector(`option[value="${CSS.escape(v)}"]`)?.textContent || v],
     ["starts_at", "開始", fmtTime], ["ends_at", "結束", fmtTime],
@@ -5947,7 +5962,12 @@ if (typeof document !== "undefined") {
         ["open_gold", "開店費", 0, 100000000], ["base_slots", "Lv.1 的格數", 1, 25], ["slot_step", "每升一級增加幾格", 0, 5],
         ["upgrade_2", "升到 Lv.2", 0, 1000000000], ["upgrade_3", "升到 Lv.3", 0, 1000000000], ["upgrade_4", "升到 Lv.4", 0, 1000000000],
         ["upgrade_5", "升到 Lv.5", 0, 1000000000], ["upgrade_6", "升到 Lv.6", 0, 1000000000], ["upgrade_7", "升到 Lv.7", 0, 1000000000],
-        ["title_gold", "改標題費用（每天 1 次）", 0, 1000000],
+        ["title_gold", "改標題費用（每天 1 次）", 0, 1000000], ["stall_slots", "免費小攤位可以放幾件（0 = 關閉）", 0, 5],
+        "📢 收購單",
+        ["order_slots", "每人最多同時幾張（0 = 關閉）", 0, 10], ["order_hours", "收購單期限（小時）", 1, 720],
+        "🏛️ 每日官方收購（會產生金幣；改了隔天生效）",
+        ["official_count", "每天幾張（0 = 關閉）", 0, 6], ["official_value", "每張的總價", 100, 10000000],
+        ["official_pct", "單價（參考價的 %）", 50, 300], ["official_share_pct", "每人最多交總數的 %", 1, 100],
         "🏷️ 上架與手續費",
         ["list_hours", "上架期限（小時）", 1, 720], ["list_fee_pct", "擺攤費（上架總價的 %）", 0, 50], ["list_fee_min", "擺攤費下限", 0, 1000000],
         ["list_fee_max", "擺攤費上限", 0, 100000000], ["trade_fee_pct", "成交手續費 %", 0, 50],

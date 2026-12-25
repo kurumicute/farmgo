@@ -111,7 +111,8 @@ type HarvestDetail struct {
 	Hedgehog  bool // 刺蝟讓這格品質提升一級（2026-11-22）
 	Stolen    int
 	Lost      int
-	Value     int // 依目前售價估計的價值；自動販售時為實際收入
+	LostEvent bool // 損失來自限時活動（蟲害），不是只有暴風
+	Value     int  // 依目前售價估計的價值；自動販售時為實際收入
 	Sold      bool
 	Fresh     bool // 新鮮收成（2026-12-04）：成熟後新鮮期內手動收成
 	FreshUp   bool // 新鮮收成讓這格品質提升一級

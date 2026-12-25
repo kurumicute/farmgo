@@ -119,14 +119,14 @@ func TestMarketShopListAndBuy(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "成交總額最多 150,000")
 
 	// 賣出通知：賣家打開賣場後標成已看過
-	ov := must[MarketOverview](t)(e.s.MarketOverview(e.ctx, seller, MarketFilterAll, 0))
+	ov := must[MarketOverview](t)(e.s.MarketOverview(e.ctx, seller, MarketQuery{Filter: MarketFilterAll, Page: 0}))
 	if ov.UnseenSales != 2 {
 		t.Fatalf("%+v", ov)
 	}
 	if v = e.myShop(seller); len(v.NewSales) != 2 || v.TodayCount != 2 || v.TodayNet != 142_500 || v.TodayFee != 7_500 {
 		t.Fatalf("%+v", v)
 	}
-	if ov = must[MarketOverview](t)(e.s.MarketOverview(e.ctx, seller, MarketFilterAll, 0)); ov.UnseenSales != 0 {
+	if ov = must[MarketOverview](t)(e.s.MarketOverview(e.ctx, seller, MarketQuery{Filter: MarketFilterAll, Page: 0})); ov.UnseenSales != 0 {
 		t.Fatal("看過之後不再提示")
 	}
 
@@ -352,28 +352,28 @@ func TestMarketOverviewPagingAndGroups(t *testing.T) {
 		open(fmt.Sprintf("別群組%02d", i), away)
 	}
 	svc := e.s.InGroupContext(&home)
-	ov := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketFilterAll, 0))
-	if ov.Total != 26 || ov.Pages != 3 || len(ov.Shops) != 10 || ov.OpenShops != 26 || ov.GroupShops != 3 {
+	ov := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketQuery{Filter: MarketFilterAll, Page: 0}))
+	if ov.Total != 26 || ov.Pages != 3 || len(ov.Offers) != 10 || ov.OpenShops != 26 || ov.GroupShops != 3 {
 		t.Fatalf("%+v", ov)
 	}
-	for i, c := range ov.Shops[:3] {
-		if !c.SameGroup {
-			t.Fatalf("本群組的排前面：%d %+v", i, c)
+	for i, x := range ov.Offers { // 同樣的商品、同價：先上架的在前，本群組的先開店
+		if x.SameGroup != (i < 3) || x.Again != (i > 0) || x.Mine {
+			t.Fatalf("%d %+v", i, x)
 		}
 	}
-	last := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketFilterAll, 9))
-	if last.Page != 2 || len(last.Shops) != 6 {
+	last := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketQuery{Filter: MarketFilterAll, Page: 9}))
+	if last.Page != 2 || len(last.Offers) != 6 || last.Offers[0].Again {
 		t.Fatalf("超過最後一頁時退到最後一頁：%+v", last)
 	}
-	grp := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketFilterGroup, 0))
+	grp := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketQuery{Filter: MarketFilterGroup, Page: 0}))
 	if grp.Total != 3 || grp.Pages != 1 {
 		t.Fatalf("%+v", grp)
 	}
-	if m := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketFilterCrop, 0)); m.Total != 0 {
+	if m := must[MarketOverview](t)(svc.MarketOverview(e.ctx, viewer, MarketQuery{Filter: MarketFilterCrop, Page: 0})); m.Total != 0 {
 		t.Fatalf("%+v", m)
 	}
 	// 別的群組的賣場也看得到、買得到
-	away0 := ov.Shops[3]
+	away0 := ov.Offers[3]
 	shop := must[MarketShopView](t)(svc.MarketShopDetail(e.ctx, viewer, away0.FarmID))
 	e.ok(svc.BuyFromMarket(e.ctx, viewer, shop.Items[0].ListingID, 1))
 	if n := e.scalar("SELECT count(*)::int FROM market_trades WHERE group_id = $1", home); n != 1 {

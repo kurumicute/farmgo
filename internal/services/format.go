@@ -117,6 +117,11 @@ func HarvestValueNote(details []HarvestDetail) string {
 	return b.String()
 }
 
+// lostToEvent 收成損失來自限時活動（例如蟲害警報），不是只有暴風：說法不同（2026-12-25）。
+func lostToEvent(details []HarvestDetail) bool {
+	return slices.ContainsFunc(details, func(d HarvestDetail) bool { return d.LostEvent })
+}
+
 // HarvestSummary 一鍵收成的結果：稀有收穫、各作物數量、價值、寵物加成與損失。
 func HarvestSummary(details []HarvestDetail) string {
 	total, stolen, lost := 0, 0, 0
@@ -137,7 +142,7 @@ func HarvestSummary(details []HarvestDetail) string {
 		losses = append(losses, fmt.Sprintf("被偷走 %d 個", stolen))
 	}
 	if lost != 0 {
-		losses = append(losses, fmt.Sprintf("大風颳走 %d 個", lost))
+		losses = append(losses, fmt.Sprintf(map[bool]string{false: "大風颳走 %d 個", true: "活動損失 %d 個"}[lostToEvent(details)], lost))
 	}
 	if len(losses) > 0 {
 		text += "\n😢 " + strings.Join(losses, "、")
@@ -325,7 +330,11 @@ func HarvestSummaryLang(lang string, details []HarvestDetail) string {
 		losses = append(losses, i18n.T(lang, "svc.harvest.stolen", "n", stolen))
 	}
 	if lost != 0 {
-		losses = append(losses, i18n.T(lang, "svc.harvest.lost", "n", lost))
+		key := "svc.harvest.lost"
+		if lostToEvent(details) {
+			key = "svc.harvest.lost_event"
+		}
+		losses = append(losses, i18n.T(lang, key, "n", lost))
 	}
 	if len(losses) > 0 {
 		text += "\n😢 " + strings.Join(losses, i18n.T(lang, "svc.list_sep"))

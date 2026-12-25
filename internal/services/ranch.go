@@ -18,6 +18,7 @@ import (
 	"farmgm/internal/game/balance"
 	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/craftprice"
+	eventrules "farmgm/internal/game/events"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/genetics"
@@ -927,7 +928,7 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 	var stocks map[string][]inventory.Stack
 	var settings balance.GeneticsSettings
 	var prices map[string]int
-	stewCut := 0
+	stewCut, eventCut := 0, 0
 	var quotes map[string]craftprice.Quote
 	names, err := inTx(ctx, r.GameService, func(t *db.Tx) (map[string]string, error) {
 		names, err := catalog.ItemNames(ctx, t)
@@ -971,6 +972,11 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 		if err != nil {
 			return nil, err
 		}
+		cut, err := r.eventEffect(ctx, t, "craft_cut_pct", r.now()) // 限時活動（2026-12-25）
+		if err != nil {
+			return nil, err
+		}
+		eventCut = cut.Value
 		return names, nil
 	})
 	if err != nil {
@@ -982,7 +988,7 @@ func (r *RanchService) Recipes(ctx context.Context, playerID *int64) ([]RecipeVi
 		rc := balance.Recipes[code]
 		v := RecipeView{Code: code, Name: rc.Name, BuildingCode: rc.Building, BuildingName: balance.BuildingOf(rc.Building).Name,
 			Built: counts[rc.Building] > 0, Inputs: map[string]int{}, OutputName: ItemName(rc.Output, names),
-			OutputQuantity: rc.OutputQty, Seconds: upgrades.CraftSeconds(rc.Seconds, levels[rc.Building]) * (100 - stewCut) / 100}
+			OutputQuantity: rc.OutputQty, Seconds: craftCut(upgrades.CraftSeconds(rc.Seconds, levels[rc.Building]), stewCut, eventCut)}
 		for _, item := range rc.InputOrder {
 			n := ItemName(item, names)
 			v.Inputs[n] = rc.Inputs[item]
@@ -1159,11 +1165,15 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	seconds := upgrades.CraftSeconds(sp.Seconds*quantity, levels[sp.Building])
 	// 大鍋菜・奶油燉菜（2026-12-22）：開始的加工時間 -X%（培育器不是加工設施，不算）
 	stewCut := 0
+	var eventCut eventrules.Bonus // 限時活動的加工時間（2026-12-25）
 	if _, ok := balance.Recipes[sp.Code]; ok {
 		if stewCut, err = r.stewActiveBuff(ctx, t, farm.ID, stewpot.EffectStew, now); err != nil {
 			return ActionResult{}, err
 		}
-		seconds = seconds * (100 - stewCut) / 100
+		if eventCut, err = r.eventEffect(ctx, t, "craft_cut_pct", now); err != nil {
+			return ActionResult{}, err
+		}
+		seconds = craftCut(seconds, stewCut, eventCut.Value)
 	}
 	order, err := addOrder(ctx, t, ranch.NewOrder{FarmID: farm.ID, RecipeCode: sp.Code, BuildingCode: sp.Building,
 		Quantity: quantity, Inputs: needed, OutputCode: sp.Output, OutputQuantity: out, Status: "in_progress", Line: line, Quality: quality,
@@ -1178,7 +1188,7 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	used := strings.Join(parts, "、")
 	if err := r.record(ctx, t, farm, rules.EvCraftStart,
 		fmt.Sprintf("%s訂單 #%d：以 %s 開始加工 %d 份%s", source, order.ID, used, out, sp.Name+label),
-		rec{ItemCode: sp.Output, Quantity: out, Quality: recQuality(quality)}); err != nil {
+		rec{ItemCode: sp.Output, Quantity: out, Quality: recQuality(quality), Applied: eventrules.MergeApplied(eventCut)}); err != nil {
 		return ActionResult{}, err
 	}
 	wait := ""
@@ -1190,10 +1200,18 @@ func (r *RanchService) startOrder(ctx context.Context, t *db.Tx, farm *models.Fa
 	if stewCut > 0 {
 		msg += txf(ctx, "（🍛 奶油燉菜：加工時間 -%d%%）", stewCut)
 	}
+	if eventCut.Value > 0 {
+		msg += txf(ctx, "（🔥 限時活動：加工時間 -%d%%）", eventCut.Value)
+	}
 	if qualityUsed > 0 {
 		msg += txf(ctx, "\n（%s品質的原料不夠，用了 %d 個更好的；成品和取消時退回的原料都算%s品質）", txt(ctx, balance.Qualities[quality]), qualityUsed, txt(ctx, balance.Qualities[quality]))
 	}
 	return result(msg, farm.Gold, 0, sp.Output, out), nil
+}
+
+// craftCut 加工時間依序套用大鍋菜、限時活動的縮短（%，相乘）。
+func craftCut(seconds, stewPct, eventPct int) int {
+	return seconds * (100 - stewPct) / 100 * (100 - eventPct) / 100
 }
 
 // CraftOrders includeCollected 預設 false，limit 預設 20。
