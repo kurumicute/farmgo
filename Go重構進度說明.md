@@ -766,6 +766,7 @@
   - **加成檢查**：沒有新增或調高任何縮短時間的加成，總加速上限不變（`TestStackedBonuses*` 通過）。合作訂單比較容易交齊，增益會比較常出現；加速沙漏原本就能在商店買、沒有使用上限。
   - Migration 0071：`auctions.item_kind` 多 `pack`、`farm_racers.farm_id` 與 `race_entries.farm_id` 可以是 NULL、`farm_racers.auto_entries`。降版會退還道具包拍賣凍結的金幣並刪除 NPC 選手，有 NPC 的一期還沒比完時不給降版；實際塞資料跑過升版、降版、再升版。**舊版程式讀不到多出來的欄位，競賽頁會失敗：先建好映像，跑完 Migration 馬上重啟。**
   - 測試：`TestNeedsScaleAndOffset`、`TestRuinsScaleOffsetAndAutoAdvance`、`TestGroupOrderActiveMembersAndReminder`、`TestTownDonationReputation`、`TestAuctionPacks`、`TestRaceNPCFillAndAutoEntry`、`TestRacePageNPCAndAutoEntry`、`TestCaravanAutoLoad`，互助、拍賣、名牌面板測試一起更新。
+  - 2026-12-25 23:51 已部署正式環境（commit 24a7267，Migration 0071，含 Migration 中斷約 15 秒；備份 `/opt/backup/pre_0071_20261225.dump`、舊映像 `farmgm-go:pre-0071`），並發了更新日誌。要退回舊映像必須先降版到 0070。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
