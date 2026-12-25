@@ -691,6 +691,7 @@
   - **和委託增益疊加**：合作訂單增益改用自己的虛擬活動 ID（`grouporder.BuffEvent`，-5～-7），和委託板的同一種相加；前後兩張合作訂單的同一種只算一次。總覽的委託增益、合作訂單增益兩行都會列。
   - 上線以來（12/06～12/25）結束的 135 張合作訂單有 38 張交齊（28%），沒交齊的平均只有 2 人交貨；之後可以再看完成率決定要不要調整總量。
   - 介紹網站、英文一起更新；完整測試通過（`TestBuffTiers`、`TestOrdersAcceptMutations` 新增，`TestGroupOrder`、`TestOrderHints`、`TestOrderHintsOnPages` 擴充）。
+  - 2026-12-25 09:32 已部署正式環境（沒有 Migration，部署前備份 `/opt/backup/pre_deploy_20261225.dump`，舊映像 `farmgm-go:pre-20261225`）並發更新日誌。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
