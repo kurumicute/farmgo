@@ -61,7 +61,7 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 	lines = append(lines, Line, p.s("🚢 **招募中的船**"))
 	switch {
 	case !v.HasGroup:
-		lines = append(lines, p.s("你的農場還沒有主群組，不能當船長（還是可以上自己所在群組的船）"))
+		lines = append(lines, p.s("你的農場還沒有主群組，不能當船長（還是可以上別人的船）"))
 	case len(v.Open) == 0:
 		lines = append(lines, p.s("目前沒有，自己開一艘找人上船吧"))
 	}
@@ -69,8 +69,12 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 	for i, o := range v.Open {
 		spot := p.s(fishing.SpotLabel(o.Spot))
 		if i < 10 {
+			where := ""
+			if o.Elsewhere {
+				where = p.s("｜🌐 其他伺服器")
+			}
 			lines = append(lines, p.f("%d. %s｜%s｜%d/%d 人｜魚艙 %d｜%s解散", i+1, escapeMD(o.Captain), spot, o.Crew, boat.Current().Party.MaxCrew,
-				o.Capacity, tsv(o.ExpiresAt, "R")))
+				o.Capacity, tsv(o.ExpiresAt, "R"))+where)
 		}
 		open = append(open, option{p.f("上 %s 的船（%s）", plainName(o.Captain), spot), strconv.FormatInt(o.ID, 10),
 			p.f("%d/%d 人｜出航費 %s 金", o.Crew, boat.Current().Party.MaxCrew, money(boat.TripFee(o.Spot))), fishing.SpotEmoji[o.Spot]})
@@ -287,7 +291,7 @@ func (p *Panel) leaveParty() func(ctx context.Context) (string, error) {
 	return p.call("leave_party", func(ctx context.Context) (services.ActionResult, error) { return p.svc().LeaveParty(ctx, p.playerID) })
 }
 
-// shareParty 📢 招募卡：發到目前的頻道，按「上船」直接加入（後端檢查伺服器、等級、出航費與裝備）。
+// shareParty 📢 招募卡：發到目前的頻道，按「上船」直接加入（不限群組；後端檢查等級、出航費與裝備）。
 func (p *Panel) shareParty(ctx context.Context, it ui.Interaction) {
 	p.sharePublic(ctx, it, "party_recruit", func(ctx context.Context) (ui.Message, error) {
 		v, err := p.svc().SailPage(ctx, p.playerID)
@@ -310,7 +314,7 @@ func (p *Panel) partyCard(r *services.PartyRoom) ui.Message {
 			p.f("👥 %d/%d 人｜💰 每人出航費 %s｜📦 魚艙 %d 格", len(r.Members), r.MaxCrew, money(r.Fee), r.Capacity),
 			p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線和 🦑 深海誘餌以上的魚餌（不用有船）", boat.CrewFarmLevel(r.Spot)),
 			p.f("⏰ %s沒出發就解散", tsv(r.ExpiresAt, "R")),
-			p.s("👇 按「上船」加入（限這個群組的成員）")}, "\n")}}
+			p.s("👇 按「上船」加入，不同群組的人也可以")}, "\n")}}
 }
 
 // scheduleCrewPoll 等出發時定時檢查隊伍有沒有變化，有變化才重畫（scheduleFishTimer 呼叫）。

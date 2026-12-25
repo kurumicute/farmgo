@@ -17,7 +17,7 @@ import (
 const carol = "900000000000000003"
 
 // allPages Python PAGES（test_every_page_renders）。
-var allPages = []string{"main", "plots", "backpack", "shop", "prices", "genetics", "sell", "animals", "craft", "build",
+var allPages = []string{"main", "plots", "backpack", "discard", "shop", "prices", "genetics", "sell", "animals", "craft", "build",
 	"cave", "cave_area", "cave_log", "machines", "defense", "steal",
 	"board", "rewards", "quests", "history", "group", "log", "help",
 	"fishing", "fish_shop", "fish_basket", "fish_codex", "fish_rank", "boat", "autofisher",

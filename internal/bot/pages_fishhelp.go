@@ -111,7 +111,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			c.TripMinutes, c.TripsPerDay, c.Upkeep.Every, strings.Join(fees, p.s("／")))
 	case 8: // 組隊出航（2026-12-22）
 		c := boat.Current()
-		return p.f("🚢 1～%d 人一起出航，限同一個群組，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
+		return p.f("🚢 1～%d 人一起出航，不限群組，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
 			"・船長要有到得了的漁船，或 1 張 🎫 出航券（農場等級和單人出航相同）\n"+
 			"・船員不用有船，農場等級低 %d 級就能上船（外海 Lv.%d、深海 Lv.%d）；自己的船在整備中也能上別人的船\n"+
 			"・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n"+

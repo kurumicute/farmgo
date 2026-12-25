@@ -82,7 +82,7 @@ func TestCrewTripPanel(t *testing.T) {
 		t.Fatalf("%+v", last)
 	}
 	contains(t, join.Last().Text(), "上船了", "小美")
-	// 沒有農場、別的伺服器、亂填編號
+	// 沒有農場、別的伺服器（還沒有魚竿；群組不擋）、亂填編號
 	stranger := uitest.New(t, e.cmds.Registry, "900000000000000009", guildA)
 	e.cmds.JoinFromCard(e.ctx, stranger, id)
 	contains(t, stranger.Last().Text(), "你還沒有農場")
@@ -90,7 +90,9 @@ func TestCrewTripPanel(t *testing.T) {
 	c := e.makePlayer("900000000000000003", guildB, "外人")
 	outsider := uitest.New(t, e.cmds.Registry, c.user, c.guild)
 	e.cmds.JoinFromCard(e.ctx, outsider, id)
-	contains(t, outsider.Last().Text(), "只能上自己所在群組的船")
+	if text := outsider.Last().Text(); strings.Contains(text, "群組") || !strings.Contains(text, "還沒有裝備魚竿") {
+		t.Fatal("別的伺服器的人只檢查裝備與等級，不看群組：", text)
+	}
 	e.cmds.JoinFromCard(e.ctx, uitest.New(t, e.cmds.Registry, bob, guildA), PartyJoinPrefix+"abc")
 
 	// 等待出發：小美準備好、船長出發
@@ -307,7 +309,7 @@ func TestSailPagesTranslated(t *testing.T) {
 	party := []services.PartyOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}, {Spot: abyss, Label: fishing.SpotLabel(abyss), Fee: 15_000, Ticket: true, Ready: true}}
 	menu := services.SailView{Now: now, Gold: 100_000, FarmLevel: 14, HasGroup: true, TripsLeft: 2, TripsPerDay: 2, StormToday: true, Free: 10, BasketWarn: 60,
 		Tickets: map[int]int{off: 1, abyss: 2}, Party: party, Solo: []services.TripOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}},
-		Open: []services.OpenParty{{ID: 1, Captain: "A", Spot: abyss, Crew: 3, Capacity: 250, ExpiresAt: later}}, Result: 3, ResultNew: true, ServiceFee: 75_000}
+		Open: []services.OpenParty{{ID: 1, Captain: "A", Spot: abyss, Crew: 3, Capacity: 250, ExpiresAt: later}, {ID: 2, Captain: "B", Spot: off, Crew: 1, Capacity: 200, ExpiresAt: later, Elsewhere: true}}, Result: 3, ResultNew: true, ServiceFee: 75_000}
 	noShip := menu
 	noShip.Solo, noShip.Open, noShip.Tickets, noShip.ServiceFee = nil, nil, map[int]int{}, 0
 	noShip.Party = []services.PartyOption{{Spot: off, Reason: "當船長去⛵ 外海要漁船 ⛵ 專業漁船，或 1 張🎫 出航券（外海）。"}, {Spot: abyss, Reason: "去🌀 深海要農場 Lv.14（目前 Lv.12）。"}}
@@ -356,7 +358,7 @@ func TestSailPagesTranslated(t *testing.T) {
 		{SailOpen: true, OnTrip: true, SpotLabel: fishing.SpotLabel(abyss), BoatLabel: boat.Label(5), Spot: abyss, Crew: crew}}
 	notes := []string{"共用魚艙要農場 Lv.12（目前 Lv.10）。", "共用魚艙已經是最高等級了。", "📦 共用魚艙升到 Lv.2：300 格（花費 100,000 金幣），下一次當船長時生效。",
 		"你已經在一艘船上等出發了，要先離開那艘船。", "🚢 開始招募去🌀 深海的船員！20 分鐘內按「⛵ 出發」，時間到會自動解散（不扣出航費）。",
-		"找不到這艘船。只能上自己所在群組的船。", "只能上自己所在群組的船。", "當船長要農場 Lv.12 才能去🌊 外海（目前 Lv.11）。", "這艘船已經滿了（6 人）。", "🙋 上船了！按「✅ 準備好了」，船長出發時才扣出航費 15,000 金幣。",
+		"找不到這艘船。", "當船長要農場 Lv.12 才能去🌊 外海（目前 Lv.11）。", "這艘船已經滿了（6 人）。", "🙋 上船了！按「✅ 準備好了」，船長出發時才扣出航費 15,000 金幣。",
 		"⛵ 3 人一起出航到🌀 深海（每人出航費 15,000 金幣）！30 分鐘內釣到的魚都進共用魚艙。", "🏝️ 留在岸上（還沒準備好或條件不符，沒有扣費）：B",
 		"🎫 出航券（深海）用掉了 1 張", "🏝️ 你先下船了。釣到的魚留在魚艙，結算時照樣分錢。", "隊伍解散了，沒有扣出航費。", "✅ 準備好了！等船長出發。",
 		"📦 魚艙滿了（250 格），這趟不能再拋竿，回航後就會結算。", "沒有可以看的組隊出航結算（只保留 7 天）。", "🕸️ 網子纏到魚！可惜魚艙滿了，只好放回海裡"}

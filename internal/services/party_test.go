@@ -257,15 +257,20 @@ func TestPartyOtherServerAndFullShip(t *testing.T) {
 	e.boatOf(ids[0], 5)
 	e.ok(e.f.CreateParty(e.ctx, ids[0], fishing.SpotAbyss))
 	id := e.sail(ids[0]).Room.ID
-	// 別的伺服器的人看不到、也上不了船（就算知道編號）
+	// 不限群組（2026-12-25 使用者要求）：別的伺服器的人看得到、也上得了船；不存在的船還是要說找不到
 	other := e.farmer("外人", e.group("別的群組"))
 	e.fisherWith(other, "deep_sea_bait", 5)
 	e.farmLevel(other, 30, 1_000_000)
-	if v := e.sail(other); len(v.Open) != 0 {
+	if v := e.sail(other); len(v.Open) != 1 || v.Open[0].ID != id || !v.Open[0].Elsewhere {
 		t.Fatalf("%+v", v.Open)
 	}
-	_, err := e.f.JoinParty(e.ctx, other, id)
+	if v := e.sail(ids[1]); len(v.Open) != 1 || v.Open[0].Elsewhere {
+		t.Fatalf("%+v", v.Open)
+	}
+	_, err := e.f.JoinParty(e.ctx, other, id+99)
 	wantKind(t, err, gameerr.NotFound)
+	e.ok(e.f.JoinParty(e.ctx, other, id))
+	e.ok(e.f.LeaveParty(e.ctx, other))
 	// 7 個人同時搶 5 個位子
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -582,7 +587,7 @@ func TestPartyTailwindExtendsOnlyMe(t *testing.T) {
 	e.clock.Set(e.clock.Now().Add(time.Minute))
 }
 
-// 2026-12-22 使用者要求：同一個群組的成員（主群組不同也可以）就能上船；自己的船在整備中也能上別人的船，但每天最多 2 次。
+// 2026-12-25 使用者要求：不限群組就能上船（2026-12-22 時還限同一個群組的成員）；自己的船在整備中也能上別人的船，但每天最多 2 次。
 func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	e := setup(t)
 	ids := e.crew(2)
@@ -591,17 +596,15 @@ func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	e.boatOf(cap1, 3)
 	e.ok(e.f.CreateParty(e.ctx, cap1, off))
 	id := e.sail(cap1).Room.ID
-	// 主群組是別的群組：不是成員時看不到、上不了；加入這個群組後就可以
+	// 主群組是別的群組：不是成員也可以上船；加入這個群組後，這艘船就算自己群組的
 	guest := e.farmer("客人", e.group("別的群組"))
 	e.fisherWith(guest, "deep_sea_bait", 5)
 	e.farmLevel(guest, 30, 1_000_000)
-	if v := e.sail(guest); len(v.Open) != 0 {
+	if v := e.sail(guest); len(v.Open) != 1 || !v.Open[0].Elsewhere {
 		t.Fatalf("%+v", v.Open)
 	}
-	_, err := e.f.JoinParty(e.ctx, guest, id)
-	wantKind(t, err, gameerr.NotFound)
 	e.exec(`INSERT INTO group_members (group_id, player_id) SELECT home_group_id, $2 FROM farms WHERE player_id = $1`, cap1, guest)
-	if v := e.sail(guest); len(v.Open) != 1 || v.Open[0].ID != id {
+	if v := e.sail(guest); len(v.Open) != 1 || v.Open[0].ID != id || v.Open[0].Elsewhere {
 		t.Fatalf("%+v", v.Open)
 	}
 	e.ok(e.f.JoinParty(e.ctx, guest, id))
@@ -613,7 +616,7 @@ func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	}
 	e.boatOf(a, 3)
 	setTrips(a, now.Add(-90*time.Minute), 1)
-	_, err = e.f.CreateParty(e.ctx, a, off)
+	_, err := e.f.CreateParty(e.ctx, a, off)
 	wantMsg(t, err, gameerr.Validation, "整備")
 	e.ok(e.f.JoinParty(e.ctx, a, id))
 	e.ok(e.f.LeaveParty(e.ctx, a))
@@ -633,5 +636,69 @@ func TestPartyGroupMemberAndCooldown(t *testing.T) {
 	}
 	if st := e.boatState(a); st.TripsToday != 2 || st.TripsLeft(e.clock.Now()) != boat.Current().TripsPerDay-2 {
 		t.Fatalf("%+v", st)
+	}
+}
+
+// 不同群組的人一起出航、結算（2026-12-25）：費用與分錢照常，不是船那個群組的人，交易紀錄算在自己的主群組。自己群組的船排在前面。
+func TestPartyAcrossServers(t *testing.T) {
+	e := setup(t)
+	ids := e.crew(2)
+	captain, near := ids[0], ids[1]
+	off := fishing.SpotOffshore
+	e.boatOf(captain, 3)
+	e.ok(e.f.CreateParty(e.ctx, captain, off))
+	id := e.sail(captain).Room.ID
+
+	elsewhere := e.group("別的群組")
+	away := e.farmer("遠方", elsewhere)
+	third := e.farmer("旅人", e.group("第三個群組"))
+	for _, pid := range []int64{away, third} {
+		e.fisherWith(pid, "deep_sea_bait", 20)
+		e.farmLevel(pid, 30, 1_000_000)
+	}
+
+	// 遠方自己的群組也有人開船（比較晚開）：排在別的伺服器的船前面
+	friend := e.farmer("同鄉", elsewhere)
+	e.fisherWith(friend, "deep_sea_bait", 20)
+	e.farmLevel(friend, 30, 1_000_000)
+	e.boatOf(friend, 3)
+	e.ok(e.f.CreateParty(e.ctx, friend, off))
+	if v := e.sail(away); len(v.Open) != 2 || v.Open[0].Captain != "同鄉" || v.Open[0].Elsewhere || !v.Open[1].Elsewhere {
+		t.Fatalf("%+v", v.Open)
+	}
+	if v := e.sail(third); len(v.Open) != 2 || v.Open[0].ID != id || !v.Open[0].Elsewhere || !v.Open[1].Elsewhere {
+		t.Fatalf("%+v", v.Open)
+	}
+
+	for _, pid := range []int64{near, away, third} {
+		e.ok(e.f.JoinParty(e.ctx, pid, id))
+		e.ready(pid)
+	}
+	v := e.ready(captain)
+	if v.Crew == nil || len(v.Crew.Members) != 4 {
+		t.Fatalf("%+v", v.Crew)
+	}
+	e.giveUp(captain, v)
+	e.hold(away, "loach", "common", 100, 1_000)
+	e.hold(away, "loach", "legendary", 100, 9_000)
+	e.clock.Advance(31 * 60)
+	r := e.report(away)
+	if !r.Settled || len(r.Members) != 4 {
+		t.Fatalf("%+v", r)
+	}
+	// 出航費、賣魚、分給船長：算在自己的主群組；船長與同群組的船員算在船的群組
+	const trips = `SELECT count(*) FROM game_transactions tr JOIN farms f ON f.id = tr.farm_id JOIN fishing_parties p ON p.id = $2
+		WHERE f.player_id = $1 AND tr.description LIKE '組隊出航%' AND tr.context_group_id = `
+	for pid, want := range map[int64]string{captain: "p.group_id", near: "p.group_id", away: "f.home_group_id", third: "f.home_group_id"} {
+		all, right := e.scalar(trips+"tr.context_group_id", pid, id), e.scalar(trips+want, pid, id)
+		if all == 0 || right != all {
+			t.Errorf("玩家 %d：%d 筆紀錄只有 %d 筆算在 %s", pid, all, right, want)
+		}
+	}
+	if e.scalar(trips+"p.group_id", away, id) != 0 {
+		t.Error("別的群組的人不能算進船的群組")
+	}
+	if n := e.scalar("SELECT count(DISTINCT context_group_id) FROM game_transactions WHERE description LIKE '組隊出航結算%'"); n != 1 {
+		t.Error("只有遠方有賣魚", n)
 	}
 }

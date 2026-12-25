@@ -230,12 +230,18 @@ func crewCheck(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, 
 	return st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain)
 }
 
-// inPartyGroup 能不能上這個群組的船：主群組就是這個群組，或是這個群組的成員（2026-12-22 使用者要求：同一個群組就可以上船）。
-func inPartyGroup(ctx context.Context, t *db.Tx, farm *models.Farm, groupID int64) (bool, error) {
-	if farm.HomeGroupID != nil && *farm.HomeGroupID == groupID {
-		return true, nil
+// partyContext 組隊出航的交易紀錄算在哪個群組：船的群組；不是那個群組成員的船員（2026-12-25 起不限群組）算在自己的主群組。
+func partyContext(ctx context.Context, t *db.Tx, farm *models.Farm, p *partyRow) (rec, error) {
+	if farm.HomeGroupID == nil || *farm.HomeGroupID != p.GroupID {
+		member, err := groups.IsMember(ctx, t, p.GroupID, farm.PlayerID)
+		if err != nil {
+			return rec{}, err
+		}
+		if !member {
+			return rec{SetContext: true, ContextGroupID: farm.HomeGroupID}, nil
+		}
 	}
-	return groups.IsMember(ctx, t, groupID, farm.PlayerID)
+	return ctxGroup(p.GroupID), nil
 }
 
 func ticketCount(ctx context.Context, t *db.Tx, farmID int64, spot int) (int, error) {
@@ -322,7 +328,7 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 	})
 }
 
-// JoinParty 上船（出航頁的選單、頻道的招募卡都用這個）：同一個群組（主群組或是成員）、沒滿、條件都符合。
+// JoinParty 上船（出航頁的選單、頻道的招募卡都用這個）：沒滿、條件都符合就能上，不限群組（2026-12-25 使用者要求）。
 func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64) (ActionResult, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
@@ -334,14 +340,8 @@ func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		member := false
-		if peek != nil {
-			if member, err = inPartyGroup(ctx, t, farm, peek.GroupID); err != nil {
-				return ActionResult{}, err
-			}
-		}
-		if !member { // 別的群組的船：不透露其他資料
-			return ActionResult{}, gameerr.NotFoundf("找不到這艘船。只能上自己所在群組的船。")
+		if peek == nil {
+			return ActionResult{}, gameerr.NotFoundf("找不到這艘船。")
 		}
 		if peek.Status != partyRecruiting || peek.expired(now) {
 			return ActionResult{}, gameerr.Validationf("這艘船已經出發或解散了。")
@@ -603,15 +603,6 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			}
 			isCaptain := farm.ID == p.CaptainFarm
 			bad := crewCheck(ctx, t, farm, st, p.Spot, now, isCaptain)
-			if bad == nil {
-				ok, err := inPartyGroup(ctx, t, farm, p.GroupID)
-				if err != nil {
-					return FishingView{}, err
-				}
-				if !ok { // 招募中離開了這個群組
-					bad = gameerr.Validationf("只能上自己所在群組的船。")
-				}
-			}
 			if _, known := gameerr.As(bad); bad != nil && (isCaptain || !known) {
 				return FishingView{}, bad
 			}
@@ -678,7 +669,10 @@ func (f *FishingService) boardParty(ctx context.Context, t *db.Tx, farm *models.
 	if err := f.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 		return err
 	}
-	r := ctxGroup(p.GroupID)
+	r, err := partyContext(ctx, t, farm, p)
+	if err != nil {
+		return err
+	}
 	r.ItemCode, r.GoldDelta = boat.TripItemCode, -fee
 	if err := f.record(ctx, t, farm, rules.EvFishingBuy, fmt.Sprintf("組隊出航到%s，出航費 -%d", fishing.SpotLabel(p.Spot), fee), r); err != nil {
 		return err
@@ -795,6 +789,10 @@ func (f *FishingService) SettleParty(ctx context.Context, partyID int64) (bool, 
 
 // payShare 發一個人的錢：先記賣魚的全額，再記分給船長（或船長收到）的部分，兩筆合起來就是實拿。
 func (f *FishingService) payShare(ctx context.Context, t *db.Tx, farm *models.Farm, p *partyRow, s boat.Share, fish int) error {
+	where, err := partyContext(ctx, t, farm, p)
+	if err != nil {
+		return err
+	}
 	cut, desc := -s.Cut, fmt.Sprintf("組隊出航：分給船長 %d 金幣", s.Cut)
 	if farm.ID == p.CaptainFarm {
 		cut, desc = s.Cut, fmt.Sprintf("組隊出航：船長收到 %d 金幣", s.Cut)
@@ -812,7 +810,7 @@ func (f *FishingService) payShare(ctx context.Context, t *db.Tx, farm *models.Fa
 		if err := f.saveFarm(ctx, t, farm, db.C("gold", farm.Gold)); err != nil {
 			return err
 		}
-		r := ctxGroup(p.GroupID)
+		r := where
 		r.GoldDelta, r.Quantity = x.gold, x.qty
 		if err := f.record(ctx, t, farm, x.ev, x.desc, r); err != nil {
 			return err
@@ -984,6 +982,7 @@ type OpenParty struct {
 	Crew      int       `db:"crew"`
 	Capacity  int       `db:"hold_capacity"`
 	ExpiresAt time.Time `db:"expires_at"`
+	Elsewhere bool      `db:"elsewhere"` // 不是自己所在群組的船
 }
 
 // PartyRoom 自己在的、正在等出發的船。
@@ -1022,7 +1021,7 @@ type SailView struct {
 	Solo        []TripOption // 單人（要有船）
 	Party       []PartyOption
 	Tickets     map[int]int // 釣點 → 出航券張數
-	Open        []OpenParty // 自己伺服器招募中的船
+	Open        []OpenParty // 招募中的船（不限群組，自己所在群組的排前面）
 	Room        *PartyRoom  // 自己在等出發的船
 	Crew        *CrewView   // 組隊出航中（或等隊友回航結算）
 	Result      int64       // 可以看的最近一次結算（0 = 沒有）
@@ -1116,12 +1115,12 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			}
 			v.Party = append(v.Party, o)
 		}
-		// 招募中的船：主群組，以及自己是成員的群組（2026-12-22）
+		// 招募中的船：不限群組（2026-12-25），自己所在群組（主群組，或自己是成員）的排前面
 		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, pl.display_name AS captain, p.spot, p.hold_capacity, p.expires_at,
-				(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew
+				(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew,
+				p.group_id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = p.group_id AND gm.player_id = $3) AS elsewhere
 			FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id JOIN players pl ON pl.id = fa.player_id
-			WHERE (p.group_id = $1 OR p.group_id IN (SELECT gm.group_id FROM group_members gm WHERE gm.player_id = $3))
-				AND p.status = 'recruiting' AND p.expires_at > $2 ORDER BY p.id LIMIT 25`, farm.HomeGroupID, now, farm.PlayerID)
+			WHERE p.status = 'recruiting' AND p.expires_at > $2 ORDER BY elsewhere, p.id LIMIT 25`, farm.HomeGroupID, now, farm.PlayerID)
 		return v, err
 	})
 }

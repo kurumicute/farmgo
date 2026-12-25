@@ -65,6 +65,7 @@ func (p *Panel) registerPages() {
 		"lab_records":       {p.loadLabRecords, p.buildLabRecords},
 		"lab_help":          {func(context.Context) (any, error) { return nil, nil }, p.buildLabHelp},
 		"backpack":          {p.loadBackpack, p.buildBackpack},
+		"discard":           {p.loadDiscard, p.buildDiscard}, // 2026-12-25 丟棄背包裡的東西
 		"auto_seller":       {p.loadAutoSeller, p.buildAutoSeller},
 		"auto_planter":      {p.loadAutoPlanter, p.buildAutoPlanter},
 		"boosts":            {p.loadBoosts, p.buildBoosts},
@@ -1381,6 +1382,12 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3, fold: 1})
 		}
 	}
+	// 丟棄物品（2026-12-25）：和設定同一列，離常用的販售、商店遠一點
+	p.button(p.s("丟棄物品"), func(ctx context.Context, it ui.Interaction) error {
+		p.discard = discardState{}
+		p.goTo(ctx, it, "discard", "")
+		return nil
+	}, btn{emoji: "🗑️", row: 3, short: p.s("丟棄"), disabled: len(bp.DiscardStacks()) == 0})
 	p.wantsHint(e, d.wants, 4)
 	p.navBack(4)
 	return e, nil

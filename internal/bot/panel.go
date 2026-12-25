@@ -134,7 +134,8 @@ type Panel struct {
 	pondPage          int
 	uprootSel         []int // 剷除作物頁勾選的土地（2026-12-06）
 	uprootPage        int
-	hivePage          int // 蜂箱頁放置選單的頁碼（2026-12-06，空地可能超過 25 格）
+	discard           discardState // 丟棄背包物品頁的勾選（2026-12-25）
+	hivePage          int          // 蜂箱頁放置選單的頁碼（2026-12-06，空地可能超過 25 格）
 	fishRankGlobal    bool
 	fishRankSpot      *int   // 排行榜看的釣點（nil = 玩家目前所在的釣點；2026-12-21）
 	fishHelpTopic     string // ❓ 釣魚說明選的主題（2026-12-21 面板精簡；"" = 📊 我的紀錄）
