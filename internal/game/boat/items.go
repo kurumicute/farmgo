@@ -4,6 +4,7 @@ package boat
 //
 //   - 商店買（漁船 Lv.1 起）：🍤 誘魚粉（接下來 PowderCasts 竿上鉤等待 −PowderPct%）、🔦 集魚燈（LampMinutes 分鐘史詩、傳說機率提高）、
 //     🧊 冰鮮箱（IceMinutes 分鐘釣到的魚售價 +IcePct%）。集魚燈、冰鮮箱是限時道具：同時只能開 1 個，冷藏艙（Lv.4）可以開 2 個。
+//     🧑‍🏫 釣魚師傅支援（2026-12-26 使用者要求）：接下來 MasterCasts 竿，無故脫鉤的機率降到 MasterSlipPct%。
 //   - 只能從 🍾 漂流瓶開到（海岸每條魚 BottleCoastBP、出航每條魚 BottleTripBP 機率撿到，撿到時直接打開）：
 //     🛟 保險扣（自動：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到）、🪝 三叉鉤（接下來 TridentCasts 竿，釣到時 TridentPct% 多 1 條）、
 //     🌟 幸運浮標（下一竿至少是史詩）、🗺️ 海圖（出航冷卻立刻結束，還是算在每天的次數裡）。
@@ -23,6 +24,7 @@ const (
 	ItemPowder  = exploration.FishPowder
 	ItemLamp    = exploration.FishLamp
 	ItemIce     = exploration.FishIceBox
+	ItemMaster  = exploration.FishMaster
 	ItemClip    = exploration.FishClip
 	ItemTrident = exploration.FishTrident
 	ItemFloat   = exploration.FishFloat
@@ -30,16 +32,16 @@ const (
 )
 
 // ShopItems 商店買得到的道具（價格依序是 Config.ItemPrices）。
-var ShopItems = []string{ItemPowder, ItemLamp, ItemIce}
+var ShopItems = []string{ItemPowder, ItemLamp, ItemIce, ItemMaster}
 
 // BottleItems 漂流瓶開得到的道具（權重依序是 Config.BottleWeights）。
 var BottleItems = []string{ItemClip, ItemTrident, ItemFloat, ItemChart}
 
 // UseItems 可以在漁船頁「使用」的道具（保險扣是自動的）。
-var UseItems = []string{ItemPowder, ItemLamp, ItemIce, ItemTrident, ItemFloat, ItemChart}
+var UseItems = []string{ItemPowder, ItemLamp, ItemIce, ItemMaster, ItemTrident, ItemFloat, ItemChart}
 
 var itemEmoji = map[string]string{
-	ItemPowder: "🍤", ItemLamp: "🔦", ItemIce: "🧊", ItemClip: "🛟", ItemTrident: "🪝", ItemFloat: "🌟", ItemChart: "🗺️",
+	ItemPowder: "🍤", ItemLamp: "🔦", ItemIce: "🧊", ItemMaster: "🧑‍🏫", ItemClip: "🛟", ItemTrident: "🪝", ItemFloat: "🌟", ItemChart: "🗺️",
 	ItemTicketOffshore: "🎫", ItemTicketAbyss: "🎫",
 }
 
@@ -58,6 +60,14 @@ func ItemPrice(code string) int {
 	}
 	return 0
 }
+
+// HasMerchant 現在這艘船上有 🧭 航海船商：出航中、船是 Lv.3 以上（組隊時看大家搭的那艘船）。
+func (s State) HasMerchant(now time.Time) bool {
+	return s.OnTrip(now) && s.ShipLevelNow(now) >= LevelMerchant
+}
+
+// MerchantCost 航海船商的價錢：原價 total ＋MerchantPct%，不滿 1 金的進位（一次買多個用總價算，便宜的魚餌才不會貴超過 MerchantPct%）。
+func MerchantCost(total int) int { return (total*(100+Current().MerchantPct) + 99) / 100 }
 
 // TimedSlots 集魚燈、冰鮮箱同時可以開幾個（冷藏艙 2 個）。
 func TimedSlots(level int) int {
@@ -140,6 +150,8 @@ func (s *State) Use(code string, now time.Time) {
 	switch code {
 	case ItemPowder:
 		s.PowderLeft += c.PowderCasts
+	case ItemMaster:
+		s.MasterLeft += c.MasterCasts
 	case ItemTrident:
 		s.TridentLeft += c.TridentCasts
 	case ItemFloat:
@@ -167,6 +179,7 @@ type CastItems struct {
 	LegendBP int  // 集魚燈（海上改加到史詩）
 	Float    bool // 幸運浮標：至少史詩
 	Trident  bool // 三叉鉤：釣到時有機會多 1 條
+	Master   bool // 釣魚師傅支援：無故脫鉤的機率降到 MasterSlipPct%
 	IcePct   int  // 冰鮮箱：售價 +%（漁市大盤商的加成也加在這裡）
 	// 隨機事件（第 5-1 批）
 	RareBP  int  // 魚群經過
@@ -192,6 +205,10 @@ func (s *State) Cast(spot int, now time.Time) CastItems {
 	}
 	if now.Before(s.IceUntil) {
 		out.IcePct, out.Ice = c.IcePct, true
+	}
+	if s.MasterLeft > 0 {
+		s.MasterLeft--
+		out.Master = true
 	}
 	if s.TridentLeft > 0 {
 		s.TridentLeft--

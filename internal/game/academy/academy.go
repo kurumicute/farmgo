@@ -73,7 +73,7 @@ type Config struct {
 	// 釣魚的特效
 	BaitPct, BitePct, FragmentBP, BasketPlus, TwinPct int
 	// 大師技能
-	FeastDays, FeastMult, BarnSlots, CraftLines, TideMinutes, TideDays, DoctorMult int
+	FeastDays, FeastMult, BarnSlots, CraftLines, TideMinutes, TideDays, AnglerSlipPct, DoctorMult int
 	// 植物育種家（2026-12-18）：每級收成取回 +，特效依序為時間、育苗費、雜交、多產育苗、突變、研究槽
 	BreedInheritBP, BreedTimePct, BreedFeePct, BreedCrossBP, BreedCloneBP, BreedMutateBP, BreedSlots int
 
@@ -121,6 +121,7 @@ var intFields = []struct {
 	{"craft_lines", "雙生產線：幾條線", 1, 2, 2, func(c *Config) *int { return &c.CraftLines }},
 	{"tide_minutes", "大漁汛持續（分鐘）", 1, 240, 30, func(c *Config) *int { return &c.TideMinutes }},
 	{"tide_days", "大漁汛每幾天 1 次", 1, 30, 1, func(c *Config) *int { return &c.TideDays }},
+	{"angler_slip_pct", "真正的釣魚大師：脫鉤機率 %", 0, 100, 0, func(c *Config) *int { return &c.AnglerSlipPct }}, // 2026-12-26
 	{"doctor_mult", "農學博士：機率特效 ×", 1, 3, 2, func(c *Config) *int { return &c.DoctorMult }},
 	// 植物育種家（2026-12-18 使用者要求，效果給高一點）
 	{"breed_inherit_bp", "育種家每級收成取回 +（萬分比）", 0, 200, 50, func(c *Config) *int { return &c.BreedInheritBP }},

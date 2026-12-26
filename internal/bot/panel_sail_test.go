@@ -105,7 +105,29 @@ func TestCrewTripPanel(t *testing.T) {
 	a.goPage("sail")
 	contains(t, a.Text, "大家都準備好了")
 	a.click("出發")
-	contains(t, a.Text, "魚艙 **0/250**", "👑阿明的農場 等上鉤｜小美的農場 沒在釣", "2 人一起出航", "你已經拋出魚竿")
+	contains(t, a.Text, "魚艙 **0/250**", "👑阿明的農場 等上鉤｜小美的農場 沒在釣", "2 人一起出航", "你已經拋出魚竿",
+		"全船都有 **🌀 深海探測** 的效果：上鉤等待 −15%、魚價 +5%")
+	// 🧭 航海船商、岸上的商店關門（2026-12-26）：沒有船的船員也能跟船商買魚餌
+	b.goPage("fishing")
+	contains(t, b.Text, "全船都有 **🌀 深海探測** 的效果")
+	wormPrice := int(e.scalar("SELECT price FROM fishing_gear WHERE code = 'worm_bait'").(int32))
+	b.click("航海船商")
+	contains(t, b.Text, "航海船商｜魚餌", "比岸上貴 **10%**")
+	b.choose("選擇要買的魚餌", "fish:worm_bait")
+	contains(t, b.Text, "每個 "+seaPrice(services.SeaShop{Until: e.clock.Now()}, wormPrice)+" 金")
+	before := e.gold(b.panel.playerID)
+	b.click("買 10（")
+	if paid := before - e.gold(b.panel.playerID); paid != boat.MerchantCost(10*wormPrice) {
+		t.Fatal("船商的價錢不對", paid)
+	}
+	b.goPage("shop")
+	contains(t, b.Text, "出航中，岸上的商店不能買")
+	contains(t, b.Footer, "按「航海船商」")
+	if b.selectMenu("選擇要買的商品") != nil {
+		t.Fatal("出航中商店不能放購買選單")
+	}
+	b.goPage("shop_special")
+	contains(t, b.Text, "出航中，岸上的商店不能買")
 	b.goPage("sail")
 	contains(t, b.Text, "組隊出航", "按「開始釣魚」拋竿")
 
@@ -322,7 +344,7 @@ func TestSailPagesTranslated(t *testing.T) {
 	off, abyss := fishing.SpotOffshore, fishing.SpotAbyss
 	members := []services.CrewMember{{Name: "A", Captain: true, State: services.CrewFighting}, {Name: "B", Me: true, Ready: true, State: services.CrewWaiting},
 		{Name: "C", State: services.CrewIdle}, {Name: "D", State: services.CrewBack}, {Name: "E", State: services.CrewLeft}}
-	crew := &services.CrewView{Spot: abyss, EndsAt: &later, Hold: 143, Capacity: 250, Members: members,
+	crew := &services.CrewView{Spot: abyss, Ship: 5, EndsAt: &later, Hold: 143, Capacity: 250, Members: members,
 		Recent: []services.CrewCatch{{Name: "C", Fish: "香魚", Emoji: "🐟", Rarity: "legendary", Price: 18_976, At: now},
 			{Name: "B", Fish: "香魚", Emoji: "🐟", Rarity: "epic", Price: 3_000, At: now, Mine: true}}}
 	full := *crew

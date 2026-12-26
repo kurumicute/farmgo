@@ -98,6 +98,9 @@ func (s *GameService) BuyItem(ctx context.Context, playerID int64, itemCode stri
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		now := s.now()
 		if it.Kind == "tool" {
 			if quantity != 1 {

@@ -1,7 +1,7 @@
 // Package boat 漁船與釣點（Go 版新增，2026-12-21，設計見「釣魚深化_流程圖.md」v11）。數值可在管理網站「釣魚深化」調整
 // （featurecfg key = ConfigKey）。
 //
-//   - 漁船 5 級（Names）：Lv.1 舢舨開放 🌊 海岸；Lv.2 快艇上鉤更快；Lv.3 專業漁船可以出航到 ⛵ 外海；Lv.4 冷藏艙售價加成；
+//   - 漁船 5 級（Names）：Lv.1 舢舨開放 🌊 海岸；Lv.2 快艇上鉤更快；Lv.3 專業漁船可以出航到 ⛵ 外海、船上有 🧭 航海船商；Lv.4 冷藏艙售價加成；
 //     Lv.5 深海探測可以出航到 🌀 深海。每級要有對應的農場等級；Lv.3、Lv.5 另外要釣魚掉的造船材料。
 //   - 每種魚只屬於一個釣點（fish_types.spot），拋竿時只從目前釣點的魚抽；各釣點有自己的稀有度機率與拉扯加難。
 //   - 海岸以上有 🔥 連竿（連續釣到，每連售價 +StreakPct%）與 ⭐ 品相（拉扯沒失誤 +Star3Pct%、失誤 1 次 +Star2Pct%）。
@@ -13,7 +13,7 @@
 //     出發那天是暴風天時，傳說魚機率改成 StormLegendBP、所有魚的強力衝刺 +StormStrongPct。
 //   - 海上（外海、深海）的傳說魚固定機率（各釣點稀有度設定的傳說那一格；魚餌、天氣、學院的傳說加成改加到史詩），
 //     多拉 SeaLegendPulls 下、多 SeaLegendDodges 次竄動、體力 +SeaLegendStamina%、強力衝刺 +SeaLegendStrong%，不會無故脫鉤。
-//   - 道具（第 3 批，items.go）：漁船 Lv.1 起可以買 🍤 誘魚粉、🔦 集魚燈、🧊 冰鮮箱；海岸、出航釣到魚時會撿到 🍾 漂流瓶，
+//   - 道具（第 3 批，items.go）：漁船 Lv.1 起可以買 🍤 誘魚粉、🔦 集魚燈、🧊 冰鮮箱、🧑‍🏫 釣魚師傅支援；海岸、出航釣到魚時會撿到 🍾 漂流瓶，
 //     開出 🛟 保險扣、🪝 三叉鉤、🌟 幸運浮標、🗺️ 海圖。道具只在海岸以上有效。
 //   - 釣魚機零件（第 4 批，DropParts）：手動釣魚在海岸、出航時掉 🔩 防鏽齒輪、⚙️ 防水馬達、💠 深海晶核，有保底。
 //   - 漁船的等級、目前釣點、連竿、保底計數、出航狀態、道具效果存在 farm_tools（ToolCode）的 settings。
@@ -51,6 +51,7 @@ const (
 	LevelCoast     = 1 // 🌊 海岸、連竿、品相
 	LevelSpeedboat = 2 // 上鉤等待縮短
 	LevelOffshore  = 3 // 出航到外海
+	LevelMerchant  = 3 // 🧭 航海船商：出航中可以買魚餌、道具（2026-12-26）
 	LevelColdStore = 4 // 售價加成
 	LevelAbyss     = 5 // 出航到深海
 )
@@ -88,8 +89,9 @@ type Config struct {
 	SeaLegendDodges  int   // 海上傳說魚多幾次竄動
 	SeaLegendStamina int   // 海上傳說魚體力 +%
 	SeaLegendStrong  int   // 海上傳說魚強力衝刺 +%
+	MerchantPct      int   // 🧭 航海船商：比岸上貴幾 %
 	// 道具（第 3 批）
-	ItemPrices    []int // 🍤 誘魚粉、🔦 集魚燈、🧊 冰鮮箱的價格
+	ItemPrices    []int // 🍤 誘魚粉、🔦 集魚燈、🧊 冰鮮箱、🧑‍🏫 釣魚師傅支援的價格
 	PowderCasts   int   // 誘魚粉：接下來幾竿
 	PowderPct     int   // 誘魚粉：上鉤等待 −%
 	LampMinutes   int   // 集魚燈：幾分鐘
@@ -97,6 +99,8 @@ type Config struct {
 	LampLegendBP  int   // 集魚燈：傳說 +（萬分比；海上改加到史詩）
 	IceMinutes    int   // 冰鮮箱：幾分鐘
 	IcePct        int   // 冰鮮箱：售價 +%
+	MasterCasts   int   // 釣魚師傅支援：接下來幾竿
+	MasterSlipPct int   // 釣魚師傅支援：脫鉤機率降到幾 %
 	BottleCoastBP int   // 海岸每條魚撿到漂流瓶的機率（萬分比）
 	BottleTripBP  int   // 出航每條魚撿到漂流瓶的機率（萬分比）
 	BottleWeights []int // 漂流瓶開出 🛟 保險扣、🪝 三叉鉤、🌟 幸運浮標、🗺️ 海圖的權重
@@ -158,8 +162,11 @@ func defaults() featurecfg.Value {
 		"sea_legend_dodges":  1,
 		"sea_legend_stamina": 30,
 		"sea_legend_strong":  10,
+		"merchant_pct":       10, // 2026-12-26
 		// 道具（第 3 批，v3 價格）
-		"item_prices":     []int{3_000, 10_000, 15_000},
+		"item_prices":     []int{3_000, 10_000, 15_000, 5_000},
+		"master_casts":    60, // 2026-12-26
+		"master_slip_pct": 2,
 		"powder_casts":    60,
 		"powder_pct":      40,
 		"lamp_minutes":    30,
@@ -251,8 +258,11 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	if c.TripFees, err = featurecfg.IntList(merged["trip_fees"], "出航費（外海、深海）", 0, priceMax, 2, 2); err != nil {
 		return nil, err
 	}
-	if c.ItemPrices, err = featurecfg.IntList(merged["item_prices"], "道具價格（誘魚粉、集魚燈、冰鮮箱）", 1, priceMax, 3, 3); err != nil {
+	if c.ItemPrices, err = featurecfg.IntList(merged["item_prices"], "道具價格（誘魚粉、集魚燈、冰鮮箱、釣魚師傅支援）", 1, priceMax, 3, 4); err != nil {
 		return nil, err
+	}
+	if def := defaults()["item_prices"].([]int); len(c.ItemPrices) < len(def) { // 舊快照只有前 3 種：新道具用預設價格
+		c.ItemPrices = append(slices.Clone(c.ItemPrices), def[len(c.ItemPrices):]...)
 	}
 	if c.BottleWeights, err = featurecfg.IntList(merged["bottle_weights"], "漂流瓶開出各道具的權重", 0, 10_000, 4, 4); err != nil {
 		return nil, err
@@ -285,6 +295,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"sea_legend_dodges", "海上傳說魚多幾次竄動", 0, 5, &c.SeaLegendDodges},
 		{"sea_legend_stamina", "海上傳說魚體力 +%", 0, 500, &c.SeaLegendStamina},
 		{"sea_legend_strong", "海上傳說魚強力衝刺 +%", 0, 100, &c.SeaLegendStrong},
+		{"merchant_pct", "航海船商比岸上貴幾 %", 0, 500, &c.MerchantPct},
 		{"powder_casts", "誘魚粉有效幾竿", 1, 1000, &c.PowderCasts},
 		{"powder_pct", "誘魚粉上鉤等待 −%", 0, 80, &c.PowderPct},
 		{"lamp_minutes", "集魚燈有效幾分鐘", 1, 1440, &c.LampMinutes},
@@ -292,6 +303,8 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"lamp_legend_bp", "集魚燈傳說 +（萬分比）", 0, 10_000, &c.LampLegendBP},
 		{"ice_minutes", "冰鮮箱有效幾分鐘", 1, 1440, &c.IceMinutes},
 		{"ice_pct", "冰鮮箱售價 +%", 0, 200, &c.IcePct},
+		{"master_casts", "釣魚師傅支援有效幾竿", 1, 1000, &c.MasterCasts},
+		{"master_slip_pct", "釣魚師傅支援：脫鉤機率降到 %", 0, 100, &c.MasterSlipPct},
 		{"bottle_coast_bp", "海岸撿到漂流瓶（萬分比）", 0, 10_000, &c.BottleCoastBP},
 		{"bottle_trip_bp", "出航撿到漂流瓶（萬分比）", 0, 10_000, &c.BottleTripBP},
 		{"trident_casts", "三叉鉤有效幾竿", 1, 1000, &c.TridentCasts},
@@ -364,9 +377,10 @@ func encodeBase(c *Config) featurecfg.Value {
 		"trip_fees": c.TripFees, "trip_minutes": c.TripMinutes, "cooldown_minutes": c.CooldownMinutes,
 		"trips_per_day": c.TripsPerDay, "basket_warn": c.BasketWarn, "storm_legend_bp": c.StormLegendBP,
 		"storm_strong_pct": c.StormStrongPct, "sea_legend_pulls": c.SeaLegendPulls, "sea_legend_dodges": c.SeaLegendDodges,
-		"sea_legend_stamina": c.SeaLegendStamina, "sea_legend_strong": c.SeaLegendStrong,
+		"sea_legend_stamina": c.SeaLegendStamina, "sea_legend_strong": c.SeaLegendStrong, "merchant_pct": c.MerchantPct,
 		"item_prices": c.ItemPrices, "powder_casts": c.PowderCasts, "powder_pct": c.PowderPct, "lamp_minutes": c.LampMinutes,
 		"lamp_epic_bp": c.LampEpicBP, "lamp_legend_bp": c.LampLegendBP, "ice_minutes": c.IceMinutes, "ice_pct": c.IcePct,
+		"master_casts": c.MasterCasts, "master_slip_pct": c.MasterSlipPct,
 		"bottle_coast_bp": c.BottleCoastBP, "bottle_trip_bp": c.BottleTripBP, "bottle_weights": c.BottleWeights,
 		"trident_casts": c.TridentCasts, "trident_pct": c.TridentPct,
 		"gear_coast_bp": c.GearCoastBP, "gear_trip_bp": c.GearTripBP, "gear_pity": c.GearPity, "motor_bp": c.MotorBP,
@@ -613,6 +627,7 @@ type State struct {
 	PowderLeft  int       `json:"powder_left,omitempty"`  // 🍤 誘魚粉還剩幾竿
 	LampUntil   time.Time `json:"lamp_until,omitzero"`    // 🔦 集魚燈到什麼時候
 	IceUntil    time.Time `json:"ice_until,omitzero"`     // 🧊 冰鮮箱到什麼時候
+	MasterLeft  int       `json:"master_left,omitempty"`  // 🧑‍🏫 釣魚師傅支援還剩幾竿
 	TridentLeft int       `json:"trident_left,omitempty"` // 🪝 三叉鉤還剩幾竿
 	LuckyFloat  bool      `json:"lucky_float,omitempty"`  // 🌟 幸運浮標：下一竿（海岸以上）至少史詩
 	ChartTrip   time.Time `json:"chart_trip,omitzero"`    // 🗺️ 海圖結束了哪一次出航（= 那次的 TripStart）的冷卻

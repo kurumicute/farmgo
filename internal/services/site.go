@@ -1293,6 +1293,7 @@ func boatGuide(creek map[string]int) map[string]any {
 		"plank_bp": c.PlankBP, "plank_pity": c.PlankPity, "hull_bp": c.HullBP, "hull_pity": c.HullPity,
 		// 出航（第 2 批）
 		"trip_fees": c.TripFees, "trip_minutes": c.TripMinutes, "cooldown_minutes": c.CooldownMinutes,
+		"merchant_pct": c.MerchantPct, "speed_pct": c.SpeedPct, "cold_pct": c.ColdPct,
 		"trips_per_day": c.TripsPerDay, "basket_warn": c.BasketWarn, "service_every": c.Upkeep.Every, "service_fees": c.Upkeep.Fees,
 		"novice_catches": boat.NoviceCatches, "sea_legend_bp": c.RarityBP[fishing.SpotOffshore]["legendary"],
 		"storm_legend_bp": c.StormLegendBP, "storm_strong_pct": c.StormStrongPct, "sea_legend_pulls": c.SeaLegendPulls,
@@ -1300,6 +1301,7 @@ func boatGuide(creek map[string]int) map[string]any {
 		// 船上道具（第 3 批）
 		"item_prices": c.ItemPrices, "powder_casts": c.PowderCasts, "powder_pct": c.PowderPct, "lamp_minutes": c.LampMinutes,
 		"lamp_epic_bp": c.LampEpicBP, "lamp_legend_bp": c.LampLegendBP, "ice_minutes": c.IceMinutes, "ice_pct": c.IcePct,
+		"master_casts": c.MasterCasts, "master_slip_pct": c.MasterSlipPct,
 		"trident_casts": c.TridentCasts, "trident_pct": c.TridentPct, "bottle_coast_bp": c.BottleCoastBP,
 		"bottle_trip_bp": c.BottleTripBP, "bottle_weights": c.BottleWeights,
 		// 釣魚機零件（第 4 批）

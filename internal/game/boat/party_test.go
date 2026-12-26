@@ -155,3 +155,18 @@ func TestSplit(t *testing.T) {
 		t.Fatal("同價比重量", best)
 	}
 }
+
+// 要保養用券時，全船照船長自己的船算（2026-12-26 使用者要求：船員要有船長那艘船的效果）。
+func TestTicketKeepsCaptainShip(t *testing.T) {
+	if level, ticket, err := (State{Level: 5, TripsSinceService: 10}).CaptainShip(fishing.SpotOffshore, 1); level != 5 || !ticket || err != nil {
+		t.Fatal(level, ticket, err)
+	}
+}
+
+func TestMerchantCost(t *testing.T) {
+	for total, want := range map[int]int{0: 0, 1: 2, 3: 4, 10: 11, 30: 33, 50_000: 55_000} {
+		if got := MerchantCost(total); got != want {
+			t.Errorf("原價 %d：%d，應該是 %d", total, got, want)
+		}
+	}
+}

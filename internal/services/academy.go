@@ -407,7 +407,7 @@ func (s *GameService) ClaimResearch(ctx context.Context, playerID int64) (Action
 		}
 		format, args := c.LevelText(job.Branch, job.TargetLevel)
 		msg := txf(ctx, "🎓 %s升到 **Lv.%d**！目前：%s", b.Emoji+txt(ctx, b.Name), job.TargetLevel, txf(ctx, format, args...))
-		if n, ok := c.NodeAt(job.Branch, job.TargetLevel); ok {
+		for _, n := range c.NodesAt(job.Branch, job.TargetLevel) {
 			msg += txf(ctx, "\n✨ 解鎖 %s", NodeText(i18n.LangOf(ctx), n))
 		}
 		if after := academyLevels(farm); after.Doctor() && !before.Doctor() {

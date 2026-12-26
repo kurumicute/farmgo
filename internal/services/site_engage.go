@@ -77,7 +77,8 @@ func marketSiteInfo() map[string]any {
 func academySiteInfo() map[string]any {
 	c := academy.Current()
 	return map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "max_level": academy.MaxLevel, "base_price": c.BasePrice,
-		"growth_pct": c.GrowthPct, "hour_cap": c.HourCap, "feast_days": c.FeastDays, "tide_minutes": c.TideMinutes}
+		"growth_pct": c.GrowthPct, "hour_cap": c.HourCap, "feast_days": c.FeastDays, "tide_minutes": c.TideMinutes,
+		"angler_slip_pct": c.AnglerSlipPct}
 }
 
 func caravanSiteInfo() map[string]any {

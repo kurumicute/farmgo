@@ -99,6 +99,9 @@ func (s *GameService) BuySeeds(ctx context.Context, playerID int64, cropKey stri
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		crop, err := s.crop(ctx, t, cropKey, true)
 		if err != nil {
 			return ActionResult{}, err
@@ -1709,6 +1712,9 @@ func (s *GameService) ExpandMaterialBag(ctx context.Context, playerID int64) (Ac
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		price, ok := expansion.MaterialBagPrice(farm.MaterialBagLevel)
 		if !ok {
 			return ActionResult{}, gameerr.Validationf("素材背包已經是最高等級 Lv.%d。", farm.MaterialBagLevel)
@@ -1745,6 +1751,9 @@ func (s *GameService) ExpandWarehouse(ctx context.Context, playerID int64) (Acti
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		price, ok := expansion.WarehousePrice(farm.WarehouseCapacity)
 		if !ok {
 			return ActionResult{}, gameerr.Validationf("倉庫已經是最大容量 %d 格。", expansion.WarehouseMax())
@@ -1779,6 +1788,9 @@ func (s *GameService) UpgradeGreenhouse(ctx context.Context, playerID int64) (Ac
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		farm, err := s.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
 			return ActionResult{}, err
 		}
 		price, ok := specialshop.GreenhousePrice(farm.GreenhouseLevel)

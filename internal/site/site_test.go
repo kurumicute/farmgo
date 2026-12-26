@@ -639,7 +639,7 @@ func TestGuideHasRuinsNewsSeasonsAndFishLimits(t *testing.T) {
 		len(list(m(list(hb["tempers"])[1])["fish"])) == 0 {
 		t.Fatal(hb)
 	}
-	if prices := list(bt["item_prices"]); len(prices) != 3 || num(prices[2]) != 15_000 || len(list(bt["bottle_weights"])) != 4 { // 道具（第 3 批）
+	if prices := list(bt["item_prices"]); len(prices) != 4 || num(prices[2]) != 15_000 || num(prices[3]) != 5_000 || len(list(bt["bottle_weights"])) != 4 { // 道具（第 3 批）
 		t.Fatal(bt)
 	}
 	if find(m(g["exploration"])["areas"], "name", "古代遺跡")["needs_ruins"] != true ||

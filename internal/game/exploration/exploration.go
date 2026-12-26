@@ -56,6 +56,7 @@ var Materials = map[string]Material{
 	FishPowder:  {"誘魚粉", "釣魚道具", "接下來 60 竿上鉤更快（海岸以上）"},
 	FishLamp:    {"集魚燈", "釣魚道具", "30 分鐘史詩、傳說魚變多（海岸以上）"},
 	FishIceBox:  {"冰鮮箱", "釣魚道具", "30 分鐘釣到的魚售價提高（海岸以上）"},
+	FishMaster:  {"釣魚師傅支援", "釣魚道具", "接下來 60 竿脫鉤機率降到 2%（海岸以上）"},
 	FishClip:    {"保險扣", "釣魚道具", "史詩、傳說魚斷線、逃走、脫鉤時自動救回來（海岸以上）"},
 	FishTrident: {"三叉鉤", "釣魚道具", "接下來 10 竿有機會多釣 1 條（海岸以上）"},
 	FishFloat:   {"幸運浮標", "釣魚道具", "下一竿至少是史詩（海岸以上）"},
@@ -86,6 +87,7 @@ const (
 	FishPowder  = "fish_powder"  // 🍤 誘魚粉
 	FishLamp    = "fish_lamp"    // 🔦 集魚燈
 	FishIceBox  = "ice_box"      // 🧊 冰鮮箱
+	FishMaster  = "fish_master"  // 🧑‍🏫 釣魚師傅支援（2026-12-26）
 	FishClip    = "safety_clip"  // 🛟 保險扣
 	FishTrident = "trident_hook" // 🪝 三叉鉤
 	FishFloat   = "lucky_float"  // 🌟 幸運浮標
@@ -96,7 +98,7 @@ const (
 )
 
 // FishingItemOrder 船上道具的顯示順序（放素材背包）。
-var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishClip, FishTrident, FishFloat, FishChart, FishTicketOffshore, FishTicketAbyss}
+var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishMaster, FishClip, FishTrident, FishFloat, FishChart, FishTicketOffshore, FishTicketAbyss}
 
 // Sawdust 木屑：每次探險（含古代遺跡）在原本的掉落之外固定再帶回 SawdustDrop 個，投入地下菇房提高稀有菇機率（Go 版新增）。
 const Sawdust = "sawdust"

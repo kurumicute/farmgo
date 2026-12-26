@@ -928,6 +928,7 @@ const CrewCatchLimit = 5
 // CrewView 釣魚畫面上方的隊伍資訊。
 type CrewView struct {
 	Spot     int
+	Ship     int        // 這艘船的等級：全船都有它的效果（道具各用各的）
 	EndsAt   *time.Time // 自己的回航時間
 	Hold     int
 	Capacity int
@@ -956,7 +957,7 @@ func crewView(ctx context.Context, t *db.Tx, partyID, farmID int64, now time.Tim
 	if i < 0 {
 		return nil, nil
 	}
-	v := &CrewView{Spot: p.Spot, EndsAt: rows[i].EndsAt, Hold: hold.Count, Capacity: hold.Capacity, Members: crewMembers(rows, p, farmID, now)}
+	v := &CrewView{Spot: p.Spot, Ship: p.ShipLevel, EndsAt: rows[i].EndsAt, Hold: hold.Count, Capacity: hold.Capacity, Members: crewMembers(rows, p, farmID, now)}
 	v.Recent, err = db.QueryStructs[CrewCatch](ctx, t, `SELECT fa.name, ft.name AS fish, ft.emoji, f.rarity, f.price, f.caught_at,
 		f.farm_id = $2 AS mine
 		FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code JOIN farms fa ON fa.id = f.farm_id

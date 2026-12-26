@@ -628,6 +628,7 @@
       setText("g-aca-hours", aca.hour_cap);
       setText("g-aca-feast", aca.feast_days);
       setText("g-aca-tide", aca.tide_minutes);
+      setText("g-aca-slip", `${aca.angler_slip_pct}%`);
     }
     const car = e.caravan;
     if (car) {
@@ -881,6 +882,8 @@
     const hours = (m) => (m % 60 ? `${Math.floor(m / 60)} 小時 ${m % 60} 分` : `${m / 60} 小時`);
     setText("g-trip-short", `${b.trip_minutes} 分鐘，${hours(b.cooldown_minutes)}一次、每天最多 ${b.trips_per_day} 次`);
     setText("g-trip-minutes", `${b.trip_minutes} 分鐘`);
+    setText("g-merchant-pct", `${b.merchant_pct}%`); // 航海船商（2026-12-26）
+    setText("g-party-perks", `上鉤等待 −${b.speed_pct}%、魚價 +${b.cold_pct}%`);
     fillRows("g-trip-rules", [
       ["出航費（每次）", `⛵ 外海 ${num.format(b.trip_fees[0])}、🌀 深海 ${num.format(b.trip_fees[1])} 金幣`],
       ["每次多久", `${b.trip_minutes} 分鐘`],
@@ -910,6 +913,7 @@
         ["🍤 誘魚粉", shop(0), `接下來 ${b.powder_casts} 竿上鉤等待 −${b.powder_pct}%`],
         ["🔦 集魚燈", shop(1), `${b.lamp_minutes} 分鐘內史詩 +${pct(b.lamp_epic_bp / 100)}、傳說 +${pct(b.lamp_legend_bp / 100)}（海上改加到史詩）`],
         ["🧊 冰鮮箱", shop(2), `${b.ice_minutes} 分鐘內釣到的魚售價 +${b.ice_pct}%`],
+        ["🧑‍🏫 釣魚師傅支援", shop(3), `接下來 ${b.master_casts} 竿脫鉤機率降到 ${b.master_slip_pct}%`],
         ["🛟 保險扣", bottle(0), "自動使用：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷"],
         ["🪝 三叉鉤", bottle(1), `接下來 ${b.trident_casts} 竿，釣到時 ${b.trident_pct}% 多 1 條一樣的魚`],
         ["🌟 幸運浮標", bottle(2), "下一竿至少是史詩魚"],

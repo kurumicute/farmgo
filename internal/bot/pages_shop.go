@@ -52,6 +52,7 @@ type shopData struct {
 	// 素材背包（2026-11-19 可以擴充）
 	matUsed, matCap, matLevel int
 	daily                     map[string]services.DailyPrice // 消耗品當天逐次加價（2026-11-24）
+	seaUntil                  *time.Time                     // 出航中：幾點回岸（岸上的商店不能買，2026-12-26）
 }
 
 func (p *Panel) loadShop(ctx context.Context) (any, error) {
@@ -92,6 +93,9 @@ func (p *Panel) loadShop(ctx context.Context) (any, error) {
 		return nil, err
 	}
 	if d.daily, err = svc.DailyPrices(ctx, pid); err != nil {
+		return nil, err
+	}
+	if d.seaUntil, err = svc.SeaUntil(ctx, pid); err != nil {
 		return nil, err
 	}
 	d.gold, d.capacity, d.used = status.Gold, status.WarehouseCapacity, status.WarehouseUsed
@@ -377,10 +381,13 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 		return nil
 	}
+	closed := p.shopClosed(e, d.seaUntil, 0) // 出航中只能看，不能買（2026-12-26）
 	if p.picker != nil && p.picker.Keep {
 		p.picker, _ = makePicker(p.picker.Key) // 商品已經下架時取消選取
 	}
-	if p.picker != nil {
+	if closed {
+		// 說明與按鈕已經由 shopClosed 放好
+	} else if p.picker != nil {
 		hint := p.s("👇 按下方的數量按鈕購買")
 		if p.picker.Confirm {
 			hint = p.s("👇 按「確認購買」完成購買")
@@ -425,8 +432,10 @@ func (p *Panel) buildShop(_ context.Context, data any) (*ui.Embed, error) {
 			}
 		}
 	}
-	p.selectMenu(p.s("🛒 選擇要買的商品…"), options, pick, 0, selected)
-	p.quantityButtons(1)
+	if !closed {
+		p.selectMenu(p.s("🛒 選擇要買的商品…"), options, pick, 0, selected)
+		p.quantityButtons(1)
+	}
 	if tab == shopTabSeeds {
 		p.pageButtons("", &p.shopPage, seedPages, 2, "shop")
 	}

@@ -216,6 +216,7 @@ type SpecialShopView struct {
 	Greenhouse GreenhouseInfo
 	Weekly     WeeklyView
 	Titles     []TitleShopItem
+	SeaUntil   *time.Time // 出航中：幾點回岸（nil = 在岸上；出航中不能買，2026-12-26）
 }
 
 // ---------- 服務 ----------
@@ -1127,6 +1128,10 @@ func (p *ProgressService) SpecialShop(ctx context.Context, playerID int64) (Spec
 		if err != nil {
 			return SpecialShopView{}, err
 		}
+		seaUntil, err := p.SeaUntil(ctx, playerID)
+		if err != nil {
+			return SpecialShopView{}, err
+		}
 		start := specialshop.WeekStart(p.now())
 		bought, err := weeklyBought(ctx, t, farm.ID, start)
 		if err != nil {
@@ -1152,7 +1157,7 @@ func (p *ProgressService) SpecialShop(ctx context.Context, playerID int64) (Spec
 		if price, ok := specialshop.GreenhousePrice(level); ok {
 			gh.NextPrice = &price
 		}
-		v := SpecialShopView{Gold: farm.Gold, Greenhouse: gh,
+		v := SpecialShopView{Gold: farm.Gold, SeaUntil: seaUntil, Greenhouse: gh,
 			Weekly: WeeklyView{WeekStart: start, EndsAt: specialshop.WeekEndsAt(start), Offers: []WeeklyOfferView{}}}
 		for _, o := range offers {
 			v.Weekly.Offers = append(v.Weekly.Offers, WeeklyOfferView{
@@ -1175,6 +1180,9 @@ func (p *ProgressService) BuyWeeklyDeal(ctx context.Context, playerID int64, cro
 	return inTx(ctx, p.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := p.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := p.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
 			return ActionResult{}, err
 		}
 		start := specialshop.WeekStart(p.now())
@@ -1246,6 +1254,9 @@ func (p *ProgressService) BuyTitle(ctx context.Context, playerID int64, title st
 	return inTx(ctx, p.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := p.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := p.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
 			return ActionResult{}, err
 		}
 		owned, err := ownsTitle(ctx, t, farm.ID, title)

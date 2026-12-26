@@ -107,17 +107,19 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		return p.f("⛵ 外海要專業漁船、🌀 深海要深海探測，而且要裝 🦑 深海誘餌以上（或鐵板假餌）\n"+
 			"・每次出航 %d 分鐘，期間拋的竿都在那個釣點；每天最多 %d 次（台灣時間 00:00 重置）\n"+
 			"・出航要付出航費；回來後要等漁船整備好才能再出航\n"+
+			"・🧭 出航中不能在岸上的商店買東西；船上的航海船商有賣魚餌、釣具、船上道具，貴 %d%%\n"+
 			"・🔧 每出航 %d 次要保養一次（外海／深海：%s 金幣），保養完才能再出航",
-			c.TripMinutes, c.TripsPerDay, c.Upkeep.Every, strings.Join(fees, p.s("／")))
+			c.TripMinutes, c.TripsPerDay, c.MerchantPct, c.Upkeep.Every, strings.Join(fees, p.s("／")))
 	case 8: // 組隊出航（2026-12-22）
 		c := boat.Current()
 		return p.f("🚢 1～%d 人一起出航，不限群組，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
 			"・船長要有到得了的漁船，或 1 張 🎫 出航券（農場等級和單人出航相同）\n"+
 			"・船員不用有船，農場等級低 %d 級就能上船（外海 Lv.%d、深海 Lv.%d）；自己的船在整備中也能上別人的船\n"+
+			"・全船都有船長那艘船的效果（上鉤等待 −%d%%；❄️ 冷藏艙以上魚價 +%d%%），船上道具各用各的\n"+
 			"・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n"+
 			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n"+
 			"・單人、組隊合計每天 %d 次",
-			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewLevelCut, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss),
+			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewLevelCut, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss), c.SpeedPct, c.ColdPct,
 			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.TripsPerDay)
 	case 9:
 		q := boat.Current().Quests

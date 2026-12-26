@@ -399,6 +399,9 @@ func (p *Panel) crewLines(c *services.CrewView) string {
 		names[i] = crown + escapeMD(m.Name) + " " + p.s(crewStateName[m.State])
 	}
 	lines := []string{p.f("%s %s｜📦 魚艙 **%d/%d**%s", p.s(fishing.SpotLabel(c.Spot)), when, c.Hold, c.Capacity, full), "👥 " + strings.Join(names, "｜")}
+	if perks := p.shipPerks(c.Ship); perks != "" { // 船員也有船長那艘船的效果（2026-12-26 使用者要求寫清楚）
+		lines = append(lines, p.f("🚢 全船都有 **%s** 的效果：%s（道具各用各的）", p.s(boat.Label(c.Ship)), perks))
+	}
 	for _, r := range c.Recent {
 		if r.Mine { // 自己的魚（2026-12-24）
 			lines = append(lines, p.f("%s **你**釣到 %s %s **%s** 金（%s）", fishing.RarityEmoji[r.Rarity], r.Emoji, p.s(r.Fish), money(r.Price), tsv(r.At, "R")))
@@ -407,6 +410,18 @@ func (p *Panel) crewLines(c *services.CrewView) string {
 		lines = append(lines, p.f("%s %s 釣到 %s %s **%s** 金（%s）", fishing.RarityEmoji[r.Rarity], escapeMD(r.Name), r.Emoji, p.s(r.Fish), money(r.Price), tsv(r.At, "R")))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// shipPerks 這一級漁船在海上給的效果（還沒有任何效果時是 ""）。
+func (p *Panel) shipPerks(level int) string {
+	var out []string
+	if level >= boat.LevelSpeedboat {
+		out = append(out, p.f("上鉤等待 −%d%%", boat.Current().SpeedPct))
+	}
+	if level >= boat.LevelColdStore {
+		out = append(out, p.f("魚價 +%d%%", boat.Current().ColdPct))
+	}
+	return strings.Join(out, p.s("、"))
 }
 
 // crewBlock 釣魚畫面最上面的隊伍資訊（單人時是空的）；操作提示維持在最下面。

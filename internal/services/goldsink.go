@@ -97,6 +97,9 @@ func (s *GameService) BuyBadge(ctx context.Context, playerID int64, code string)
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		owned, err := ownedCosmetics(ctx, t, farm.ID, cosmetics.KindBadge)
 		if err != nil {
 			return ActionResult{}, err
@@ -351,6 +354,9 @@ func (s *GameService) BuyCosmetic(ctx context.Context, playerID int64, kind, cod
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		farm, err := s.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
 			return ActionResult{}, err
 		}
 		owned, err := ownedCosmetics(ctx, t, farm.ID, kind)

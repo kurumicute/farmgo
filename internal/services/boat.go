@@ -67,9 +67,11 @@ type BoatView struct {
 	// 船上道具（第 3 批）
 	Items      []BoatItemView
 	Active     BoatItemsState
-	TimedSlots int    // 集魚燈、冰鮮箱同時可以開幾個
-	HoldLevel  int    // 📦 共用魚艙等級（組隊出航；2026-12-22 從釣具商店搬到漁船頁）
-	Missed     string // 🏝️ 沒上船的說明（用道具前看得到；沒有時是 ""）
+	TimedSlots int     // 集魚燈、冰鮮箱同時可以開幾個
+	HoldLevel  int     // 📦 共用魚艙等級（組隊出航；2026-12-22 從釣具商店搬到漁船頁）
+	Ship       int     // 現在搭的船的等級（組隊時可能是船長的船，比自己的高）
+	Sea        SeaShop // 出航中：🧭 航海船商（道具的 Price 是岸上的原價，2026-12-26）
+	Missed     string  // 🏝️ 沒上船的說明（用道具前看得到；沒有時是 ""）
 }
 
 // boatUnlocks 各級漁船解鎖的功能（說明文字）。
@@ -87,6 +89,8 @@ func boatUnlockText(level int) string {
 	switch level {
 	case boat.LevelSpeedboat:
 		text = fmt.Sprintf("上鉤等待 −%d%%（海岸以上）", c.SpeedPct)
+	case boat.LevelOffshore:
+		text = fmt.Sprintf("⛵ 可以出航到外海；船上有 🧭 航海船商，出航中可以買魚餌、道具（貴 %d%%）", c.MerchantPct)
 	case boat.LevelColdStore:
 		text = fmt.Sprintf("❄️ 海岸以上的魚售價 +%d%%", c.ColdPct)
 	}
@@ -122,7 +126,7 @@ func saveBoat(ctx context.Context, t *db.Tx, farmID int64, tool *models.FarmTool
 
 func boatView(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, now time.Time) (BoatView, error) {
 	v := BoatView{Level: st.Level, Label: boat.Label(st.Level), Spot: st.Spot, SpotLabel: fishing.SpotLabel(st.Spot),
-		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold, HoldLevel: st.HoldLevel}
+		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold, HoldLevel: st.HoldLevel, Sea: seaShopOf(st, now), Ship: st.ShipLevelNow(now)}
 	v.StreakPct = boat.StreakBonusPct(v.Streak)
 	v.Levels = BoatLevelInfos(st.Level)
 	for _, spot := range []int{fishing.SpotCreek, fishing.SpotCoast} {
@@ -134,6 +138,13 @@ func boatView(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, n
 		return v, err
 	}
 	v.Items, v.Active, v.TimedSlots = BoatItemViews(ctx, st, have, now), boatItemsState(st, have[boat.ItemClip], now), boat.TimedSlots(st.Level)
+	if p := perksOf(farm); noNeedMaster(p) { // 真正的釣魚大師：師傅支援寫明用不到，不能買、不能用
+		for i := range v.Items {
+			if x := &v.Items[i]; x.Code == boat.ItemMaster {
+				x.Usable, x.NoNeed, x.Desc = false, true, txt(ctx, "你已經是真正的釣魚大師，用不到了")
+			}
+		}
+	}
 	if st.Level < boat.MaxLevel {
 		next := v.Levels[st.Level]
 		v.Next = &next

@@ -564,7 +564,7 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 		tide, _ = fishing.TideAt(now)
 	}
 	next := bst // 用副本試算下一竿的道具，不會扣掉次數
-	cast := next.Cast(spot, now)
+	cast := castItems(&next, spot, b.perks, now)
 	here := b.f("現在的釣點：%s", b.s(fishing.SpotNames[spot]))
 
 	// 稀有度：和拋竿時同一串計算
@@ -684,6 +684,11 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 	b.perk(p.TwinPct > 0, "多得 1 條一樣的魚的機率", plusPct(p.TwinPct), manual)
 	if cast.Trident {
 		b.add(b.s("三叉鉤多 1 條的機率"), plusPct(c.TridentPct), BuffLine{Sources: []BuffSource{{Name: b.f("%s（剩 %d 竿）", b.s("三叉鉤"), bst.TridentLeft), Value: plusPct(c.TridentPct)}}})
+	}
+	b.perk(p.Angler, "脫鉤機率", fmt.Sprintf("%d%%", p.SlipPct), manual)
+	if cast.Master { // 已經是釣魚大師時不會用到（castItems）
+		b.add(b.s("脫鉤機率"), fmt.Sprintf("%d%%", c.MasterSlipPct), BuffLine{Note: manual, Sources: []BuffSource{
+			{Name: b.f("%s（剩 %d 竿）", b.s("釣魚師傅支援"), bst.MasterLeft), Value: fmt.Sprintf("%d%%", c.MasterSlipPct)}}})
 	}
 	b.perk(p.BaitPct > 0, "不消耗魚餌的機率", plusPct(p.BaitPct), manual)
 	b.perk(p.FragmentBP > 0, "釣到藏寶圖碎片的機率", plusBP(p.FragmentBP), manual)

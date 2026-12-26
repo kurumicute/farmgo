@@ -158,11 +158,15 @@ func TestNodesMatchLevels(t *testing.T) {
 	c := Current()
 	for _, b := range BranchOrder {
 		n := c.Nodes(b)
-		if len(n) != 6 {
+		want := 6
+		if b == Fish { // Lv.30 有兩個：大漁汛、真正的釣魚大師（2026-12-26）
+			want = 7
+		}
+		if len(n) != want || len(c.NodesAt(b, MaxLevel)) != want-5 {
 			t.Fatalf("%s 有 %d 個節點", b, len(n))
 		}
 		for i, x := range n {
-			if x.Level != (i+1)*NodeStep || x.Name == "" || x.Desc == "" {
+			if x.Level != min(i+1, 6)*NodeStep || x.Name == "" || x.Desc == "" {
 				t.Fatalf("%s 第 %d 個節點：%+v", b, i, x)
 			}
 		}

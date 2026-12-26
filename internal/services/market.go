@@ -1086,6 +1086,9 @@ func (s *GameService) BuyFromMarket(ctx context.Context, playerID, listingID int
 		if seller == nil {
 			return ActionResult{}, gameerr.NotFoundf("找不到這間賣場。")
 		}
+		if err := s.ashore(ctx, t, me.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		l, err := getListing(ctx, t, listingID, true)
 		if err != nil {
 			return ActionResult{}, err

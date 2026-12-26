@@ -567,6 +567,9 @@ func (r *RanchService) BuyAnimals(ctx context.Context, playerID int64, key strin
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := r.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		capacity, err := r.capacity(ctx, t, farm)
 		if err != nil {
 			return ActionResult{}, err
@@ -1544,6 +1547,9 @@ func (r *RanchService) BuyPet(ctx context.Context, playerID int64, petCode strin
 	return inTx(ctx, r.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := r.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := r.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
 			return ActionResult{}, err
 		}
 		row, err := pets.Get(ctx, t, farm.ID, petCode)

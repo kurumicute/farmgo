@@ -1008,6 +1008,9 @@ func (s *SocialService) BuyDefense(ctx context.Context, playerID int64, key stri
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		list, err := defenses.ListForFarm(ctx, t, farm.ID)
 		if err != nil {
 			return ActionResult{}, err

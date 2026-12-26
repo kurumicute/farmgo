@@ -49,6 +49,12 @@ func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 		parts = append(parts, Section{Title: p.s("🧰 船上道具（海岸以上有效）"), Lines: p.boatItemLines(v)})
 		parts = append(parts, p.f("目前：**%s**　📍 %s　🔥 連竿 %d（+%d%%）", p.s(v.Label), p.s(v.SpotLabel), v.Streak, v.StreakPct)+
 			p.itemsLine(v.Active))
+		if v.Ship > v.Level { // 搭船長的船（2026-12-26）
+			parts = append(parts, p.f("🚢 這趟搭的船是 **%s**：%s（回岸前照這艘船算）", p.s(boat.Label(v.Ship)), p.shipPerks(v.Ship)))
+		}
+		if note := p.merchantLine(v.Sea); note != "" { // 🧭 出航中：道具跟航海船商買（2026-12-26）
+			parts = append(parts, note)
+		}
 	}
 	parts = append(parts, p.holdSection(v, 4)) // 組隊出航的共用魚艙（2026-12-22 從釣具商店搬過來）
 	// 下一級缺什麼放最後，貼近按鈕
@@ -231,7 +237,7 @@ func (p *Panel) boatItemLines(v services.BoatView) []string {
 	for _, i := range v.Items {
 		src := p.s("🍾 漂流瓶")
 		if i.Price > 0 {
-			src = p.f("💰 %s 金", money(i.Price))
+			src = p.f("💰 %s 金", seaPrice(v.Sea, i.Price))
 		}
 		lines = append(lines, p.f("%s **×%d**　%s\n　%s", p.s(i.Label), i.Have, src, p.s(i.Desc)))
 	}
@@ -257,6 +263,9 @@ func (p *Panel) itemsLine(s services.BoatItemsState) string {
 	}
 	if s.IceUntil != nil {
 		parts = append(parts, p.f("🧊 %s結束", tsv(*s.IceUntil, "R")))
+	}
+	if s.MasterLeft > 0 {
+		parts = append(parts, p.f("🧑‍🏫 剩 %d 竿", s.MasterLeft))
 	}
 	if s.TridentLeft > 0 {
 		parts = append(parts, p.f("🪝 剩 %d 竿", s.TridentLeft))
@@ -312,8 +321,8 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 		if i.Usable {
 			use = append(use, option{p.f("使用 %s（剩 %d）", p.s(i.Label), i.Have), i.Code, runes(p.s(i.Desc), 100), ""})
 		}
-		if i.Price > 0 {
-			buy = append(buy, option{p.f("買 %s（%s 金）", p.s(i.Label), money(i.Price)), i.Code, runes(p.s(i.Desc), 100), ""})
+		if i.Price > 0 && !i.NoNeed {
+			buy = append(buy, option{p.f("買 %s（%s 金）", p.s(i.Label), seaPrice(v.Sea, i.Price)), i.Code, runes(p.s(i.Desc), 100), ""})
 		}
 	}
 	asking := strings.TrimPrefix(p.confirm, "use_item:")
@@ -328,7 +337,11 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 	if selected == p.confirm {
 		selected = ""
 	}
-	p.selectMenu(p.s("🛒 買道具…"), buy, func(ctx context.Context, it ui.Interaction, code string) error {
+	placeholder := p.s("🛒 買道具…")
+	if v.Sea.AtSea() {
+		placeholder = p.s("🧭 跟航海船商買道具…")
+	}
+	p.selectMenu(placeholder, buy, func(ctx context.Context, it ui.Interaction, code string) error {
 		p.confirm = "buy_item:" + code
 		p.refresh(ctx, it, p.s("👇 選擇要買幾個"), nil, p.s("重繪"), time.Time{})
 		return nil
@@ -356,12 +369,13 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 	}
 	for _, q := range []int{1, 5} {
 		qty := q
-		p.button(p.f("買 %d 個（%s 金）", qty, money(price*qty)), func(ctx context.Context, it ui.Interaction) error {
+		cost := v.Sea.Cost(price * qty)
+		p.button(p.f("買 %d 個（%s 金）", qty, money(cost)), func(ctx context.Context, it ui.Interaction) error {
 			p.act(ctx, it, p.call("buy_boat_item", func(ctx context.Context) (services.ActionResult, error) {
 				return p.svc().BuyBoatItem(ctx, p.playerID, selected, qty)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🛒", style: ui.Success, row: 3, disabled: v.Gold < price*qty})
+		}, btn{emoji: "🛒", style: ui.Success, row: 3, disabled: v.Gold < cost})
 	}
 	p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
 		p.confirm = ""

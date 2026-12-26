@@ -84,7 +84,7 @@ func TestBoatItemsBuyAndUse(t *testing.T) {
 	_, err = e.f.UseBoatItem(e.ctx, pid, boat.ItemChart, false)
 	wantMsg(t, err, gameerr.Validation, "不用海圖")
 	bv := must[BoatView](t)(e.f.FishingBoat(e.ctx, pid))
-	if len(bv.Items) != 7 || bv.TimedSlots != 2 || bv.Active.LampUntil == nil || bv.Active.IceUntil == nil || bv.Active.Clips != 1 {
+	if len(bv.Items) != 8 || bv.TimedSlots != 2 || bv.Active.LampUntil == nil || bv.Active.IceUntil == nil || bv.Active.Clips != 1 {
 		t.Fatalf("%+v", bv)
 	}
 	if ov := e.fov(pid); ov.Items.PowderLeft != 2*boat.Current().PowderCasts || ov.Items.Clips != 1 {

@@ -63,6 +63,8 @@ type Perks struct {
 	BasketPlus int
 	TwinPct    int
 	Tide       bool // 大漁汛
+	Angler     bool // 真正的釣魚大師（2026-12-26）：無故脫鉤的機率降到 SlipPct%（所有釣點）
+	SlipPct    int
 	// 植物育種家（種子實驗室）
 	Breed Breeder
 }
@@ -202,6 +204,9 @@ func (c *Config) Perks(l Levels) Perks {
 		p.TwinPct = chance(c.TwinPct)
 	}
 	p.Tide = l.Fish >= MaxLevel
+	if l.Fish >= MaxLevel {
+		p.Angler, p.SlipPct = true, c.AnglerSlipPct
+	}
 
 	p.Breed.InheritBP = l.Breed * c.BreedInheritBP
 	if l.Breed >= 5 {
@@ -263,7 +268,7 @@ type Node struct {
 	Args        []any
 }
 
-// Nodes 一條路線的六個節點（說明用目前的設定值；依等級排序）。
+// Nodes 一條路線的節點，每 5 級一個（釣魚 Lv.30 有兩個）；說明用目前的設定值，依等級排序。
 func (c *Config) Nodes(branch string) []Node {
 	switch branch {
 	case Plant:
@@ -301,6 +306,7 @@ func (c *Config) Nodes(branch string) []Node {
 			{20, "🧺", "大魚簍", "魚簍容量 +%d", []any{c.BasketPlus}},
 			{25, "🐟", "雙魚上鉤", "釣到魚時 %d%% 機率多得 1 條一樣的魚", []any{c.TwinPct}},
 			{30, "🌊", "大漁汛", "每 %d 天 1 次，%d 分鐘內手動釣魚不會出現普通魚", []any{c.TideDays, c.TideMinutes}},
+			{30, "🎣", "真正的釣魚大師", "手動釣魚的脫鉤機率降到 %d%%", []any{c.AnglerSlipPct}},
 		}
 	case Breed:
 		return []Node{
@@ -317,14 +323,15 @@ func (c *Config) Nodes(branch string) []Node {
 
 func bp(n int) float64 { return float64(n) / 100 }
 
-// NodeAt 第 level 級解鎖的節點；沒有時 ok = false。
-func (c *Config) NodeAt(branch string, level int) (Node, bool) {
+// NodesAt 第 level 級解鎖的節點（沒有時是 nil）。
+func (c *Config) NodesAt(branch string, level int) []Node {
+	var out []Node
 	for _, n := range c.Nodes(branch) {
 		if n.Level == level {
-			return n, true
+			out = append(out, n)
 		}
 	}
-	return Node{}, false
+	return out
 }
 
 // LevelText 一條路線到第 level 級時的每級效果合計（%s、%d 依 Args 代入，翻譯用同一個格式）。

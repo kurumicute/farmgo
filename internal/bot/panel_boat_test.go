@@ -56,7 +56,7 @@ func TestBoatPagesTranslated(t *testing.T) {
 	views := map[string]services.BoatView{}
 	now := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC)
 	lamp := now.Add(20 * time.Minute)
-	active := services.BoatItemsState{PowderLeft: 42, LampUntil: &lamp, IceUntil: &lamp, TridentLeft: 3, LuckyFloat: true, Clips: 2,
+	active := services.BoatItemsState{PowderLeft: 42, LampUntil: &lamp, IceUntil: &lamp, MasterLeft: 12, TridentLeft: 3, LuckyFloat: true, Clips: 2,
 		DolphinLeft: 3, JellyLeft: 2, SchoolLeft: 4, Gull: true, Rainbow: true, DealerUntil: &lamp} // 隨機事件（第 5-1 批）
 	for _, lv := range []int{0, 1, 2, 5} {
 		v := services.BoatView{Level: lv, Label: boat.Label(lv), Spot: 1, SpotLabel: fishing.SpotLabel(1), Streak: 3, StreakPct: 6,
@@ -73,6 +73,11 @@ func TestBoatPagesTranslated(t *testing.T) {
 			v.MaterialHave = 4
 		}
 		views[fmt.Sprint(lv)] = v
+		if lv > 0 { // 出航中（2026-12-26）：搭船長的 Lv.5、跟 🧭 航海船商買
+			at := v
+			at.Ship, at.Sea = 5, services.SeaShop{Until: lamp, Open: true, Boat: true}
+			views[fmt.Sprint(lv, " 出航中")] = at
+		}
 	}
 	overviews := []services.FishingOverview{
 		{BoatFarmLevel: 10},
@@ -103,10 +108,15 @@ func TestBoatPagesTranslated(t *testing.T) {
 		"出航到🌀 深海要漁船 🌀 深海探測（目前：⛵ 專業漁船）。", "出航費要 15,000 金幣，目前只有 3,000。", "只有外海、深海要出航。",
 		"出航中要裝 🦑 深海誘餌、🐉 龍涎香餌或鐵板假餌才釣得到魚。", "出航中不能換釣點，從⛵ 外海回來後再換。",
 		"出航到⛵ 外海，出航費 -5000",
+		// 🧭 航海船商（2026-12-26）
+		"⛵ 你正在出航，不能在岸上的商店買東西（<t:1800000000:f> 回岸）。要補魚餌、船上道具，到「🎣 釣魚」→「🧭 航海船商」。",
+		"這艘船上沒有 🧭 航海船商（漁船 Lv.3 起才有），<t:1800000000:f> 回岸後再買。", "蚯蚓用完了，請跟「🧭 航海船商」補充魚餌。",
 		// 船上道具（第 3 批）
 		"🧰 🍤 誘魚粉（剩 59 竿）、🔦 集魚燈、🧊 冰鮮箱、🪝 三叉鉤（剩 9 竿）、🌟 幸運浮標：這一竿至少是史詩",
 		"🔥 連竿 2（+4%）　⭐ 品相 +0%\n🛟 保險扣把魚救回來了！（用掉 1 個）\n🪝 三叉鉤：多釣到 1 條一樣的魚！\n🍾 撿到漂流瓶：🗺️ 海圖 ×1",
 		"買了 🔦 集魚燈 ×5（花費 50,000 金幣）。到「🚤 漁船」頁按「使用」。", "🍤 撒了誘魚粉：接下來 60 竿（海岸以上）上鉤更快。",
+		"🧑‍🏫 釣魚師傅來支援了：接下來 60 竿（海岸以上）脫鉤機率降到 2%。", "🧰 🧑‍🏫 釣魚師傅支援（剩 59 竿）、🪝 三叉鉤（剩 9 竿）",
+		"🎣 你已經是真正的釣魚大師（脫鉤機率 0%），不用請師傅支援。", "你已經是真正的釣魚大師，用不到了",
 		"🪝 換上三叉鉤：接下來 10 竿（海岸以上）釣到時有機會多 1 條。", "🌟 裝上幸運浮標：下一竿（海岸以上）至少是史詩魚！",
 		"🗺️ 照著海圖找到捷徑：漁船整備完成，現在就可以再出航！", "🔦 打開集魚燈：<t:1800000000:f> 前史詩、傳說魚變多（海岸以上）。",
 		"🧊 打開冰鮮箱：<t:1800000000:f> 前釣到的魚售價 +20%（海岸以上）。", "要先有漁船才能使用船上道具。", "要先有漁船才能買船上道具。",

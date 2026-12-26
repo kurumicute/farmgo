@@ -100,6 +100,9 @@ func (s *GameService) BuyDecor(ctx context.Context, playerID int64, code string)
 		if err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中不能在岸上買東西（sea.go）
+			return ActionResult{}, err
+		}
 		rows, err := farmDecorations(ctx, t, farm.ID)
 		if err != nil {
 			return ActionResult{}, err

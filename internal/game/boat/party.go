@@ -106,8 +106,8 @@ func (s State) CaptainShip(spot, tickets int) (level int, ticket bool, err error
 	switch {
 	case s.OwnBoatReady(spot):
 		return s.Level, false, nil
-	case tickets > 0:
-		return need, true, nil
+	case tickets > 0: // 出航券的船至少是 need 級；船長自己的船更好（只是要保養）時，全船照船長的船算（2026-12-26）
+		return max(need, s.Level), true, nil
 	case SpotUnlocked(s.Level, spot):
 		return 0, false, gameerr.Validationf("🔧 漁船出航 %d 次了，要先保養（%s 金幣）才能再出航。", s.TripsSinceService, numfmt.Comma(s.ServiceFee()))
 	}

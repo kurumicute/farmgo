@@ -12,6 +12,7 @@ import (
 
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/academy"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
@@ -25,6 +26,7 @@ type BoatItemsState struct {
 	PowderLeft  int        // 🍤 誘魚粉還剩幾竿
 	LampUntil   *time.Time // 🔦 集魚燈（沒開時 nil）
 	IceUntil    *time.Time // 🧊 冰鮮箱（沒開時 nil）
+	MasterLeft  int        // 🧑‍🏫 釣魚師傅支援還剩幾竿
 	TridentLeft int        // 🪝 三叉鉤還剩幾竿
 	LuckyFloat  bool       // 🌟 幸運浮標
 	Clips       int        // 🛟 保險扣持有數量（自動使用）
@@ -39,7 +41,7 @@ type BoatItemsState struct {
 
 // Any 有沒有任何道具或事件效果（或保險扣）。
 func (b BoatItemsState) Any() bool {
-	return b.PowderLeft > 0 || b.LampUntil != nil || b.IceUntil != nil || b.TridentLeft > 0 || b.LuckyFloat || b.Clips > 0 ||
+	return b.PowderLeft > 0 || b.LampUntil != nil || b.IceUntil != nil || b.MasterLeft > 0 || b.TridentLeft > 0 || b.LuckyFloat || b.Clips > 0 ||
 		b.DolphinLeft > 0 || b.JellyLeft > 0 || b.SchoolLeft > 0 || b.Gull || b.Rainbow || b.DealerUntil != nil
 }
 
@@ -51,6 +53,7 @@ type BoatItemView struct {
 	Have   int
 	Price  int  // 商店價格（只能從漂流瓶開到時是 0）
 	Usable bool // 可以按「使用」（保險扣是自動的）
+	NoNeed bool // 用不到了（真正的釣魚大師不用請師傅支援）：不放進購買選單
 	Reason string
 }
 
@@ -64,7 +67,7 @@ func timePtr(until, now time.Time) *time.Time {
 // boatItemsState 目前的道具效果；clips 是保險扣的數量。
 func boatItemsState(st boat.State, clips int, now time.Time) BoatItemsState {
 	return BoatItemsState{PowderLeft: st.PowderLeft, LampUntil: timePtr(st.LampUntil, now), IceUntil: timePtr(st.IceUntil, now),
-		TridentLeft: st.TridentLeft, LuckyFloat: st.LuckyFloat, Clips: clips,
+		MasterLeft: st.MasterLeft, TridentLeft: st.TridentLeft, LuckyFloat: st.LuckyFloat, Clips: clips,
 		DolphinLeft: st.DolphinLeft, JellyLeft: st.JellyLeft, SchoolLeft: st.SchoolLeft, Gull: st.GullNext, Rainbow: st.RainbowNext,
 		DealerUntil: timePtr(st.DealerUntil, now)}
 }
@@ -80,6 +83,8 @@ func boatItemDesc(ctx context.Context, code string) string {
 			bpPctText(c.LampLegendBP))
 	case boat.ItemIce:
 		return txf(ctx, "%d 分鐘內釣到的魚售價 +%d%%", c.IceMinutes, c.IcePct)
+	case boat.ItemMaster:
+		return txf(ctx, "接下來 %d 竿脫鉤機率降到 %d%%", c.MasterCasts, c.MasterSlipPct)
 	case boat.ItemClip:
 		return txt(ctx, "自動使用：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷")
 	case boat.ItemTrident:
@@ -125,6 +130,36 @@ func BoatItemViews(ctx context.Context, st boat.State, have map[string]int, now 
 	return out
 }
 
+// slipPct 這一竿無故脫鉤的機率（%）：釣魚設定的基礎機率，🧑‍🏫 釣魚師傅支援、學院的真正的釣魚大師各自壓低（取最低的）。
+// 海上的傳說魚本來就不會無故脫鉤；跳躍時硬拉、直接拉起掉魚是操作的結果，不受影響。
+func slipPct(settings fishing.Settings, items boat.CastItems, p academy.Perks) int {
+	pct := 100 - settings.BaseSuccessPct
+	if items.Master {
+		pct = min(pct, boat.Current().MasterSlipPct)
+	}
+	if p.Angler {
+		pct = min(pct, p.SlipPct)
+	}
+	return pct
+}
+
+// noNeedMaster 已經是真正的釣魚大師：師傅支援沒有用處，不能買、不能用，剩下的次數也不會扣。
+func noNeedMaster(p academy.Perks) bool { return p.Angler && p.SlipPct <= boat.Current().MasterSlipPct }
+
+func noNeedMasterError(p academy.Perks) error {
+	return gameerr.Validationf("🎣 你已經是真正的釣魚大師（脫鉤機率 %d%%），不用請師傅支援。", p.SlipPct)
+}
+
+// castItems 套用這一竿的船上道具；釣魚大師用不到師傅支援，次數留著。
+func castItems(st *boat.State, spot int, p academy.Perks, now time.Time) boat.CastItems {
+	items := st.Cast(spot, now)
+	if items.Master && noNeedMaster(p) {
+		st.MasterLeft++
+		items.Master = false
+	}
+	return items
+}
+
 // BuyBoatItem 買船上道具（漁船 Lv.1 起）：扣金幣、放進素材背包。
 func (f *FishingService) BuyBoatItem(ctx context.Context, playerID int64, code string, qty int) (ActionResult, error) {
 	price := boat.ItemPrice(code)
@@ -146,7 +181,14 @@ func (f *FishingService) BuyBoatItem(ctx context.Context, playerID int64, code s
 		if st.Level < boat.LevelCoast {
 			return ActionResult{}, gameerr.Validationf("要先有漁船才能買船上道具。")
 		}
-		total := price * qty
+		if p := perksOf(farm); code == boat.ItemMaster && noNeedMaster(p) {
+			return ActionResult{}, noNeedMasterError(p)
+		}
+		sea := seaShopOf(st, f.now()) // 出航中只能跟 🧭 航海船商買，貴一點（sea.go）
+		if err := sea.buyError(); err != nil {
+			return ActionResult{}, err
+		}
+		total := sea.Cost(price * qty)
 		if farm.Gold < total {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientGold, "金幣不足：需要 %s，目前只有 %s。", numfmt.Comma(total),
 				numfmt.Comma(farm.Gold))
@@ -162,6 +204,9 @@ func (f *FishingService) BuyBoatItem(ctx context.Context, playerID int64, code s
 			return ActionResult{}, err
 		}
 		desc := fmt.Sprintf("購買 %s ×%d，金幣 -%d", boat.ItemLabel(code), qty, total)
+		if sea.AtSea() {
+			desc += "（航海船商）"
+		}
 		if err := f.record(ctx, t, farm, rules.EvFishingBuy, desc, rec{ItemCode: code, Quantity: qty, GoldDelta: -total}); err != nil {
 			return ActionResult{}, err
 		}
@@ -189,6 +234,9 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 		}
 		if err := st.UseError(code, have, now); err != nil {
 			return ActionResult{}, err
+		}
+		if p := perksOf(farm); code == boat.ItemMaster && noNeedMaster(p) {
+			return ActionResult{}, noNeedMasterError(p)
 		}
 		seat, err := partySeat(ctx, t, farm.ID, now)
 		if err != nil {
@@ -222,6 +270,8 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 		switch code {
 		case boat.ItemPowder:
 			msg = txf(ctx, "🍤 撒了誘魚粉：接下來 %d 竿（海岸以上）上鉤更快。", st.PowderLeft)
+		case boat.ItemMaster:
+			msg = txf(ctx, "🧑‍🏫 釣魚師傅來支援了：接下來 %d 竿（海岸以上）脫鉤機率降到 %d%%。", st.MasterLeft, boat.Current().MasterSlipPct)
 		case boat.ItemTrident:
 			msg = txf(ctx, "🪝 換上三叉鉤：接下來 %d 竿（海岸以上）釣到時有機會多 1 條。", st.TridentLeft)
 		case boat.ItemFloat:
@@ -251,6 +301,9 @@ func castItemsNote(ctx context.Context, ci boat.CastItems, st boat.State) string
 	}
 	if ci.Ice {
 		parts = append(parts, txt(ctx, "🧊 冰鮮箱"))
+	}
+	if ci.Master {
+		parts = append(parts, txf(ctx, "🧑‍🏫 釣魚師傅支援（剩 %d 竿）", st.MasterLeft))
 	}
 	if ci.Trident {
 		parts = append(parts, txf(ctx, "🪝 三叉鉤（剩 %d 竿）", st.TridentLeft))
