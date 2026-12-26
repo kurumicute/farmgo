@@ -605,7 +605,7 @@ func plainField(m *manifest, plots []Plot) (*image.NRGBA, error) {
 		}
 		return canvas, nil
 	}
-	n := min(max(len(plots), m.Field.MinPlots), m.Field.Slots) // 底圖 4～16
+	n := min(max(len(plots), m.Field.MinPlots), m.Field.Slots) // 底圖 1～16（1～3 給第二塊農田：第 17～19 格，2026-12-26 補上；之前用 4 格的底圖，17 格看起來像 20 格）
 	base, err := img(m.Field.Bases[strconv.Itoa(n)])
 	if err != nil {
 		return nil, err

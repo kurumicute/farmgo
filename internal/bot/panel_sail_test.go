@@ -105,7 +105,7 @@ func TestCrewTripPanel(t *testing.T) {
 	a.goPage("sail")
 	contains(t, a.Text, "大家都準備好了")
 	a.click("出發")
-	contains(t, a.Text, "魚艙 **0/250**", "👑阿明 等上鉤｜小美 沒在釣", "2 人一起出航", "你已經拋出魚竿")
+	contains(t, a.Text, "魚艙 **0/250**", "👑阿明的農場 等上鉤｜小美的農場 沒在釣", "2 人一起出航", "你已經拋出魚竿")
 	b.goPage("sail")
 	contains(t, b.Text, "組隊出航", "按「開始釣魚」拋竿")
 
@@ -121,7 +121,7 @@ func TestCrewTripPanel(t *testing.T) {
 	fish(b, "legendary", 9_000)
 	fish(a, "epic", 2_000)
 	b.click("開始釣魚")
-	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明 釣到", "🟡 **你**釣到") // 自己的好魚也會顯示（2026-12-24）
+	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明的農場 釣到", "🟡 **你**釣到") // 自己的好魚也會顯示（2026-12-24）
 	notContains(t, b.Text, "🟡 小美")
 	a.goPage("party_hold")
 	contains(t, a.Text, "共用魚艙 30/250", "目前全部價值", "9,000")
@@ -242,6 +242,27 @@ func TestMissedBoatPanel(t *testing.T) {
 	if n := lamps(); n != 1 {
 		t.Fatal("確認後用掉 1 個", n)
 	}
+}
+
+// TestRoomHoldButtonOpensBoatPage 整備畫面的「升級魚艙」要開漁船頁（2026-12-26；魚艙升級 12/22 就從釣具商店搬走了，按鈕還連到釣具商店）。
+func TestRoomHoldButtonOpensBoatPage(t *testing.T) {
+	e := setup(t)
+	a := e.sailorOf(alice, "阿明")
+	e.setInventory(a.panel.playerID, boat.ItemTicketAbyss, 1)
+	a.goPage("sail")
+	a.click("組隊・深海")
+	id := e.scalar("SELECT id FROM fishing_parties").(int64)
+	for _, m := range []*player{e.sailorOf(bob, "小美"), e.sailorOf(carol, "小華")} {
+		must[services.ActionResult](t)(e.admin.JoinParty(e.ctx, m.panel.playerID, id))
+	}
+	a.goPage("sail")
+	contains(t, a.Text, "可以到漁船頁升級魚艙")
+	a.click("升級魚艙")
+	if a.panel.Page != "boat" {
+		t.Fatal(a.panel.Page)
+	}
+	contains(t, a.Text, "共用魚艙")
+	a.button("魚艙升到 250 格")
 }
 
 // TestCrewPollOnlyWhileWaiting 等出發時才自動更新，換頁就停。

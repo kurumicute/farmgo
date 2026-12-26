@@ -22,8 +22,8 @@ func TestAidPage(t *testing.T) {
 	a.goPage("aid")
 	a.choose("選擇要送禮或幫忙的玩家", fmtID(pb))
 	contains(t, a.Text, "小美", "0 格生長中")
-	a.choose("選擇要送給 小美 的作物", "wheat") // 先選作物、再選數量（2026-12-08）
-	contains(t, a.Text, "要送幾個 **小麥** 給 **小美**", "1～10 個")
+	a.choose("選擇要送給 小美的農場 的作物", "wheat") // 先選作物、再選數量（2026-12-08）
+	contains(t, a.Text, "要送幾個 **小麥** 給 **小美的農場**", "1～10 個")
 	if e.gold(pb) != before { // 送出時雙方都會拿到金幣
 		t.Fatal("選數量之前不應該送出")
 	}
@@ -34,14 +34,14 @@ func TestAidPage(t *testing.T) {
 	it := a.interaction()
 	e.cmds.Registry.DispatchModal(e.ctx, it, m.CustomID(), []string{"3"})
 	a.update(it)
-	contains(t, a.Text, "已送 3 個小麥給 小美", "雙方各得 30 金幣")
+	contains(t, a.Text, "已送 3 個小麥給 小美的農場", "雙方各得 30 金幣")
 	if e.produceQty(pb) != 3 || e.gold(pb) != before+30 {
 		t.Fatal(e.produceQty(pb), e.gold(pb))
 	}
 	if a.selectMenu("選擇要送給") != nil {
 		t.Fatal("送過禮後不應該再出現送禮選單")
 	}
-	if !a.button("幫 小美 拔草").Disabled {
+	if !a.button("幫 小美的農場 拔草").Disabled {
 		t.Fatal("對方沒有生長中的作物，按鈕應該停用")
 	}
 	// 對方種下並澆水後，幫他拔草
@@ -49,9 +49,9 @@ func TestAidPage(t *testing.T) {
 	b.choose("選擇作物", "wheat")
 	b.click("全部澆水")
 	a.click("重新整理")
-	a.click("幫 小美 拔草")
-	contains(t, a.Text, "已幫 小美 拔草", "剩餘生長時間減少 10%", "雙方各得 20 金幣")
-	if !a.button("幫 小美 拔草").Disabled {
+	a.click("幫 小美的農場 拔草")
+	contains(t, a.Text, "已幫 小美的農場 拔草", "剩餘生長時間減少 10%", "雙方各得 20 金幣")
+	if !a.button("幫 小美的農場 拔草").Disabled {
 		t.Fatal("今天已經幫過，按鈕應該停用")
 	}
 	// 幫完忙直接按讚（2026-12-25）

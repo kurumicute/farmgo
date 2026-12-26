@@ -67,7 +67,7 @@ func TestStealFromPanelOnlySameGuild(t *testing.T) {
 		}
 	}
 	// 2026-11-29 同一位玩家、同一種作物合併成一行／一個選項（原本 4 格小麥列 4 次）
-	contains(t, a.Text, "🥷 **Bob**　小麥 ×4 格｜每次最多偷 ×1")
+	contains(t, a.Text, "🥷 **Bob的農場**　小麥 ×4 格｜每次最多偷 ×1")
 	if len(targets) != 1 || strings.Count(a.Text, "Bob") != 1 {
 		t.Fatal(targets, a.Text)
 	}
@@ -93,7 +93,7 @@ func TestStealByChoosingPlayerAndPlot(t *testing.T) {
 		t.Fatal(got)
 	}
 	opened := a.choose("選擇玩家", fmt64(b.panel.playerID))
-	contains(t, a.Text, "Bob 的農田", "有 **4** 格可以偷", "可偷 ×1")
+	contains(t, a.Text, "偷菜｜Bob的農場", "👤 **Bob**", "有 **4** 格可以偷", "可偷 ×1")
 	if names := attachmentNames(lastEdit(t, opened)); !slices.Equal(names, []string{FarmImage}) { // 顯示對方的農田圖
 		t.Fatal(names)
 	}
@@ -101,7 +101,7 @@ func TestStealByChoosingPlayerAndPlot(t *testing.T) {
 		t.Fatal(got)
 	}
 	a.choose("選擇要偷哪一格", "3|1")
-	contains(t, a.Text, "偷走", "Bob 的農田", "今天已經偷過 Bob 的田了") // 偷完留在對方的農田畫面
+	contains(t, a.Text, "偷走", "偷菜｜Bob的農場", "今天已經偷過 Bob的農場 的田了") // 偷完留在對方的農田畫面
 	if got := a.options("選擇要偷哪一格"); len(got) != 0 {
 		t.Fatal(got)
 	}
@@ -528,5 +528,42 @@ func TestClaimedQuestLeavesClaimMenu(t *testing.T) {
 	notContains(t, p.Text, "任務獎勵可以領")
 	if got := p.options("領取任務獎勵"); len(got) != 0 {
 		t.Fatal(got)
+	}
+}
+
+// 2026-12-26 使用者反映：農場改名後，有些地方還是顯示舊名字（註冊時的玩家名稱）。改名後給別人看的名字都要是新的農場名稱。
+func TestRenamedFarmShowsNewNameEverywhere(t *testing.T) {
+	e := setup(t)
+	a := e.makePlayer(alice, guildA, "Alice")
+	b := e.makePlayer(bob, guildA, "舊名字")
+	if _, err := e.admin.RenameFarm(e.ctx, b.panel.playerID, "星空牧場"); err != nil {
+		t.Fatal(err)
+	}
+	b.goPage("main")
+	contains(t, b.Text, "🌾 ✦ 星空牧場 ✦")
+	notContains(t, b.Text, "舊名字")
+	b.goPage("group")
+	contains(t, b.Text, "**星空牧場** Lv")
+	notContains(t, b.Text, "舊名字")
+
+	e.waterWheat(b)
+	e.clock.Advance(61)
+	a.goPage("steal")
+	contains(t, a.Text, "🥷 **星空牧場**　小麥")
+	notContains(t, a.Text, "舊名字")
+	if o := a.selectMenu("選擇玩家").Options[0]; o.Label != "星空牧場" || !strings.Contains(o.Description, "👤 舊名字") { // 說明附玩家名稱，方便認人
+		t.Fatalf("%+v", o)
+	}
+	a.choose("選擇玩家", fmt64(b.panel.playerID))
+	contains(t, a.Text, "偷菜｜星空牧場", "👤 **舊名字**")
+	a.choose("選擇要偷哪一格", "1|1")
+	contains(t, a.Text, "成功從 星空牧場 的第 1 格偷走")
+	if n := e.scalar("SELECT count(*) FROM game_transactions WHERE description LIKE '%舊名字%' AND event_type IN ('steal', 'stolen', 'steal_blocked')"); n != int64(0) {
+		t.Fatal(n)
+	}
+
+	a.goPage("aid")
+	if o := a.selectMenu("選擇要送禮或幫忙的玩家").Options[0]; o.Label != "星空牧場" {
+		t.Fatalf("%+v", o)
 	}
 }

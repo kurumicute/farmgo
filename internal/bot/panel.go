@@ -175,6 +175,7 @@ type Panel struct {
 	townRecordMine bool   // 捐獻紀錄只看自己的
 	stewDish       string // 大鍋菜（2026-12-22）：掌廚選的菜色、正在放的格子（stewSoup = 選加湯的食材）
 	stewSlot       string
+	fishShopTab    string // 釣具商店：魚餌或魚竿、魚線（"" = 自動決定，見 fishShopPage；2026-12-26）
 	// 組隊出航（2026-12-22）：等出發時的隊伍狀態與自動更新、魚艙清單看誰的魚、頁碼、選的魚
 	crewSignal    string
 	crewIt        ui.Interaction
@@ -607,6 +608,7 @@ func (p *Panel) resetPageState() {
 	p.sellKeys, p.fishSellIDs, p.pondSellIDs, p.uprootSel = nil, nil, nil, nil
 	p.caravanShown = nil
 	p.stewDish, p.stewSlot = "", ""
+	p.fishShopTab = ""
 	p.holdOwner, p.holdPage, p.holdFish = 0, 0, 0
 }
 

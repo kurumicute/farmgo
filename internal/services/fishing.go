@@ -2220,12 +2220,8 @@ func (f *FishingService) ShareFish(ctx context.Context, playerID, fishID int64) 
 		if _, err := fishrepo.AddShare(ctx, t, got.Fish.ID, farm.ID, groupID, now); err != nil {
 			return SharedFish{}, err
 		}
-		player, err := players.Get(ctx, t, farm.PlayerID, false)
-		if err != nil {
-			return SharedFish{}, err
-		}
 		flags, err := recordFlags(ctx, t, farm.ID, got.Fish)
-		return SharedFish{NewFishView(got.Fish, got.Type), player.DisplayName, flags}, err
+		return SharedFish{NewFishView(got.Fish, got.Type), farm.Name, flags}, err
 	})
 }
 

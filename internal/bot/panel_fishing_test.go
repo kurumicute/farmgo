@@ -46,10 +46,24 @@ func (e *botEnv) fisher(user, name string) *player {
 	return p
 }
 
-func (p *player) buyGear(code string, quantity int) {
+// fishShop 打開釣具商店的魚餌頁，或魚竿、魚線頁。
+func (p *player) fishShop(bait bool) {
 	p.e.t.Helper()
 	p.goPage("fish_shop")
-	p.choose("選擇要買的釣具", "fish:"+code)
+	title, button := "釣具商店｜魚竿、魚線", "魚竿、魚線"
+	if bait {
+		title, button = "釣具商店｜魚餌", "魚餌"
+	}
+	if !strings.Contains(p.Text, title) {
+		p.click(button)
+	}
+	contains(p.e.t, p.Text, title)
+}
+
+func (p *player) buyGear(code string, quantity int) {
+	p.e.t.Helper()
+	p.fishShop(strings.HasSuffix(code, "_bait"))
+	p.choose("選擇要買的", "fish:"+code)
 	if quantity == 0 {
 		p.click("確認購買")
 	} else {
@@ -126,7 +140,8 @@ func TestFishShopHasTwoTabsAndGearAffectsOverview(t *testing.T) {
 	p.readyToFish()
 	p.goPage("fishing")
 	contains(t, p.Text, "竹製魚竿", "普通魚線", "**10** 個", "準備釣魚")
-	p.goPage("fish_shop")
+	p.fishShop(true)
+	contains(t, p.Text, "蚯蚓")
 	p.click("種子")
 	contains(t, p.Text, "農場商店", "種子")
 }
@@ -583,5 +598,66 @@ func TestGiveUpNeedsSecondClick(t *testing.T) {
 	contains(t, p.Text, "你已經拋出魚竿", "再按一次")
 	if s := e.fishState(pid).Status; s != "casting" {
 		t.Fatal(s)
+	}
+}
+
+// 2026-12-26 使用者要求：魚餌和魚竿、魚線分開買。還沒有釣具時先看魚竿、魚線，都有了就先看魚餌；換頁時取消選取的商品。
+func TestFishShopSplitsBaitAndGear(t *testing.T) {
+	e := setup(t)
+	p := e.fisher(alice, "玩家")
+	kinds := func() string {
+		e.t.Helper()
+		var out []string
+		s := p.selectMenu("選擇要買的")
+		if s == nil {
+			t.Fatal(p.labels())
+		}
+		for _, o := range s.Options {
+			if kind, _, _ := strings.Cut(o.Description, "｜"); !slices.Contains(out, kind) {
+				out = append(out, kind)
+			}
+		}
+		return strings.Join(out, "、")
+	}
+	p.goPage("fish_shop") // 新手：先買魚竿、魚線
+	contains(t, p.Text, "釣具商店｜魚竿、魚線", "竹製魚竿", "普通魚線")
+	if got := kinds(); got != "魚竿、魚線" {
+		t.Fatal(got)
+	}
+	p.choose("選擇要買的魚竿、魚線", "fish:bamboo_rod")
+	p.click("魚餌") // 換頁：取消選取
+	contains(t, p.Text, "釣具商店｜魚餌")
+	notContains(t, p.Text, "已選擇", "竹製魚竿")
+	if got := kinds(); got != "魚餌" {
+		t.Fatal(got)
+	}
+	p.buyGear("bamboo_rod", 0)
+	p.buyGear("basic_line", 0)
+	p.goPage("fish_shop") // 魚竿、魚線都有了：直接看魚餌
+	contains(t, p.Text, "釣具商店｜魚餌")
+	p.choose("選擇要買的魚餌", "fish:worm_bait")
+	p.click("買 10")
+	contains(t, p.Text, "釣具商店｜魚餌", "已選擇") // 買完留在同一頁、保留選取，可以接著買
+	// 手機上選了商品之後，兩頁都排得下，換頁按鈕還在
+	e.cmds.PhoneButtons = true
+	defer func() { e.cmds.PhoneButtons = false }()
+	for _, bait := range []bool{true, false} {
+		p.fishShop(bait)
+		code := "fish:legendary_rod"
+		if bait {
+			code = "fish:worm_bait"
+		}
+		if s := p.selectMenu("選擇要買的"); !slices.ContainsFunc(s.Options, func(o ui.SelectOption) bool { return o.Value == code }) {
+			code = s.Options[0].Value
+		}
+		p.choose("選擇要買的", code)
+		if n := len(p.panel.View.Rows()); n > ui.MaxRows {
+			t.Fatal(n, p.labels())
+		}
+		if !slices.ContainsFunc(p.panel.View.Buttons(), func(b *ui.Button) bool {
+			return b.Emoji == fishing.GearKindEmoji["rod"] && bait || b.Emoji == fishing.GearKindEmoji["bait"] && !bait
+		}) {
+			t.Fatal("換頁按鈕不見了", p.labels())
+		}
 	}
 }

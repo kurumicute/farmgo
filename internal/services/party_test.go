@@ -87,7 +87,7 @@ func TestPartyTripAndSettlement(t *testing.T) {
 		t.Fatalf("%+v", room)
 	}
 	open := e.sail(a).Open
-	if len(open) != 1 || open[0].Captain != "船員0" || open[0].Crew != 1 {
+	if len(open) != 1 || open[0].Captain != "船員0的農場" || open[0].Crew != 1 {
 		t.Fatalf("%+v", open)
 	}
 	for _, pid := range []int64{a, b, idle} {
@@ -138,7 +138,7 @@ func TestPartyTripAndSettlement(t *testing.T) {
 	e.hold(b, "loach", "legendary", 900, 20_000)
 	e.hold(b, "loach", "epic", 300, 5_000)
 	c := e.fov(a).Crew
-	if c == nil || c.Hold != 5 || len(c.Recent) != 2 || c.Recent[0].Rarity != "epic" || c.Recent[1].Name != "船員2" {
+	if c == nil || c.Hold != 5 || len(c.Recent) != 2 || c.Recent[0].Rarity != "epic" || c.Recent[1].Name != "船員2的農場" {
 		t.Fatalf("%+v", c) // 只列史詩以上，最新的在前面
 	}
 	if c.Recent[0].Mine { // a 看到的是隊友的魚
@@ -148,7 +148,7 @@ func TestPartyTripAndSettlement(t *testing.T) {
 		t.Fatalf("%+v", c.Recent)
 	}
 	r := e.report(a)
-	if r.Settled || len(r.Fish) != 5 || r.Sold != 27_499 || r.Fish[0].Owner != "船員2" {
+	if r.Settled || len(r.Fish) != 5 || r.Sold != 27_499 || r.Fish[0].Owner != "船員2的農場" {
 		t.Fatalf("%+v", r)
 	}
 	if ok := must[bool](t)(e.f.SettleParty(e.ctx, room.ID)); ok {
@@ -167,10 +167,10 @@ func TestPartyTripAndSettlement(t *testing.T) {
 	}
 	r = e.report(a)
 	// 船長 1,000＋a 的 10%（149）＋b 的 10%（500）；a 1,499−149；b 5,000−500，最貴的 20,000 帶走
-	if !r.Settled || r.Sold != 7_499 || r.Best == nil || r.Best.Owner != "船員2" || r.Best.Price != 20_000 || r.Counts["legendary"] != 1 || len(r.Fish) != 5 {
+	if !r.Settled || r.Sold != 7_499 || r.Best == nil || r.Best.Owner != "船員2的農場" || r.Best.Price != 20_000 || r.Counts["legendary"] != 1 || len(r.Fish) != 5 {
 		t.Fatalf("%+v", r)
 	}
-	want := map[string][3]int{"船員0": {1_000, 649, 1_649}, "船員1": {1_499, 149, 1_350}, "船員2": {5_000, 500, 4_500}}
+	want := map[string][3]int{"船員0的農場": {1_000, 649, 1_649}, "船員1的農場": {1_499, 149, 1_350}, "船員2的農場": {5_000, 500, 4_500}}
 	paid := 0
 	for _, m := range r.Members {
 		if got := [3]int{m.Sold, m.Cut, m.Payout}; got != want[m.Name] {
@@ -663,7 +663,7 @@ func TestPartyAcrossServers(t *testing.T) {
 	e.farmLevel(friend, 30, 1_000_000)
 	e.boatOf(friend, 3)
 	e.ok(e.f.CreateParty(e.ctx, friend, off))
-	if v := e.sail(away); len(v.Open) != 2 || v.Open[0].Captain != "同鄉" || v.Open[0].Elsewhere || !v.Open[1].Elsewhere {
+	if v := e.sail(away); len(v.Open) != 2 || v.Open[0].Captain != "同鄉的農場" || v.Open[0].Elsewhere || !v.Open[1].Elsewhere {
 		t.Fatalf("%+v", v.Open)
 	}
 	if v := e.sail(third); len(v.Open) != 2 || v.Open[0].ID != id || !v.Open[0].Elsewhere || !v.Open[1].Elsewhere {

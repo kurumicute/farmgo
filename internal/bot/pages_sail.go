@@ -280,7 +280,7 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 		return nil
 	}, btn{emoji: "🚪", row: 0})
 	if r.IsCaptain && r.Enough > r.Capacity {
-		p.nav(p.s("升級魚艙"), "fish_shop", btn{emoji: "📦", row: 1})
+		p.nav(p.s("升級魚艙"), "boat", btn{emoji: "📦", row: 1})
 	}
 	p.nav(p.s("重新整理"), "sail", btn{emoji: "🔄", row: 1})
 	p.sailNav(1)

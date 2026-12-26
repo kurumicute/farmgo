@@ -1,9 +1,9 @@
 package bot
 
 // 自動販售機設定頁（2026-11-22 使用者要求，從背包頁移出）：
-//   - 第 1 列：勾選要自動賣的東西（每種作物、雜交作物、自動釣魚機的魚）。
+//   - 第 1 列：勾選要自動賣的東西（每種作物、可以加工的雜交作物、其他雜交作物、自動釣魚機的魚）。
 //   - 第 2、3 列：保留條件。先選作物（或「所有作物」），再勾選要保留的品質／突變／可以加工的；
-//     符合條件的收成放進倉庫，其他的自動賣出。例如小麥只保留可以加工的。
+//     符合條件的收成放進倉庫，其他的自動賣出。例如小麥只保留可以加工的。先看突變、再看品質（2026-12-26）。
 //     第 2 列也可以選「自動釣魚機的魚」，依稀有度保留（2026-11-25），保留的魚放進魚簍，可以再放進魚塘。
 
 import (
@@ -107,6 +107,13 @@ func (p *Panel) buildAutoSeller(_ context.Context, data any) (*ui.Embed, error) 
 	}
 	if !own && key != services.AutoSellKeepAll && !fish {
 		cur += p.s("（跟著所有作物）")
+	}
+	if !fish {
+		names := services.KeepSellMutations()
+		for i := range names {
+			names[i] = p.s(names[i])
+		}
+		cur += p.f("\n✨ 先看突變：%s沒勾就賣掉，不看品質；其他的看品質", strings.Join(names, p.s("、")))
 	}
 	e.AddField(p.f("🔒 %s的保留條件", keyName), cur+p.s("\n👇 第 2 個選單選作物或魚，第 3 個選單勾選要保留的"), false)
 

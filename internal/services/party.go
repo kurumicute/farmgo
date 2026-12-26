@@ -80,13 +80,13 @@ type partyMemberRow struct {
 	Fishing  *string    `db:"fishing"` // 正在釣魚的狀態（casting／fighting；沒有時 nil）
 }
 
-// partyMembers 隊員，船長在最前面、其他依上船順序。
+// partyMembers 隊員，船長在最前面、其他依上船順序。名字一律用目前的農場名稱（2026-12-26，原本是註冊時的玩家名稱，改名後不會更新）。
 func partyMembers(ctx context.Context, t *db.Tx, party *partyRow, now time.Time) ([]partyMemberRow, error) {
-	return db.QueryStructs[partyMemberRow](ctx, t, `SELECT m.farm_id, f.player_id, pl.display_name AS name, m.ready, m.ends_at, m.left_at,
+	return db.QueryStructs[partyMemberRow](ctx, t, `SELECT m.farm_id, f.player_id, f.name, m.ready, m.ends_at, m.left_at,
 			m.sold, m.cut, m.payout,
 			(SELECT s.status FROM fishing_sessions s WHERE s.farm_id = m.farm_id AND s.status = ANY($4)
 				AND (s.status <> 'casting' OR s.react_deadline > $3) LIMIT 1) AS fishing
-		FROM fishing_party_members m JOIN farms f ON f.id = m.farm_id JOIN players pl ON pl.id = f.player_id
+		FROM fishing_party_members m JOIN farms f ON f.id = m.farm_id
 		WHERE m.party_id = $1 AND `+aboardSQL+` ORDER BY (m.farm_id = $2) DESC, m.joined_at, m.farm_id`, party.ID, party.CaptainFarm, now, fishing.ActiveStatuses)
 }
 
@@ -957,9 +957,9 @@ func crewView(ctx context.Context, t *db.Tx, partyID, farmID int64, now time.Tim
 		return nil, nil
 	}
 	v := &CrewView{Spot: p.Spot, EndsAt: rows[i].EndsAt, Hold: hold.Count, Capacity: hold.Capacity, Members: crewMembers(rows, p, farmID, now)}
-	v.Recent, err = db.QueryStructs[CrewCatch](ctx, t, `SELECT pl.display_name AS name, ft.name AS fish, ft.emoji, f.rarity, f.price, f.caught_at,
+	v.Recent, err = db.QueryStructs[CrewCatch](ctx, t, `SELECT fa.name, ft.name AS fish, ft.emoji, f.rarity, f.price, f.caught_at,
 		f.farm_id = $2 AS mine
-		FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code JOIN farms fa ON fa.id = f.farm_id JOIN players pl ON pl.id = fa.player_id
+		FROM farm_fish f JOIN fish_types ft ON ft.code = f.fish_code JOIN farms fa ON fa.id = f.farm_id
 		WHERE f.party_id = $1 AND f.rarity IN ('epic', 'legendary') ORDER BY f.id DESC LIMIT $3`, partyID, farmID, CrewCatchLimit)
 	return v, err
 }
@@ -1116,10 +1116,10 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			v.Party = append(v.Party, o)
 		}
 		// 招募中的船：不限群組（2026-12-25），自己所在群組（主群組，或自己是成員）的排前面
-		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, pl.display_name AS captain, p.spot, p.hold_capacity, p.expires_at,
+		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, fa.name AS captain, p.spot, p.hold_capacity, p.expires_at,
 				(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew,
 				p.group_id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = p.group_id AND gm.player_id = $3) AS elsewhere
-			FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id JOIN players pl ON pl.id = fa.player_id
+			FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id
 			WHERE p.status = 'recruiting' AND p.expires_at > $2 ORDER BY elsewhere, p.id LIMIT 25`, farm.HomeGroupID, now, farm.PlayerID)
 		return v, err
 	})

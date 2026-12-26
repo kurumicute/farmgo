@@ -1088,7 +1088,7 @@ func (p *Panel) patrolText(ctx context.Context) (string, error) {
 			result = p.f("🛡️ 想偷 %d 個，被%s阻止", r.Quantity, p.s(blockerName(r.BlockedBy)))
 		}
 		lines = append(lines, p.f("• %s　**%s**（%s）第 %d 格 %s：%s",
-			ts(&r.CreatedAt), escapeMD(r.ThiefName), escapeMD(r.GroupName), r.PlotNumber, p.s(r.CropName), result))
+			ts(&r.CreatedAt), escapeMD(r.ThiefFarm), escapeMD(r.GroupName), r.PlotNumber, p.s(r.CropName), result))
 	}
 	return strings.Join(lines, "\n"), nil
 }

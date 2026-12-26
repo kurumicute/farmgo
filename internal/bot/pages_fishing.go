@@ -1143,8 +1143,42 @@ func (p *Panel) loadFishShop(ctx context.Context) (any, error) {
 	return p.svc().FishingShop(ctx, p.playerID)
 }
 
+// 釣具商店的兩頁（2026-12-26 使用者要求魚餌和釣具分開買）：魚餌常常要補，魚竿、魚線買一次就好，放在同一張選單裡很難找。
+const (
+	fishShopBait = "bait"
+	fishShopGear = "gear"
+)
+
+// fishShopPage 現在看哪一頁；沒有選過時，魚竿和魚線都有了就看魚餌，還沒有就先看魚竿、魚線。
+func (p *Panel) fishShopPage(items []services.GearView) string {
+	if p.fishShopTab != "" {
+		return p.fishShopTab
+	}
+	for _, kind := range []string{"rod", "line"} {
+		if !slices.ContainsFunc(items, func(i services.GearView) bool { return i.Kind == kind && i.Owned }) {
+			return fishShopGear
+		}
+	}
+	return fishShopBait
+}
+
+// fishShopSwitch 換到另一頁的按鈕。
+func (p *Panel) fishShopSwitch(tab string, row int) {
+	to, label, o := fishShopBait, p.s("魚餌"), btn{emoji: fishing.GearKindEmoji["bait"], style: ui.Primary, row: row}
+	if tab == fishShopBait {
+		to, label, o.emoji, o.short = fishShopGear, p.s("魚竿、魚線"), fishing.GearKindEmoji["rod"], p.s("竿線")
+	}
+	p.button(label, func(ctx context.Context, it ui.Interaction) error {
+		p.fishShopTab, p.picker, p.confirm = to, nil, ""
+		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+		return nil
+	}, o)
+}
+
 func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(services.FishingShop)
+	tab := p.fishShopPage(d.Items)
+	d.Items = slices.DeleteFunc(slices.Clone(d.Items), func(i services.GearView) bool { return (i.Kind == "bait") != (tab == fishShopBait) })
 	selected := ""
 	if p.picker != nil {
 		selected = p.picker.Key
@@ -1196,7 +1230,11 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 		}
 	}
 	parts = append(parts, p.f("💰 你的金幣：**%s**", money(d.Gold)))
-	e := &ui.Embed{Title: p.s("🎣 ✦ 釣具商店 ✦"), Color: Sea, Description: runes(strings.Join(parts, "\n\n"), 4000)}
+	title, placeholder := p.s("🎣 ✦ 釣具商店｜魚竿、魚線 ✦"), p.s("🎋 選擇要買的魚竿、魚線…")
+	if tab == fishShopBait {
+		title, placeholder = p.s("🎣 ✦ 釣具商店｜魚餌 ✦"), p.s("🪱 選擇要買的魚餌…")
+	}
+	e := &ui.Embed{Title: title, Color: Sea, Description: runes(strings.Join(parts, "\n\n"), 4000)}
 	// makePicker 依目前資料建立選取的商品（2026-11-16：保留選取的商品每次重繪都重建，金幣不足、可買數量才會跟著購買後的金幣更新）
 	makePicker := func(key string) (*Picker, error) {
 		var pk *Picker
@@ -1254,7 +1292,7 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 			options = append(options, option{p.s(i.Name), "fish:" + i.Code, p.f("%s｜💰 %s 金｜%s", p.s(i.KindName), money(i.Price), p.s(i.EffectsText)), i.Emoji})
 		}
 	}
-	p.selectMenu(p.s("🛒 選擇要買的釣具…"), options, pick, 0, selected)
+	p.selectMenu(placeholder, options, pick, 0, selected)
 	if p.picker != nil {
 		p.quantityButtons(1)
 	} else {
@@ -1262,6 +1300,7 @@ func (p *Panel) buildFishShop(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	p.equipSelect(d.Items, 2)
 	p.shopTabs(3, shopTabFish)
+	p.fishShopSwitch(tab, 4)
 	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 4})
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 4})
 	return e, nil

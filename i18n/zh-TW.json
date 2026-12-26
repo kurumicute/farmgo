@@ -449,7 +449,7 @@
     "plot.withered": "已乾枯",
     "plot.second_field": "━━ 🌾 第二塊農田 ━━",
     "nav.home": "回總覽",
-    "main.header": "👨‍🌾 **{name}**{title}　⭐ **Lv {level}**　💰 **{gold}** 金\n━━━━━━━━ 🌱 **農田（{plots} 格）** ━━━━━━━━",
+    "main.header": "{title}⭐ **Lv {level}**　💰 **{gold}** 金\n━━━━━━━━ 🌱 **農田（{plots} 格）** ━━━━━━━━",
     "main.storage": "📦 倉庫",
     "main.home_server": "🏠 所屬群組",
     "main.not_set": "未設定",

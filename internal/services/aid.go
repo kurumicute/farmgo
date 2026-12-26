@@ -20,7 +20,6 @@ import (
 	"farmgm/internal/repositories/farms"
 	"farmgm/internal/repositories/groups"
 	"farmgm/internal/repositories/inventory"
-	"farmgm/internal/repositories/players"
 )
 
 // AidTargetView 可以互助的對象。
@@ -193,15 +192,7 @@ func (s *GameService) aidPair(ctx context.Context, t *db.Tx, groupID, playerID, 
 			them = f
 		}
 	}
-	names := map[int64]string{}
-	for _, id := range []int64{playerID, targetPlayerID} {
-		p, err := players.Get(ctx, t, id, false)
-		if err != nil {
-			return nil, nil, "", "", err
-		}
-		names[id] = p.DisplayName
-	}
-	myName, theirName := names[playerID], names[targetPlayerID]
+	myName, theirName := me.Name, them.Name // 目前的農場名稱（players.display_name 是註冊時的，不會跟著改名；2026-12-26）
 	now := s.now()
 	if why := aidBlocked(ctx, "", me.Level, me.CreatedAt, now); why != "" {
 		return nil, nil, "", "", gameerr.Validationf("%s。", why)

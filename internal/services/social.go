@@ -712,10 +712,8 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		if limit := balance.StealMax(crop.Code); quantity > limit {
 			return ActionResult{}, gameerr.Validationf("%s每次最多只能偷 %d 個。", crop.Name, limit)
 		}
-		victim, err := players.Get(ctx, t, victimPlayerID, false)
-		if err != nil {
-			return ActionResult{}, err
-		}
+		// 訊息裡的名字用目前的農場名稱（players.display_name 是註冊時的，不會跟著改名；2026-12-26）
+		thiefName, victimName := thiefFarm.Name, victimFarm.Name
 		// 每日上限：一般每家 1 格、試 2 次；傳說扒手手套每家 6 格、每天 3 家（2026-12-24，原本不受限制）
 		limits, err := stealRulesOf(ctx, t, thiefPlayerID, thiefFarm.ID, now)
 		if err != nil {
@@ -745,7 +743,7 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		}
 		if gloved {
 			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
-				"%s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天（台灣時間 0 點後）再來。", victim.DisplayName)
+				"%s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天（台灣時間 0 點後）再來。", victimName)
 		}
 		others, err := steals.ThievesSince(ctx, t, victimPlayerID, limits.since, &thiefPlayerID)
 		if err != nil {
@@ -754,7 +752,7 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		if others >= balance.StealThievesPerVictimPerDay {
 			l := balance.StealThievesPerVictimPerDay
 			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
-				"%s 今天已經被 %d 個人偷過了，每位玩家每天最多被 %d 人偷，明天（台灣時間 0 點後）再來。", victim.DisplayName, l, l)
+				"%s 今天已經被 %d 個人偷過了，每位玩家每天最多被 %d 人偷，明天（台灣時間 0 點後）再來。", victimName, l, l)
 		}
 		if limits.farmsFull(victimPlayerID) {
 			return ActionResult{}, gameerr.New(gameerr.AlreadyStolen,
@@ -777,10 +775,6 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		item := genetics.ProduceCode(crop.Code, crop.VariantCode, mutation)
 		label := genetics.ProduceName(crop.Name, crop.VariantName, mutation) + GeneticsLabel(quality, mutation)
 		plantingNo := plot.PlantingNo
-		thief, err := players.Get(ctx, t, thiefPlayerID, false)
-		if err != nil {
-			return ActionResult{}, err
-		}
 		plotID := plot.ID
 
 		if err := markGlove(ctx, t, thiefFarm.ID, limits, now); err != nil {
@@ -826,17 +820,17 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 			r := ctxGroup(groupID)
 			r.ItemCode = item
 			if err := s.record(ctx, t, thiefFarm, rules.EvStealBlocked,
-				fmt.Sprintf("偷 %s 第 %d 格的%s時被%s阻止", victim.DisplayName, plotNumber, label, device), r); err != nil {
+				fmt.Sprintf("偷 %s 第 %d 格的%s時被%s阻止", victimName, plotNumber, label, device), r); err != nil {
 				return ActionResult{}, err
 			}
 			if err := s.record(ctx, t, victimFarm, rules.EvDefended,
 				fmt.Sprintf("%s在第 %d 格阻止了一次偷菜（%s）", device, plotNumber, label), r); err != nil {
 				return ActionResult{}, err
 			}
-			text := txf(ctx, "🛡️ 偷菜失敗！%s 的%s守住了第 %d 格的%s。", victim.DisplayName, device, plotNumber, label)
+			text := txf(ctx, "🛡️ 偷菜失敗！%s 的%s守住了第 %d 格的%s。", victimName, device, plotNumber, label)
 			if blockedBy == beehive.Blocker {
 				text = txf(ctx, "🐝 偷菜失敗！%s 的蜂箱裡飛出一群蜜蜂，叮得你抱頭逃跑，第 %d 格的%s一個也沒偷到。",
-					victim.DisplayName, plotNumber, label)
+					victimName, plotNumber, label)
 			}
 			res := result(text+txt(ctx, "這株作物你已無法再偷。"), thiefFarm.Gold, 0, item, 0)
 			res.Success = false
@@ -868,11 +862,11 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		r := ctxGroup(groupID)
 		r.ItemCode, r.Quantity, r.Quality, r.Mutation = item, quantity, quality, mutation
 		if err := s.record(ctx, t, thiefFarm, rules.EvSteal,
-			fmt.Sprintf("從 %s 的第 %d 格偷走 %d 個%s", victim.DisplayName, plotNumber, quantity, label), r); err != nil {
+			fmt.Sprintf("從 %s 的第 %d 格偷走 %d 個%s", victimName, plotNumber, quantity, label), r); err != nil {
 			return ActionResult{}, err
 		}
 		if err := s.record(ctx, t, victimFarm, rules.EvStolen,
-			fmt.Sprintf("第 %d 格被 %s 偷走 %d 個%s", plotNumber, thief.DisplayName, quantity, label), r); err != nil {
+			fmt.Sprintf("第 %d 格被 %s 偷走 %d 個%s", plotNumber, thiefName, quantity, label), r); err != nil {
 			return ActionResult{}, err
 		}
 		tail := ""
@@ -897,7 +891,7 @@ func (s *SocialService) StealCrop(ctx context.Context, groupID, thiefPlayerID, v
 		}
 		dig += piece
 		return result(txf(ctx, "%s成功從 %s 的第 %d 格偷走 %d 個%s%s。\n📦 約值 %s 金\n👀 %s 下次打開農場時會知道是你偷的%s",
-			head, victim.DisplayName, plotNumber, quantity, label, tail, numfmt.Comma(value), victim.DisplayName, dig),
+			head, victimName, plotNumber, quantity, label, tail, numfmt.Comma(value), victimName, dig),
 			thiefFarm.Gold, 0, item, quantity), nil
 	})
 }

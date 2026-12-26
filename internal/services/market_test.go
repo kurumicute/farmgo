@@ -499,3 +499,23 @@ func TestPollenOpenSeedLocked(t *testing.T) {
 	e.ok(e.s.SetPollen(e.ctx, lender, third, false, 0))
 	e.ok(e.s.DiscardLabSeeds(e.ctx, lender, []int64{third}))
 }
+
+// 農場改名後，預設的賣場標題跟著換；玩家自己取的標題不動（2026-12-26 使用者反映：改名後有些地方還是舊名字）。
+func TestRenameFarmUpdatesDefaultShopTitle(t *testing.T) {
+	e := setup(t)
+	g := e.group("主群組")
+	shop, stall, custom := e.trader("阿明", g), e.trader("阿華", g), e.trader("阿芳", g)
+	e.ok(e.s.OpenMarketShop(e.ctx, shop))
+	e.give(stall, "crystal", 1)
+	e.ok(e.s.ListOnMarket(e.ctx, stall, e.sellable(stall, "material", "crystal").Key, 1, 10_000)) // 自動擺出免費小攤位
+	e.ok(e.s.OpenMarketShop(e.ctx, custom))
+	e.ok(e.s.SetMarketTitle(e.ctx, custom, "買不了吃虧"))
+	for _, pid := range []int64{shop, stall, custom} {
+		e.ok(e.s.RenameFarm(e.ctx, pid, fmt.Sprintf("新名字%d", pid)))
+	}
+	for pid, want := range map[int64]string{shop: fmt.Sprintf("新名字%d的賣場", shop), stall: fmt.Sprintf("新名字%d的小攤位", stall), custom: "買不了吃虧"} {
+		if v := e.myShop(pid); v.Title != want {
+			t.Errorf("賣場標題 %q，應該是 %q", v.Title, want)
+		}
+	}
+}

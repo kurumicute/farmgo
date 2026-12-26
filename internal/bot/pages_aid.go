@@ -48,7 +48,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 		parts = append(parts, "⚠️ "+v.Blocked+p.s("。"))
 	}
 	if target != nil {
-		lines := []string{p.f("👤 **%s**（%s）Lv.%d　🌱 %d 格生長中", escapeMD(p.s(target.Name)), escapeMD(target.FarmName), target.Level, target.Growing)}
+		lines := []string{p.f("👤 **%s**（%s）Lv.%d　🌱 %d 格生長中", escapeMD(target.FarmName), escapeMD(p.s(target.Name)), target.Level, target.Growing)}
 		if target.Blocked != "" {
 			lines = append(lines, "⚠️ "+target.Blocked)
 		}
@@ -88,7 +88,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 		case t.Growing > 0:
 			emoji = "🌿"
 		}
-		people = append(people, option{p.s(t.Name), strconv.FormatInt(t.PlayerID, 10), desc, emoji})
+		people = append(people, option{t.FarmName, strconv.FormatInt(t.PlayerID, 10), desc + "｜👤 " + t.Name, emoji})
 	}
 	if len(people) == 0 {
 		e.Description += p.s("\n\n這個伺服器還沒有其他玩家。")
@@ -115,7 +115,7 @@ func (p *Panel) buildAid(_ context.Context, data any) (*ui.Embed, error) {
 	}
 
 	if target != nil {
-		victim, name := target.PlayerID, p.s(target.Name)
+		victim, name := target.PlayerID, target.FarmName
 		// 第 2 列：選要送的作物；選了之後第 3 列出現數量按鈕（2026-12-08 使用者要求，原本固定送上限數量）
 		var gifts []option
 		limits, names := map[string]int{}, map[string]string{}

@@ -325,9 +325,10 @@ func (p *Panel) buildMain(_ context.Context, data any) (*ui.Embed, error) {
 	waiting := countState(s.Plots, rules.PlotWaitingWater)
 	title := ""
 	if deref(s.Title) != "" {
-		title = p.s("〔") + *s.Title + p.s("〕")
+		title = p.s("〔") + *s.Title + p.s("〕") + "　"
 	}
-	header := p.t("ui.main.header", "name", s.PlayerName, "title", title, "level", s.Level, "gold", money(s.Gold), "plots", len(s.Plots))
+	header := p.t("ui.main.header", "title", title, // 農場名稱在標題；不放註冊時的玩家名稱（改名後看起來像舊名字，2026-12-26）
+		"level", s.Level, "gold", money(s.Gold), "plots", len(s.Plots))
 	// 2026-11-22 使用者反映手機上總覽太長：預設精簡版（不列每塊土地、狀態合併成一個欄位、日報只留前 2 行、活動不顯示說明），
 	// 「更多功能」選單可以切換成完整版
 	full := p.cmds.mainFullOf(p.ownerID)
@@ -923,7 +924,7 @@ func (p *Panel) share(ctx context.Context, it ui.Interaction) error {
 		desc = string(r[:4000])
 	}
 	e := &ui.Embed{Title: p.f("🌾 %s（Lv %d）", p.s(status.Name), status.Level), Color: Green, Description: desc,
-		AuthorName: status.PlayerName}
+		AuthorName: it.UserName()} // 目前的 Discord 名稱（status.PlayerName 是註冊時的）
 	e.AddField(p.s("💰 金幣"), money(status.Gold), true)
 	msg := ui.Message{Embed: e}
 	if len(png) > 0 {

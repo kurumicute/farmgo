@@ -208,6 +208,45 @@ func TestMoreThanSixteenPlotsDrawsSecondField(t *testing.T) {
 	}
 }
 
+// 2026-12-26 使用者反映：開到 17 格時圖上有 20 塊田（第二塊農田最少用 4 格的底圖）。第二塊農田 1～3 格也要照實際格數畫，
+// 還沒開放的格子和其他鎖住的格子一樣是草地與障礙物。
+func TestSecondFieldShowsExactPlots(t *testing.T) {
+	ResetCache()
+	m, err := getManifest()
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := func(n int) *image.NRGBA {
+		canvas, _, err := fieldCanvas(repeat(plot("", "empty", 0, "", ""), n), nil)
+		if err != nil {
+			t.Fatal(n, err)
+		}
+		return canvas
+	}
+	full := empty(20)                               // 第二塊農田的第一排 4 格都是泥土
+	soil := func(canvas *image.NRGBA, k int) bool { // 第二塊農田的第 k 格是不是空的泥土格
+		r := m.Field.Cells[k].Rect
+		for y := r[1]; y < r[3]; y++ {
+			i := canvas.PixOffset(r[0], 502+fieldGap+y)
+			if !bytes.Equal(canvas.Pix[i:i+4*(r[2]-r[0])], full.Pix[i:i+4*(r[2]-r[0])]) {
+				return false
+			}
+		}
+		return true
+	}
+	for n := 17; n <= 20; n++ {
+		canvas, open := empty(n), 0
+		for k := range 4 {
+			if soil(canvas, k) {
+				open++
+			}
+		}
+		if open != n-16 {
+			t.Errorf("%d 格：第二塊農田畫了 %d 塊泥土，應該是 %d 塊", n, open, n-16)
+		}
+	}
+}
+
 func TestStageThresholds(t *testing.T) {
 	for _, c := range []struct {
 		p    Plot

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"farmgm/internal/bot/ui"
 )
 
 func TestAutoSellerItemsFromBackpack(t *testing.T) {
@@ -20,10 +22,14 @@ func TestAutoSellerItemsFromBackpack(t *testing.T) {
 	p.goPage("backpack")
 	contains(t, p.Text, "🏧 自動販售機", "賣：全部")
 	p.click("自動販售機設定")
-	contains(t, p.Text, "自動販售機設定", "所有作物的保留條件", "不保留")
+	contains(t, p.Text, "自動販售機設定", "所有作物的保留條件", "不保留", "先看突變：黃金作物、珍稀變種、夜光作物、豐收作物沒勾就賣掉")
 	s := p.selectMenu("勾選自動販售機要賣的東西")
 	if s == nil || s.MaxValues != len(s.Options) || !s.Options[0].Default {
 		t.Fatalf("%+v", s)
+	}
+	if !slices.ContainsFunc(s.Options, func(o ui.SelectOption) bool { return o.Value == "sugar_beet" && o.Label == "糖蜜甜菜" }) ||
+		!slices.ContainsFunc(s.Options, func(o ui.SelectOption) bool { return o.Value == "hybrid" && o.Label == "其他雜交作物" }) {
+		t.Fatal("糖蜜甜菜要單獨一項", s.Options)
 	}
 	p.chooseMany("勾選自動販售機要賣的東西", []string{"wheat", "carrot", "fish"})
 	contains(t, p.Text, "自動販售機只賣：小麥、胡蘿蔔、自動釣魚機的魚")
@@ -46,6 +52,7 @@ func TestAutoSellerItemsFromBackpack(t *testing.T) {
 	if keep == nil || len(keep.Options) != 4 || keep.Options[1].Value != "r:rare" {
 		t.Fatalf("%+v", keep)
 	}
+	notContains(t, p.Text, "先看突變")
 	p.chooseMany("自動釣魚機的魚要保留哪些", []string{"r:epic", "r:legendary"})
 	contains(t, p.Text, "自動釣魚機的魚保留：史詩魚、傳說魚")
 	p.goPage("auto_seller")

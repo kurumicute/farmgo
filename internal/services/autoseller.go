@@ -3,6 +3,7 @@ package services
 // 自動販售機的販售項目（Go 版新增，2026-11-15）：玩家可以勾選自動販售機要賣哪些東西（每種作物、雜交作物、自動釣魚機的魚）。
 // 設定記在 farm_tools.settings 的 sell_only（自動販售機那一列）；沒有這個設定時全部都賣（和以前一樣）。
 // 沒勾選的作物收成時放進倉庫（倉庫滿了就不能收成），沒勾選魚時自動釣魚機的魚放進魚簍。
+// 可以加工的雜交作物（目前只有糖蜜甜菜）單獨一項，不跟著「雜交作物」（2026-12-26 使用者要求）。
 
 import (
 	"context"
@@ -22,7 +23,9 @@ import (
 
 const (
 	autoSellOnlyKey = "sell_only"
-	// AutoSellHybrid 販售項目「雜交作物」（全部雜交作物一起設定，避免選單洩漏還沒發現的配方）。
+	// autoSellSplitKey 已經單獨設定的雜交作物（見 expandSplit）。
+	autoSellSplitKey = "split"
+	// AutoSellHybrid 販售項目「雜交作物」（一起設定，避免選單洩漏還沒發現的配方；能加工的另外單獨一項）。
 	AutoSellHybrid = "hybrid"
 	// AutoSellFish 販售項目「自動釣魚機的魚」。
 	AutoSellFish = "fish"
@@ -50,9 +53,69 @@ type ProcessorKeep struct {
 	Max  int
 }
 
+// splitHybrids 單獨設定的雜交作物：有配方用得到的（加工才值錢，和直接賣的雜交作物處理方式不同；配方本來就會寫出名稱，不算洩漏）。
+var splitHybrids = func() []string {
+	used := map[string]bool{}
+	for _, rc := range balance.Recipes {
+		for item := range rc.Inputs {
+			used[item] = used[item] || seedlab.IsHybrid(item)
+		}
+	}
+	var out []string
+	for code, ok := range used {
+		if ok {
+			out = append(out, code)
+		}
+	}
+	slices.Sort(out)
+	return out
+}()
+
+// expandSplit 回傳一份設定的副本：還沒單獨設定過的 splitHybrids 沿用「雜交作物」的販售項目與保留條件，並記成已單獨設定。
+// 這樣拆開之前存的設定行為不變，拆開之後兩邊各改各的。
+func expandSplit(settings map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range settings {
+		out[k] = v
+	}
+	done, _ := out[autoSellSplitKey].([]any)
+	done = slices.Clone(done)
+	for _, code := range splitHybrids {
+		if slices.Contains(done, any(code)) {
+			continue
+		}
+		done = append(done, code)
+		if only, ok := out[autoSellOnlyKey].([]any); ok && slices.Contains(only, any(AutoSellHybrid)) && !slices.Contains(only, any(code)) {
+			out[autoSellOnlyKey] = append(slices.Clone(only), code)
+		}
+		if keep, ok := out[autoSellKeepKey].(map[string]any); ok {
+			if conds, has := keep[AutoSellHybrid]; has && keep[code] == nil {
+				next := map[string]any{code: conds}
+				for k, v := range keep {
+					next[k] = v
+				}
+				out[autoSellKeepKey] = next
+			}
+		}
+	}
+	out[autoSellSplitKey] = done
+	return out
+}
+
+// sellerSettings 要存回資料庫的設定；販售項目與保留條件都沒有時不用記拆開的紀錄（nil = 清空）。
+func sellerSettings(settings map[string]any) map[string]any {
+	if settings[autoSellOnlyKey] == nil && settings[autoSellKeepKey] == nil {
+		delete(settings, autoSellSplitKey)
+	}
+	if len(settings) == 0 {
+		return nil
+	}
+	return settings
+}
+
 // sellOnly 自動販售機的販售項目；nil = 沒有限制（全部都賣）。
 func sellOnly(tool *models.FarmTool) []string {
-	raw, ok := tool.Settings[autoSellOnlyKey].([]any)
+	raw, ok := expandSplit(tool.Settings)[autoSellOnlyKey].([]any)
 	if !ok {
 		return nil
 	}
@@ -65,9 +128,9 @@ func sellOnly(tool *models.FarmTool) []string {
 	return out
 }
 
-// autoSellKey 作物在販售項目裡的代碼（雜交作物共用 AutoSellHybrid）。
+// autoSellKey 作物在販售項目裡的代碼（雜交作物共用 AutoSellHybrid，splitHybrids 用自己的代碼）。
 func autoSellKey(cropCode string) string {
-	if seedlab.IsHybrid(cropCode) {
+	if seedlab.IsHybrid(cropCode) && !slices.Contains(splitHybrids, cropCode) {
 		return AutoSellHybrid
 	}
 	return cropCode
@@ -87,7 +150,7 @@ func (s *GameService) autoSells(ctx context.Context, t *db.Tx, farmID int64, key
 	return only == nil || slices.Contains(only, key), nil
 }
 
-// autoSellChoices 販售項目選單：一般作物（依作物順序）、雜交作物、魚。
+// autoSellChoices 販售項目選單：一般作物（依作物順序）、可以加工的雜交作物、其他雜交作物、魚。
 func autoSellChoices(all []models.CropType) []AutoSellOption {
 	var out []AutoSellOption
 	for _, c := range all {
@@ -95,7 +158,12 @@ func autoSellChoices(all []models.CropType) []AutoSellOption {
 			out = append(out, AutoSellOption{Code: c.Code, Name: c.Name})
 		}
 	}
-	return append(out, AutoSellOption{Code: AutoSellHybrid, Name: "雜交作物（全部）"},
+	for _, c := range all {
+		if slices.Contains(splitHybrids, c.Code) {
+			out = append(out, AutoSellOption{Code: c.Code, Name: c.Name})
+		}
+	}
+	return append(out, AutoSellOption{Code: AutoSellHybrid, Name: "其他雜交作物"},
 		AutoSellOption{Code: AutoSellFish, Name: "自動釣魚機的魚"})
 }
 
@@ -168,10 +236,7 @@ func (s *GameService) SetAutoSellerItems(ctx context.Context, playerID int64, co
 		if err != nil {
 			return ActionResult{}, err
 		}
-		settings := map[string]any{}
-		for k, v := range tool.Settings {
-			settings[k] = v
-		}
+		settings := expandSplit(tool.Settings)
 		msg := txt(ctx, "🏧 自動販售機改為全部都賣（之後新增的作物也會賣）。")
 		if len(picked) == len(choices) {
 			delete(settings, autoSellOnlyKey)
@@ -183,10 +248,7 @@ func (s *GameService) SetAutoSellerItems(ctx context.Context, playerID int64, co
 			settings[autoSellOnlyKey] = list
 			msg = txf(ctx, "🏧 自動販售機只賣：%s。沒勾選的作物收成後放進倉庫。", strings.Join(names, txt(ctx, "、")))
 		}
-		if len(settings) == 0 {
-			settings = nil
-		}
-		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", sellerSettings(settings))); err != nil {
 			return ActionResult{}, err
 		}
 		if n := st.Note(); n != "" {
@@ -199,6 +261,8 @@ func (s *GameService) SetAutoSellerItems(ctx context.Context, playerID int64, co
 // ---------- 保留條件（2026-11-22 使用者要求） ----------
 //
 // 販售項目有勾的作物，收成時符合保留條件（任一條件）就放進倉庫，不自動賣出。例如小麥只保留可以加工的，其他品質、突變的都賣掉。
+// 先看突變、再看品質（2026-12-26 使用者反映，見 keepMatches）：黃金、變種這類不能加工的突變只看有沒有勾那種突變，
+// 不會因為品質符合就留下來。
 // 設定記在 farm_tools.settings 的 keep：{"作物代碼或 hybrid": ["craftable", "q:rare", "m:golden", …]}；
 // 代碼 AutoSellKeepAll（"*"）是「所有作物」的預設條件，作物有自己的條件時用自己的。
 // 魚（AutoSellFish，2026-11-25 使用者要求，想把高稀有度的魚留下來放魚塘）：依稀有度保留（"r:rare"…），
@@ -257,7 +321,7 @@ func KeepName(code string) string {
 
 // keepRules 讀取保留條件；沒有設定時是 nil。
 func keepRules(tool *models.FarmTool) map[string][]string {
-	raw, ok := tool.Settings[autoSellKeepKey].(map[string]any)
+	raw, ok := expandSplit(tool.Settings)[autoSellKeepKey].(map[string]any)
 	if !ok {
 		return nil
 	}
@@ -300,7 +364,11 @@ func (s *GameService) autoSellFishKeep(ctx context.Context, t *db.Tx, farmID int
 	return out, nil
 }
 
-// keepMatches 這批收成（品質、突變）是否符合任一保留條件。
+// keepMatches 這批收成（品質、突變）是否符合保留條件。突變優先（2026-12-26 使用者反映：勾了品質之後，有品質的黃金、變種作物
+// 也被留下來，不會自動賣出）：
+//  1. 有勾這種突變：保留，不管品質。
+//  2. 沒勾，而且是不能加工的突變（黃金、變種、夜光、豐收）：賣出，不看品質。
+//  3. 沒有突變，或巨型、快速生長、水晶（CraftMutations：價格和用途都和一般作物一樣）：看品質與「可以加工的」。
 func keepMatches(conds []string, quality, mutation string) bool {
 	if quality == "" {
 		quality = "normal"
@@ -308,17 +376,24 @@ func keepMatches(conds []string, quality, mutation string) bool {
 	if mutation == "" {
 		mutation = "none"
 	}
-	for _, c := range conds {
-		switch {
-		case c == KeepCraftable:
-			if quality == "normal" && slices.Contains(CraftMutations, mutation) {
-				return true
-			}
-		case c == "q:"+quality, c == "m:"+mutation:
-			return true
+	if slices.Contains(conds, "m:"+mutation) {
+		return true
+	}
+	if !slices.Contains(CraftMutations, mutation) {
+		return false
+	}
+	return slices.Contains(conds, "q:"+quality) || (quality == "normal" && slices.Contains(conds, KeepCraftable))
+}
+
+// KeepSellMutations 品質條件管不到的突變（要勾那種突變才會保留；面板說明用）。
+func KeepSellMutations() []string {
+	var out []string
+	for _, m := range balance.MutationOrder {
+		if !slices.Contains(CraftMutations, m) {
+			out = append(out, balance.Mutations[m])
 		}
 	}
-	return false
+	return out
 }
 
 // autoSellsLot 這批收成要不要自動賣出：販售項目有勾，且不符合保留條件。
@@ -475,10 +550,7 @@ func (s *GameService) SetAutoSellerKeep(ctx context.Context, playerID int64, key
 				shown = append(shown, txt(ctx, c.Name))
 			}
 		}
-		settings := map[string]any{}
-		for k, v := range tool.Settings {
-			settings[k] = v
-		}
+		settings := expandSplit(tool.Settings)
 		keep := map[string]any{}
 		if old, ok := settings[autoSellKeepKey].(map[string]any); ok {
 			for k, v := range old {
@@ -514,10 +586,7 @@ func (s *GameService) SetAutoSellerKeep(ctx context.Context, playerID int64, key
 		} else {
 			settings[autoSellKeepKey] = keep
 		}
-		if len(settings) == 0 {
-			settings = nil
-		}
-		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", settings)); err != nil {
+		if _, err := db.UpdateByID(ctx, t, models.TableFarmTool, tool.ID, db.C("settings", sellerSettings(settings))); err != nil {
 			return ActionResult{}, err
 		}
 		return result(msg, farm.Gold, 0, "", 0), nil

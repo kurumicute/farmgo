@@ -68,7 +68,7 @@ func TestStealsAgainst(t *testing.T) {
 		}
 		s, err := StealsAgainst(ctx, tx, victim, now)
 		if err != nil || s.StolenTimes != 2 || s.StolenQuantity != 3 || s.Blocked["pet_dog"] != 1 ||
-			len(s.Thieves) != 1 || s.Thieves[0] != "乙" {
+			len(s.Thieves) != 1 || s.Thieves[0] != "乙的農場" {
 			t.Fatal(s, err)
 		}
 		return nil

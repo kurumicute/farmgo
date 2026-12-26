@@ -449,7 +449,7 @@
     "plot.withered": "Withered",
     "plot.second_field": "━━ 🌾 Field 2 ━━",
     "nav.home": "Home",
-    "main.header": "👨‍🌾 **{name}**{title}　⭐ **Lv {level}**　💰 **{gold}** Gold\n━━━━━━━━ 🌱 **Plots ({plots})** ━━━━━━━━",
+    "main.header": "{title}⭐ **Lv {level}**　💰 **{gold}** Gold\n━━━━━━━━ 🌱 **Plots ({plots})** ━━━━━━━━",
     "main.storage": "📦 Storage",
     "main.home_server": "🏠 Home Server",
     "main.not_set": "Not set",

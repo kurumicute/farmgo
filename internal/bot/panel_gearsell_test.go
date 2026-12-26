@@ -56,14 +56,19 @@ func TestFishShopSellUnwantedGear(t *testing.T) {
 	p.readyToFish()
 	p.buyGear("wooden_rod", 0)
 	p.buyGear("premium_bait", 10)
-	p.goPage("fish_shop")
-	s := p.selectMenu("賣掉不要的釣具")
-	if s == nil {
-		t.Fatal("找不到賣掉釣具的選單")
-	}
-	for _, o := range s.Options {
-		if o.Value == "bamboo_rod" || o.Value == "basic_line" || o.Value == "worm_bait" {
-			t.Fatal("裝備中的不能列出來賣", o.Value)
+	for _, bait := range []bool{true, false} { // 魚餌和魚竿、魚線各自列在自己那一頁
+		p.fishShop(bait)
+		s := p.selectMenu("賣掉不要的釣具")
+		if s == nil {
+			t.Fatal("找不到賣掉釣具的選單")
+		}
+		for _, o := range s.Options {
+			if o.Value == "bamboo_rod" || o.Value == "basic_line" || o.Value == "worm_bait" {
+				t.Fatal("裝備中的不能列出來賣", o.Value)
+			}
+			if (o.Value == "premium_bait") != bait {
+				t.Fatal("列在錯的那一頁", o.Value)
+			}
 		}
 	}
 	gold := func() int64 { return e.scalar("SELECT gold FROM farms WHERE player_id = $1", p.panel.playerID).(int64) }
@@ -75,6 +80,7 @@ func TestFishShopSellUnwantedGear(t *testing.T) {
 	p.choose("賣掉不要的釣具", "wooden_rod")
 	p.click("確認賣掉")
 	contains(t, p.Text, "賣掉了", "300")
+	p.fishShop(true)
 	p.choose("賣掉不要的釣具", "premium_bait")
 	p.click("確認賣掉")
 	contains(t, p.Text, "×10", "拿回 30 金幣")

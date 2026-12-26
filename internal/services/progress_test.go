@@ -399,13 +399,13 @@ func TestWelcomeBackSummary(t *testing.T) {
 	e.grow(owner, 1, "wheat")
 	e.clock.Advance(3600)
 	r := e.steal(home, thief, owner, 1, 1)
-	if !strings.Contains(r.Message, "成功從 主人 的第 1 格") || !strings.Contains(r.Message, "主人 下次打開農場時會知道是你偷的") {
+	if !strings.Contains(r.Message, "成功從 主人的農場 的第 1 格") || !strings.Contains(r.Message, "主人的農場 下次打開農場時會知道是你偷的") {
 		t.Fatal(r.Message)
 	}
 	lines := must[WelcomeBack](t)(e.p.WelcomeBack(e.ctx, owner)).Lines
 	text := strings.Join(lines, "\n")
 	if len(lines) == 0 || !strings.HasPrefix(lines[0], "🌙 歡迎回來！你離開了 1 小時") ||
-		!strings.Contains(text, "被偷了 1 次，共 1 個作物（小偷）") || !strings.Contains(text, "1 格作物成熟了") {
+		!strings.Contains(text, "被偷了 1 次，共 1 個作物（小偷的農場）") || !strings.Contains(text, "1 格作物成熟了") {
 		t.Fatal(text)
 	}
 	e.clock.Advance(60)

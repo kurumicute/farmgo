@@ -432,7 +432,7 @@ func TestShareFishKeepsFishAndNeedsGroup(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "伺服器")
 	in := e.f.InGroupContext(&home)
 	card := must[SharedFish](t)(in.ShareFish(e.ctx, pid, fish.ID))
-	if card.Name != fish.Name || card.PlayerName != "阿明" || !card.Record.Species {
+	if card.Name != fish.Name || card.PlayerName != "阿明的農場" || !card.Record.Species {
 		t.Fatalf("%+v", card)
 	}
 	_, err = in.ShareFish(e.ctx, pid, fish.ID)

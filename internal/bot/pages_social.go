@@ -101,11 +101,11 @@ func (p *Panel) stealAction(victim int64, value string) func(ctx context.Context
 
 // stealGroup 同一位玩家、同一種作物可以偷的格子（偷菜頁合併顯示；2026-11-29 使用者反映人一多清單很擠）。
 type stealGroup struct {
-	playerID   int64
-	playerName string
-	crop       string
-	plots      int                  // 可以偷的格數
-	best       services.StealTarget // 選單直接偷的那一格：這次能偷最多、剩最多的格子
+	playerID int64
+	farmName string
+	crop     string
+	plots    int                  // 可以偷的格數
+	best     services.StealTarget // 選單直接偷的那一格：這次能偷最多、剩最多的格子
 }
 
 // groupStealTargets 依 (玩家, 作物) 合併，保留第一次出現的順序。
@@ -117,7 +117,7 @@ func groupStealTargets(targets []services.StealTarget) []stealGroup {
 		k, ok := index[key]
 		if !ok {
 			index[key] = len(out)
-			out = append(out, stealGroup{playerID: t.PlayerID, playerName: t.PlayerName, crop: t.CropName, best: t})
+			out = append(out, stealGroup{playerID: t.PlayerID, farmName: t.FarmName, crop: t.CropName, best: t})
 			k = len(out) - 1
 		}
 		g := &out[k]
@@ -154,7 +154,7 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 			crops = append(crops, p.f("%s ×%d 格", p.s(shown[k].crop), shown[k].plots))
 			most = max(most, shown[k].best.MaxSteal)
 		}
-		lines = append(lines, p.f("🥷 **%s**　%s｜每次最多偷 ×%d", escapeMD(g.playerName), strings.Join(crops, p.s("、")), most))
+		lines = append(lines, p.f("🥷 **%s**　%s｜每次最多偷 ×%d", escapeMD(g.farmName), strings.Join(crops, p.s("、")), most))
 	}
 	var list any = p.s("目前沒有可以偷的成熟作物。")
 	if len(lines) > 0 {
@@ -174,18 +174,19 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	shownPlayers := d.players[min(len(d.players), p.stealPlayerPage*25):min(len(d.players), (p.stealPlayerPage+1)*25)]
 	var players []option
 	for _, r := range shownPlayers {
-		desc, emoji := p.f("目前沒有可偷的作物｜%s", r.FarmName), "🌱"
+		who := "👤 " + r.PlayerName // 選項用農場名稱（會跟著改名），說明附上玩家名稱方便認人（2026-12-26）
+		desc, emoji := p.f("目前沒有可偷的作物｜%s", who), "🌱"
 		switch {
 		case r.LimitReached:
-			desc, emoji = p.f("今天已偷過或試滿次數｜%s", r.FarmName), "✅"
+			desc, emoji = p.f("今天已偷過或試滿次數｜%s", who), "✅"
 		case r.VictimFull:
-			desc, emoji = p.f("今天已經被偷滿了｜%s", r.FarmName), "🔒"
+			desc, emoji = p.f("今天已經被偷滿了｜%s", who), "🔒"
 		case r.FarmsFull:
-			desc, emoji = p.f("手套今天已偷滿 %d 家｜%s", balance.GloveFarmsPerDay, r.FarmName), "🧤"
+			desc, emoji = p.f("手套今天已偷滿 %d 家｜%s", balance.GloveFarmsPerDay, who), "🧤"
 		case r.Stealable != 0:
-			desc, emoji = p.f("可以偷 %d 格｜%s", r.Stealable, r.FarmName), "🥷"
+			desc, emoji = p.f("可以偷 %d 格｜%s", r.Stealable, who), "🥷"
 		}
-		players = append(players, option{r.PlayerName, fmt.Sprint(r.PlayerID), desc, emoji})
+		players = append(players, option{r.FarmName, fmt.Sprint(r.PlayerID), desc, emoji})
 	}
 	p.selectMenu(p.s("👀 選擇玩家，查看他的農田…"), players, func(ctx context.Context, it ui.Interaction, value string) error {
 		var victim int64
@@ -202,7 +203,7 @@ func (p *Panel) buildSteal(_ context.Context, data any) (*ui.Embed, error) {
 	var crops []option
 	for _, g := range shown {
 		t := g.best
-		crops = append(crops, option{fmt.Sprintf("%s｜%s", g.playerName, p.s(g.crop)),
+		crops = append(crops, option{fmt.Sprintf("%s｜%s", g.farmName, p.s(g.crop)),
 			fmt.Sprintf("%d|%d|%d", t.PlayerID, t.PlotNumber, t.MaxSteal),
 			p.f("%d 格可偷｜偷 #%d（剩 %d，這次偷 %d 個）", g.plots, t.PlotNumber, t.RemainingQuantity, t.MaxSteal), "🥷"})
 	}
@@ -262,16 +263,16 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 	var status string
 	switch {
 	case v.LimitReached:
-		status = p.f("✅ 你今天已經偷過 %s 的田了（每天只能偷同一位玩家 %d 格），明天再來。", escapeMD(v.PlayerName), v.PlotsPerDay)
+		status = p.f("✅ 你今天已經偷過 %s 的田了（每天只能偷同一位玩家 %d 格），明天再來。", escapeMD(v.FarmName), v.PlotsPerDay)
 	case v.AttemptsReached:
-		status = p.f("🛡️ 你今天已經對 %s 下手 %d 次了（被擋下也算一次，每天最多試 %d 次），明天再來。", escapeMD(v.PlayerName),
+		status = p.f("🛡️ 你今天已經對 %s 下手 %d 次了（被擋下也算一次，每天最多試 %d 次），明天再來。", escapeMD(v.FarmName),
 			v.AttemptsUsed, v.AttemptsPerDay)
 	case v.VictimGloved:
-		status = p.f("🧤 %s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天再來。", escapeMD(v.PlayerName))
+		status = p.f("🧤 %s 今天已經被傳說扒手偷過了，今天其他人都不能再偷，明天再來。", escapeMD(v.FarmName))
 	case v.FarmsFull:
 		status = p.f("🧤 戴傳說扒手手套每天最多偷 %d 家，今天已經偷過 %d 家了，明天再來。", balance.GloveFarmsPerDay, v.FarmsUsed)
 	case v.VictimFull:
-		status = p.f("🔒 %s 今天已經被 %d 個人偷過了（每人每天最多被 %d 人偷），明天再來。", escapeMD(v.PlayerName),
+		status = p.f("🔒 %s 今天已經被 %d 個人偷過了（每人每天最多被 %d 人偷），明天再來。", escapeMD(v.FarmName),
 			balance.StealThievesPerVictimPerDay, balance.StealThievesPerVictimPerDay)
 	case v.WarehouseFull:
 		status = p.s("📦 你的倉庫已滿，先清出空間才能偷菜。")
@@ -285,8 +286,8 @@ func (p *Panel) buildStealFarm(_ context.Context, data any) (*ui.Embed, error) {
 		status = p.s("🌱 目前沒有可以偷的成熟作物（偷過的作物不能再偷）。")
 	}
 	// 2026-11-16 能不能偷、還能偷幾格放在最下面：說明最後一段＋footer（大圖排在欄位之後，footer 才緊貼按鈕）；規則留在偷菜頁與說明頁
-	e := &ui.Embed{Title: p.f("🥷 ✦ %s 的農田 ✦", v.PlayerName), Color: Red, Description: sections(
-		p.f("🏡 **%s**　%s", escapeMD(v.FarmName), summaryCounts(p.lang, v.Plots)),
+	e := &ui.Embed{Title: p.f("🥷 ✦ 偷菜｜%s ✦", v.FarmName), Color: Red, Description: sections(
+		p.f("👤 **%s**　%s", escapeMD(v.PlayerName), summaryCounts(p.lang, v.Plots)),
 		Section{Title: p.s("農田"), Lines: lines},
 		status,
 	), Footer: plainText(status)}
@@ -805,7 +806,7 @@ func (p *Panel) buildGroup(_ context.Context, data any) (*ui.Embed, error) {
 		if m.Farm.RankedInGroup {
 			mark = "🏠"
 		}
-		lines = append(lines, p.f("%s **%s** Lv %d　💰 %s 金", mark, escapeMD(m.PlayerName), m.Farm.Level, money(m.Farm.Gold)))
+		lines = append(lines, p.f("%s **%s** Lv %d　💰 %s 金", mark, escapeMD(m.Farm.FarmName), m.Farm.Level, money(m.Farm.Gold)))
 		if m.Farm.Ready > 0 {
 			lines[len(lines)-1] += p.f("　✅ 可收成 %d 格", m.Farm.Ready)
 		}

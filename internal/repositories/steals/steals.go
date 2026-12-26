@@ -214,6 +214,7 @@ type SearchRow struct {
 	GroupName      string    `db:"group_name" json:"group_name"`
 	ThiefPlayerID  int64     `db:"thief_player_id" json:"thief_player_id"`
 	ThiefName      string    `db:"thief_name" json:"thief_name"`
+	ThiefFarm      string    `db:"thief_farm" json:"-"` // 偷菜者目前的農場名稱（給玩家看的巡查紀錄用；沒有農場時是玩家名稱）
 	VictimPlayerID int64     `db:"victim_player_id" json:"victim_player_id"`
 	VictimName     string    `db:"victim_name" json:"victim_name"`
 	CropName       string    `db:"crop_name" json:"crop_name"`
@@ -270,6 +271,7 @@ func Search(ctx context.Context, t *db.Tx, f SearchFilter) ([]SearchRow, error) 
 	args = append(args, f.Limit)
 	sql := fmt.Sprintf(`
 		SELECT s.id, s.created_at, s.group_id, g.name AS group_name, s.thief_player_id, th.display_name AS thief_name,
+			coalesce((SELECT tf.name FROM farms tf WHERE tf.player_id = th.id), th.display_name) AS thief_farm,
 			s.victim_player_id, v.display_name AS victim_name, c.name AS crop_name, c.code AS crop_code,
 			s.quantity, s.plot_number, s.outcome, s.blocked_by, s.block_chance
 		FROM steal_records s

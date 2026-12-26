@@ -72,7 +72,7 @@ type StealSummary struct {
 	StolenTimes    int            // 成功次數
 	StolenQuantity int            // 成功被偷的數量
 	Blocked        map[string]int // 被擋下的次數（設施或寵物代碼 → 次數；blocked_by 為 NULL 時鍵為 ""）
-	Thieves        []string       // 偷最多的偷菜者名稱（最多 3 位）
+	Thieves        []string       // 偷最多的偷菜者的農場名稱（最多 3 位）
 }
 
 // StealsAgainst since 之後這位玩家被偷的情況：成功次數與數量、偷菜者名稱、被擋下的次數（狗狗與防守設施分開）。
@@ -110,10 +110,10 @@ func StealsAgainst(ctx context.Context, t *db.Tx, victimPlayerID int64, since ti
 		return out, err
 	}
 	if out.StolenTimes > 0 {
-		names, err := db.QueryValues[string](ctx, t, "SELECT p.display_name FROM players p "+
-			"JOIN steal_records s ON s.thief_player_id = p.id "+
+		names, err := db.QueryValues[string](ctx, t, "SELECT coalesce(f.name, p.display_name) FROM players p "+
+			"JOIN steal_records s ON s.thief_player_id = p.id LEFT JOIN farms f ON f.player_id = p.id "+
 			"WHERE s.victim_player_id = $1 AND s.created_at > $2 AND s.outcome = 'success' "+
-			"GROUP BY p.display_name ORDER BY sum(s.quantity) DESC LIMIT 3", victimPlayerID, since)
+			"GROUP BY p.id, p.display_name, f.name ORDER BY sum(s.quantity) DESC LIMIT 3", victimPlayerID, since)
 		if err != nil {
 			return out, err
 		}

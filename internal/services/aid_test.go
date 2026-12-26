@@ -63,7 +63,7 @@ func TestAidGiftAndWeed(t *testing.T) {
 	_, err = e.s.HelpWeed(e.ctx, g, c, b)
 	wantMsg(t, err, gameerr.Validation, "每人每天只能被拔草 1 次")
 	_, err = e.s.HelpWeed(e.ctx, g, a, b)
-	wantMsg(t, err, gameerr.Validation, "今天已經幫 小美 拔過草")
+	wantMsg(t, err, gameerr.Validation, "今天已經幫 小美的農場 拔過草")
 	v = must[AidView](t)(e.s.AidOverview(e.ctx, g, c))
 	found := false
 	for _, tg := range v.Targets {

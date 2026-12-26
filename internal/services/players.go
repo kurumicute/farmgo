@@ -463,6 +463,9 @@ func (s *GameService) RenameFarm(ctx context.Context, playerID int64, newName st
 			rec{GoldDelta: -cost}); err != nil {
 			return ActionResult{}, err
 		}
+		if err := s.renameShop(ctx, t, farm.ID, oldName, name); err != nil {
+			return ActionResult{}, err
+		}
 		next, err := s.renameCost(ctx, t, farm.ID)
 		if err != nil {
 			return ActionResult{}, err

@@ -813,9 +813,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			groupID := *p.groupID
 			var targets []option
 			for _, tg := range d.targets {
-				o := option{p.f("分享給 %s", tg.PlayerName), fmt.Sprint(tg.PlayerID), tg.FarmName, "🎁"}
+				o := option{p.f("分享給 %s", tg.FarmName), fmt.Sprint(tg.PlayerID), "👤 " + tg.PlayerName, "🎁"}
 				if tg.Full { // 2026-11-19：今天收滿了先標出來，不用選了才知道送不出去
-					o.desc, o.emoji = p.f("%s｜今天已收滿 %d 位玩家的分享", tg.FarmName, cfg.ShareReceiveSenders), "🚫"
+					o.desc, o.emoji = p.f("%s｜今天已收滿 %d 位玩家的分享", "👤 "+tg.PlayerName, cfg.ShareReceiveSenders), "🚫"
 				}
 				targets = append(targets, o)
 			}

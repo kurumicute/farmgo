@@ -451,6 +451,25 @@ func (s *GameService) OpenMarketShop(ctx context.Context, playerID int64) (Actio
 	})
 }
 
+// renameShop 農場改名時，賣場標題還是預設的（開店、擺攤時用農場名稱產生的）就跟著換；玩家自己取的標題不動（2026-12-26）。
+func (s *GameService) renameShop(ctx context.Context, t *db.Tx, farmID int64, oldName, newName string) error {
+	shop, err := getShop(ctx, t, farmID, true)
+	if err != nil || shop == nil {
+		return err
+	}
+	var title string
+	switch shop.Title {
+	case market.DefaultTitle(oldName):
+		title = market.DefaultTitle(newName)
+	case market.StallTitle(oldName):
+		title = market.StallTitle(newName)
+	default:
+		return nil
+	}
+	_, err = t.Exec(ctx, "UPDATE market_shops SET title = $2, updated_at = $3 WHERE farm_id = $1", farmID, title, s.now())
+	return err
+}
+
 // needShop 要開店才能做的事（升級、改標題）：小攤位先開店。
 func needShop(shop *models.MarketShop) error {
 	if shop.Level < 1 {

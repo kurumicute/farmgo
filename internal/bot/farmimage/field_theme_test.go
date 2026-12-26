@@ -10,7 +10,7 @@ import (
 	"farmgm/internal/game/cosmetics"
 )
 
-// 產生農田主題遮罩（設定 FARMGM_FIELD_MASK_GEN=1 時覆寫 farm/field/masks/，手動修過的遮罩會被蓋掉）。
+// 產生農田主題遮罩（設定 FARMGM_FIELD_MASK_GEN=1 時覆寫 farm/field/masks/，手動修過的遮罩會被蓋掉；=new 只補還沒有的）。
 func TestGenerateFieldMasks(t *testing.T) {
 	if os.Getenv("FARMGM_FIELD_MASK_GEN") == "" {
 		t.Skip("設定 FARMGM_FIELD_MASK_GEN=1 才產生")
@@ -29,7 +29,11 @@ func TestGenerateFieldMasks(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		f, err := os.Create(filepath.Join("farm", filepath.FromSlash(fieldMaskPath(base))))
+		file := filepath.Join("farm", filepath.FromSlash(fieldMaskPath(base)))
+		if _, err := os.Stat(file); err == nil && os.Getenv("FARMGM_FIELD_MASK_GEN") == "new" {
+			continue
+		}
+		f, err := os.Create(file)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,7 +52,7 @@ func cellRects(m *manifest) []rect {
 	return out
 }
 
-// 每張底圖都要有遮罩，每個主題都能畫（設定 FARMGM_STYLE_PREVIEW=資料夾 時輸出 4～16 格與 32 格的預覽）。
+// 每張底圖都要有遮罩，每個主題都能畫（設定 FARMGM_STYLE_PREVIEW=資料夾 時輸出 4～19 格與 32 格的預覽）。
 func TestThemedField(t *testing.T) {
 	ResetCache()
 	m, err := getManifest()
@@ -78,7 +82,7 @@ func TestThemedField(t *testing.T) {
 	}
 	dir := os.Getenv("FARMGM_STYLE_PREVIEW")
 	for _, theme := range cosmetics.Themes {
-		for _, n := range []int{4, 6, 9, 12, 16, 32} {
+		for _, n := range []int{4, 6, 9, 12, 16, 17, 18, 19, 32} {
 			plots := repeat(plot("wheat", "growing", 0.5, "", ""), n)
 			data, err := FarmPNGStyled(plots, map[string]int{"dog": 1}, nil, Look{Theme: theme.Code})
 			if err != nil || len(data) == 0 {
