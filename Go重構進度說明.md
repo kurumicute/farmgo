@@ -778,6 +778,7 @@
   - 測試：`TestAutoSellerKeepMutationFirst`、`TestAutoSellerSugarBeetOnItsOwn`、`TestRenameFarmUpdatesDefaultShopTitle`、`TestRenamedFarmShowsNewNameEverywhere`、`TestFishShopSplitsBaitAndGear`、`TestSecondFieldShowsExactPlots`、`TestRoomHoldButtonOpensBoatPage`，其他寫死玩家名稱的測試一起更新。
   - 2026-12-26 13:37 已部署正式環境（commit 7f1dd2f，沒有 Migration，中斷約 10 秒；備份 `/opt/backup/pre_deploy_20261226.dump`、舊映像 `farmgm-go:pre-20261226`）。同時用 SQL 把農場 209 改名前留下的賣場標題改成「臺北可悲高中牲的賣場」（使用者同意，只有這一列）。
 - **2026-12-26（使用者要求，不用 Migration）📜 漁會委託的「指定魚」拿掉重量門檻**：原本要釣到「最輕到最重的一半」以上才算，而重量擲骰偏輕（`RollWeight` 的 1.6 次方），釣到指定的魚也只有約 35% 會算進度。現在釣到那種魚就算，條數（普通 2 條、稀有 1 條）與獎勵不變。已經接到的委託立刻適用：`farm_tools.settings` 裡舊的 `min_g` 不再讀取，下次寫回時消失；更新前釣到的魚不補算。介紹網站與英文翻譯一起改。沒有動到任何縮短時間的加成。測試：`TestFishQuestIgnoresOldWeight`，`TestQuestRecordAndRollover`、`TestFishingQuestProgressAndClaim` 一起更新。
+  - **部署（2026-12-26 18:04，commit `bb064b4`，不用 Migration）**：等所有出航的人回航才重啟，8 秒完成，Bot、管理網站、介紹網站 0 錯誤。備份 `/opt/backup/pre_quest_20261226.dump`，舊映像 `farmgm-go:pre-quest-20261226`，重啟前的 Bot 日誌 `bot_log_20261226b.txt`。已發更新日誌公告。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
