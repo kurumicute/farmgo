@@ -5334,7 +5334,7 @@
  "👀 路亞沒有試探：「✋ 手上一沉」就快按「🎣 拉竿」，太早拉會嚇跑魚": "👀 Lures get no nibbles: the moment you feel \"✋ a heavy tug\", press \"🎣 Strike\" — too early scares the fish",
  "%s%s\n\n%s\n🎋 %s　🪢 %s　🪱 %s\n%s": "%s%s\n\n%s\n🎋 %s　🪢 %s　🪱 %s\n%s",
  "🧓 老漁夫 阿海": "🧓 Old Fisherman Ahai",
- "釣到 %d 條 %s 以上的%s": "Catch %d %s of %s or more",
+ "釣到 %d 條%s": "Catch %d %s",
  "用 %s 釣到 %d 條%s": "Use %s to catch %d %s",
  "%s %s的時候在海岸釣到 %d 條%s": "At the coast during %s %s, catch %d %s",
  "釣到 %d 條 %s %s的魚": "Catch %d %s %s fish",

@@ -150,8 +150,9 @@ func TestFishingQuestProgressAndClaim(t *testing.T) {
 	}
 	code := e.text(`SELECT f.fish_code FROM farm_fish f JOIN farms m ON m.id = f.farm_id WHERE m.player_id = $1 LIMIT 1`, pid)
 	temper := e.text(`SELECT temper FROM fish_types WHERE code = $1`, code)
+	other := e.text(`SELECT code FROM fish_types WHERE rarity = 'legendary' AND code <> $1 LIMIT 1`, code) // 不會釣到的魚：進度不動
 	e.setQuests(pid, boat.Quest{ID: 1, Kind: boat.QTemper, Temper: temper, Need: 2, Gold: 500},
-		boat.Quest{ID: 2, Kind: boat.QFish, Fish: code, MinG: 999_999, Need: 1, Gold: 500},
+		boat.Quest{ID: 2, Kind: boat.QFish, Fish: other, Need: 1, Gold: 500},
 		boat.Quest{ID: 3, Kind: boat.QGiant, Need: 1, Gold: 700, Item: boat.QuestBottle})
 	r := e.fight(pid, e.castAndHook(pid))
 	if !strings.Contains(r.Boat, "📜 委託進度 1 / 2") {
@@ -173,6 +174,12 @@ func TestFishingQuestProgressAndClaim(t *testing.T) {
 	wantMsg(t, err, gameerr.Validation, "已經領過")
 	if ov := e.fov(pid); ov.QuestsDone != 1 || ov.QuestsClaimable != 0 {
 		t.Fatalf("%+v", ov)
+	}
+	// 指定魚的題目不寫重量（2026-12-26）
+	for _, q := range must[QuestBoard](t)(e.f.FishingQuests(e.ctx, pid)).Quests {
+		if q.Kind == boat.QFish && (!strings.HasPrefix(q.Text, "釣到 1 條") || strings.Contains(q.Text, "以上") || strings.Contains(q.Text, "kg")) {
+			t.Fatal(q.Text)
+		}
 	}
 }
 

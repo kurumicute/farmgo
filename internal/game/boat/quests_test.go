@@ -13,13 +13,13 @@ import (
 func questRng(seed int64) func() float64 { return rand.New(rand.NewSource(seed)).Float64 }
 
 var questFishes = []QuestFish{
-	{Code: "creek_a", Spot: fishing.SpotCreek, Rarity: "common", Temper: "school", Layer: "top", MinG: 100, MaxG: 500},
-	{Code: "creek_b", Spot: fishing.SpotCreek, Rarity: "rare", Temper: "burrow", Layer: "bottom", MinG: 1000, MaxG: 3000},
+	{Code: "creek_a", Spot: fishing.SpotCreek, Rarity: "common", Temper: "school", Layer: "top"},
+	{Code: "creek_b", Spot: fishing.SpotCreek, Rarity: "rare", Temper: "burrow", Layer: "bottom"},
 	{Code: "creek_lim", Spot: fishing.SpotCreek, Rarity: "common", Temper: "jump", Layer: "mid", Limited: true},
-	{Code: "coast_a", Spot: fishing.SpotCoast, Rarity: "common", Temper: "dash", Layer: "mid", Tide: fishing.TideRising, MinG: 200, MaxG: 800},
-	{Code: "coast_b", Spot: fishing.SpotCoast, Rarity: "common", Temper: "burrow", Layer: "bottom", MinG: 300, MaxG: 900},
-	{Code: "sea_a", Spot: fishing.SpotOffshore, Rarity: "common", Temper: "dash", Layer: "top", MinG: 3000, MaxG: 9000},
-	{Code: "abyss_a", Spot: fishing.SpotAbyss, Rarity: "common", Temper: "heavy", Layer: "bottom", MinG: 9000, MaxG: 30000},
+	{Code: "coast_a", Spot: fishing.SpotCoast, Rarity: "common", Temper: "dash", Layer: "mid", Tide: fishing.TideRising},
+	{Code: "coast_b", Spot: fishing.SpotCoast, Rarity: "common", Temper: "burrow", Layer: "bottom"},
+	{Code: "sea_a", Spot: fishing.SpotOffshore, Rarity: "common", Temper: "dash", Layer: "top"},
+	{Code: "abyss_a", Spot: fishing.SpotAbyss, Rarity: "common", Temper: "heavy", Layer: "bottom"},
 }
 
 func TestQuestsDailyAndDistinct(t *testing.T) {
@@ -80,16 +80,16 @@ func TestQuestsDailyAndDistinct(t *testing.T) {
 func TestQuestRecordAndRollover(t *testing.T) {
 	now := time.Date(2026, 12, 21, 10, 0, 0, 0, clock.TaipeiTZ)
 	s := QuestState{Day: QuestDay(now), NextID: 4, Quests: []Quest{
-		{ID: 1, Kind: QFish, Fish: "coast_a", MinG: 500, Need: 2},
+		{ID: 1, Kind: QFish, Fish: "coast_a", Need: 2},
 		{ID: 2, Kind: QTide, Fish: "coast_a", Tide: fishing.TideRising, Need: 1},
 		{ID: 3, Kind: QGiant, Need: 1, Expires: QuestDay(now.AddDate(0, 0, 2))},
 		{ID: 4, Kind: QDeliver, Fish: "coast_a", Need: 3},
 	}}
-	c := QuestCatch{Fish: "coast_a", Spot: fishing.SpotCoast, WeightG: 400, Tide: fishing.TideFalling}
-	if hits := s.Record(c, now); len(hits) != 0 { // 太輕、退潮
+	c := QuestCatch{Fish: "coast_b", Spot: fishing.SpotCoast, Tide: fishing.TideRising}
+	if hits := s.Record(c, now); len(hits) != 0 { // 不是指定的魚
 		t.Fatal(hits)
 	}
-	c.WeightG, c.Tide = 600, fishing.TideRising
+	c.Fish = "coast_a"
 	if hits := s.Record(c, now); len(hits) != 2 || s.Quests[0].Have != 1 || !s.Quests[1].Done() || s.Quests[3].Have != 0 {
 		t.Fatalf("%+v", s.Quests)
 	}
@@ -109,6 +109,19 @@ func TestQuestRecordAndRollover(t *testing.T) {
 	s.Quests[0].Have = 0
 	if s.Ensure(now.AddDate(0, 0, 3), fishing.SpotCoast, questFishes, questRng(2)); s.Quests[0].Kind == QGiant && s.Quests[0].ID == 3 {
 		t.Fatal("expired giant kept")
+	}
+}
+
+// 指定魚的委託不看重量（2026-12-26 使用者要求）：之前出的題目存了 min_g，讀進來就不算，寫回去也不再留。
+func TestFishQuestIgnoresOldWeight(t *testing.T) {
+	now := time.Date(2026, 12, 26, 10, 0, 0, 0, clock.TaipeiTZ)
+	s := ParseQuests(map[string]any{"day": QuestDay(now), "next_id": 1, "quests": []any{
+		map[string]any{"id": 1, "kind": QFish, "spot": 2, "fish": "coast_a", "min_g": 999_999, "need": 1, "have": 0, "gold": 3000}}})
+	if hits := s.Record(QuestCatch{Fish: "coast_a", Spot: fishing.SpotCoast}, now); len(hits) != 1 || !s.Quests[0].Done() {
+		t.Fatalf("%+v", s.Quests)
+	}
+	if _, ok := s.Encode()["quests"].([]any)[0].(map[string]any)["min_g"]; ok {
+		t.Fatal("不該再存重量")
 	}
 }
 

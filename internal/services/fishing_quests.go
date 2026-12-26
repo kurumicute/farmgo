@@ -30,7 +30,7 @@ const QuestNPC = "🧓 老漁夫 阿海"
 type FishQuestView struct {
 	ID       int
 	Kind     string
-	Text     string // 題目，例如「釣到 2 條 1.5 kg 以上的鱸魚」
+	Text     string // 題目，例如「釣到 2 條鱸魚」
 	Where    string // 去哪裡釣、怎麼釣比較容易，例如「🌊 海岸・⚓ 底釣容易」（"" = 題目已經寫清楚，2026-12-24）
 	Have     int    // 交魚委託：魚簍裡這種魚的價值（最多到 Need）
 	Need     int    // 交魚委託：要的價值
@@ -67,7 +67,6 @@ func questFishList(ctx context.Context, t *db.Tx) ([]boat.QuestFish, map[string]
 			tide = *ft.Tide
 		}
 		out = append(out, boat.QuestFish{Code: ft.Code, Spot: ft.Spot, Rarity: ft.Rarity, Temper: ft.Temper, Layer: ft.Layer, Tide: tide,
-			MinG: ft.MinWeightG, MaxG: ft.MaxWeightG,
 			Limited: len(ft.Seasons) > 0 || ft.HourStart != nil || len(ft.RequiredBaits) > 0})
 	}
 	return out, byCode, nil
@@ -136,7 +135,7 @@ func questText(ctx context.Context, q boat.Quest, types map[string]models.FishTy
 	name := fishNameOf(ctx, types, q.Fish)
 	switch q.Kind {
 	case boat.QFish:
-		return txf(ctx, "釣到 %d 條 %s 以上的%s", q.Need, fishing.WeightText(q.MinG), name)
+		return txf(ctx, "釣到 %d 條%s", q.Need, name)
 	case boat.QMethod:
 		return txf(ctx, "用 %s 釣到 %d 條%s", txt(ctx, fishing.MethodNames[q.Method]), q.Need, name)
 	case boat.QTide:
@@ -446,7 +445,7 @@ func (f *FishingService) questCatch(ctx context.Context, t *db.Tx, farm *models.
 	if err != nil {
 		return "", err
 	}
-	c := boat.QuestCatch{Fish: row.FishCode, Spot: info.Spot, Temper: ft.Temper, WeightG: row.WeightG, Method: method, Stars: stars,
+	c := boat.QuestCatch{Fish: row.FishCode, Spot: info.Spot, Temper: ft.Temper, Method: method, Stars: stars,
 		Giant: row.WeightG > ft.MaxWeightG, Finish: finishBy, Layer: ft.Layer}
 	if info.Spot == fishing.SpotCoast {
 		c.Tide, _ = fishing.TideAt(now)

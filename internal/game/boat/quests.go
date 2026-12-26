@@ -7,7 +7,6 @@ package boat
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"slices"
 	"time"
 
@@ -23,7 +22,7 @@ const (
 	QuestsPerDay   = 3
 	QuestGiantDays = 3 // 巨物委託 3 天內有效
 
-	QFish    = "fish"    // 指定魚＋重量
+	QFish    = "fish"    // 指定魚（2026-12-26 使用者要求拿掉重量門檻）
 	QMethod  = "method"  // 指定釣法
 	QTide    = "tide"    // 指定潮汐（海岸）
 	QTemper  = "temper"  // 指定個性
@@ -108,7 +107,6 @@ type Quest struct {
 	Kind    string `json:"kind"`
 	Spot    int    `json:"spot"`
 	Fish    string `json:"fish,omitempty"` // 指定的魚（fish_types.code）
-	MinG    int    `json:"min_g,omitempty"`
 	Method  string `json:"method,omitempty"`
 	Tide    string `json:"tide,omitempty"`
 	Temper  string `json:"temper,omitempty"`
@@ -174,22 +172,20 @@ type QuestFish struct {
 	Rarity        string
 	Temper, Layer string
 	Tide          string // "" = 不受潮汐影響
-	MinG, MaxG    int
-	Limited       bool // 季節、時段、指定魚餌限定（不出題）
+	Limited       bool   // 季節、時段、指定魚餌限定（不出題）
 }
 
 // QuestCatch 手動釣到的一條魚。
 type QuestCatch struct {
-	Fish    string
-	Spot    int
-	Temper  string
-	WeightG int
-	Method  string
-	Tide    string // 釣到時海岸的潮汐（只有海岸）
-	Stars   int
-	Giant   bool
-	Finish  string // 收尾方式（第 7 批）
-	Layer   string // 水層
+	Fish   string
+	Spot   int
+	Temper string
+	Method string
+	Tide   string // 釣到時海岸的潮汐（只有海岸）
+	Stars  int
+	Giant  bool
+	Finish string // 收尾方式（第 7 批）
+	Layer  string // 水層
 }
 
 // Ensure 換日時重出委託：還有效、沒領的巨物委託留下，其他換新的，補到 3 個；換委託次數歸零。回傳有沒有變。
@@ -313,8 +309,7 @@ func makeQuest(kind string, now time.Time, maxSpot int, fish []QuestFish, rng fu
 		if !ok {
 			return q, false
 		}
-		// 重量門檻：最輕到最重的一半，取到 100 g
-		q.Fish, q.Need, q.MinG = f.Code, needFor(f.Rarity), int(math.Round(float64(f.MinG+(f.MaxG-f.MinG)/2)/100))*100
+		q.Fish, q.Need = f.Code, needFor(f.Rarity)
 	case QMethod:
 		f, ok := pickFish(fish, func(f QuestFish) bool {
 			return easy(f) && (f.Layer == "bottom" || (f.Layer == "top" && f.Spot != fishing.SpotAbyss))
@@ -397,7 +392,7 @@ func (s *QuestState) Record(c QuestCatch, now time.Time) []Quest {
 		hit := false
 		switch q.Kind {
 		case QFish:
-			hit = c.Fish == q.Fish && c.WeightG >= q.MinG
+			hit = c.Fish == q.Fish
 		case QMethod:
 			hit = c.Fish == q.Fish && fishing.MethodOrDefault(c.Method) == q.Method
 		case QTide:

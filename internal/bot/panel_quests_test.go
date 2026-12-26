@@ -36,7 +36,7 @@ func TestQuestAndCodexPagesTranslated(t *testing.T) {
 		ctx := i18n.WithLang(context.Background(), lang)
 		p := offlinePanel(lang)
 		b := services.QuestBoard{NPC: i18n.Text(lang, services.QuestNPC), RerollCost: 2_000, Claimable: 1, Finished: 1, Quests: []services.FishQuestView{
-			{ID: 1, Kind: "fish", Text: i18n.Sprintf(lang, "釣到 %d 條 %s 以上的%s", 2, "1.5 kg", "🐟 "+i18n.Text(lang, "香魚")), Have: 1, Need: 2,
+			{ID: 1, Kind: "fish", Text: i18n.Sprintf(lang, "釣到 %d 條%s", 2, "🐟 "+i18n.Text(lang, "香魚")), Have: 1, Need: 2,
 				Reward: "💰 3,000＋" + i18n.Text(lang, "🍾 漂流瓶")},
 			{ID: 2, Kind: "giant", Text: i18n.Sprintf(lang, "釣到 %d 條 🐋 巨物", 1), Have: 1, Need: 1, Done: true, Reward: "💰 500",
 				Expires: i18n.Sprintf(lang, "%s 前有效", "12-23")},
