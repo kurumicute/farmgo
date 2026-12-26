@@ -795,6 +795,14 @@
   - **加成檢查**：只影響成功率，沒有縮短任何時間；`TestStackedBonusesClassified` 已經把 `Angler`、`SlipPct` 分類，`TestStackedBonuses*` 通過。
   - 測試：`TestSlipPct`、`TestMasterSupportLowersSlip`、`TestTrueFishingMasterNeverSlips`、`TestOldItemPricesGetNewDefault`，`TestNodesMatchLevels`、`TestBoatItemsBuyAndUse`、`TestBoatPagesTranslated` 一起更新。
   - 已部署（2026-12-26 18:26，和上一項同一次）。
+- **2026-12-26（使用者要求，不用 Migration）🎁 建設點商店的限定商品**：以前只能換金幣就買得到的消耗品，拿過建設點的 36 座農場只有 11 座換過。原本的 6 種保留，另外加兩類（`game/town/special.go`、`services/town_shop.go`）。
+  - **✨ 每週限量**（每人，台灣時間週一 00:00 重置）：🛟 保險扣 3 點（5 個）、🪝 三叉鉤 3 點（5 個）、🌟 幸運浮標 5 點（3 個）、🧩 藏寶圖碎片 5 點（自選方位，共 4 片）、🗺️ 海圖 15 點（2 個）。都是原本就有的道具，不能上架市集。出航券不賣（使用者要求）。船上道具要先有漁船才能換。
+  - **🏅 小鎮收藏**（每人 1 次，純外觀）：名牌「🏘️ 小鎮居民」30 點、稱號「小鎮功臣」100 點、稱號「榮譽鎮長」300 點。來源記成 `town`（顯示「群組小鎮」）。
+  - 這週換了幾個存在 `farm_tools`（`tool_code = town_shop`）的 settings；兌換一樣記成 `exchange`。出航中建設點商店也不能換（和其他岸上商店一致，包含原本的 6 種）。
+  - 管理網站「群組小鎮」卡片多三個清單：`special_points`、`special_weekly`、`souvenir_points`（0 = 不賣）；舊的設定快照沒有這些欄位時用預設值。
+  - **加成檢查**：沒有新的加成，也沒有縮短時間的效果；海圖只取消出航冷卻，每天的出航次數上限不變。`TestStackedBonuses*` 通過。
+  - 測試：`TestSpecials`、`TestShopStateWeek`、`TestTownSpecialWeeklyLimit`、`TestTownSpecialPieces`、`TestTownSouvenirs`、`TestTownShopClosedAtSea`、`TestTownSpecialSettings`，`TestTownPanel`、`TestTownPanelEnglish` 一起更新。
+  - 還沒部署。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -1201,7 +1209,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 723 列（2026-12-26 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 727 列（2026-12-26 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1209,7 +1217,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
 | `Dockerfile` | `e183be482a0e542f490e216f581bdeda06b5909d1e4c209794b62277fe53bc15` |
-| `README.md` | `106c839ccac6e9f5887f230ec85f77d6d02097a7d87956ebef3cab4570c110c6` |
+| `README.md` | `8947182718fbd08c0f033d1fdfa9d142ac6bd266a56d906eadae13f17c8949e6` |
 | `cmd/farmgm-bot/main.go` | `d95b73f26e086742063bc6a6acb898f37d4f5b9a762f26e73dff5e5c7cfdba04` |
 | `cmd/farmgm-bot/main_test.go` | `857646c725d083c0075aade2272e386f86ac915f61e37c75bb3c9e8849b9ccc6` |
 | `cmd/farmgm-hash-password/echo_linux.go` | `c5bf2bd0fe6941167625dd003fdabf2a4225cbe1b784f00a50dbd6994d0a53a0` |
@@ -1231,10 +1239,10 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `80047db63e79f823562006c90de3228284708902d8428cabef1a61627aac1f8c` |
-| `i18n/en.text.json` | `b659d126b64a4b40bbb06a186327606b670bae792e1f8395b78eb0e042166c4b` |
+| `i18n/en.text.json` | `144893921aa8335aa55f13197e11be956081d6ba57611efc97b996f58c9141ae` |
 | `i18n/i18n.go` | `108316fa4af9e0cb138f5ae19bd9407d154470092f4e35fcdb657be6ed683375` |
 | `i18n/i18n_test.go` | `ecc46f29399efafd305ab35c804a7ce3a79f20a86d60fb83adaca800faa2b4e2` |
-| `i18n/site/en.json` | `9355e56017154258c01759d113ccad13a220fb17dc5156e752b40120f5f972ea` |
+| `i18n/site/en.json` | `4bd7ac21bb9320d4ddf1fe31ecdc107b9ddc40c6bb15a6ff0ba9d80a9e391c0d` |
 | `i18n/zh-TW.json` | `a4674f11899059432660450be5078557cb99cb990e0dd51edf2f4459dfc35c09` |
 | `internal/auth/auth.go` | `55bc1edd9db87504cf98860cc91194cee22f0fe6f3a1efcba35e5907c4b88605` |
 | `internal/auth/auth_test.go` | `5fceb18103f2cb1ec8ced5bf79854cccaedbd732fac5de4fb8e0f1bd507c192b` |
@@ -1321,7 +1329,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_shop.go` | `f2077ccf79f15c4a84d660f86876591b8a9007a20ecb74e28775bacc1caa61a5` |
 | `internal/bot/pages_social.go` | `ca7ae7f4fb6117f43c0f877b9442f8c444740398af8ecdb98d536b29ffb99234` |
 | `internal/bot/pages_stewpot.go` | `883e58e9915a83fd1e4c055274a030af9855f69155f2ef12a1c9907987db7431` |
-| `internal/bot/pages_town.go` | `c78c197c55c99e42d314719e1a7e3d540cb51e7d493a2f3cb1903bddc3f43411` |
+| `internal/bot/pages_town.go` | `b579f521fd218681f08e9915b38307d8dcc2985887dd813d38d331a4aad98b44` |
 | `internal/bot/pages_uproot.go` | `faf2af571a02953c376887c26620afdc2e3dc349e7093a1871aa523f06bbb3cf` |
 | `internal/bot/pages_visit.go` | `9fa953bc11e55380041a85b58bc3cdb259e255374de6a68192ffdf612d50e250` |
 | `internal/bot/panel.go` | `dcd85255f084d7faebc8cdd27dee677f183e707d2b14fc6e5801698b4c5f3e15` |
@@ -1353,7 +1361,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_social_test.go` | `4ea496c03900c07ef63d88cfaa0445ce72b162e50f73715ea693f0c59bce6add` |
 | `internal/bot/panel_stewpot_test.go` | `e2e9b673c9e8382c517b52f63515bdf2f063e416f866e73be9305065f82a7dbc` |
 | `internal/bot/panel_test.go` | `9159ad51a20600976b25fa3114d34a9439c9abe2dc1c02de4c60f56ea81dc9cb` |
-| `internal/bot/panel_town_test.go` | `39763300c82f33eb4132ae70d612cff88acc5d5f575b969f7c16bc9c2062344a` |
+| `internal/bot/panel_town_test.go` | `152601cbf6782118e342c44bca6a39792674166f3de2ab10ee3cde3a166e768b` |
 | `internal/bot/panel_upgrade_test.go` | `901f32ca3f493fefa8781c9282fa47bd410b02313b06aa79c31b94f34361015a` |
 | `internal/bot/panel_uproot_test.go` | `f0fd4a48146797b4f9c543dfe8896dcad390d9ab75081ed985ca826a6587eced` |
 | `internal/bot/panel_vault_test.go` | `66b39821a38445f3f29d942cc8f3fa5cca5f0eb0c0f128da099bebed6b9f4d5f` |
@@ -1433,7 +1441,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/checkin/checkin_test.go` | `0ca089b008745912db964774e892ac603c79494cda262f90196b07c23d72c860` |
 | `internal/game/comeback/comeback.go` | `6992f54207731675afa72542c89c3a56ee3695da36971d0540a23b481150a688` |
 | `internal/game/comeback/comeback_test.go` | `11a4a2044da278a8e4dfd595fe7fbb13af04f28809e15e54ab1255bd5851fc54` |
-| `internal/game/cosmetics/cosmetics.go` | `900b3b97021b199253792d49bcca452cd67de7af1f3116cece10334b025e05e0` |
+| `internal/game/cosmetics/cosmetics.go` | `0f2ed4afa0e93a01603f6e008021fef499de30d42dd5f22c1c3d279a1b599b25` |
 | `internal/game/craftprice/craftprice.go` | `d4a22a219d6e33422f3f6d0c0d9cf789c25edfd7d39bbc7e2e3e9ea5bcf5d3c4` |
 | `internal/game/craftprice/craftprice_test.go` | `7d8fc5044a3f587f4bb060c143ee03a648e55e92cbb8feb55110e80c2ea434c0` |
 | `internal/game/craftprice/news.go` | `b6ea0bdd9ad7935b2cf762b75bee406237023de44642519931bed8559cd2f32d` |
@@ -1513,7 +1521,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/specialshop/specialshop_test.go` | `b7dbccb2994dfdb8f2a49731b417eaa79c6249edad3a45fd0d480d2e81276590` |
 | `internal/game/stewpot/stewpot.go` | `6d710719ed1f9a34b2400af939614444f52c247896fd778ed5f8be3fde197668` |
 | `internal/game/stewpot/stewpot_test.go` | `77ae2ce9059cffca9e86a8f672f7eab79c825ac346d9b34225a486bd50687e4d` |
-| `internal/game/town/config.go` | `05c54fe3b1725eccd8c58ab4c21155a0f564983c97d047867bddd54d630e6c8f` |
+| `internal/game/town/config.go` | `44418472fe8236d86a5103aefcc269c454ce1c97f013fb574d6857e9a302cc52` |
+| `internal/game/town/special.go` | `89933d29a1d5c2d9f72ef73c55adee6a3e37644b52eb66a1839711857262b92f` |
+| `internal/game/town/special_test.go` | `45d700dd30b231a7723a9d5d59be6a218c085e3cdfb915f2930134deaf9d0de3` |
 | `internal/game/town/town.go` | `376773755b8cbb73d01f4ea199b659dba47ac764b07ba52f25e7ea63777e3ddb` |
 | `internal/game/town/town_test.go` | `78506eb7d331005be4b398c6fbf6bfcae50e816eba00de6e3f803bca9b6ed4c5` |
 | `internal/game/treasure/treasure.go` | `2e8c643b2574188fd3a61c8f02f7c0191620c86a8c69f53b8a22fb846ed01c88` |
@@ -1744,7 +1754,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/pond_test.go` | `88f2c15f440f6c357e9969e244a49c8554d6e2535a963600657d5880d6146073` |
 | `internal/services/prizes.go` | `5206e73b56384f6af30fb6f8dacfb1c1fde7cff816ae00173a5a5a983d41106d` |
 | `internal/services/prizes_test.go` | `5b57b45ae5fd2e667a7229f30f3d2bea1d85b2a99487dd213a932d85031ac0f2` |
-| `internal/services/progress.go` | `79193d6d04b9c72ce79275f9de078d5cc62967caa38fd2f32e2f149e9e77eec9` |
+| `internal/services/progress.go` | `2fa9dba1ad894f34ccfd184565ebd3d932da860b030e3b6c00c7e2bd152585d3` |
 | `internal/services/progress_admin.go` | `7cb03ba2caebef56e9d81c707facb06aa7af2ab3b121224933f3d08db1cf007d` |
 | `internal/services/progress_admin_test.go` | `94b71f7f2f57dd45430d886fa92ccc0eb58b450a67c665fff77ec3b09378b69d` |
 | `internal/services/progress_test.go` | `96a240439875ceb4ec5d7c52c47a38d726c9e8704cb6297e3a6e539ac58e3892` |
@@ -1770,7 +1780,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/seedlab_hybrid_test.go` | `c82ca09d3242ca5975ff7bb335c6b32dd31480f56db3a89e997a43591901eb64` |
 | `internal/services/seedlab_test.go` | `9610dc294581f7f5abd3583fbd373bbbaa956e8e37f049bc92c18db0ef0f621d` |
 | `internal/services/service.go` | `f400a02b974e61ba1545cfa365c40da9a821600e6700b658454d29f57c164d5f` |
-| `internal/services/site.go` | `8b2501bacaac97b71c00e292aa7e2cb63c292a52d4278e31edbbf9eb567650b0` |
+| `internal/services/site.go` | `69854622c9548033ca3edbf0a5f1502c4493768d3903653478457c68322ca679` |
 | `internal/services/site_engage.go` | `1908028445866373f2797e1afd7eef0df7e655155bce383f5a388d5276f4195c` |
 | `internal/services/site_habits.go` | `67a790599807d4a9aff7404a36a49f0bb99ab18bc34daff3220e36a6c6c9197c` |
 | `internal/services/slip_test.go` | `1cc89e6e113660a3e09ec458118f2b167cbba7ba57b0d3ee138214e81e61e1d9` |
@@ -1782,11 +1792,13 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/stress_test.go` | `a4aa847f169673c1d8af3656a9508f25c226415f50f465f141f546e025ec2e8f` |
 | `internal/services/svctest/svctest.go` | `5f3e0b196bafadfc6f784064b30675828253b1a01e83e30dc02424d6c2a19201` |
 | `internal/services/todo.go` | `f1cb2658199d672ca26511455ac1827404ee74e6233941c6d19b6d3915b19fd0` |
-| `internal/services/town.go` | `7b352cf246bb637febec90694527ce0bfcaea0f98304b9f95f072b6b9c0a8fd1` |
+| `internal/services/town.go` | `096f5aa58b8f18f5ae8010070e130a0ddd2d93480d4b32d280de256af3bcf2fb` |
 | `internal/services/town_admin.go` | `69a6e71a7591bdedf477df92b682d71ac6bff60c7dc863946fa4ff4959047985` |
 | `internal/services/town_admin_test.go` | `8dcad52c0438348e34af592385391cb351f25f89c1ebca99c429905e435d85ff` |
 | `internal/services/town_reprice.go` | `61b21e31135f6ccdbffe9d3e11ccfff0f8ce94e95d46f6d1ea47b76c58b7d369` |
 | `internal/services/town_reprice_test.go` | `1146145e6f819afb44ed20a6ffff6830dcde9a73c9d67d930f33936788cf5895` |
+| `internal/services/town_shop.go` | `1b0cb2795ea6f51096915ef38ac59cd2d8fabb804e7ca4a3facb035fe2f54bf9` |
+| `internal/services/town_shop_test.go` | `81305d69c4517f0d47a7737fc472ced88ba81c60bed65b4b599f113654ab4932` |
 | `internal/services/town_test.go` | `077bbd6173954fbeb61249ba4850491d41cb01c7ac8038500a8d8299bfbc8eaa` |
 | `internal/services/treasure.go` | `8a097f10371209f777bfeb7ae0d1fe1e4d66d52f77ff61a163a36d188cf2005c` |
 | `internal/services/treasure_test.go` | `cdcca57827a0a620e5d0d84be4f545856fa564f68bcc7a141edd33a7f1079325` |
@@ -1801,9 +1813,9 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/site/site.go` | `67d1cb412529c9aec7d66802258b5d124c24cd5b034327a8a67163d821139be0` |
 | `internal/site/site_test.go` | `c27946193eaf71893a79ac4535088730690f676fe65ca98d5f4d2858647c821f` |
 | `internal/site/static/favicon.svg` | `bba4123b033483f9ca309a1031c36a6459679843def75245bca83d74575bc292` |
-| `internal/site/static/index.html` | `a2df60387b8c49d58ee8dea2fa4197ec89b369de2df6b5302b6025b2efb8651e` |
+| `internal/site/static/index.html` | `4522d529415cb0bfa9a81dfca292171fc9390344e254b6dd8419609515f525fc` |
 | `internal/site/static/site.css` | `9af5d6f54a0e2c433621f21e0b83bb61ba01db5db27ebf49e7e2aa862176f5d0` |
-| `internal/site/static/site.js` | `342ef033bd327e43f646f11beba47d71016f13fc25e2b9a73fe28e231f0e45d4` |
+| `internal/site/static/site.js` | `9713125ee812bc311e3974ee754f57524b2c9c4f77250caa2adbd624870b13c7` |
 | `internal/site/stress_test.go` | `25fccaf291acf0f92aa6fbeffecca0353e06f4cec62a57d27df104bd922050c6` |
 | `internal/staticgz/staticgz.go` | `7f94294bb48b5efe3e56538b0e1b9750dbc483dff52127c8403bbb59080d6be2` |
 | `internal/staticgz/staticgz_test.go` | `fd21cec5bfef5cb064f431d5e2bd1e823b67c62734470fa8a2c3b038fa59bbb0` |
@@ -1832,7 +1844,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/web/respond.go` | `869011e0448845d1d9106ff5d2ecaaf8c815d043a9b5e84b51c24f33d364d67b` |
 | `internal/web/schema.go` | `f0b0107ada37ebd88f1b71f73c1d9f3c2c48afcc69eae25203c24bffaf41b6a3` |
 | `internal/web/static/monitor/app.css` | `d706ca59e7b93305d4d4f97d12c6c13845c9340c138f99a4ac3a5b3b79540e0c` |
-| `internal/web/static/monitor/app.js` | `4651bffe7686926f76ae50d8463952e91f899eae7736fd64562cb30d9233d9de` |
+| `internal/web/static/monitor/app.js` | `1f0c448fe319abbd408f04021a1b4a7aff4d5cac65cec345924e04a5b4b1b25d` |
 | `internal/web/static/monitor/index.html` | `1550f790117543e8c7738730cc3c1869471ffb0f5df3782f42ecff6c417573d8` |
 | `internal/web/static/monitor/vendor/echarts.min.js` | `bf4a223524e40b77c304bec67e1222cf551f14880cf42c69dc046558e11c07b1` |
 | `internal/web/web.go` | `40f6ba11d8c1faae86096ccc53162a9c0a243a34879daa0ca21f84408f76888a` |
@@ -1922,7 +1934,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `種子實驗室_作物素材需求.md` | `df169c9ad994f81fbf5010d0bfed73bab982576633581130f6f89c05928643df` |
 | `種子實驗室流程圖.md` | `0def5c8d709210b790e9e5fc785f6328be7c169888e69660ab0ecbaa7a9fdd53` |
 | `組隊出航_流程圖.md` | `1cc765aa46b1d50dfbfd31847f8e71c726b4b2f656b306c11d9fbc65d988db9d` |
-| `群組小鎮_流程圖.md` | `a0adcdfd3356f9cb8610e562dbe2ad8c4558925235cca257c1ea97ae94f2f0d2` |
+| `群組小鎮_流程圖.md` | `7c9905aca4bb9c4287a5fe387d2b2e32a11494d532e2b43cc7f519fcfe36821e` |
 | `英文翻譯用語表_已填寫.md` | `fb6d67284a5a5ad70be2a0b2e152f22a2e51bd9db6b9cce8843edf055e9a4aa5` |
 | `金幣回收_外觀與擴充流程圖.md` | `642c2b938bb6205f2b745c5632d42ab92ebbc919ddababab53ebc32646424537` |
 | `金幣回收第三波_新玩法四項_流程圖.md` | `f325019046ed9a56286852250cb3c2ee14dcbbaef1fd54bc8d72d8835af1c9cc` |

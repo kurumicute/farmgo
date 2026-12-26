@@ -538,6 +538,10 @@
     setText("g-town-gpp", num.format(t.gold_per_point));
     setText("g-town-pv", num.format(t.point_value));
     setText("g-town-items", (t.redeem_items || []).join("、"));
+    if (t.specials) { // 建設點商店的限定商品（2026-12-26）
+      const suffix = { piece: "（自選方位）", badge: "（名牌）", title: "（稱號）" };
+      fillRows("g-town-specials", t.specials.map((x) => [x.name + (suffix[x.kind] || ""), num.format(x.points), x.weekly ? `每週 ${x.weekly} 個` : "1 次"]));
+    }
     setText("g-town-bonus", t.rank_bonus.map((b) => `${b}%`).join("／"));
     fillRows("g-town-levels", t.levels.map((l) => [`Lv.${l.level}`, `+${l.market}%`, `-${l.windmill}%`, `+${l.lab}%`, `+${l.shrine}%`, `+${l.seedlab}%`, num.format(l.min_build)]));
     const m = t.market, w = t.windmill, l = t.lab, s = t.shrine, sl = t.seedlab, g = t.growth;

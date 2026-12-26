@@ -799,6 +799,20 @@ type TownShopView struct {
 	GoldPerPoint int
 	PointValue   int
 	Items        []TownShopItem
+	Specials     []TownSpecialItem // 每週限量的道具（2026-12-26）
+	Souvenirs    []TownSpecialItem // 小鎮收藏（名牌、稱號）
+	HasBoat      bool              // 有漁船才能換船上道具
+	SeaUntil     *time.Time        // 出航中：回岸的時間（人在海上，不能換）
+}
+
+// TownSpecialItem 建設點商店的一種限定商品。
+type TownSpecialItem struct {
+	town.Special
+	Desc         string
+	Points       int // 1 個要幾點
+	Weekly, Left int // 每週上限、這週還能換幾個（收藏是 0）
+	Owned        bool
+	NeedBoat     bool // 船上道具，但還沒有漁船
 }
 
 func townShopItems() []TownShopItem {
@@ -823,8 +837,9 @@ func (s *GameService) TownShop(ctx context.Context, playerID int64) (TownShopVie
 		if err != nil {
 			return TownShopView{}, err
 		}
-		return TownShopView{Points: town.Points(pts.DonatedTotal, pts.BonusPoints, pts.SpentPoints), DonatedTotal: pts.DonatedTotal,
-			GoldPerPoint: c.GoldPerPoint, PointValue: c.PointValue, Items: townShopItems()}, nil
+		v := TownShopView{Points: town.Points(pts.DonatedTotal, pts.BonusPoints, pts.SpentPoints), DonatedTotal: pts.DonatedTotal,
+			GoldPerPoint: c.GoldPerPoint, PointValue: c.PointValue, Items: townShopItems()}
+		return v, s.townSpecials(ctx, t, farm.ID, &v)
 	})
 }
 
@@ -842,6 +857,9 @@ func (s *GameService) RedeemTownPoints(ctx context.Context, playerID int64, code
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		farm, err := s.lockedFarm(ctx, t, playerID)
 		if err != nil {
+			return ActionResult{}, err
+		}
+		if err := s.ashore(ctx, t, farm.ID); err != nil { // 出航中人在海上（sea.go，2026-12-26）
 			return ActionResult{}, err
 		}
 		pts, err := townrepo.Points(ctx, t, farm.ID, true)

@@ -41,6 +41,9 @@ type Config struct {
 	Anonymous    bool // 繁榮榜上其他群組不顯示名稱
 	Buildings    map[string]BuildingConfig
 	RedeemItems  []string // 建設點商店可以換的道具（顯示順序；2026-11-29 改成可設定）
+	// 建設點商店的限定商品（2026-12-26，special.go；依 Specials、Souvenirs 的順序，點數 0 = 不賣）
+	SpecialPoints, SpecialWeekly []int // 每週限量的道具：1 個要幾點、每人每週最多幾個
+	SouvenirPoints               []int // 小鎮收藏（名牌、稱號）：要幾點
 	// 種子實驗室（2026-12-19）：每級加成是育苗 2、3、4 顆的機率（萬分比），另外附帶雜交成功率與研究時間
 	SeedLabCrossPct     int // 雜交成功率加成 = 育苗加成 × 這個 %
 	SeedLabThreePct     int // 育苗 3 顆以上的機率加成 = 育苗加成（2 顆以上）× 這個 %（2026-12-19：Lv.10 +30%）
@@ -95,6 +98,8 @@ func defaults() featurecfg.Value {
 		"seedlab_cross_pct": 25, "seedlab_time_per_level": 2,
 		"seedlab_three_pct": 75, "seedlab_four_pct": 50, "vote_needed": 3, "vote_hours": 72}
 	v["redeem_items"] = toAnyStrings(DefaultRedeemItems)
+	v["special_points"], v["special_weekly"] = toAny(defaultSpecialPoints), toAny(defaultSpecialWeekly)
+	v["souvenir_points"] = toAny(defaultSouvenirPoints)
 	for _, d := range Defs {
 		v[d.Code+"_effects"] = toAny(defaultEffects(d.Code))
 		v[d.Code+"_build_bp"] = defaultBuildBP[d.Code]
@@ -224,6 +229,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	if c.RedeemItems, err = redeemItems(raw["redeem_items"]); err != nil {
 		return nil, err
 	}
+	if err = parseSpecials(raw, c); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -308,6 +316,8 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 		}
 	}
 	out["redeem_items"] = toAnyStrings(c.RedeemItems)
+	out["special_points"], out["special_weekly"] = toAny(c.SpecialPoints), toAny(c.SpecialWeekly)
+	out["souvenir_points"] = toAny(c.SouvenirPoints)
 	return out, nil
 }
 

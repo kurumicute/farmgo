@@ -13,6 +13,7 @@ import (
 	"farmgm/internal/bot/farmimage"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/town"
+	"farmgm/internal/game/treasure"
 	"farmgm/internal/services"
 )
 
@@ -402,30 +403,98 @@ func (p *Panel) buildTownShop(_ context.Context, data any) (*ui.Embed, error) {
 			sel = &v.Items[i]
 		}
 	}
+	weekly, souvenirs, special, picked := p.townSpecials(v)
 	e := &ui.Embed{Title: p.s("🎁 ✦ 建設點商店 ✦"), Color: Purple, Description: runes(sections(
 		p.f("捐款給小鎮時，每累計 %s 金得 1 點建設點（自動捐款也算）。1 點可以換價值約 %s 金的道具。", money(v.GoldPerPoint), money(v.PointValue)),
 		Section{Title: p.s("一份可以換"), Lines: lines},
+		Section{Title: p.s("🏅 小鎮收藏（每人 1 次）"), Lines: souvenirs},
+		Section{Title: p.s("✨ 每週限量（週一 00:00 重置）"), Lines: weekly},
 	), 4000), Footer: p.f("🎁 建設點 %d｜累計捐款 %s 金", v.Points, money(v.DonatedTotal))}
-	p.selectMenu(p.s("🎁 選擇要換的道具…"), options, func(ctx context.Context, it ui.Interaction, code string) error {
-		p.townItem = code
-		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
-		return nil
-	}, 0, p.townItem)
-	if sel != nil {
-		code, per := sel.Code, sel.Points
-		for _, n := range []int{1, 5, 10} {
-			bundles := n
-			p.button(p.f("換 %d 份（%d 點）", n, n*per), func(ctx context.Context, it ui.Interaction) error {
-				p.act(ctx, it, p.call("redeem_town", func(ctx context.Context) (services.ActionResult, error) {
+	if !p.shopClosed(e, v.SeaUntil, 0) { // 出航中只能看，不能換（2026-12-26）
+		pick := func(ctx context.Context, it ui.Interaction, code string) error {
+			p.townItem = code
+			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+			return nil
+		}
+		p.selectMenu(p.s("✨ 選擇限量道具、小鎮收藏…"), special, pick, 0, p.townItem)
+		p.selectMenu(p.s("🎁 選擇要換的道具…"), options, pick, 1, p.townItem)
+		if sel != nil {
+			code, per := sel.Code, sel.Points
+			for _, n := range []int{1, 5, 10} {
+				bundles := n
+				p.townRedeem(p.f("換 %d 份（%d 點）", n, n*per), "🎁", v.Points < n*per, func(ctx context.Context) (services.ActionResult, error) {
 					return p.svc().RedeemTownPoints(ctx, p.playerID, code, bundles)
-				}), actOpts{noProgress: true})
-				return nil
-			}, btn{emoji: "🎁", row: 1, disabled: v.Points < n*per})
+				})
+			}
+		}
+		if picked != nil {
+			p.townSpecialButtons(*picked, v.Points)
 		}
 	}
-	p.nav(p.s("回群組小鎮"), "town", btn{emoji: "🏘️", row: 2, back: true})
-	p.navBack(2)
+	p.nav(p.s("回群組小鎮"), "town", btn{emoji: "🏘️", row: 3, back: true})
+	p.navBack(3)
 	return e, nil
+}
+
+// townSpecials 限定商品（2026-12-26）的說明列、選單與選取的商品。換過的收藏、這週換滿的道具、還沒有漁船時的船上道具不放進選單。
+func (p *Panel) townSpecials(v services.TownShopView) (weekly, souvenirs []string, options []option, picked *services.TownSpecialItem) {
+	add := func(it services.TownSpecialItem) {
+		options = append(options, option{p.f("%s（%d 點）", p.s(it.Name), it.Points), it.Code, runes(it.Desc, 100), it.Emoji})
+		if it.Code == p.townItem {
+			picked = &it
+		}
+	}
+	for _, it := range v.Specials {
+		state := p.f("這週還能換 %d／%d", it.Left, it.Weekly)
+		switch {
+		case it.NeedBoat:
+			state = p.s("🔒 要先有漁船")
+		case it.Left == 0:
+			state = p.s("✅ 這週換滿了")
+		default:
+			add(it)
+		}
+		weekly = append(weekly, p.f("%s **%s**　%d 點　%s\n　%s", it.Emoji, p.s(it.Name), it.Points, state, it.Desc))
+	}
+	for _, it := range v.Souvenirs {
+		line := p.f("%s **%s**　%d 點　%s", it.Emoji, p.s(it.Name), it.Points, it.Desc)
+		if it.Owned {
+			line = p.f("%s **%s**　✅ 已擁有", it.Emoji, p.s(it.Name))
+		} else {
+			add(it)
+		}
+		souvenirs = append(souvenirs, line)
+	}
+	return weekly, souvenirs, options, picked
+}
+
+// townSpecialButtons 限定商品的兌換按鈕：碎片選方位（一次 1 片），道具換 1 個或這週剩下的全部，收藏 1 個。
+func (p *Panel) townSpecialButtons(it services.TownSpecialItem, points int) {
+	redeem := func(label, piece string, n int) {
+		p.townRedeem(label, it.Emoji, points < n*it.Points, func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().RedeemTownSpecial(ctx, p.playerID, it.Code, piece, n)
+		})
+	}
+	switch {
+	case it.Kind == town.KindPiece:
+		for _, piece := range treasure.Pieces {
+			redeem(p.f("換%s方碎片（%d 點）", p.s(treasure.PieceNames[piece]), it.Points), piece, 1)
+		}
+	case it.Weekly == 0:
+		redeem(p.f("換「%s」（%d 點）", p.s(it.Name), it.Points), "", 1)
+	default:
+		redeem(p.f("換 %d 個（%d 點）", 1, it.Points), "", 1)
+		if it.Left > 1 {
+			redeem(p.f("換 %d 個（%d 點）", it.Left, it.Left*it.Points), "", it.Left)
+		}
+	}
+}
+
+func (p *Panel) townRedeem(label, emoji string, disabled bool, run func(context.Context) (services.ActionResult, error)) {
+	p.button(label, func(ctx context.Context, it ui.Interaction) error {
+		p.act(ctx, it, p.call("redeem_town", run), actOpts{noProgress: true})
+		return nil
+	}, btn{emoji: emoji, row: 2, disabled: disabled})
 }
 
 // ---------- 📜 捐獻紀錄 ----------

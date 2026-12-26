@@ -1256,7 +1256,7 @@ func buildTown() map[string]any {
 		"rank_bonus": c.RankBonus[:], "market": rate(town.Market), "windmill": rate(town.Windmill), "lab": rate(town.Lab), "shrine": rate(town.Shrine), "levels": levels,
 		"seedlab": rate(town.SeedLab), "seedlab_cross_pct": c.SeedLabCrossPct, "seedlab_time_per_level": c.SeedLabTimePerLevel,
 		"seedlab_three_pct": c.SeedLabThreePct, "seedlab_four_pct": c.SeedLabFourPct,
-		"redeem_items": redeemNames(c.RedeemItems)}
+		"redeem_items": redeemNames(c.RedeemItems), "specials": townSpecialGuide()}
 }
 
 // redeemNames 建設點商店道具的名稱（依顯示順序）。

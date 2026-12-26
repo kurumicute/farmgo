@@ -5724,6 +5724,12 @@ if (typeof document !== "undefined") {
     ["lab", "🔬 研究所", "品質萬分比", 3000], ["shrine", "⛩️ 豐收祭壇", "突變萬分比", 3000],
     ["seedlab", "🧪 種子實驗室", "育苗 2 顆以上機率萬分比", 5000],
   ];
+  // 建設點商店的限定商品（2026-12-26）：[設定鍵, 名稱, 上限, 幾個數值]
+  const TOWN_LISTS = [
+    ["special_points", "限量道具的點數（🛟 保險扣、🪝 三叉鉤、🌟 幸運浮標、🧩 藏寶圖碎片、🗺️ 海圖；0 = 不賣）", 1000000, 5],
+    ["special_weekly", "限量道具每人每週最多換幾個（順序相同；0 = 不賣）", 1000, 5],
+    ["souvenir_points", "小鎮收藏的點數（🏘️ 名牌小鎮居民、🎖️ 稱號小鎮功臣、👑 稱號榮譽鎮長；0 = 不賣）", 1000000, 3],
+  ];
   function townCard() {
     const c = featureKey("town").current;
     const check = (on) => { const x = el("input"); x.type = "checkbox"; x.checked = !!on; return x; };
@@ -5732,6 +5738,7 @@ if (typeof document !== "undefined") {
     redeem.classList.add("reason-input");
     const redeemNames = (list) => (list || []).map((x) => itemName(x)).join("、");
     const inputs = TOWN_FIELDS.map(([key, , low, high]) => numInput(null, c[key], low, high));
+    const lists = TOWN_LISTS.map(([key]) => textInput((c[key] || []).join(", "), 200, "例如 3, 3, 5"));
     const rows = TOWN_BUILDINGS.map(([code, name, unit, max]) => {
       const effects = textInput((c[code + "_effects"] || []).join(", "), 200, "10 級，例如 3, 5, 7, 8, 9, 10, 11, 12, 13, 14");
       effects.classList.add("reason-input");
@@ -5747,6 +5754,7 @@ if (typeof document !== "undefined") {
       el("div", { className: "controls" }, [labeled("開放群組小鎮", enabled), labeled("繁榮榜匿名顯示其他群組", anonymous)]),
       el("div", { className: "controls" }, [labeled("建設點商店的道具（顯示順序）", redeem)]),
       el("p", { className: "muted small", text: `目前：${redeemNames(c.redeem_items)}。只能放消耗型道具（化肥 fertilizer、蚯蚓 earthworm、加速沙漏 hourglass、雨衣稻草人 storm_guard、灑水器 sprinkler、魚飼料 fish_feed、巡查券 patrol_ticket 等），最多 25 種、不能重複；1 份換多少依「1 點建設點換價值多少金幣的道具」和道具目前的商店價計算。` }),
+      el("div", { className: "controls" }, TOWN_LISTS.map(([, label], i) => labeled(label, lists[i]))),
       el("div", { className: "controls" }, TOWN_FIELDS.map(([, label], i) => labeled(label, inputs[i]))),
       ...rows.map((r) => el("div", { className: "controls" }, [
         el("b", { text: r.name + " " }),
@@ -5763,6 +5771,7 @@ if (typeof document !== "undefined") {
       value.redeem_items = redeem.value.split(/[,，、\s]+/).map((x) => x.trim()).filter(Boolean);
       if (!value.redeem_items.length) throw new Error("建設點商店至少要有 1 種道具。");
       TOWN_FIELDS.forEach(([key, label, low, high], i) => { value[key] = intIn(inputs[i], label, low, high); });
+      TOWN_LISTS.forEach(([key, label, high, n], i) => { value[key] = listIn(lists[i], label, 0, high, n, n); });
       rows.forEach((r) => {
         value[r.code + "_effects"] = listIn(r.effects, `${r.name}每級加成`, 1, r.max, 10, 10);
         value[r.code + "_build_bp"] = intIn(r.bp, `${r.name}建造費率`, 1, 1000000);
@@ -5776,6 +5785,7 @@ if (typeof document !== "undefined") {
         diffRow("繁榮榜匿名", flag(c.anonymous), flag(value.anonymous)),
         diffRow("建設點商店的道具", redeemNames(c.redeem_items), redeemNames(value.redeem_items)),
         ...TOWN_FIELDS.map(([key, label]) => diffRow(label, fmtNum(c[key]), fmtNum(value[key]))),
+        ...TOWN_LISTS.map(([key, label]) => diffRow(label, listText(c[key]), listText(value[key]))),
         ...rows.flatMap((r) => [
           diffRow(`${r.name}每級加成`, listText(c[r.code + "_effects"]), listText(value[r.code + "_effects"])),
           diffRow(`${r.name}建造費率`, fmtNum(c[r.code + "_build_bp"]), fmtNum(value[r.code + "_build_bp"])),

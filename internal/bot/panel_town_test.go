@@ -45,7 +45,25 @@ func TestTownPanel(t *testing.T) {
 	contains(t, p.Text, "✦ 小鎮繁榮榜 ✦", "👈 你的群組", "捐款 5,600 金")
 	p.click("回群組小鎮")
 	p.click("建設點商店")
-	contains(t, p.Text, "✦ 建設點商店 ✦", "化肥")
+	contains(t, p.Text, "✦ 建設點商店 ✦", "化肥", "每週限量", "保險扣", "🔒 要先有漁船", "這週還能換 4／4", "榮譽鎮長")
+	// 限定商品（2026-12-26）：碎片選方位、名牌每人 1 次；沒有漁船時選單裡沒有船上道具
+	e.exec("UPDATE farm_town_points SET bonus_points = 60")
+	p.goPage("town_shop")
+	if got := p.options("限量道具"); !slices.Equal(got, []string{"map_piece", "town_citizen", "小鎮功臣", "榮譽鎮長"}) {
+		t.Fatal(got)
+	}
+	p.choose("限量道具", "map_piece")
+	p.click("換東方碎片")
+	contains(t, p.Text, "1 片東方碎片", "這週還能換 3／4")
+	p.choose("限量道具", "town_citizen")
+	p.click("換「小鎮居民」")
+	contains(t, p.Text, "換到名牌「小鎮居民」", "✅ 已擁有")
+	if slices.Contains(p.options("限量道具"), "town_citizen") {
+		t.Fatal("換過的名牌不能再出現在選單")
+	}
+	p.choose("要換的道具", "fertilizer")
+	p.click("換 1 份")
+	contains(t, p.Text, "個化肥")
 	// 捐獻紀錄：新的在前，可以只看自己的
 	p.click("回群組小鎮")
 	p.click("捐獻紀錄")
@@ -87,8 +105,17 @@ func TestTownPanelEnglish(t *testing.T) {
 	contains(t, p.Text, "Town Prosperity Board", "Your group")
 	noChinese(p.Text)
 	p.goPage("town_shop")
-	contains(t, p.Text, "Build Point Shop", "Fertilizer")
+	contains(t, p.Text, "Build Point Shop", "Fertilizer", "Weekly Limited", "Safety Clip", "Honorary Mayor")
 	noChinese(p.Text)
+	e.exec("UPDATE farm_town_points SET bonus_points = 200")
+	p.goPage("town_shop")
+	for _, code := range []string{"map_piece", "town_citizen", "小鎮功臣"} {
+		p.choose("limited item", code)
+		noChinese(strings.Join(p.labels(), " "))
+		p.click(map[string]string{"map_piece": "North", "town_citizen": "Town Citizen", "小鎮功臣": "Town Benefactor"}[code])
+		contains(t, p.Text, "Redeemed")
+		noChinese(p.Text + p.Footer)
+	}
 	p.goPage("town_records")
 	contains(t, p.Text, "Town Donation Log", "Market", "upgrade fund")
 	noChinese(p.Text + p.Footer + strings.Join(p.labels(), " "))
