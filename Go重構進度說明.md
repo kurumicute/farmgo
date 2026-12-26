@@ -786,7 +786,7 @@
   - **船員的漁船效果**：計算上原本就是用自己的船和船長那艘船較高的（`State.ShipLevelNow`），正式環境最近 7 天的紀錄也確認自己的船 Lv.0～2 的船員每一竿都算 Lv.5，只是畫面沒寫。現在隊伍資訊、漁船頁、說明頁、介紹網站都寫出「全船都有 Lv.N 的效果」，船上道具各用各的。另外修正一種少算的情況：船長的船要保養、改用出航券時，全船只算出航券的等級，現在至少是船長自己的船（`CaptainShip`）。
   - **加成檢查**：沒有新增縮短時間的加成；用券時船員的上鉤加速仍受上限 80% 限制，`TestStackedBonuses*` 通過。
   - 測試：`TestSeaMerchantPrice`、`TestShoreShopsClosedAtSea`、`TestCrewSharesCaptainShip`、`TestTicketKeepsCaptainShip`、`TestMerchantCost`，`TestCrewTripPanel`、`TestBoatPagesTranslated`、`TestSailPagesTranslated` 一起更新。
-  - 還沒部署。
+  - **部署（2026-12-26 18:26，commit `c7a1dce`，不用 Migration）**：航海船商、釣魚師傅支援、真正的釣魚大師一起上線。重啟前確認沒有人出航，10 秒完成，Bot、管理網站、介紹網站 0 錯誤。備份 `/opt/backup/pre_merchant_20261226.dump`，舊映像 `farmgm-go:pre-merchant-20261226`，重啟前的 Bot 日誌 `bot_log_20261226c.txt`。已發更新日誌公告。
 - **2026-12-26（使用者要求，不用 Migration）🧑‍🏫 釣魚師傅支援、🎣 真正的釣魚大師**：無故脫鉤的機率原本固定是 10%（釣魚設定的基礎成功率 90%），現在有兩種方法壓低，同時有時取最低的（`services.slipPct`）。
   - **🧑‍🏫 釣魚師傅支援**（`boat.ItemMaster`，代碼 `fish_master`）：船上道具，5,000 金，用 1 個接下來 60 竿脫鉤機率降到 2%。和其他船上道具一樣要有漁船、海岸以上才有效，在小溪不扣次數；航海船商也有賣。價格、竿數、機率都能在管理網站「漁船」卡片調整（`item_prices` 第 4 個、`master_casts`、`master_slip_pct`）；以前存的快照只有 3 個價格時，新道具用預設價格。
   - **🎣 真正的釣魚大師**（`academy.Perks.Angler`）：農業學院釣魚系 Lv.30，和大漁汛一起解鎖，手動釣魚的脫鉤機率 0%，所有釣點都有效；已經 Lv.30 的人直接生效。`angler_slip_pct` 可以調整。有這個特效後不能再買、再用師傅支援，漁船頁寫明原因，剩下的次數不會扣掉。
@@ -794,7 +794,7 @@
   - 釣魚說明頁的基礎成功率改成目前實際的數字，增益總表多一行「脫鉤機率」。`academy.Config.NodeAt` 改成 `NodesAt`（同一級可以有兩個特效）。
   - **加成檢查**：只影響成功率，沒有縮短任何時間；`TestStackedBonusesClassified` 已經把 `Angler`、`SlipPct` 分類，`TestStackedBonuses*` 通過。
   - 測試：`TestSlipPct`、`TestMasterSupportLowersSlip`、`TestTrueFishingMasterNeverSlips`、`TestOldItemPricesGetNewDefault`，`TestNodesMatchLevels`、`TestBoatItemsBuyAndUse`、`TestBoatPagesTranslated` 一起更新。
-  - 還沒部署。
+  - 已部署（2026-12-26 18:26，和上一項同一次）。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
