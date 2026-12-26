@@ -776,7 +776,7 @@
   - **⛵ 整備畫面的「📦 升級魚艙」**改開漁船頁：魚艙升級 12/22 就從釣具商店搬到漁船頁，按鈕還連到釣具商店。
   - **加成檢查**：沒有新增或調高任何縮短時間的加成（`TestStackedBonuses*` 通過，加工最快 6.2 倍、探險 2 倍、釣魚機 1.7 倍，和之前相同）。
   - 測試：`TestAutoSellerKeepMutationFirst`、`TestAutoSellerSugarBeetOnItsOwn`、`TestRenameFarmUpdatesDefaultShopTitle`、`TestRenamedFarmShowsNewNameEverywhere`、`TestFishShopSplitsBaitAndGear`、`TestSecondFieldShowsExactPlots`、`TestRoomHoldButtonOpensBoatPage`，其他寫死玩家名稱的測試一起更新。
-  - 還沒部署。
+  - 2026-12-26 13:37 已部署正式環境（commit 7f1dd2f，沒有 Migration，中斷約 10 秒；備份 `/opt/backup/pre_deploy_20261226.dump`、舊映像 `farmgm-go:pre-20261226`）。同時用 SQL 把農場 209 改名前留下的賣場標題改成「臺北可悲高中牲的賣場」（使用者同意，只有這一列）。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
