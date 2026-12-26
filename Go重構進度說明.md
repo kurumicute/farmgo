@@ -802,7 +802,7 @@
   - 管理網站「群組小鎮」卡片多三個清單：`special_points`、`special_weekly`、`souvenir_points`（0 = 不賣）；舊的設定快照沒有這些欄位時用預設值。
   - **加成檢查**：沒有新的加成，也沒有縮短時間的效果；海圖只取消出航冷卻，每天的出航次數上限不變。`TestStackedBonuses*` 通過。
   - 測試：`TestSpecials`、`TestShopStateWeek`、`TestTownSpecialWeeklyLimit`、`TestTownSpecialPieces`、`TestTownSouvenirs`、`TestTownShopClosedAtSea`、`TestTownSpecialSettings`，`TestTownPanel`、`TestTownPanelEnglish` 一起更新。
-  - 還沒部署。
+  - **部署（2026-12-26 18:52，commit `7edafaf`，不用 Migration）**：重啟前確認沒有人出航，9 秒完成，Bot、管理網站、介紹網站 0 錯誤。備份 `/opt/backup/pre_townshop_20261226.dump`，舊映像 `farmgm-go:pre-townshop-20261226`，重啟前的 Bot 日誌 `bot_log_20261226d.txt`。已發更新日誌公告。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
