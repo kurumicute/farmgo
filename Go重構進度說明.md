@@ -850,7 +850,7 @@
   - 介紹網站手冊、素材說明、中英文一起更新。
   - **加成檢查**：沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestSafetyClipRarityChoice`、`TestSafetyClipRescuesFailedFight`、`TestPanelBuyBoatAndSwitchToCoast`、`TestBoatPagesTranslated`。
-  - 還沒部署。
+  - 已部署：和只要珍稀鏟同一次（2026-12-27 20:23）。
 - **2026-12-27（使用者要求，不用 Migration）⛏️ 只要珍稀鏟**：
   - 商店「💎 工具與倉庫」的新工具（`rare_shovel`，100,000 金，永久）。在「🌱 農田 → 🪓 剷除作物」頁最上面多兩列：可複選的「⛏️ 要留下哪些品質、特殊變種」，和紅色的「⛏️ 一次剷掉 N 格」。背包也有入口（農田有乾枯作物時，農田頁的按鈕是「清除乾枯」，可以從背包進去）；這個工具按了才用，背包沒有開關。
   - 可以選優良、稀有、傳說品質，7 種特殊變種，以及「用特殊種子種的」。符合任一項就留下；至少要選一項。預設除了優良品質以外都留下。
@@ -860,7 +860,7 @@
   - **經濟檢查**（以正式環境的機率：稀有 8%、傳說 2%、變種合計 8%）：只留稀有以上或變種，平均要種 5～6 次才有一格，種子錢大約抵掉多賣的錢；只留黃金、變種平均要種 50 次，會賠錢。種下再剷掉不會得到經驗或金幣，不能拿來刷。
   - **加成檢查**：沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestRareShovel`、`TestRareShovelLabSeeds`、`TestRareShovelPanel`、`TestRareShovelTranslated`；手機版面測試的全工具玩家也加上這個工具。
-  - 還沒部署。
+  - **2026-12-27 20:23 已部署**（commit `02efdb9`，沒有 Migration，重啟 10 秒；備份 `/opt/backup/pre_shovel_20261227.dump`，舊映像 `farmgm-go:pre-shovel-20261227`，Bot 日誌 `bot_log_20261227d.txt`），更新日誌「2026/12/27（4）」已發。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
