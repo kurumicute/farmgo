@@ -827,13 +827,13 @@
   - 獎金、出航券、至少 3 人、參加獎、4 週輪流換釣點都不變。排名頁在全伺服器的比賽開始前會提示「下一場起改成全伺服器一起比」。介紹網站手冊、管理網站卡片、中英文一起更新。
   - **加成檢查**：只改排名範圍，沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestGlobalFishingCup`、`TestGlobalFromNextCup`，`TestFishingCupCoastWeekDoubles`、`TestFishingCupTicketsNotMultiplied`、`TestQuestAndCodexPagesTranslated`、`TestFishCupPrizesShown` 一起更新。Migration 0073 升版、降版、再升版都實際跑過。
-  - 還沒部署（要在 2027-01-02 00:00 前部署）。
+  - 已部署：2026-12-27 19:40（commit `9cb7bf6`，Migration 0073、0074，含 Migration 重啟 29 秒，三個服務 0 錯誤；備份 `/opt/backup/pre_0073_20261227.dump`，舊映像 `farmgm-go:pre-0073`，換回前要先降到 0072），公告「2026/12/27（3）」已發。
 - **2026-12-27（使用者要求，不用 Migration）🧰 船上道具可以自訂購買數量**：
   - 「🚤 漁船」頁選了要買的道具後，除了「買 1 個」「買 5 個」，多一個「✏️ 自訂數量…」：輸入 1～N，N 是金幣買得起的數量，最多 99（`boat.ItemMaxBuy`，服務層用同一個上限）。出航中跟航海船商買時照貴 10% 的價格計算買得起幾個；一個都買不起時按鈕停用。
   - 介紹網站手冊與中英文一起更新。
   - **加成檢查**：只改購買數量，沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestPanelBuyBoatAndSwitchToCoast` 補上自訂數量（超過上限不執行、剛好買完、一次 99 個、買不起時停用），新增 `TestSeaShopAffordable`（買得起的數量和實際扣的錢一致，岸上與出航中都測）。
-  - 還沒部署。
+  - 已部署：和全伺服器釣魚大賽同一次（2026-12-27 19:40）。
 - **2026-12-27（使用者要求，Migration 0074）👑 組隊出航的船長自己選收 1% 或 10%**：
   - 船長在「等出發」頁按「👑 分成改 1%／10%」切換，只有這兩種可以選；預設 10%，會記住上次的選擇，下次開船沿用（漁船狀態的 `low_share`）。
   - 等出發的畫面、招募名單、招募卡都看得到這艘船收幾 %。**有人上船後只能調低，不能調高**（`SetPartyShare` 和上船一樣鎖隊伍），出發後不能再改。
@@ -841,7 +841,7 @@
   - 管理網站的「釣魚深化」卡片多一欄「船長可以改選的低分成 %」（`party_share_low_pct`，預設 1）；介紹網站、面板說明、中英文一起更新。
   - **加成檢查**：只改分錢比例，沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestPartyShareChoice`、`TestSplit`、`TestCrewTripPanel`、`TestRoomHoldButtonOpensBoatPage`、`TestSailPagesTranslated`。Migration 0074 升版、降版、再升版都實際跑過。
-  - 還沒部署。
+  - 已部署：和全伺服器釣魚大賽同一次（2026-12-27 19:40）。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
