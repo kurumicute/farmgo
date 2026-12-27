@@ -903,6 +903,7 @@
       setText("g-party-crew", `1～${p.max_crew} 人`);
       setText("g-party-minutes", `${p.recruit_minutes} 分鐘`);
       setText("g-party-share", `${p.share_pct}%`);
+      setText("g-party-share-low", `${p.share_low_pct}%`);
       setText("g-party-levels", `外海 Lv.${p.farm_levels[0]}、深海 Lv.${p.farm_levels[1]}`);
       setText("g-party-days", `${p.result_days} 天`);
       setText("g-party-base", `${p.hold_base} 格`);

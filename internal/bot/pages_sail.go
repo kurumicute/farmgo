@@ -74,11 +74,12 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 			if o.Elsewhere {
 				where = p.s("｜🌐 其他伺服器")
 			}
+			where = p.f("｜👑 收 %d%%", o.SharePct) + where
 			lines = append(lines, p.f("%d. %s｜%s｜%d/%d 人｜魚艙 %d｜%s解散", i+1, escapeMD(o.Captain), spot, o.Crew, boat.Current().Party.MaxCrew,
 				o.Capacity, tsv(o.ExpiresAt, "R"))+where)
 		}
-		open = append(open, option{p.f("上 %s 的船（%s）", plainName(o.Captain), spot), strconv.FormatInt(o.ID, 10),
-			p.f("%d/%d 人｜出航費 %s 金", o.Crew, boat.Current().Party.MaxCrew, money(boat.TripFee(o.Spot))), fishing.SpotEmoji[o.Spot]})
+		desc := p.f("%d/%d 人｜出航費 %s 金", o.Crew, boat.Current().Party.MaxCrew, money(boat.TripFee(o.Spot))) + p.f("｜👑 收 %d%%", o.SharePct)
+		open = append(open, option{p.f("上 %s 的船（%s）", plainName(o.Captain), spot), strconv.FormatInt(o.ID, 10), desc, fishing.SpotEmoji[o.Spot]})
 	}
 	// 現在能不能出航放最後，貼近按鈕
 	switch {
@@ -232,7 +233,7 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 		}
 		names[i] = mark + " " + escapeMD(m.Name)
 	}
-	lines := []string{strings.Join(names, "　"), p.f("📦 魚艙 %d 格｜💰 每人出航費 %s（出發才扣）", r.Capacity, money(r.Fee))}
+	lines := []string{strings.Join(names, "　"), p.f("📦 魚艙 %d 格｜💰 每人出航費 %s（出發才扣）", r.Capacity, money(r.Fee)), p.shareLine(r.SharePct)}
 	if r.Ticket {
 		lines = append(lines, p.f("🎫 出發時會用掉 1 張%s", p.s(boat.ItemLabel(boat.Ticket(r.Spot)))))
 	}
@@ -275,6 +276,7 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 			p.shareParty(ctx, it)
 			return nil
 		}, btn{emoji: "📢", style: ui.Primary, row: 0, disabled: p.groupID == nil || len(r.Members) >= r.MaxCrew})
+		p.shareButton(r)
 		leave = p.s("解散")
 	} else if !r.Ready {
 		goButton(p.s("準備好了"), "✅")
@@ -289,6 +291,25 @@ func (p *Panel) buildPartyRoom(v services.SailView, r *services.PartyRoom) *ui.E
 	p.nav(p.s("重新整理"), "sail", btn{emoji: "🔄", row: 1})
 	p.sailNav(1)
 	return e
+}
+
+// shareLine 這艘船的船長收多少分成（等出發、招募卡共用）。
+func (p *Panel) shareLine(pct int) string { return p.f("👑 船員的魚錢 %d%% 分給船長", pct) }
+
+// shareButton 船長切換這一趟的分成（2026-12-27 使用者要求，只有兩種可以選）；已經有人上船時不能調高。
+func (p *Panel) shareButton(r *services.PartyRoom) {
+	c := boat.Current().Party
+	if c.Share(true) == c.Share(false) { // 管理網站設定成一樣：沒有東西可以選
+		return
+	}
+	low := r.SharePct > c.Share(true)
+	pct := c.Share(low)
+	p.button(p.f("分成改 %d%%", pct), func(ctx context.Context, it ui.Interaction) error {
+		p.act(ctx, it, p.call("set_party_share", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().SetPartyShare(ctx, p.playerID, low)
+		}), actOpts{})
+		return nil
+	}, btn{emoji: "👑", row: 0, disabled: pct > r.SharePct && len(r.Members) > 1})
 }
 
 func (p *Panel) leaveParty() func(ctx context.Context) (string, error) {
@@ -316,6 +337,7 @@ func (p *Panel) partyCard(r *services.PartyRoom) ui.Message {
 		Title: p.f("🚢 %s要出航去%s，找人上船！", plainName(r.Captain), p.s(fishing.SpotLabel(r.Spot))),
 		Description: strings.Join([]string{
 			p.f("👥 %d/%d 人｜💰 每人出航費 %s｜📦 魚艙 %d 格", len(r.Members), r.MaxCrew, money(r.Fee), r.Capacity),
+			p.shareLine(r.SharePct),
 			p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線和 🦑 深海誘餌以上的魚餌（不用有船）", boat.CrewFarmLevel(r.Spot)),
 			p.f("⏰ %s沒出發就解散", tsv(r.ExpiresAt, "R")),
 			p.s("👇 按「上船」加入，不同群組的人也可以")}, "\n")}}

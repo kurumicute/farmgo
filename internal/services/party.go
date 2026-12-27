@@ -57,10 +57,11 @@ type partyRow struct {
 	DepartedAt   *time.Time `db:"departed_at"`
 	SettledAt    *time.Time `db:"settled_at"`
 	BestFishID   *int64     `db:"best_fish_id"`
+	SharePct     int        `db:"share_pct"` // 船員的魚錢幾 % 給船長（船長選的，2026-12-27，Migration 0074）
 }
 
 const partyCols = "p.id, p.group_id, p.captain_farm_id, p.spot, p.status, p.ticket, p.ship_level, p.hold_capacity, p.created_at, " +
-	"p.expires_at, p.departed_at, p.settled_at, p.best_fish_id"
+	"p.expires_at, p.departed_at, p.settled_at, p.best_fish_id, p.share_pct"
 
 // expired 招募時間到了、船長還沒出發。
 func (p *partyRow) expired(now time.Time) bool {
@@ -319,7 +320,7 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 		c := boat.Current().Party
 		id, err := db.InsertReturningID(ctx, t, "fishing_parties", db.C("group_id", group), db.C("captain_farm_id", farm.ID),
 			db.C("spot", spot), db.C("ticket", ticket), db.C("ship_level", level), db.C("hold_capacity", boat.HoldCapacity(st.HoldLevel)),
-			db.C("created_at", now), db.C("expires_at", now.Add(time.Duration(c.RecruitMinutes)*time.Minute)))
+			db.C("share_pct", c.Share(st.LowShare)), db.C("created_at", now), db.C("expires_at", now.Add(time.Duration(c.RecruitMinutes)*time.Minute)))
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -331,6 +332,50 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 		}
 		return result(txf(ctx, "🚢 開始招募去%s的船員！%d 分鐘內按「⛵ 出發」，時間到會自動解散（不扣出航費）。", fishing.SpotLabel(spot), c.RecruitMinutes),
 			farm.Gold, 0, "", 0), nil
+	})
+}
+
+// SetPartyShare 船長選這一趟的分成（low = 收比較低的那一種；% 數是管理網站的設定），並記住給下次開船用。
+// 出發前才能改；已經有船員上船時只能調低，不會讓人上船後才被多收（和 JoinParty 一樣鎖隊伍，不會同時有人上船）。
+func (f *FishingService) SetPartyShare(ctx context.Context, playerID int64, low bool) (ActionResult, error) {
+	now := f.now()
+	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := f.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		p, err := lockedParty(ctx, t, farm.ID, now)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if p == nil || p.Status != partyRecruiting {
+			return ActionResult{}, gameerr.Validationf("這艘船已經出發或解散了。")
+		}
+		if p.CaptainFarm != farm.ID {
+			return ActionResult{}, gameerr.Validationf("只有船長可以改分成。")
+		}
+		pct := boat.Current().Party.Share(low)
+		if pct > p.SharePct {
+			crew, _, err := db.QueryValue[int](ctx, t, "SELECT count(*)::int FROM fishing_party_members WHERE party_id = $1 AND farm_id <> $2", p.ID, farm.ID)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if crew > 0 {
+				return ActionResult{}, gameerr.Validationf("已經有人上船了，這一趟的分成只能調低。")
+			}
+		}
+		if _, err := t.Exec(ctx, "UPDATE fishing_parties SET share_pct = $2 WHERE id = $1", p.ID, pct); err != nil {
+			return ActionResult{}, err
+		}
+		tool, st, err := lockedBoat(ctx, t, farm.ID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		st.LowShare = low
+		if err := saveBoat(ctx, t, farm.ID, tool, st, now); err != nil {
+			return ActionResult{}, err
+		}
+		return result(txf(ctx, "👑 船長分成改成 %d%%，下次開船也會照這個設定。", pct), farm.Gold, 0, "", 0), nil
 	})
 }
 
@@ -760,7 +805,7 @@ func (f *FishingService) SettleParty(ctx context.Context, partyID int64) (bool, 
 			fish[i] = boat.HoldFish{ID: r.ID, Farm: r.FarmID, Price: r.Price, Weight: r.WeightG}
 			count[r.FarmID]++
 		}
-		best, shares := boat.Split(fish, p.CaptainFarm)
+		best, shares := boat.Split(fish, p.CaptainFarm, p.SharePct)
 		var bestID *int64
 		if best != nil { // 最貴的一條：釣到的人帶走（魚簍滿了也放得進去）
 			bestID = &best.ID
@@ -990,6 +1035,7 @@ type OpenParty struct {
 	Capacity  int       `db:"hold_capacity"`
 	ExpiresAt time.Time `db:"expires_at"`
 	Elsewhere bool      `db:"elsewhere"` // 不是自己所在群組的船
+	SharePct  int       `db:"share_pct"` // 船員的魚錢幾 % 給船長
 }
 
 // PartyRoom 自己在的、正在等出發的船。
@@ -1005,6 +1051,7 @@ type PartyRoom struct {
 	Enough    int // 這些人大約需要幾格
 	Fee       int
 	Ticket    bool // 出發時會用掉 1 張出航券
+	SharePct  int  // 船員的魚錢幾 % 給船長
 	ExpiresAt time.Time
 	Signal    string // 隊伍目前的狀態（PartySignal），面板用來判斷要不要更新
 	Blocked   string // 船員：現在出發會留在岸上的原因（魚餌用完等；可以上船時是 ""）
@@ -1123,7 +1170,7 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			v.Party = append(v.Party, o)
 		}
 		// 招募中的船：不限群組（2026-12-25），自己所在群組（主群組，或自己是成員）的排前面
-		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, fa.name AS captain, p.spot, p.hold_capacity, p.expires_at,
+		v.Open, err = db.QueryStructs[OpenParty](ctx, t, `SELECT p.id, fa.name AS captain, p.spot, p.hold_capacity, p.expires_at, p.share_pct,
 				(SELECT count(*)::int FROM fishing_party_members m WHERE m.party_id = p.id) AS crew,
 				p.group_id IS DISTINCT FROM $1 AND NOT EXISTS (SELECT 1 FROM group_members gm WHERE gm.group_id = p.group_id AND gm.player_id = $3) AS elsewhere
 			FROM fishing_parties p JOIN farms fa ON fa.id = p.captain_farm_id
@@ -1149,7 +1196,8 @@ func (f *FishingService) sailParty(ctx context.Context, t *db.Tx, farm *models.F
 	}
 	c := boat.Current().Party
 	room := &PartyRoom{ID: p.ID, Spot: p.Spot, IsCaptain: p.CaptainFarm == farm.ID, Members: crewMembers(rows, p, farm.ID, now), MaxCrew: c.MaxCrew,
-		Capacity: p.HoldCapacity, Enough: boat.HoldEnough(len(rows)), Fee: boat.TripFee(p.Spot), Ticket: p.Ticket, ExpiresAt: p.ExpiresAt, Signal: signal}
+		Capacity: p.HoldCapacity, Enough: boat.HoldEnough(len(rows)), Fee: boat.TripFee(p.Spot), Ticket: p.Ticket, SharePct: p.SharePct,
+		ExpiresAt: p.ExpiresAt, Signal: signal}
 	for _, m := range rows {
 		if m.FarmID == p.CaptainFarm {
 			room.Captain = m.Name
@@ -1183,13 +1231,13 @@ func lastResult(ctx context.Context, t *db.Tx, farmID int64, now time.Time) (id 
 	return r.ID, r.Unseen, nil
 }
 
-// PartySignal 等出發時偵測有沒有變化（有人上船、準備好、出發、解散）：內容一樣就不用重畫面板。
+// PartySignal 等出發時偵測有沒有變化（有人上船、準備好、出發、解散、船長改了分成）：內容一樣就不用重畫面板。
 func (f *FishingService) PartySignal(ctx context.Context, playerID int64) (string, error) {
 	return inTx(ctx, f.GameService, func(t *db.Tx) (string, error) { return partySignal(ctx, t, playerID, f.now()) })
 }
 
 func partySignal(ctx context.Context, t *db.Tx, playerID int64, now time.Time) (string, error) {
-	s, _, err := db.QueryValue[string](ctx, t, `SELECT p.id || ':' || p.status || ':' || coalesce((SELECT string_agg(x.farm_id || (CASE WHEN x.ready THEN '+' ELSE '-' END), ',' ORDER BY x.farm_id)
+	s, _, err := db.QueryValue[string](ctx, t, `SELECT p.id || ':' || p.status || ':' || p.share_pct || ':' || coalesce((SELECT string_agg(x.farm_id || (CASE WHEN x.ready THEN '+' ELSE '-' END), ',' ORDER BY x.farm_id)
 				FROM fishing_party_members x WHERE x.party_id = p.id), '')
 			FROM farms f JOIN fishing_party_members m ON m.farm_id = f.id AND m.active JOIN fishing_parties p ON p.id = m.party_id
 			WHERE f.player_id = $1 AND (p.status <> 'recruiting' OR p.expires_at > $2)`, playerID, now)
@@ -1277,7 +1325,7 @@ func partyReport(ctx context.Context, t *db.Tx, p *partyRow, farmID int64, now t
 		return PartyReport{}, err
 	}
 	r := PartyReport{ID: p.ID, Spot: p.Spot, Settled: p.Status == partySettled, Capacity: p.HoldCapacity, DepartedAt: *p.DepartedAt,
-		Counts: map[string]int{}, SharePct: boat.Current().Party.SharePct}
+		Counts: map[string]int{}, SharePct: p.SharePct}
 	at := map[int64]int{}
 	for i, m := range rows {
 		at[m.FarmID] = i

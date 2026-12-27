@@ -314,7 +314,7 @@ func (p *Panel) useBoatItem(ctx context.Context, it ui.Interaction, code string,
 	p.act(ctx, it, use, actOpts{plain: true})
 }
 
-// boatItemControls 使用道具、買道具的選單；選了要買的道具後出現數量按鈕（第 3 列）。
+// boatItemControls 使用道具、買道具的選單；選了要買的道具後出現數量按鈕（第 3 列；2026-12-27 起可以自訂數量）。
 func (p *Panel) boatItemControls(v services.BoatView) {
 	var use, buy []option
 	for _, i := range v.Items {
@@ -361,22 +361,29 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 	if selected == "" {
 		return
 	}
-	price := 0
+	price, title := 0, ""
 	for _, i := range v.Items {
 		if i.Code == selected {
-			price = i.Price
+			price, title = i.Price, p.f("買 %s（%s 金）", p.s(i.Label), seaPrice(v.Sea, i.Price))
 		}
+	}
+	buyQty := func(ctx context.Context, it ui.Interaction, qty int) {
+		p.act(ctx, it, p.call("buy_boat_item", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().BuyBoatItem(ctx, p.playerID, selected, qty)
+		}), actOpts{})
 	}
 	for _, q := range []int{1, 5} {
 		qty := q
 		cost := v.Sea.Cost(price * qty)
 		p.button(p.f("買 %d 個（%s 金）", qty, money(cost)), func(ctx context.Context, it ui.Interaction) error {
-			p.act(ctx, it, p.call("buy_boat_item", func(ctx context.Context) (services.ActionResult, error) {
-				return p.svc().BuyBoatItem(ctx, p.playerID, selected, qty)
-			}), actOpts{})
+			buyQty(ctx, it, qty)
 			return nil
 		}, btn{emoji: "🛒", style: ui.Success, row: 3, disabled: v.Gold < cost})
 	}
+	most := min(boat.ItemMaxBuy, v.Sea.Affordable(v.Gold, price)) // 出航中跟航海船商買比較貴，買得起的比較少
+	p.button(p.s("自訂數量…"), func(ctx context.Context, it ui.Interaction) error {
+		return it.SendModal(ctx, p.quantityModal(title, p.f("要買幾個（最多 %d）", most), most, buyQty))
+	}, btn{emoji: "✏️", row: 3, disabled: most < 1})
 	p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
 		p.confirm = ""
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})

@@ -1309,7 +1309,7 @@ func boatGuide(creek map[string]int) map[string]any {
 		"motor_pity": c.MotorPity, "core_bp": c.CoreBP, "core_pity": c.CorePity,
 		"events": boatEventsGuide(c.Events),
 		// 組隊出航（2026-12-22）
-		"party": map[string]any{"max_crew": c.Party.MaxCrew, "recruit_minutes": c.Party.RecruitMinutes, "share_pct": c.Party.SharePct,
+		"party": map[string]any{"max_crew": c.Party.MaxCrew, "recruit_minutes": c.Party.RecruitMinutes, "share_pct": c.Party.SharePct, "share_low_pct": c.Party.Share(true),
 			"hold_base": boat.HoldCapacity(0), "hold_step": c.Party.HoldStep, "hold_prices": c.Party.HoldPrices, "result_days": c.Party.ResultDays,
 			"farm_levels": []int{boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss)}}}
 }

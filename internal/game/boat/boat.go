@@ -652,6 +652,7 @@ type State struct {
 	LeftTrip     time.Time `json:"left_trip,omitzero"`      // 提早下船的那一次出航（= 那次的 TripStart）
 	PendingParty int64     `json:"pending_party,omitempty"` // 按了準備好了、正在做人機確認的隊伍
 	HoldLevel    int       `json:"hold_level,omitempty"`    // 📦 共用魚艙等級（自己當船長時用）
+	LowShare     bool      `json:"low_share,omitempty"`     // 當船長時收比較低的分成（上次的選擇，下次開船沿用）
 }
 
 // DropParts 釣到魚時擲釣魚機零件（只有手動釣魚；need 是還用得到的零件，用不到的不掉也不累積保底）：回傳掉落的零件代碼。

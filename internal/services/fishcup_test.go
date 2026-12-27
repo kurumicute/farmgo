@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"farmgm/internal/clock"
+	"farmgm/internal/db"
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishcup"
@@ -153,7 +154,7 @@ func TestFishingCupCoastWeekDoubles(t *testing.T) {
 		t.Fatal("rotation")
 	}
 	e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
-		SELECT $2::date, $1, id, 100 + id, $3 FROM farms`, g, fishcup.WeekKey(week), week.Add(10*time.Hour))
+		SELECT $1::date, NULL, id, 100 + id, $2 FROM farms`, fishcup.WeekKey(week), week.Add(10*time.Hour))
 	e.clock.Set(week.AddDate(0, 0, 3))
 	ga, gb := e.gold(a), e.gold(b)
 	must[int](t)(e.wb.SettleFishingCups(e.ctx))
@@ -167,6 +168,110 @@ func TestFishingCupCoastWeekDoubles(t *testing.T) {
 	}
 }
 
+// 2027-01-02 那一場起全伺服器一起比（2026-12-27 使用者要求）：在哪個伺服器、私訊釣都算，每座農場一個成績、全部一份獎品；
+// 前一場照各伺服器自己的成績結算。
+func TestGlobalFishingCup(t *testing.T) {
+	e := setup(t)
+	g1, g2 := e.group("甲群"), e.group("乙群")
+	a, b, c := e.farmer("阿明", g1), e.farmer("小美", g2), e.farmer("小華", g2)
+	pids := []int64{a, b, c}
+	e.setFishingSettings(successPct(100))
+	week := fishcup.GlobalStart
+	prev := week.AddDate(0, 0, -7)
+	for _, g := range []int64{g1, g2} { // 前一場：同三座農場在兩個伺服器都有成績
+		e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
+			SELECT $2::date, $1, id, 1000 - id, $3 FROM farms`, g, fishcup.WeekKey(prev), prev.Add(10*time.Hour))
+	}
+	e.clock.Set(week.Add(-time.Hour))
+	cup := e.fov(a).Cup
+	if cup == nil || cup.Running || !cup.Global || !cup.StartsAt.Equal(week) {
+		t.Fatalf("週五預告全伺服器的比賽：%+v", cup)
+	}
+	if board := must[CupBoard](t)(e.f.InGroupContext(&g1).FishingCupBoard(e.ctx, a, 1)); board.Global || board.Participants != 3 {
+		t.Fatalf("上一場還是各伺服器自己的：%+v", board)
+	}
+	cast := func(groupID *int64, pid int64, weight int) string {
+		t.Helper()
+		note := must[string](t)(inTx(e.ctx, e.f.GameService, func(tx *db.Tx) (string, error) {
+			farm, err := e.f.lockedFarm(e.ctx, tx, pid)
+			if err != nil {
+				return "", err
+			}
+			fish, _, err := db.QueryValue[int64](e.ctx, tx, `INSERT INTO farm_fish (farm_id, fish_code, rarity, weight_g, price, caught_at)
+				VALUES ($1, $2, 'common', $3, 10, $4) RETURNING id`, farm.ID, cup.Fish.Code, weight, e.clock.Now())
+			if err != nil {
+				return "", err
+			}
+			return e.f.cupCatch(e.ctx, tx, farm, &models.FishingSession{ContextGroupID: groupID, FishCode: cup.Fish.Code, WeightG: weight,
+				StartedAt: e.clock.Now()}, fish, e.clock.Now())
+		}))
+		e.clock.Advance(60)
+		return note
+	}
+	e.clock.Set(week.Add(time.Hour))
+	cast(&g1, a, 500)
+	cast(&g2, b, 800)
+	cast(nil, c, 700) // 私訊
+	if note := cast(&g2, a, 600); !strings.Contains(note, "第 3 名") {
+		t.Fatal("換伺服器釣也是同一個成績、同一個排名：", note)
+	}
+	if n := e.scalar(`SELECT count(*) FROM fishing_cup_entries WHERE week_start = $1::date AND group_id IS NULL`, fishcup.WeekKey(week)); n != 3 {
+		t.Fatal("每座農場一列", n)
+	}
+	for _, g := range []*int64{&g1, &g2, nil} { // 哪裡看都是同一份排名
+		svc := e.f.InGroupContext(g)
+		st := must[FishingOverview](t)(svc.FishingOverview(e.ctx, a)).Cup
+		if !st.Running || !st.Global || !st.HasGroup || st.Participants != 3 || st.Mine == nil || st.Mine.Rank != 3 || st.Mine.WeightG != 600 || st.Top[0].WeightG != 800 {
+			t.Fatalf("%+v", st)
+		}
+		if board := must[CupBoard](t)(svc.FishingCupBoard(e.ctx, a, 1)); !board.Global || len(board.Rows) != 3 || board.Rows[0].Name != "小美的農場" || board.Mine == nil {
+			t.Fatalf("%+v", board)
+		}
+	}
+	// 週一結算：前一場兩個伺服器各一場＋全伺服器一場；重跑不重複
+	settle := func(want int) map[int64]int {
+		t.Helper()
+		before, got := map[int64]int{}, map[int64]int{}
+		for _, pid := range pids {
+			before[pid] = e.gold(pid)
+		}
+		if n := must[int](t)(e.wb.SettleFishingCups(e.ctx)); n != want {
+			t.Fatal(n, want)
+		}
+		for _, pid := range pids {
+			got[pid] = e.gold(pid) - before[pid]
+		}
+		return got
+	}
+	if got := settle(2); got[a] != 2*50_100 || got[b] != 2*30_100 || got[c] != 2*10_100 {
+		t.Fatal("前一場照各伺服器結算（比賽期間也會補結算）", got)
+	}
+	e.clock.Set(week.Add(fishcup.Duration + time.Hour))
+	mult := fishcup.SpotMultiplier(fishcup.WeekSpot(week))
+	if got := settle(1); got[a] != 10_100*mult || got[b] != 50_100*mult || got[c] != 30_100*mult {
+		t.Fatal("全伺服器一份獎品", got)
+	}
+	settle(0)
+	if n := e.scalar(`SELECT count(*) FROM fishing_cups WHERE group_id IS NULL AND participants = 3`); n != 1 {
+		t.Fatal(n)
+	}
+	if n := e.scalar(`SELECT count(*) FROM game_transactions x JOIN farms f ON f.id = x.farm_id WHERE x.event_type = 'competition_reward'
+		AND x.created_at >= $1 AND x.context_group_id IS DISTINCT FROM f.home_group_id`, week.Add(fishcup.Duration)); n != 0 {
+		t.Fatal("交易紀錄算在自己的主群組", n)
+	}
+	// 日報：兩個伺服器公布同一位冠軍
+	for _, g := range []int64{g1, g2} {
+		lines := must[[]string](t)(inTx(e.ctx, e.f.GameService, func(tx *db.Tx) ([]string, error) { return cupNews(e.ctx, tx, g, week.AddDate(0, 0, 1)) }))
+		if len(lines) != 1 || !strings.Contains(lines[0], "全伺服器釣魚大賽") || !strings.Contains(lines[0], "冠軍：**小美的農場**") {
+			t.Fatal(lines)
+		}
+	}
+	lines := must[[]string](t)(inTx(e.ctx, e.f.GameService, func(tx *db.Tx) ([]string, error) { return cupNews(e.ctx, tx, g1, week.AddDate(0, 0, -2)) }))
+	if len(lines) != 1 || !strings.Contains(lines[0], "全伺服器") {
+		t.Fatal(lines)
+	}
+}
+
 // 海岸週的獎金 2 倍，出航券張數不變（2026-12-27）。
 func TestFishingCupTicketsNotMultiplied(t *testing.T) {
 	e := setup(t)
@@ -174,7 +279,7 @@ func TestFishingCupTicketsNotMultiplied(t *testing.T) {
 	pids := []int64{e.farmer("阿明", g), e.farmer("小美", g), e.farmer("小華", g)}
 	week := fishcup.RotationStart.AddDate(0, 0, 7) // 海岸週
 	e.exec(`INSERT INTO fishing_cup_entries (week_start, group_id, farm_id, best_weight_g, best_at)
-		SELECT $2::date, $1, id, 1000 - id, $3 FROM farms`, g, fishcup.WeekKey(week), week.Add(10*time.Hour)) // 先建立的農場比較重
+		SELECT $1::date, NULL, id, 1000 - id, $2 FROM farms`, fishcup.WeekKey(week), week.Add(10*time.Hour)) // 先建立的農場比較重
 	e.clock.Set(week.AddDate(0, 0, 3))
 	cfg := fishcup.Current()
 	want := [][2]int{{2, 0}, {0, 2}, {0, 1}} // 深海、外海

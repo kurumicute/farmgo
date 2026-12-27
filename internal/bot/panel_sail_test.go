@@ -56,7 +56,13 @@ func TestCrewTripPanel(t *testing.T) {
 	a.goPage("sail")
 	contains(t, a.Text, "出航券 外海 **0**・深海 **1**")
 	a.click("組隊・深海")
-	contains(t, a.Text, "👑 阿明", "魚艙 250 格", "會用掉 1 張🎫 出航券（深海）", "按「發招募卡」找人")
+	contains(t, a.Text, "👑 阿明", "魚艙 250 格", "會用掉 1 張🎫 出航券（深海）", "按「發招募卡」找人", "船員的魚錢 10% 分給船長")
+	// 船長選收 1% 或 10%（2026-12-27）
+	a.click("分成改 1%")
+	contains(t, a.Text, "船長分成改成 1%", "船員的魚錢 1% 分給船長")
+	a.click("分成改 10%")
+	contains(t, a.Text, "船員的魚錢 10% 分給船長")
+	a.click("分成改 1%")
 
 	// 招募卡：公開訊息，按「上船」的人開自己的面板
 	it := a.click("發招募卡")
@@ -69,7 +75,7 @@ func TestCrewTripPanel(t *testing.T) {
 	if card == nil || card.Ephemeral {
 		t.Fatal("沒有發出公開的招募卡")
 	}
-	contains(t, uitest.EmbedText(card.Embed), "找人上船", "1/6 人", "農場 Lv.12 以上")
+	contains(t, uitest.EmbedText(card.Embed), "找人上船", "1/6 人", "農場 Lv.12 以上", "船員的魚錢 1% 分給船長")
 	id := card.View.Buttons()[0].CustomID()
 	if !strings.HasPrefix(id, PartyJoinPrefix) || e.cmds.Registry.Has(id) {
 		t.Fatal("招募卡要用固定的按鈕編號", id)
@@ -169,8 +175,8 @@ func TestCrewTripPanel(t *testing.T) {
 	a.goPage("fishing")
 	a.click("組隊結算")
 	sold := 28*100 + 27*28/2 // 小美的 28 條普通魚
-	contains(t, a.Text, "深海回航結算", "30 條", "普通 **28**", "🏆 最貴：小美", "9,000", fmt.Sprintf("實拿 **%s**", money(2_000+sold/10)),
-		fmt.Sprintf("實拿 **%s**", money(sold-sold/10)))
+	contains(t, a.Text, "深海回航結算", "30 條", "普通 **28**", "🏆 最貴：小美", "9,000", fmt.Sprintf("實拿 **%s**", money(2_000+sold/100)),
+		fmt.Sprintf("實拿 **%s**", money(sold-sold/100))) // 前面選了收 1%
 	share := a.click("分享結算")
 	contains(t, share.Text(), "深海回航結算")
 	a.goPage("main")
@@ -199,7 +205,7 @@ func TestFishCupPrizesShown(t *testing.T) {
 	e := setup(t)
 	a := e.sailorOf(alice, "阿明")
 	a.goPage("fish_cup")
-	contains(t, a.Text, "🥇 **", "＋🎫 出航券（深海） ×2", "＋🎫 出航券（外海） ×2", "＋🎫 出航券（外海） ×1", "至少 3 人參加", "漁船整備中也能組隊出航", "參加獎")
+	contains(t, a.Text, "🥇 **", "＋🎫 出航券（深海） ×2", "＋🎫 出航券（外海） ×2", "＋🎫 出航券（外海） ×1", "至少 3 人參加", "漁船整備中也能組隊出航", "參加獎", "下一場起改成全伺服器一起比")
 	a.goPage("main")
 	a.choose("更多功能", langToggle)
 	a.goPage("fish_cup")
@@ -308,6 +314,10 @@ func TestRoomHoldButtonOpensBoatPage(t *testing.T) {
 	}
 	a.goPage("sail")
 	contains(t, a.Text, "可以到漁船頁升級魚艙")
+	a.click("分成改 1%")
+	if b := a.button("分成改 10%"); b == nil || !b.Disabled {
+		t.Fatal("有人上船後不能調高", a.labels())
+	}
 	a.click("升級魚艙")
 	if a.panel.Page != "boat" {
 		t.Fatal(a.panel.Page)
@@ -381,7 +391,7 @@ func TestSailPagesTranslated(t *testing.T) {
 	party := []services.PartyOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}, {Spot: abyss, Label: fishing.SpotLabel(abyss), Fee: 15_000, Ticket: true, Ready: true}}
 	menu := services.SailView{Now: now, Gold: 100_000, FarmLevel: 14, HasGroup: true, TripsLeft: 2, TripsPerDay: 2, StormToday: true, Free: 10, BasketWarn: 60,
 		Tickets: map[int]int{off: 1, abyss: 2}, Party: party, Solo: []services.TripOption{{Spot: off, Label: fishing.SpotLabel(off), Fee: 5_000, Ready: true}},
-		Open: []services.OpenParty{{ID: 1, Captain: "A", Spot: abyss, Crew: 3, Capacity: 250, ExpiresAt: later}, {ID: 2, Captain: "B", Spot: off, Crew: 1, Capacity: 200, ExpiresAt: later, Elsewhere: true}}, Result: 3, ResultNew: true, ServiceFee: 75_000}
+		Open: []services.OpenParty{{ID: 1, Captain: "A", Spot: abyss, Crew: 3, Capacity: 250, SharePct: 10, ExpiresAt: later}, {ID: 2, Captain: "B", Spot: off, Crew: 1, Capacity: 200, SharePct: 1, ExpiresAt: later, Elsewhere: true}}, Result: 3, ResultNew: true, ServiceFee: 75_000}
 	noShip := menu
 	noShip.Solo, noShip.Open, noShip.Tickets, noShip.ServiceFee = nil, nil, map[int]int{}, 0
 	noShip.Party = []services.PartyOption{{Spot: off, Reason: "當船長去⛵ 外海要漁船 ⛵ 專業漁船，或 1 張🎫 出航券（外海）。"}, {Spot: abyss, Reason: "去🌀 深海要農場 Lv.14（目前 Lv.12）。"}}
@@ -394,9 +404,9 @@ func TestSailPagesTranslated(t *testing.T) {
 		views = append(views, v)
 	}
 	views = append(views, noShip)
-	room := services.PartyRoom{ID: 1, Spot: abyss, Captain: "A", IsCaptain: true, Members: members[:3], MaxCrew: 6, Capacity: 200, Enough: 210, Fee: 15_000, Ticket: true, ExpiresAt: later}
+	room := services.PartyRoom{ID: 1, Spot: abyss, Captain: "A", IsCaptain: true, Members: members[:3], MaxCrew: 6, Capacity: 200, Enough: 210, Fee: 15_000, Ticket: true, SharePct: 10, ExpiresAt: later}
 	for _, change := range []func(*services.PartyRoom){func(*services.PartyRoom) {}, func(r *services.PartyRoom) { r.Members = r.Members[:1] },
-		func(r *services.PartyRoom) { r.Members = r.Members[:2] }, func(r *services.PartyRoom) { r.IsCaptain = false },
+		func(r *services.PartyRoom) { r.Members, r.SharePct = r.Members[:2], 1 }, func(r *services.PartyRoom) { r.IsCaptain = false },
 		func(r *services.PartyRoom) { r.IsCaptain, r.Ready = false, true },
 		func(r *services.PartyRoom) { r.IsCaptain, r.Ready, r.Blocked = false, true, "⚠️ No bait." }} {
 		r := room

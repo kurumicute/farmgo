@@ -5,6 +5,7 @@ package services
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/cosmetics"
@@ -172,4 +173,21 @@ func TestCrewSharesCaptainShip(t *testing.T) {
 		t.Fatalf("%+v", shop.Sea)
 	}
 	e.ok(e.s.BuySeeds(e.ctx, mate, "wheat", 1))
+}
+
+// 買得起幾個要和實際扣的錢一致：剛好買得起 N 個、少 1 金就只能買 N-1 個（岸上、跟航海船商買都一樣，2026-12-27）。
+func TestSeaShopAffordable(t *testing.T) {
+	for name, sea := range map[string]SeaShop{"岸上": {}, "出航中": {Until: time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC), Open: true, Boat: true}} {
+		for _, price := range []int{1, 33, 105, 5_000, 12_345} {
+			for n := 1; n <= boat.ItemMaxBuy; n++ {
+				cost := sea.Cost(price * n)
+				if got := sea.Affordable(cost, price); got != n {
+					t.Fatal(name, price, n, got)
+				}
+				if got := sea.Affordable(cost-1, price); got >= n {
+					t.Fatal(name, "錢不夠", price, n, got)
+				}
+			}
+		}
+	}
 }

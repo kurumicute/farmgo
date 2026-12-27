@@ -71,6 +71,17 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// 2027-01-02 那一場起全伺服器一起比（2026-12-27 使用者要求）；12/26 那一場照各伺服器結算。
+func TestGlobalFromNextCup(t *testing.T) {
+	last := GlobalStart.AddDate(0, 0, -7)
+	if Global(last) || !Global(GlobalStart) || !Global(GlobalStart.AddDate(0, 0, 7)) || WeekStart(GlobalStart) != GlobalStart {
+		t.Fatal("從 2027-01-02（週六）那一場起")
+	}
+	if end := last.Add(Duration - time.Second); !Running(end) || Global(WeekStart(end)) || !Global(NextStart(end.Add(time.Hour))) {
+		t.Fatal("這一場照舊，下一場才生效")
+	}
+}
+
 func TestRankAndPrize(t *testing.T) {
 	base := at(2026, 12, 5, 10)
 	got := Rank([]Entry{{1, 500, base}, {2, 900, base.Add(time.Minute)}, {3, 900, base}, {4, 900, base}})

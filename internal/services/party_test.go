@@ -212,6 +212,60 @@ func TestPartyTripAndSettlement(t *testing.T) {
 	wantKind(t, err, gameerr.NotFound)
 }
 
+// 船長自己選收 1% 或 10%（2026-12-27 使用者要求）：預設 10%、記住上次的選擇；有人上船後只能調低；照出發時選的分。
+func TestPartyShareChoice(t *testing.T) {
+	e := setup(t)
+	ids := e.crew(3)
+	cap1, a, b := ids[0], ids[1], ids[2]
+	off := fishing.SpotOffshore
+	_, err := e.f.SetPartyShare(e.ctx, cap1, true)
+	wantMsg(t, err, gameerr.Validation, "已經出發或解散")
+	e.boatOf(cap1, 3)
+	e.ok(e.f.CreateParty(e.ctx, cap1, off))
+	room := e.sail(cap1).Room
+	if room.SharePct != 10 || e.sail(a).Open[0].SharePct != 10 {
+		t.Fatalf("預設 10%%：%+v", room)
+	}
+	e.ok(e.f.SetPartyShare(e.ctx, cap1, true))
+	e.ok(e.f.SetPartyShare(e.ctx, cap1, false)) // 還沒有人上船：可以改回來
+	e.ok(e.f.JoinParty(e.ctx, a, room.ID))
+	_, err = e.f.SetPartyShare(e.ctx, a, true)
+	wantMsg(t, err, gameerr.Validation, "只有船長")
+	sig := must[string](t)(e.f.PartySignal(e.ctx, a))
+	if r := e.ok(e.f.SetPartyShare(e.ctx, cap1, true)); !strings.Contains(r.Message, "1%") || strings.Contains(r.Message, "%%") {
+		t.Fatal(r.Message)
+	}
+	if must[string](t)(e.f.PartySignal(e.ctx, a)) == sig || e.sail(a).Room.SharePct != 1 {
+		t.Fatal("船員的畫面要跟著更新")
+	}
+	_, err = e.f.SetPartyShare(e.ctx, cap1, false)
+	wantMsg(t, err, gameerr.Validation, "只能調低")
+	if e.sail(a).Room.SharePct != 1 {
+		t.Fatal("失敗時不能改")
+	}
+	// 記住選擇：解散重開還是 1%
+	e.ok(e.f.LeaveParty(e.ctx, cap1))
+	e.ok(e.f.CreateParty(e.ctx, cap1, off))
+	room = e.sail(cap1).Room
+	if room.SharePct != 1 || e.sail(b).Open[0].SharePct != 1 {
+		t.Fatalf("%+v", room)
+	}
+	e.ok(e.f.JoinParty(e.ctx, a, room.ID))
+	e.ready(a)
+	e.giveUp(cap1, e.ready(cap1))
+	_, err = e.f.SetPartyShare(e.ctx, cap1, true)
+	wantMsg(t, err, gameerr.Validation, "已經出發或解散")
+	e.hold(cap1, "loach", "common", 100, 1_000)
+	e.hold(a, "loach", "common", 100, 1_999)
+	e.hold(a, "loach", "legendary", 900, 20_000)
+	gap, before, boss := e.goldGap(), e.gold(a), e.gold(cap1)
+	e.clock.Advance(31 * 60)
+	r := e.report(a)
+	if !r.Settled || r.SharePct != 1 || e.gold(a) != before+1_999-19 || e.gold(cap1) != boss+1_000+19 || e.goldGap() != gap {
+		t.Fatalf("1%%（小數捨去）：%+v", r)
+	}
+}
+
 func TestPartyJoinRules(t *testing.T) {
 	e := setup(t)
 	ids := e.crew(8)

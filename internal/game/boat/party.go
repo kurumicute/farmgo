@@ -7,6 +7,7 @@ package boat
 //     無視出航冷卻（2026-12-27 使用者要求）；每天的次數照算。
 //   - 單人、組隊共用每天次數與冷卻（沒有船的人也算在自己的漁船狀態裡）。
 //   - 釣到的魚先進共用魚艙（容量看船長的魚艙等級），回航後結算：最貴的一條給釣到的人，其他賣掉，船員的 SharePct% 給船長。
+//     船長開船時可以改收 ShareLowPct%（2026-12-27 使用者要求；只有這兩種可以選）。
 
 import (
 	"time"
@@ -33,6 +34,7 @@ type PartyConfig struct {
 	RecruitMinutes int   // 招募幾分鐘沒出發就自動解散
 	GraceMinutes   int   // 回航後最多再等幾分鐘就結算（還有人在拉魚時）
 	SharePct       int   // 船員賣魚的幾 % 給船長
+	ShareLowPct    int   // 船長可以改選的低分成 %
 	HoldBase       int   // 魚艙基礎容量
 	HoldStep       int   // 魚艙每級多幾格
 	HoldPrices     []int // 魚艙各級價格（長度 = 最高等級）
@@ -40,7 +42,7 @@ type PartyConfig struct {
 }
 
 func partyDefaults() featurecfg.Value {
-	return featurecfg.Value{"party_max_crew": 6, "party_recruit_minutes": 20, "party_grace_minutes": 5, "party_share_pct": 10,
+	return featurecfg.Value{"party_max_crew": 6, "party_recruit_minutes": 20, "party_grace_minutes": 5, "party_share_pct": 10, "party_share_low_pct": 1,
 		"hold_base": 200, "hold_step": 50, "hold_prices": []int{50_000, 100_000, 200_000, 400_000, 800_000, 1_000_000},
 		"party_result_days": 7}
 }
@@ -53,6 +55,7 @@ func parseParty(merged featurecfg.Value) (PartyConfig, error) {
 		{"party_recruit_minutes", "組隊招募幾分鐘沒出發就解散", 1, 1440, &c.RecruitMinutes},
 		{"party_grace_minutes", "回航後最多再等幾分鐘就結算", 0, 60, &c.GraceMinutes},
 		{"party_share_pct", "船員賣魚分給船長的 %", 0, 100, &c.SharePct},
+		{"party_share_low_pct", "船長可以改選的低分成 %", 0, 100, &c.ShareLowPct},
 		{"hold_base", "共用魚艙基礎容量", 1, 10_000, &c.HoldBase},
 		{"hold_step", "共用魚艙每級多幾格", 0, 10_000, &c.HoldStep},
 		{"party_result_days", "結算畫面保留幾天", 1, 90, &c.ResultDays},
@@ -67,8 +70,16 @@ func parseParty(merged featurecfg.Value) (PartyConfig, error) {
 
 func encodeParty(c PartyConfig, out featurecfg.Value) {
 	out["party_max_crew"], out["party_recruit_minutes"], out["party_grace_minutes"] = c.MaxCrew, c.RecruitMinutes, c.GraceMinutes
-	out["party_share_pct"], out["party_result_days"] = c.SharePct, c.ResultDays
+	out["party_share_pct"], out["party_share_low_pct"], out["party_result_days"] = c.SharePct, c.ShareLowPct, c.ResultDays
 	out["hold_base"], out["hold_step"], out["hold_prices"] = c.HoldBase, c.HoldStep, c.HoldPrices
+}
+
+// Share 船長選的分成 %：平常是 SharePct，low 是比較低的那一種（不會比 SharePct 高）。
+func (c PartyConfig) Share(low bool) int {
+	if low {
+		return min(c.ShareLowPct, c.SharePct)
+	}
+	return c.SharePct
 }
 
 // ---------- 船與出航券 ----------
@@ -224,8 +235,8 @@ func BestFish(fish []HoldFish) *HoldFish {
 	return best
 }
 
-// Split 結算：最貴的一條不賣、不抽成；其他各算各的，船員的 SharePct%（小數捨去）給船長。
-func Split(fish []HoldFish, captain int64) (best *HoldFish, shares map[int64]Share) {
+// Split 結算：最貴的一條不賣、不抽成；其他各算各的，船員的 pct%（這一趟船長選的 % 數，小數捨去）給船長。
+func Split(fish []HoldFish, captain int64, pct int) (best *HoldFish, shares map[int64]Share) {
 	best = BestFish(fish)
 	shares = map[int64]Share{captain: {}}
 	for _, f := range fish {
@@ -240,7 +251,7 @@ func Split(fish []HoldFish, captain int64) (best *HoldFish, shares map[int64]Sha
 		if farm == captain {
 			continue
 		}
-		s.Cut = s.Sold * Current().Party.SharePct / 100
+		s.Cut = s.Sold * pct / 100
 		s.Payout = s.Sold - s.Cut
 		boss.Cut += s.Cut
 		shares[farm] = s

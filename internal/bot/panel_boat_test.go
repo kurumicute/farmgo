@@ -49,6 +49,28 @@ func TestPanelBuyBoatAndSwitchToCoast(t *testing.T) {
 	contains(t, p.Text, "買了")
 	p.choose("使用道具", boat.ItemPowder)
 	contains(t, p.Text, "撒了誘魚粉", "🍤 剩 60 竿")
+	// 自訂數量（2026-12-27 使用者要求）：最多買到金幣用完或 99 個，超過就不執行
+	price := boat.ItemPrice(boat.ItemPowder)
+	gold = price*7 + price/2
+	must[services.FarmValues](t)(e.admin.SetFarmValues(e.ctx, "test", p.panel.playerID, &gold, &level))
+	p.goPage("boat")
+	p.choose("買道具", boat.ItemPowder)
+	if it := p.modal("自訂數量", "8"); !strings.Contains(it.Text(), "請輸入 1–7 的整數") {
+		t.Fatal(it.Text())
+	}
+	p.modal("自訂數量", "7")
+	contains(t, p.Text, "買了", "×7")
+	p.goPage("boat")
+	p.choose("買道具", boat.ItemPowder)
+	if b := p.button("自訂數量"); b == nil || !b.Disabled {
+		t.Fatal("一個都買不起時不能按", p.labels())
+	}
+	gold = price * 1000
+	must[services.FarmValues](t)(e.admin.SetFarmValues(e.ctx, "test", p.panel.playerID, &gold, &level))
+	p.goPage("boat")
+	p.choose("買道具", boat.ItemPowder)
+	p.modal("自訂數量", "99")
+	contains(t, p.Text, "×99")
 }
 
 // 漁船頁、釣魚中心的釣點那一行：繁中、英文都要能顯示，英文不留中文（2026-12-21）。

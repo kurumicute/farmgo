@@ -166,8 +166,8 @@ func (f *FishingService) BuyBoatItem(ctx context.Context, playerID int64, code s
 	if price <= 0 {
 		return ActionResult{}, gameerr.Validationf("這個道具不能用買的。")
 	}
-	if qty < 1 || qty > 99 {
-		return ActionResult{}, gameerr.Validationf("一次可以買 1～99 個。")
+	if qty < 1 || qty > boat.ItemMaxBuy {
+		return ActionResult{}, gameerr.Validationf("一次可以買 1～%d 個。", boat.ItemMaxBuy)
 	}
 	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
 		farm, err := f.lockedFarm(ctx, t, playerID)

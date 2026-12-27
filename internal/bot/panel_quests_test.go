@@ -75,6 +75,26 @@ func TestQuestAndCodexPagesTranslated(t *testing.T) {
 		e = &ui.Embed{Description: p.tripLine(sea) + p.tripLine(soon) + p.cupLine(cup)}
 		p.serviceButton(sea.ServiceFee, 0, 4)
 		checkEnglish(t, lang, "保養", pageText(t, p, e))
+		// 🌏 全伺服器釣魚大賽（2026-12-27）
+		global := *cup
+		global.Global, global.HasGroup = true, true
+		upcoming := global
+		upcoming.Running = false
+		p = offlinePanel(lang)
+		checkEnglish(t, lang, "全伺服器大賽", pageText(t, p, &ui.Embed{Description: p.cupLine(&global) + p.cupLine(&upcoming)}))
+		for _, running := range []bool{true, false} {
+			b := services.CupBoard{CupStatus: global, Page: 1, Pages: 1, Rows: []services.CupRow{{Rank: 1, Name: "A", WeightG: 900}}}
+			b.Running, b.Participants = running, 1
+			p = offlinePanel(lang)
+			if e, err = p.buildFishCup(ctx, b); err != nil {
+				t.Fatal(err)
+			}
+			text := pageText(t, p, e)
+			checkEnglish(t, lang, "全伺服器排名", text)
+			if lang == i18n.Default && (strings.Contains(text, "全伺服器一起比**") != running || strings.Contains(text, "下一場起改成")) {
+				t.Fatal(text)
+			}
+		}
 		if lang == i18n.Default && !strings.Contains(text, "💰 2,000") {
 			t.Fatal(text)
 		}

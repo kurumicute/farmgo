@@ -51,6 +51,9 @@ func ItemEmoji(code string) string { return itemEmoji[code] }
 // ItemLabel 道具的表情＋名稱。
 func ItemLabel(code string) string { return itemEmoji[code] + " " + exploration.Materials[code].Name }
 
+// ItemMaxBuy 船上道具一次最多買幾個。
+const ItemMaxBuy = 99
+
 // ItemPrice 商店的價格（買不到的道具是 0）。
 func ItemPrice(code string) int {
 	for i, c := range ShopItems {

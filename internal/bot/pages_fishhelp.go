@@ -117,10 +117,10 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			"・船員不用有船，農場等級低 %d 級就能上船（外海 Lv.%d、深海 Lv.%d）；自己的船在整備中也能上別人的船\n"+
 			"・全船都有船長那艘船的效果（上鉤等待 −%d%%；❄️ 冷藏艙以上魚價 +%d%%），船上道具各用各的\n"+
 			"・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n"+
-			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%；全船最貴的那條由釣到的人帶走，不抽成\n"+
+			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%（船長可以改收 %d%%）；全船最貴的那條由釣到的人帶走，不抽成\n"+
 			"・單人、組隊合計每天 %d 次",
 			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewLevelCut, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss), c.SpeedPct, c.ColdPct,
-			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.TripsPerDay)
+			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.Party.Share(true), c.TripsPerDay)
 	case 9:
 		q := boat.Current().Quests
 		return p.f("📜 漁會每天（台灣時間 00:00）給 %d 個委託，買了漁船才開放；還沒有漁船時先做 📘 教學委託\n"+

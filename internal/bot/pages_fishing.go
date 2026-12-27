@@ -1406,9 +1406,15 @@ func (p *Panel) cupLine(c *services.CupStatus) string {
 		fish += p.f("（%s週，獎金 ×%d）", p.s(fishing.SpotLabel(c.Spot)), c.Multiplier)
 	}
 	if !c.Running {
+		if c.Global { // 全伺服器一起比（2026-12-27 使用者要求，2027-01-02 那一場起）
+			return p.f("🏅 全伺服器釣魚大賽：%s 開始，指定魚種 %s\n", ts(&c.StartsAt), fish)
+		}
 		return p.f("🏅 週末釣魚大賽：%s 開始，指定魚種 %s\n", ts(&c.StartsAt), fish)
 	}
 	line := p.f("🏅 **釣魚大賽進行中**（%s 結束）：指定魚種 %s", ts(&c.EndsAt), fish)
+	if c.Global {
+		line = p.f("🏅 **全伺服器釣魚大賽進行中**（%s 結束）：指定魚種 %s", ts(&c.EndsAt), fish)
+	}
 	switch {
 	case !c.HasGroup:
 		line += p.s("｜在伺服器裡釣才算成績")
@@ -1436,8 +1442,15 @@ func (p *Panel) buildFishCup(_ context.Context, data any) (*ui.Embed, error) {
 	fish := b.Fish.Emoji + " " + p.s(b.Fish.Name)
 	head := p.f("指定魚種：%s（%s～%s）\n只算在這個伺服器「手動」釣到的指定魚，比最重的一條；同重量先釣到的贏。",
 		fish, ts(&b.StartsAt, "f"), ts(&b.EndsAt, "f"))
+	if b.Global {
+		head = p.f("指定魚種：%s（%s～%s）\n🌏 **全伺服器一起比**：「手動」釣到的指定魚，比最重的一條；在哪個伺服器釣都算，同重量先釣到的贏。",
+			fish, ts(&b.StartsAt, "f"), ts(&b.EndsAt, "f"))
+	}
 	if !b.Running {
 		head = p.f("上一場結果（%s）\n下一場：%s 開始", fish, ts(ptr(fishcup.NextStart(time.Now()))))
+	}
+	if !b.Global { // 畫面上還是以前各伺服器自己比的那一場
+		head += "\n" + p.s("🌏 下一場起改成全伺服器一起比，獎品只有一份")
 	}
 	mult := max(1, b.Multiplier)
 	prizes := p.f("📍 這一場：%s（4 週一輪：🏞️ 小溪 → 🌊 海岸 ×2 → 🏞️ 小溪 → ⛵ 外海 ×4，倍數只算金幣；只有解鎖這個釣點的人釣得到指定魚）\n",

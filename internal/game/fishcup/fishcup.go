@@ -1,6 +1,7 @@
 // Package fishcup 週末釣魚大賽（Go 版新增，2026-12-04，Migration 0052；設計見專案根目錄的 上線動機五項_流程圖.md #7）。
 //
-//   - 每週六 00:00～週一 00:00（台灣時間）各伺服器自動舉辦，比「指定魚種」手動釣到的最重一條；同分先釣到的贏。
+//   - 每週六 00:00～週一 00:00（台灣時間）自動舉辦，比「指定魚種」手動釣到的最重一條；同分先釣到的贏。
+//     GlobalStart（2027-01-02）那一場起全伺服器一起比，一份獎品（2026-12-27 使用者要求）；之前是各伺服器自己比。
 //   - 指定魚種每週 1 種、所有伺服器相同：從「普通或稀有、不需要特定魚餌、沒有時段限制、整個週末都在季節內」的魚裡，
 //     由 SHA-256(週六日期) 決定。
 //   - 週一背景結算：參加人數 ≥ MinParticipants 才頒前三名的獎金與 🎫 出航券（2026-12-27 使用者要求：獎金 ×10、加出航券）；
@@ -43,7 +44,7 @@ type Config struct {
 	MinParticipants   int   // 頒發前三名的最低參加人數
 	ParticipationGold int   // 參加獎金幣
 	Fragments         int   // 參加獎藏寶圖碎片
-	MaxGroups         int   // 每一輪背景結算最多結算幾個伺服器
+	MaxGroups         int   // 每一輪背景結算最多結算幾場（全伺服器一起比之後，一週只有 1 場）
 }
 
 func defaults() featurecfg.Value {
@@ -73,7 +74,7 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"min_participants", "頒發前三名的最低人數", 1, 100, &c.MinParticipants},
 		{"participation_gold", "參加獎金幣", 0, 10_000, &c.ParticipationGold},
 		{"fragments", "參加獎藏寶圖碎片", 0, 5, &c.Fragments},
-		{"max_groups", "每輪最多結算幾個伺服器", 1, 5_000, &c.MaxGroups},
+		{"max_groups", "每輪最多結算幾場", 1, 5_000, &c.MaxGroups},
 	} {
 		v, ok := raw[f.key]
 		if !ok { // 之後新增的 key：舊快照沒有時用預設值
@@ -160,7 +161,7 @@ func (c *Config) Tickets(rank, participants int) []Item {
 	return out
 }
 
-// MaxPayout 一個伺服器一週最多發出的金幣（管理網站顯示用）。
+// MaxPayout 一場最多發出的金幣（管理網站顯示用）。
 func (c *Config) MaxPayout(participants int) int {
 	total := participants * c.ParticipationGold
 	if participants >= c.MinParticipants {
@@ -202,6 +203,12 @@ func LastFinished(now time.Time) time.Time {
 	}
 	return w
 }
+
+// GlobalStart 全伺服器一起比的第一場（2026-12-27 使用者要求，下一場起生效）；之前的比賽照各伺服器的成績結算。
+var GlobalStart = time.Date(2027, 1, 2, 0, 0, 0, 0, clock.TaipeiTZ)
+
+// Global week 這一場是不是全伺服器一起比。
+func Global(week time.Time) bool { return !week.Before(GlobalStart) }
 
 // ---------- 輪流換釣點（2026-12-21 釣魚深化 v10，第 9 批） ----------
 

@@ -4,7 +4,9 @@ package services
 //   - 手動釣到指定魚時，在同一筆交易用一條 INSERT … ON CONFLICT 更新成績表（比原本重才換），順便算出目前名次。
 //   - 釣魚中心平常不多查；只有比賽期間多 2 條走索引的查詢（前三名、我的成績與名次）。
 //     前三名在記憶體快取 cupTopTTL（同一伺服器很多人打開釣魚中心時共用一次查詢），有人擠進前三名時清掉。
-//   - 週一背景結算：每個伺服器一筆交易，先寫入 fishing_cups（唯一鍵擋重複），同一筆交易發獎；一輪最多 MaxGroups 個伺服器。
+//   - 週一背景結算：每一場一筆交易，先寫入 fishing_cups（唯一鍵擋重複），同一筆交易發獎；一輪最多 MaxGroups 場。
+//   - 2027-01-02 那一場起全伺服器一起比（fishcup.Global，Migration 0073）：group_id 是 NULL，每座農場一列成績、在哪裡釣都算；
+//     之前的比賽 group_id 是伺服器，各自結算。
 
 import (
 	"context"
@@ -55,7 +57,8 @@ type CupStatus struct {
 	Participants int
 	Top          []CupRow
 	Mine         *CupRow // 這個伺服器還沒釣到指定魚時 nil
-	HasGroup     bool    // 在伺服器裡開的面板才算成績
+	HasGroup     bool    // 看得到成績：全伺服器一起比的場次一律 true；之前的比賽要在伺服器裡開面板
+	Global       bool    // 全伺服器一起比（2027-01-02 那一場起）
 	Spot         int     // 這一場的釣點（第 9 批輪流換釣點）
 	Multiplier   int     // 獎金倍數（小溪 1、海岸 2、外海 4）
 }
@@ -90,18 +93,35 @@ func cupFish(ctx context.Context, t *db.Tx, week time.Time) (CupFish, bool, erro
 	return CupFish{}, false, nil
 }
 
-// cupCatch 手動釣到魚時呼叫（呼叫端已鎖定農場）：比賽期間、在伺服器裡、是指定魚才記成績；回傳結算畫面多的一行（"" = 不算）。
+// cupScope 這一場的成績算在哪個伺服器：nil = 全伺服器一起比；ok = false 表示不在伺服器裡，沒有成績（只有以前的比賽）。
+func cupScope(week time.Time, groupID *int64) (scope *int64, ok bool) {
+	if fishcup.Global(week) {
+		return nil, true
+	}
+	return groupID, groupID != nil
+}
+
+// cupWhere 成績表 alias 限定在 scope 的條件（用得到索引；兩種寫法都剛好用掉第 n 個參數 = scope）。
+func cupWhere(alias string, scope *int64, n int) string {
+	if scope == nil {
+		return fmt.Sprintf("(%s.group_id IS NULL AND $%d::bigint IS NULL)", alias, n)
+	}
+	return fmt.Sprintf("%s.group_id = $%d::bigint", alias, n)
+}
+
+// cupCatch 手動釣到魚時呼叫（呼叫端已鎖定農場）：比賽期間、是指定魚才記成績；回傳結算畫面多的一行（"" = 不算）。
 func (f *FishingService) cupCatch(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession, fishID int64,
 	now time.Time) (string, error) {
 	cfg := fishcup.Current()
-	if !cfg.Enabled || row.ContextGroupID == nil || !fishcup.Running(now) {
+	week := fishcup.WeekStart(now)
+	scope, counts := cupScope(week, row.ContextGroupID)
+	if !cfg.Enabled || !counts || !fishcup.Running(now) {
 		return "", nil
 	}
 	// 大漁汛（學院釣魚 Lv.30，2026-12-11）期間拋竿的魚不算成績：指定魚常是稀有魚，機率會變成兩倍多，對其他人不公平
 	if tide, err := f.tideCovers(ctx, t, farm, row.StartedAt); err != nil || tide {
 		return "", err
 	}
-	week := fishcup.WeekStart(now)
 	target, ok, err := cupFish(ctx, t, week)
 	if err != nil || !ok || target.Code != row.FishCode {
 		return "", err
@@ -118,13 +138,13 @@ func (f *FishingService) cupCatch(ctx context.Context, t *db.Tx, farm *models.Fa
 				best_weight_g = GREATEST(fishing_cup_entries.best_weight_g, EXCLUDED.best_weight_g)
 			RETURNING best_weight_g, best_at)
 		SELECT up.best_weight_g, 1 + (SELECT count(*) FROM fishing_cup_entries e
-			WHERE e.week_start = $1::date AND e.group_id = $2 AND e.farm_id <> $3 AND (e.best_weight_g > up.best_weight_g
+			WHERE e.week_start = $1::date AND `+cupWhere("e", scope, 2)+` AND e.farm_id <> $3 AND (e.best_weight_g > up.best_weight_g
 				OR (e.best_weight_g = up.best_weight_g AND (e.best_at, e.farm_id) < (up.best_at, $3::bigint))))::int
-		FROM up`, fishcup.WeekKey(week), *row.ContextGroupID, farm.ID, row.WeightG, fishID, now).Scan(&best, &rank); err != nil {
+		FROM up`, fishcup.WeekKey(week), scope, farm.ID, row.WeightG, fishID, now).Scan(&best, &rank); err != nil {
 		return "", err
 	}
 	if rank <= 3 && best == row.WeightG { // 前三名有變動：下一次重新查
-		forgetCupTop(*row.ContextGroupID, fishcup.WeekKey(week))
+		forgetCupTop(scope, fishcup.WeekKey(week))
 	}
 	if best > row.WeightG {
 		return txf(ctx, "🏆 釣魚大賽：這條沒有超過你的最佳 %s，目前第 %d 名。", fishing.WeightText(best), rank), nil
@@ -141,10 +161,10 @@ type cupRowDB struct {
 	At      time.Time `db:"best_at"`
 }
 
-func cupRows(ctx context.Context, t *db.Tx, groupID int64, week string, offset, limit int) ([]CupRow, error) {
+func cupRows(ctx context.Context, t *db.Tx, scope *int64, week string, offset, limit int) ([]CupRow, error) {
 	rows, err := db.QueryStructs[cupRowDB](ctx, t, `SELECT `+cupRowCols+` FROM fishing_cup_entries e JOIN farms f ON f.id = e.farm_id
-		WHERE e.week_start = $1::date AND e.group_id = $2 ORDER BY e.best_weight_g DESC, e.best_at, e.farm_id OFFSET $3 LIMIT $4`,
-		week, groupID, offset, limit)
+		WHERE e.week_start = $1::date AND `+cupWhere("e", scope, 2)+` ORDER BY e.best_weight_g DESC, e.best_at, e.farm_id OFFSET $3 LIMIT $4`,
+		week, scope, offset, limit)
 	out := make([]CupRow, len(rows))
 	for i, r := range rows {
 		out[i] = CupRow{offset + i + 1, r.FarmID, r.Name, r.WeightG, r.At}
@@ -161,8 +181,15 @@ const (
 )
 
 type cupTopKey struct {
-	groupID int64
+	groupID int64 // 0 = 全伺服器
 	week    string
+}
+
+func cupKey(scope *int64, week string) cupTopKey {
+	if scope == nil {
+		return cupTopKey{0, week}
+	}
+	return cupTopKey{*scope, week}
 }
 
 type cupTopHit struct {
@@ -176,15 +203,15 @@ var (
 )
 
 // cupTop 這一場的前三名（快取 cupTopTTL；時鐘往回走時重查）。回傳副本，呼叫端可以修改。
-func cupTop(ctx context.Context, t *db.Tx, groupID int64, week string, now time.Time) ([]CupRow, error) {
-	k := cupTopKey{groupID, week}
+func cupTop(ctx context.Context, t *db.Tx, scope *int64, week string, now time.Time) ([]CupRow, error) {
+	k := cupKey(scope, week)
 	cupTopMu.Lock()
 	hit, ok := cupTopCache[k]
 	cupTopMu.Unlock()
 	if age := now.Sub(hit.at); ok && age >= 0 && age < cupTopTTL {
 		return slices.Clone(hit.rows), nil
 	}
-	rows, err := cupRows(ctx, t, groupID, week, 0, 3)
+	rows, err := cupRows(ctx, t, scope, week, 0, 3)
 	if err != nil {
 		return nil, err
 	}
@@ -197,9 +224,9 @@ func cupTop(ctx context.Context, t *db.Tx, groupID int64, week string, now time.
 	return rows, nil
 }
 
-func forgetCupTop(groupID int64, week string) {
+func forgetCupTop(scope *int64, week string) {
 	cupTopMu.Lock()
-	delete(cupTopCache, cupTopKey{groupID, week})
+	delete(cupTopCache, cupKey(scope, week))
 	cupTopMu.Unlock()
 }
 
@@ -209,7 +236,7 @@ func clearCupTop() {
 	cupTopMu.Unlock()
 }
 
-// cupStatus 釣魚中心的大賽狀態；關閉或沒有指定魚時 nil。比賽期間且在伺服器裡才查成績（2 條查詢）。
+// cupStatus 釣魚中心的大賽狀態；關閉或沒有指定魚時 nil。比賽期間才查成績（2 條查詢）。
 func (f *FishingService) cupStatus(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (*CupStatus, error) {
 	cfg := fishcup.Current()
 	if !cfg.Enabled {
@@ -221,14 +248,17 @@ func (f *FishingService) cupStatus(ctx context.Context, t *db.Tx, farm *models.F
 		return nil, err
 	}
 	st := &CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration),
-		Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start))}
-	groupID, err := f.contextGroup(ctx, t, farm)
-	if err != nil || groupID == nil || !st.Running {
+		Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start)), Global: fishcup.Global(start)}
+	if !st.Running {
+		return st, nil
+	}
+	scope, ok, err := f.cupContext(ctx, t, farm, start)
+	if err != nil || !ok {
 		return st, err
 	}
 	st.HasGroup = true
 	week := fishcup.WeekKey(start)
-	if st.Top, err = cupTop(ctx, t, *groupID, week, now); err != nil {
+	if st.Top, err = cupTop(ctx, t, scope, week, now); err != nil {
 		return nil, err
 	}
 	var rank, total int
@@ -237,8 +267,8 @@ func (f *FishingService) cupStatus(ctx context.Context, t *db.Tx, farm *models.F
 	if err := t.QueryRow(ctx, `SELECT count(*)::int, max(m.best_weight_g), max(m.best_at), 1 + count(*) FILTER (WHERE m.best_weight_g IS NOT NULL
 			AND e.farm_id <> $3 AND (e.best_weight_g > m.best_weight_g OR (e.best_weight_g = m.best_weight_g AND (e.best_at, e.farm_id) < (m.best_at, $3::bigint))))::int
 		FROM fishing_cup_entries e
-		LEFT JOIN fishing_cup_entries m ON m.week_start = e.week_start AND m.group_id = e.group_id AND m.farm_id = $3
-		WHERE e.week_start = $1::date AND e.group_id = $2`, week, *groupID, farm.ID).Scan(&total, &weight, &at, &rank); err != nil {
+		LEFT JOIN fishing_cup_entries m ON m.week_start = e.week_start AND `+cupWhere("m", scope, 2)+` AND m.farm_id = $3
+		WHERE e.week_start = $1::date AND `+cupWhere("e", scope, 2), week, scope, farm.ID).Scan(&total, &weight, &at, &rank); err != nil {
 		return nil, err
 	}
 	st.Participants = total
@@ -246,6 +276,19 @@ func (f *FishingService) cupStatus(ctx context.Context, t *db.Tx, farm *models.F
 		st.Mine = &CupRow{Rank: rank, FarmID: farm.ID, Name: farm.Name, WeightG: *weight, At: *at}
 	}
 	return st, nil
+}
+
+// cupContext 這座農場看 week 這一場時的成績範圍（見 cupScope）；全伺服器一起比時不用查農場在哪個伺服器。
+func (f *FishingService) cupContext(ctx context.Context, t *db.Tx, farm *models.Farm, week time.Time) (*int64, bool, error) {
+	if fishcup.Global(week) {
+		return nil, true, nil
+	}
+	groupID, err := f.contextGroup(ctx, t, farm)
+	if err != nil {
+		return nil, false, err
+	}
+	scope, ok := cupScope(week, groupID)
+	return scope, ok, nil
 }
 
 // FishingCupBoard 完整排名（分頁，每頁 fishcup.PageSize 人）。比賽期間看這一場，平常看最近結束的一場。
@@ -265,20 +308,20 @@ func (f *FishingService) FishingCupBoard(ctx context.Context, playerID int64, pa
 			return CupBoard{}, err
 		}
 		b := CupBoard{CupStatus: CupStatus{Running: fishcup.Running(now), Fish: fish, StartsAt: start, EndsAt: start.Add(fishcup.Duration),
-			Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start))}, Page: 1, Pages: 1}
-		groupID, err := f.contextGroup(ctx, t, farm)
-		if err != nil || groupID == nil {
+			Spot: fishcup.WeekSpot(start), Multiplier: fishcup.SpotMultiplier(fishcup.WeekSpot(start)), Global: fishcup.Global(start)}, Page: 1, Pages: 1}
+		scope, ok, err := f.cupContext(ctx, t, farm, start)
+		if err != nil || !ok {
 			return b, err
 		}
 		b.HasGroup = true
 		week := fishcup.WeekKey(start)
-		if b.Participants, _, err = db.QueryValue[int](ctx, t, `SELECT count(*)::int FROM fishing_cup_entries
-			WHERE week_start = $1::date AND group_id = $2`, week, *groupID); err != nil {
+		if b.Participants, _, err = db.QueryValue[int](ctx, t, `SELECT count(*)::int FROM fishing_cup_entries e
+			WHERE e.week_start = $1::date AND `+cupWhere("e", scope, 2), week, scope); err != nil {
 			return CupBoard{}, err
 		}
 		b.Pages = max(1, (b.Participants+fishcup.PageSize-1)/fishcup.PageSize)
 		b.Page = min(max(page, 1), b.Pages)
-		b.Rows, err = cupRows(ctx, t, *groupID, week, (b.Page-1)*fishcup.PageSize, fishcup.PageSize)
+		b.Rows, err = cupRows(ctx, t, scope, week, (b.Page-1)*fishcup.PageSize, fishcup.PageSize)
 		for _, r := range b.Rows {
 			if r.FarmID == farm.ID {
 				b.Mine = &r
@@ -291,8 +334,8 @@ func (f *FishingService) FishingCupBoard(ctx context.Context, playerID int64, pa
 		mine := CupRow{FarmID: farm.ID, Name: farm.Name}
 		err = t.QueryRow(ctx, `SELECT x.place, x.best_weight_g, x.best_at FROM (SELECT farm_id, best_weight_g, best_at,
 				row_number() OVER (ORDER BY best_weight_g DESC, best_at, farm_id)::int AS place
-			FROM fishing_cup_entries WHERE week_start = $1::date AND group_id = $2) x WHERE x.farm_id = $3`,
-			week, *groupID, farm.ID).Scan(&mine.Rank, &mine.WeightG, &mine.At)
+			FROM fishing_cup_entries e WHERE e.week_start = $1::date AND `+cupWhere("e", scope, 2)+`) x WHERE x.farm_id = $3`,
+			week, scope, farm.ID).Scan(&mine.Rank, &mine.WeightG, &mine.At)
 		if errors.Is(err, pgx.ErrNoRows) { // 沒有參加
 			return b, nil
 		}
@@ -304,7 +347,7 @@ func (f *FishingService) FishingCupBoard(ctx context.Context, playerID int64, pa
 // ---------- 週一背景結算 ----------
 
 type cupDue struct {
-	GroupID   int64     `db:"group_id"`
+	GroupID   *int64    `db:"group_id"` // nil = 全伺服器
 	WeekStart time.Time `db:"week_start"`
 }
 
@@ -318,14 +361,14 @@ type CupResult struct {
 	Tickets map[string]int `json:"tickets,omitempty"` // 🎫 出航券：代碼 → 張數（2026-12-27）
 }
 
-// SettleFishingCups 結算已經結束、還沒結算的釣魚大賽，並刪除 KeepWeeks 週以前的成績；回傳結算的伺服器數。
+// SettleFishingCups 結算已經結束、還沒結算的釣魚大賽，並刪除 KeepWeeks 週以前的成績；回傳結算的場數。
 func (s *GameService) SettleFishingCups(ctx context.Context) (int, error) {
 	now := s.now()
 	cfg := fishcup.Current()
 	last := fishcup.WeekKey(fishcup.LastFinished(now))
 	due, err := inTx(ctx, s, func(t *db.Tx) ([]cupDue, error) {
 		return db.QueryStructs[cupDue](ctx, t, `SELECT DISTINCT e.group_id, e.week_start FROM fishing_cup_entries e
-			WHERE e.week_start <= $1::date AND NOT EXISTS (SELECT 1 FROM fishing_cups c WHERE c.group_id = e.group_id AND c.week_start = e.week_start)
+			WHERE e.week_start <= $1::date AND NOT EXISTS (SELECT 1 FROM fishing_cups c WHERE c.group_id IS NOT DISTINCT FROM e.group_id AND c.week_start = e.week_start)
 			ORDER BY e.week_start, e.group_id LIMIT $2`, last, cfg.MaxGroups)
 	})
 	if err != nil {
@@ -350,7 +393,7 @@ func (s *GameService) SettleFishingCups(ctx context.Context) (int, error) {
 	return settled, err
 }
 
-func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Config, groupID int64, week string, now time.Time) (bool, error) {
+func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Config, groupID *int64, week string, now time.Time) (bool, error) {
 	start, err := time.ParseInLocation("2006-01-02", week, clock.TaipeiTZ)
 	if err != nil {
 		return false, err
@@ -389,6 +432,10 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 	mult := fishcup.SpotMultiplier(fishcup.WeekSpot(start)) // 海岸週 2 倍、外海週 4 倍
 	for _, r := range rows {
 		f := locked[r.FarmID]
+		group := groupID // 交易紀錄算在哪個伺服器：全伺服器一起比時算在自己的主群組
+		if group == nil && f != nil {
+			group = f.HomeGroupID
+		}
 		prize := cfg.Prize(r.Rank, len(rows)) * mult
 		join := cfg.ParticipationGold * mult
 		tickets := cfg.Tickets(r.Rank, len(rows)) // 🎫 出航券（2026-12-27 使用者要求）：不乘釣點倍數
@@ -414,8 +461,7 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 				desc = fmt.Sprintf("週末釣魚大賽第 %d 名（%s %s）：金幣 +%d（含參加獎 %d）", r.Rank, fish.Name,
 					fishing.WeightText(r.WeightG), gold, join)
 			}
-			rc := ctxGroup(groupID)
-			rc.GoldDelta = gold
+			rc := rec{SetContext: true, ContextGroupID: group, GoldDelta: gold}
 			if err := s.record(ctx, t, f, rules.EvCompetitionReward, truncRunes(desc, 200), rc); err != nil {
 				return false, err
 			}
@@ -424,8 +470,7 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 			if err := inventory.Add(ctx, t, f.ID, x.Code, x.Qty, "normal", "none"); err != nil {
 				return false, err
 			}
-			rc := ctxGroup(groupID)
-			rc.ItemCode, rc.Quantity = x.Code, x.Qty
+			rc := rec{SetContext: true, ContextGroupID: group, ItemCode: x.Code, Quantity: x.Qty}
 			if err := s.record(ctx, t, f, rules.EvCompetitionReward,
 				fmt.Sprintf("週末釣魚大賽第 %d 名：%s ×%d", r.Rank, boat.ItemLabel(x.Code), x.Qty), rc); err != nil {
 				return false, err
@@ -464,16 +509,24 @@ func cupNews(ctx context.Context, t *db.Tx, groupID int64, day time.Time) ([]str
 		if err != nil || !ok {
 			return nil, err
 		}
-		spot := fishcup.WeekSpot(fishcup.NextStart(day))
+		week := fishcup.NextStart(day)
+		spot, global := fishcup.WeekSpot(week), fishcup.Global(week)
 		line := fmt.Sprintf("🎣 明天起（週六、週日）是釣魚大賽！指定魚種：%s %s，手動釣到最重的一條就是冠軍。", fish.Emoji, fish.Name)
-		if spot != fishing.SpotCreek {
+		switch {
+		case global && spot != fishing.SpotCreek:
+			line = fmt.Sprintf("🎣 明天起（週六、週日）是全伺服器%s週釣魚大賽，獎金 %d 倍！指定魚種：%s %s，手動釣到最重的一條就是冠軍。",
+				fishing.SpotLabel(spot), fishcup.SpotMultiplier(spot), fish.Emoji, fish.Name)
+		case global:
+			line = fmt.Sprintf("🎣 明天起（週六、週日）是全伺服器釣魚大賽！指定魚種：%s %s，手動釣到最重的一條就是冠軍。", fish.Emoji, fish.Name)
+		case spot != fishing.SpotCreek:
 			line = fmt.Sprintf("🎣 明天起（週六、週日）是%s週釣魚大賽，獎金 %d 倍！指定魚種：%s %s，手動釣到最重的一條就是冠軍。",
 				fishing.SpotLabel(spot), fishcup.SpotMultiplier(spot), fish.Emoji, fish.Name)
 		}
 		return []string{line}, nil
 	case time.Sunday:
 		week := fishcup.WeekStart(day)
-		top, err := cupRows(ctx, t, groupID, fishcup.WeekKey(week), 0, 3)
+		scope, _ := cupScope(week, &groupID)
+		top, err := cupRows(ctx, t, scope, fishcup.WeekKey(week), 0, 3)
 		if err != nil || len(top) == 0 {
 			return nil, err
 		}
@@ -481,7 +534,11 @@ func cupNews(ctx context.Context, t *db.Tx, groupID int64, day time.Time) ([]str
 		if err != nil {
 			return nil, err
 		}
-		line := fmt.Sprintf("🏆 週末釣魚大賽（%s）冠軍：**%s**，%s！", fish.Name, newsrules.SafeName(top[0].Name), fishing.WeightText(top[0].WeightG))
+		title := "週末釣魚大賽"
+		if scope == nil {
+			title = "全伺服器釣魚大賽"
+		}
+		line := fmt.Sprintf("🏆 %s（%s）冠軍：**%s**，%s！", title, fish.Name, newsrules.SafeName(top[0].Name), fishing.WeightText(top[0].WeightG))
 		if len(top) > 1 {
 			line += fmt.Sprintf(" 亞軍 %s（%s）", newsrules.SafeName(top[1].Name), fishing.WeightText(top[1].WeightG))
 		}

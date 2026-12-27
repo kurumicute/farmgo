@@ -164,7 +164,7 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 func TestSplit(t *testing.T) {
 	const captain, a, b, c = 1, 2, 3, 4
 	fish := []HoldFish{{10, captain, 1000, 5}, {11, a, 999, 5}, {12, a, 15, 1}, {13, b, 5000, 9}, {14, b, 5000, 9}, {15, b, 101, 1}}
-	best, shares := Split(fish, captain)
+	best, shares := Split(fish, captain, 10)
 	if best == nil || best.ID != 13 { // 同價同重：先釣到的
 		t.Fatal(best)
 	}
@@ -183,8 +183,16 @@ func TestSplit(t *testing.T) {
 	if _, ok := shares[c]; ok {
 		t.Fatal("沒釣到魚的人不會出現在分錢結果（由服務層補 0）")
 	}
-	if best, shares = Split(nil, captain); best != nil || shares[captain] != (Share{}) {
+	if best, shares = Split(nil, captain, 10); best != nil || shares[captain] != (Share{}) {
 		t.Fatal("沒有魚也要能結算", best, shares)
+	}
+	// 船長改收 1%（2026-12-27）：一樣小數捨去，分出去的錢等於賣掉的錢
+	if _, shares = Split(fish, captain, 1); shares[a] != (Share{1014, 10, 1004}) || shares[b] != (Share{5101, 51, 5050}) || shares[captain] != (Share{1000, 61, 1061}) {
+		t.Fatal(shares)
+	}
+	c1 := PartyConfig{SharePct: 10, ShareLowPct: 1}
+	if c1.Share(false) != 10 || c1.Share(true) != 1 || (PartyConfig{SharePct: 0, ShareLowPct: 1}).Share(true) != 0 {
+		t.Fatal("低分成不會比平常的高")
 	}
 	if best := BestFish([]HoldFish{{1, a, 100, 5}, {2, b, 100, 6}}); best.ID != 2 {
 		t.Fatal("同價比重量", best)

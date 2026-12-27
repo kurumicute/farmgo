@@ -136,7 +136,7 @@ func TestFeatureKeysComplete(t *testing.T) {
 	if got, err := featurecfg.Validate(boat.ConfigKey, v); err != nil || !reflect.DeepEqual(got, v) {
 		t.Error(err)
 	}
-	for key, want := range map[string]string{"party_max_crew": "6", "party_recruit_minutes": "20", "party_share_pct": "10", "hold_base": "200",
+	for key, want := range map[string]string{"party_max_crew": "6", "party_recruit_minutes": "20", "party_share_pct": "10", "party_share_low_pct": "1", "hold_base": "200",
 		"hold_step": "50", "hold_prices": "[50000 100000 200000 400000 800000 1000000]"} {
 		if fmt.Sprint(v[key]) != want {
 			t.Errorf("%s：%v", key, v[key])
