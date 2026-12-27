@@ -819,7 +819,7 @@
   - 跟著變的：捐給世界 Boss 的積分（深海傳說魚平均 74 → 111 分，只占深海魚約 1%，係數不調）、魚塘珍稀魚的極品價（要魚塘 Lv.6，目前最高只有 Lv.5）。
   - 影響估計：12/23～12/26 每天約 8 條、25 萬金，漲價後每天多約 13 萬金，約是深海總收入的 3%。
   - **加成檢查**：只改售價，沒有縮短任何時間；`TestStackedBonuses*` 通過。
-  - 還沒部署。
+  - **部署（2026-12-27 14:48，commit `cc091f0`，Migration 0072）**：重啟前確認沒有人出航，Migration 加重啟共 23 秒，Bot、管理網站、介紹網站 0 錯誤，9 種魚都是新價格。備份 `/opt/backup/pre_0072_20261227.dump`，舊映像 `farmgm-go:pre-0072`（要先降版到 0071 才能換回去），重啟前的 Bot 日誌 `bot_log_20261227b.txt`。已發更新日誌公告。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
