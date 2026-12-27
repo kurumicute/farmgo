@@ -20,6 +20,7 @@ import (
 	"farmgm/internal/clock"
 	"farmgm/internal/db"
 	"farmgm/internal/db/models"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/cosmetics"
 	"farmgm/internal/game/fishcup"
 	"farmgm/internal/game/fishing"
@@ -28,6 +29,7 @@ import (
 	"farmgm/internal/game/treasure"
 	"farmgm/internal/repositories/farms"
 	fishrepo "farmgm/internal/repositories/fishing"
+	"farmgm/internal/repositories/inventory"
 )
 
 // CupFish 指定魚種。
@@ -55,7 +57,7 @@ type CupStatus struct {
 	Mine         *CupRow // 這個伺服器還沒釣到指定魚時 nil
 	HasGroup     bool    // 在伺服器裡開的面板才算成績
 	Spot         int     // 這一場的釣點（第 9 批輪流換釣點）
-	Multiplier   int     // 獎勵倍數（小溪 1、海岸 2、外海 4）
+	Multiplier   int     // 獎金倍數（小溪 1、海岸 2、外海 4）
 }
 
 // CupBoard 完整排名（分頁）。
@@ -308,11 +310,12 @@ type cupDue struct {
 
 // CupResult fishing_cups.results 的一列。
 type CupResult struct {
-	Rank    int    `json:"rank"`
-	FarmID  int64  `json:"farm_id"`
-	Name    string `json:"name"`
-	WeightG int    `json:"weight_g"`
-	Prize   int    `json:"prize"`
+	Rank    int            `json:"rank"`
+	FarmID  int64          `json:"farm_id"`
+	Name    string         `json:"name"`
+	WeightG int            `json:"weight_g"`
+	Prize   int            `json:"prize"`
+	Tickets map[string]int `json:"tickets,omitempty"` // 🎫 出航券：代碼 → 張數（2026-12-27）
 }
 
 // SettleFishingCups 結算已經結束、還沒結算的釣魚大賽，並刪除 KeepWeeks 週以前的成績；回傳結算的伺服器數。
@@ -388,7 +391,15 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 		f := locked[r.FarmID]
 		prize := cfg.Prize(r.Rank, len(rows)) * mult
 		join := cfg.ParticipationGold * mult
-		results = append(results, CupResult{r.Rank, r.FarmID, r.Name, r.WeightG, prize})
+		tickets := cfg.Tickets(r.Rank, len(rows)) // 🎫 出航券（2026-12-27 使用者要求）：不乘釣點倍數
+		res := CupResult{Rank: r.Rank, FarmID: r.FarmID, Name: r.Name, WeightG: r.WeightG, Prize: prize}
+		for _, x := range tickets {
+			if res.Tickets == nil {
+				res.Tickets = map[string]int{}
+			}
+			res.Tickets[x.Code] = x.Qty
+		}
+		results = append(results, res)
 		if f == nil {
 			continue
 		}
@@ -409,12 +420,23 @@ func (s *GameService) settleCup(ctx context.Context, t *db.Tx, cfg *fishcup.Conf
 				return false, err
 			}
 		}
+		for _, x := range tickets { // 直接放進素材背包（不檢查空間，和拍賣的道具包相同）
+			if err := inventory.Add(ctx, t, f.ID, x.Code, x.Qty, "normal", "none"); err != nil {
+				return false, err
+			}
+			rc := ctxGroup(groupID)
+			rc.ItemCode, rc.Quantity = x.Code, x.Qty
+			if err := s.record(ctx, t, f, rules.EvCompetitionReward,
+				fmt.Sprintf("週末釣魚大賽第 %d 名：%s ×%d", r.Rank, boat.ItemLabel(x.Code), x.Qty), rc); err != nil {
+				return false, err
+			}
+		}
 		for range cfg.Fragments {
 			if _, err := s.addPiece(ctx, t, f, treasure.RandomPiece(s.TreasureRng()), now); err != nil {
 				return false, err
 			}
 		}
-		if r.Rank == 1 && prize > 0 {
+		if r.Rank == 1 && len(rows) >= cfg.MinParticipants {
 			if _, err := grantCosmetic(ctx, t, f.ID, cosmetics.KindBadge, fishcup.BadgeCode, "fishcup", now); err != nil {
 				return false, err
 			}
@@ -445,7 +467,7 @@ func cupNews(ctx context.Context, t *db.Tx, groupID int64, day time.Time) ([]str
 		spot := fishcup.WeekSpot(fishcup.NextStart(day))
 		line := fmt.Sprintf("🎣 明天起（週六、週日）是釣魚大賽！指定魚種：%s %s，手動釣到最重的一條就是冠軍。", fish.Emoji, fish.Name)
 		if spot != fishing.SpotCreek {
-			line = fmt.Sprintf("🎣 明天起（週六、週日）是%s週釣魚大賽，獎勵 %d 倍！指定魚種：%s %s，手動釣到最重的一條就是冠軍。",
+			line = fmt.Sprintf("🎣 明天起（週六、週日）是%s週釣魚大賽，獎金 %d 倍！指定魚種：%s %s，手動釣到最重的一條就是冠軍。",
 				fishing.SpotLabel(spot), fishcup.SpotMultiplier(spot), fish.Emoji, fish.Name)
 		}
 		return []string{line}, nil

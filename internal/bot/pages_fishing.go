@@ -184,11 +184,15 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 	// 面板精簡（2026-12-21 釣魚深化）：季節、基礎成功率、個人紀錄搬到「❓ 說明 → 📊 我的紀錄」；
 	// 自動釣魚機只在有狀況時顯示一行（平常的狀態在「🤖 釣魚機」頁）。
 	// 各稀有度的總機率（含魚餌、裝備、寵物、道具、潮汐…所有加成）2026-12-22 依玩家要求放回這裡
+	quests := p.questHints(o.Quests)
+	if quests != "" { // 分隔線和第一個委託分成兩行（2026-12-27）
+		quests = "\n" + strings.TrimSuffix(quests, "\n")
+	}
 	e := &ui.Embed{Title: p.s("🎣 釣魚中心"), Color: Sea, Description: autoFishNote(o.AutoFish) + p.spotLine(o) + p.f(
 		"%s｜%s%s｜🪱 %s\n🧺 魚簍：**%d / %d**%s\n🎲 總品質機率：%s\n%s\n🌊 目前狀態：**%s**",
 		p.s(gearText(o.Rod)), p.s(gearText(o.Line)), method, bait, o.Basket, o.BasketCapacity, autoFishAlert(o.AutoFish), p.chanceText(o),
 		// 週末釣魚大賽（2026-12-04）：放在分隔線上方，目前狀態仍是最後一行
-		p.luckLine(o.LuckEvent)+p.cupLine(o.Cup)+Line+p.questHints(o.Quests)+p.tripLine(o)+p.itemsLine(o.Items), status)}
+		p.luckLine(o.LuckEvent)+p.cupLine(o.Cup)+Line+quests+p.tripLine(o)+p.itemsLine(o.Items), status)}
 	// 目前狀態（下一步要做什麼）放在最後一行，緊貼按鈕；拉扯規則在搏鬥畫面第 1 回合顯示
 	if o.Active {
 		p.button(p.s("繼續釣魚"), func(ctx context.Context, it ui.Interaction) error {
@@ -1399,7 +1403,7 @@ func (p *Panel) cupLine(c *services.CupStatus) string {
 	}
 	fish := c.Fish.Emoji + " " + p.s(c.Fish.Name)
 	if c.Multiplier > 1 { // 輪流換釣點（第 9 批）
-		fish += p.f("（%s週，獎勵 ×%d）", p.s(fishing.SpotLabel(c.Spot)), c.Multiplier)
+		fish += p.f("（%s週，獎金 ×%d）", p.s(fishing.SpotLabel(c.Spot)), c.Multiplier)
 	}
 	if !c.Running {
 		return p.f("🏅 週末釣魚大賽：%s 開始，指定魚種 %s\n", ts(&c.StartsAt), fish)
@@ -1436,11 +1440,22 @@ func (p *Panel) buildFishCup(_ context.Context, data any) (*ui.Embed, error) {
 		head = p.f("上一場結果（%s）\n下一場：%s 開始", fish, ts(ptr(fishcup.NextStart(time.Now()))))
 	}
 	mult := max(1, b.Multiplier)
-	prizes := p.f("🥇 %s 金　🥈 %s 金　🥉 %s 金（至少 %d 人參加才頒發）\n🎁 參加獎：%s 金＋藏寶圖碎片 ×%d；冠軍第一次得到名牌「🎣 釣魚冠軍」",
-		money(cfg.Prizes[0]*mult), money(cfg.Prizes[1]*mult), money(cfg.Prizes[2]*mult), cfg.MinParticipants, money(cfg.ParticipationGold*mult),
-		cfg.Fragments)
-	prizes = p.f("📍 這一場：%s（4 週一輪：🏞️ 小溪 → 🌊 海岸 ×2 → 🏞️ 小溪 → ⛵ 外海 ×4；只有解鎖這個釣點的人釣得到指定魚）\n",
-		p.s(fishing.SpotLabel(b.Spot))) + prizes
+	prizes := p.f("📍 這一場：%s（4 週一輪：🏞️ 小溪 → 🌊 海岸 ×2 → 🏞️ 小溪 → ⛵ 外海 ×4，倍數只算金幣；只有解鎖這個釣點的人釣得到指定魚）\n",
+		p.s(fishing.SpotLabel(b.Spot)))
+	tickets := false
+	for i, gold := range cfg.Prizes { // 🎫 出航券（2026-12-27 使用者要求）
+		line := p.f("%s **%s** 金", medalOr(i+1, ""), money(gold*mult))
+		for _, x := range cfg.Tickets(i+1, cfg.MinParticipants) {
+			line += p.f("＋%s ×%d", p.s(boat.ItemLabel(x.Code)), x.Qty)
+			tickets = true
+		}
+		prizes += line + "\n"
+	}
+	prizes += p.f("至少 %d 人參加才頒發前三名；冠軍第一次得到名牌「🎣 釣魚冠軍」", cfg.MinParticipants) + "\n"
+	if tickets {
+		prizes += p.s("🎫 出航券：沒有船、漁船整備中也能組隊出航 1 次") + "\n"
+	}
+	prizes += p.f("🎁 參加獎：%s 金＋藏寶圖碎片 ×%d", money(cfg.ParticipationGold*mult), cfg.Fragments)
 	var rows []string
 	for _, r := range b.Rows {
 		rows = append(rows, p.f("%s **%s**　%s", medalOr(r.Rank, fmt.Sprintf("`%2d`", r.Rank)), escapeMD(r.Name), fishing.WeightText(r.WeightG)))

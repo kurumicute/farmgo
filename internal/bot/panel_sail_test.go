@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
@@ -178,6 +179,34 @@ func TestCrewTripPanel(t *testing.T) {
 	contains(t, b.Text, "9,000") // 最貴的那條在小美的魚簍
 	a.goPage("sail")
 	contains(t, a.Text, "整備中")
+	// 🎫 出航券無視冷卻（2026-12-27 使用者要求）：整備中也能用券開團，沒有券的釣點照樣不能按
+	if !a.button("組隊・深海").Disabled {
+		t.Fatal("沒有券要等整備")
+	}
+	notContains(t, a.Text, "有出航券不用等")
+	e.setInventory(a.panel.playerID, boat.ItemTicketAbyss, 1)
+	a.goPage("sail")
+	contains(t, a.Text, "整備中", "有出航券不用等")
+	if a.button("組隊・深海").Disabled || !a.button("組隊・外海").Disabled {
+		t.Fatal("只有有券的釣點能按")
+	}
+	a.click("組隊・深海")
+	contains(t, a.Text, "會用掉 1 張🎫 出航券（深海）")
+}
+
+// TestFishCupPrizesShown 釣魚大賽頁列出獎金與出航券（2026-12-27）；英文介面不留中文。
+func TestFishCupPrizesShown(t *testing.T) {
+	e := setup(t)
+	a := e.sailorOf(alice, "阿明")
+	a.goPage("fish_cup")
+	contains(t, a.Text, "🥇 **", "＋🎫 出航券（深海） ×2", "＋🎫 出航券（外海） ×2", "＋🎫 出航券（外海） ×1", "至少 3 人參加", "漁船整備中也能組隊出航", "參加獎")
+	a.goPage("main")
+	a.choose("更多功能", langToggle)
+	a.goPage("fish_cup")
+	contains(t, a.Text, "🥇 **", "Trip Ticket (Deep Sea) ×2", "Trip Ticket (Offshore) ×1", "at least 3 participants", "in cooldown", "Participation")
+	if strings.ContainsFunc(a.Text, func(r rune) bool { return unicode.Is(unicode.Han, r) }) {
+		t.Fatal("英文介面還有中文：" + a.Text)
+	}
 }
 
 // TestSoloTripFromSailPage 單人出航搬到出航頁：魚簍快滿先提醒，再按一次才出發。

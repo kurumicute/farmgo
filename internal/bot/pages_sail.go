@@ -11,6 +11,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -53,7 +54,7 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 	e := &ui.Embed{Title: p.s("⛵ 出航"), Color: Sea}
 	lines := []string{p.f("今天剩 **%d** 次｜出航費 外海 %s・深海 %s", v.TripsLeft, money(boat.TripFee(fishing.SpotOffshore)), money(boat.TripFee(fishing.SpotAbyss)))}
 	if a, b := v.Tickets[fishing.SpotOffshore], v.Tickets[fishing.SpotAbyss]; a+b > 0 {
-		lines = append(lines, p.f("🎫 出航券 外海 **%d**・深海 **%d**（沒有船也能當一次船長）", a, b))
+		lines = append(lines, p.f("🎫 出航券 外海 **%d**・深海 **%d**（沒有船、漁船整備中也能當一次船長）", a, b))
 	}
 	if v.StormToday {
 		lines = append(lines, p.s("⛈️ 今天暴風：出航的傳說魚變多，但魚更兇"))
@@ -87,6 +88,9 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 		lines = append(lines, Line, p.s("⛵ 今天的出航次數用完了（台灣時間 00:00 重置）"))
 	case v.NextTripAt != nil:
 		lines = append(lines, Line, p.f("⛵ 整備中，%s可以再出航", tsv(*v.NextTripAt, "R")))
+		if slices.ContainsFunc(v.Party, func(o services.PartyOption) bool { return o.Ticket && o.Ready }) { // 🎫 無視冷卻（2026-12-27）
+			lines = append(lines, p.s("🎫 有出航券不用等：按有 🎫 的「組隊」就能出航，一個人也可以"))
+		}
 	case v.Active:
 		lines = append(lines, Line, p.s("🎣 先釣完這一竿才能出航"))
 	default:
@@ -98,9 +102,9 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 		lines = append(lines, Line, v.Missed)
 	}
 	e.Description = runes(strings.Join(lines, "\n"), 4000)
-	busy := v.OnTrip || v.Active || v.TripsLeft <= 0 || v.NextTripAt != nil
+	busy := v.OnTrip || v.Active || v.TripsLeft <= 0
 	for _, t := range v.Solo {
-		p.soloButton(t, v, busy)
+		p.soloButton(t, v, busy || v.NextTripAt != nil)
 	}
 	for _, o := range v.Party {
 		p.partyButton(o, busy)

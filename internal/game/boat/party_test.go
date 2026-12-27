@@ -26,6 +26,8 @@ func TestHold(t *testing.T) {
 
 func TestCaptainShip(t *testing.T) {
 	off, abyss := fishing.SpotOffshore, fishing.SpotAbyss
+	now := time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC)
+	cooling := now.Add(-time.Hour) // 1 小時前出航：已經回來，還在整備
 	for _, c := range []struct {
 		name         string
 		st           State
@@ -40,8 +42,11 @@ func TestCaptainShip(t *testing.T) {
 		{"船不夠沒券", State{Level: 3}, abyss, 0, 0, false, false},
 		{"要保養用券", State{Level: 5, TripsSinceService: 10}, abyss, 1, 5, true, true},
 		{"要保養沒券", State{Level: 5, TripsSinceService: 10}, abyss, 0, 0, false, false},
+		{"整備中用券", State{Level: 5, TripSpot: off, TripStart: cooling}, off, 1, 5, true, true}, // 🎫 無視冷卻（2026-12-27）
+		{"整備中沒券", State{Level: 5, TripSpot: off, TripStart: cooling}, off, 0, 0, false, false},
+		{"整備完不用券", State{Level: 5, TripSpot: off, TripStart: now.Add(-5 * time.Hour)}, off, 1, 5, false, true},
 	} {
-		level, used, err := c.st.CaptainShip(c.spot, c.ticket)
+		level, used, err := c.st.CaptainShip(c.spot, c.ticket, now)
 		if level != c.level || used != c.used || (err == nil) != c.ok {
 			t.Errorf("%s：%d %v %v", c.name, level, used, err)
 		}
@@ -58,6 +63,36 @@ func TestCaptainShip(t *testing.T) {
 	}
 }
 
+// 🎫 出航券無視冷卻（2026-12-27 使用者要求）：只跳過整備，出航中、每天次數、農場等級、出航費照樣檢查。
+func TestTicketSkipsCooldownOnly(t *testing.T) {
+	now := time.Date(2026, 12, 27, 4, 0, 0, 0, time.UTC)
+	off := fishing.SpotOffshore
+	s := State{Level: 3}
+	s.Depart(off, false, now)
+	back := now.Add(time.Hour)
+	check := func(st State, farm, gold int, at time.Time, tickets int) error {
+		return st.CrewError(off, farm, "deep_sea_bait", gold, at, true, tickets)
+	}
+	if err := check(s, 12, 5_000, back, 0); err == nil || !strings.Contains(err.Error(), "整備") {
+		t.Fatal("沒券要等整備", err)
+	}
+	if err := check(s, 12, 5_000, back, 1); err != nil {
+		t.Fatal("有券不用等", err)
+	}
+	if err := check(s, 12, 5_000, now.Add(time.Minute), 1); err == nil {
+		t.Fatal("出航中不能再出航")
+	}
+	if check(s, 11, 5_000, back, 1) == nil || check(s, 12, 4_999, back, 1) == nil {
+		t.Fatal("農場等級、出航費照樣檢查")
+	}
+	for range Current().TripsPerDay - 1 {
+		s.Depart(off, false, now)
+	}
+	if err := check(s, 12, 5_000, back, 1); err == nil || !strings.Contains(err.Error(), "已經出航") {
+		t.Fatal("每天次數照算", err)
+	}
+}
+
 func TestCrewErrorAndDepartParty(t *testing.T) {
 	now := time.Date(2026, 12, 22, 4, 0, 0, 0, time.UTC)
 	off := fishing.SpotOffshore
@@ -66,25 +101,25 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	if CrewFarmLevel(off) != CaptainFarmLevel(off)-2 || CaptainFarmLevel(off) != 12 || CrewFarmLevel(fishing.SpotAbyss) != 12 {
 		t.Fatal(CrewFarmLevel(off), CaptainFarmLevel(off), CrewFarmLevel(fishing.SpotAbyss))
 	}
-	if err := s.CrewError(off, 9, "deep_sea_bait", 5_000, now, false); err == nil {
+	if err := s.CrewError(off, 9, "deep_sea_bait", 5_000, now, false, 0); err == nil {
 		t.Fatal("農場 Lv.9 不能上外海的船")
 	}
-	if err := s.CrewError(fishing.SpotAbyss, 11, "deep_sea_bait", 15_000, now, false); err == nil {
+	if err := s.CrewError(fishing.SpotAbyss, 11, "deep_sea_bait", 15_000, now, false, 0); err == nil {
 		t.Fatal("農場 Lv.11 不能上深海的船")
 	}
-	if err := s.CrewError(off, 11, "deep_sea_bait", 5_000, now, true); err == nil {
+	if err := s.CrewError(off, 11, "deep_sea_bait", 5_000, now, true, 0); err == nil {
 		t.Fatal("農場 Lv.11 不能當外海的船長")
 	}
-	if err := s.CrewError(off, 10, "deep_sea_bait", 4_999, now, false); err == nil {
+	if err := s.CrewError(off, 10, "deep_sea_bait", 4_999, now, false, 0); err == nil {
 		t.Fatal("出航費不夠不能上船")
 	}
-	if err := s.CrewError(off, 10, "corn_bait", 5_000, now, false); err == nil {
+	if err := s.CrewError(off, 10, "corn_bait", 5_000, now, false, 0); err == nil {
 		t.Fatal("要裝深海誘餌")
 	}
-	if err := s.CrewError(off, 10, "deep_sea_bait", 5_000, now, false); err != nil {
+	if err := s.CrewError(off, 10, "deep_sea_bait", 5_000, now, false, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.CrewError(off, 12, "deep_sea_bait", 5_000, now, true); err != nil {
+	if err := s.CrewError(off, 12, "deep_sea_bait", 5_000, now, true, 0); err != nil {
 		t.Fatal(err)
 	}
 	s.DepartParty(off, false, now, 7, 3, false)
@@ -97,18 +132,18 @@ func TestCrewErrorAndDepartParty(t *testing.T) {
 	}
 	left := s
 	left.LeaveTrip()
-	if left.OnTrip(in) || left.OnParty(in) != 0 || left.SpotAt(in) != fishing.SpotCoast || left.CrewError(off, 12, "deep_sea_bait", 5_000, in, true) == nil {
+	if left.OnTrip(in) || left.OnParty(in) != 0 || left.SpotAt(in) != fishing.SpotCoast || left.CrewError(off, 12, "deep_sea_bait", 5_000, in, true, 0) == nil {
 		t.Fatalf("提早下船要回到岸上，冷卻照算：%+v", left)
 	}
 	// 自己的船在整備中也能上別人的船，但每天的次數照算
-	if err := left.CrewError(off, 12, "deep_sea_bait", 5_000, in, false); err != nil {
+	if err := left.CrewError(off, 12, "deep_sea_bait", 5_000, in, false, 0); err != nil {
 		t.Fatal(err)
 	}
 	twice := left
 	twice.DepartParty(off, false, in, 8, 3, false)
 	twice.LeaveTrip()
 	twice.DepartParty(off, false, in, 9, 3, false)
-	if err := twice.CrewError(off, 12, "deep_sea_bait", 5_000, in.Add(time.Hour), false); err == nil || !strings.Contains(err.Error(), "已經出航 3 次") {
+	if err := twice.CrewError(off, 12, "deep_sea_bait", 5_000, in.Add(time.Hour), false, 0); err == nil || !strings.Contains(err.Error(), "已經出航 3 次") {
 		t.Fatal("一天最多 3 次", err)
 	}
 	after := now.Add(31 * time.Minute)
@@ -158,7 +193,7 @@ func TestSplit(t *testing.T) {
 
 // 要保養用券時，全船照船長自己的船算（2026-12-26 使用者要求：船員要有船長那艘船的效果）。
 func TestTicketKeepsCaptainShip(t *testing.T) {
-	if level, ticket, err := (State{Level: 5, TripsSinceService: 10}).CaptainShip(fishing.SpotOffshore, 1); level != 5 || !ticket || err != nil {
+	if level, ticket, err := (State{Level: 5, TripsSinceService: 10}).CaptainShip(fishing.SpotOffshore, 1, time.Now()); level != 5 || !ticket || err != nil {
 		t.Fatal(level, ticket, err)
 	}
 }

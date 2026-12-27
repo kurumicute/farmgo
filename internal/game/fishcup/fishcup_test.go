@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"farmgm/internal/clock"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 )
@@ -80,14 +81,33 @@ func TestRankAndPrize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Prize(1, 3) != 5_000 || c.Prize(3, 3) != 1_000 || c.Prize(4, 10) != 0 || c.Prize(1, 2) != 0 {
+	if c.Prize(1, 3) != 50_000 || c.Prize(3, 3) != 10_000 || c.Prize(4, 10) != 0 || c.Prize(1, 2) != 0 {
 		t.Fatal("獎金")
 	}
-	if c.MaxPayout(10) != 9_000+1_000 || c.MaxPayout(2) != 200 {
+	if c.MaxPayout(10) != 90_000+1_000 || c.MaxPayout(2) != 200 {
 		t.Fatal(c.MaxPayout(10))
 	}
 	if _, err := ValidateConfig(featurecfg.Value{"prize_1": 100, "prize_2": 200}); err == nil {
 		t.Fatal("獎金要遞減")
+	}
+	// 🎫 出航券（2026-12-27 使用者要求）：冠軍深海 ×2、亞軍外海 ×2、季軍外海 ×1
+	want := map[int][]Item{1: {{boat.ItemTicketAbyss, 2}}, 2: {{boat.ItemTicketOffshore, 2}}, 3: {{boat.ItemTicketOffshore, 1}}, 4: nil}
+	for rank, w := range want {
+		if got := c.Tickets(rank, 3); !slices.Equal(got, w) {
+			t.Fatal(rank, got)
+		}
+		if got := c.Tickets(rank, 2); got != nil {
+			t.Fatal("人數不夠不發", rank, got)
+		}
+	}
+	// 加出航券之前存的設定：沒有的欄位用預設值；存成 0 就不發
+	old, err := ValidateConfig(featurecfg.Value{"enabled": 1, "prize_1": 5_000, "prize_2": 3_000, "prize_3": 1_000})
+	if err != nil || old["abyss_1"] != 2 || old["offshore_2"] != 2 || old["prize_1"] != 5_000 {
+		t.Fatal(old, err)
+	}
+	old["abyss_1"] = 0
+	if c, err = parse(old); err != nil || c.Tickets(1, 3) != nil {
+		t.Fatal(c.Tickets(1, 3), err)
 	}
 }
 

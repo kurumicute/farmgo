@@ -782,6 +782,15 @@ func (s State) CooldownEnd() time.Time {
 	return s.TripStart.Add(time.Duration(Current().CooldownMinutes) * time.Minute)
 }
 
+// Cooling 漁船還在整備（出航冷卻）中。
+func (s State) Cooling(now time.Time) bool { return now.Before(s.CooldownEnd()) }
+
+// coolingError 整備中不能出航的說明。
+func (s State) coolingError(now time.Time) error {
+	left := int(s.CooldownEnd().Sub(now).Minutes()) + 1
+	return gameerr.Validationf("漁船還在整備，%d 小時 %d 分後才能再出航。", left/60, left%60)
+}
+
 // NextTripAt 下一次可以出航的時間（提醒私訊用；還沒出航過時零值）：冷卻結束，當天次數用完時延到隔天台灣時間 00:00。
 func (s State) NextTripAt() time.Time {
 	at := s.CooldownEnd()
@@ -843,7 +852,7 @@ func (s State) tripError(spot int, bait string, gold int, now time.Time) error {
 	return s.tripCheck(spot, bait, gold, now, true)
 }
 
-// tripCheck 同 tripError；cooldown = false 時不看漁船整備（上別人的船用）。
+// tripCheck 同 tripError；cooldown = false 時不看漁船整備（上別人的船、用出航券時）。
 func (s State) tripCheck(spot int, bait string, gold int, now time.Time, cooldown bool) error {
 	if s.OnTrip(now) {
 		return gameerr.Validationf("已經在%s了，回來後才能再出航。", fishing.SpotLabel(s.TripSpot))
@@ -851,9 +860,8 @@ func (s State) tripCheck(spot int, bait string, gold int, now time.Time, cooldow
 	if s.TripsLeft(now) <= 0 {
 		return gameerr.Validationf("今天已經出航 %d 次了，台灣時間 00:00 重置。", Current().TripsPerDay)
 	}
-	if end := s.CooldownEnd(); cooldown && !end.IsZero() && now.Before(end) {
-		left := int(end.Sub(now).Minutes()) + 1
-		return gameerr.Validationf("漁船還在整備，%d 小時 %d 分後才能再出航。", left/60, left%60)
+	if cooldown && s.Cooling(now) {
+		return s.coolingError(now)
 	}
 	if !SeaBait(bait) {
 		return gameerr.Validationf("出航要裝 🦑 深海誘餌、🐉 龍涎香餌或鐵板假餌，請到釣具商店購買並裝備。")
@@ -873,6 +881,7 @@ func (s *State) Depart(spot int, storm bool, now time.Time) {
 	s.TripsToday++
 	s.TripsSinceService++
 	s.TripSpot, s.TripStart, s.TripStorm, s.PendingTrip = spot, now, storm, 0
+	s.LeftTrip = time.Time{}                       // 上一趟提早下船的紀錄（🎫 出航券無視冷卻，兩趟可能緊接著）
 	s.Party, s.ShipLevel, s.PendingParty = 0, 0, 0 // 單人；組隊由 DepartParty 填
 	s.Spot, s.Streak = fishing.SpotCoast, 0
 }

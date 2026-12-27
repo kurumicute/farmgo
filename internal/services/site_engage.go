@@ -9,6 +9,7 @@ import (
 
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/caravan"
 	"farmgm/internal/game/comeback"
 	"farmgm/internal/game/fishcup"
@@ -44,7 +45,7 @@ func buildEngage() map[string]any {
 		"comeback": map[string]any{"enabled": c.Enabled, "min_level": c.MinLevel, "min_farm_days": c.MinFarmDays,
 			"min_checkins": c.MinCheckins, "cooldown_days": c.CooldownDays, "track_days": len(c.Track),
 			"track_window_days": c.TrackWindowDays, "track_gold": trackGold, "refund_withered": c.RefundWithered, "tiers": tiers},
-		"fishcup": map[string]any{"enabled": cup.Enabled, "prizes": cup.Prizes, "min_participants": cup.MinParticipants,
+		"fishcup": map[string]any{"enabled": cup.Enabled, "prizes": cup.Prizes, "tickets": cupTicketsGuide(cup), "min_participants": cup.MinParticipants,
 			"participation_gold": cup.ParticipationGold, "fragments": cup.Fragments},
 		"stew": stewGuide(), // 大鍋菜（2026-12-22）
 		"visit": map[string]any{"enabled": v.Enabled, "min_level": v.MinLevel, "min_days": v.MinDays, "likes_per_day": v.LikesPerDay,
@@ -98,4 +99,16 @@ func raceSiteInfo(c *racing.Config) map[string]any {
 		"gear_pct": c.GearPct, "gear_uses": c.GearUses, "retire_races": c.RetireRaces, "npc_fill": c.NPCFill, "cycle_days": c.CycleDays,
 		"entry_fee": c.EntryFee, "race_hour": c.RaceHour, "heat_min": c.HeatMin, "bet_min": c.BetMin,
 		"bet_max_per_meet": c.BetMaxPerMet, "min_mult": c.MinMult[:]}
+}
+
+// cupTicketsGuide 釣魚大賽前三名的 🎫 出航券（介紹網站用）：每一名一列 {名稱, 張數}。
+func cupTicketsGuide(cup *fishcup.Config) [][]map[string]any {
+	out := make([][]map[string]any, len(cup.Prizes))
+	for i := range cup.Prizes {
+		out[i] = []map[string]any{}
+		for _, x := range cup.Tickets(i+1, cup.MinParticipants) {
+			out[i] = append(out[i], map[string]any{"name": boat.ItemLabel(x.Code), "qty": x.Qty})
+		}
+	}
+	return out
 }

@@ -227,7 +227,13 @@ func crewCheck(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, 
 	if err != nil {
 		return err
 	}
-	return st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain)
+	tickets := 0
+	if captain && st.Cooling(now) { // 🎫 有出航券就不看整備（2026-12-27）；平常不用多查一次
+		if tickets, err = ticketCount(ctx, t, farm.ID, spot); err != nil {
+			return err
+		}
+	}
+	return st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain, tickets)
 }
 
 // partyContext 組隊出航的交易紀錄算在哪個群組：船的群組；不是那個群組成員的船員（2026-12-25 起不限群組）算在自己的主群組。
@@ -306,7 +312,7 @@ func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot i
 		if err != nil {
 			return ActionResult{}, err
 		}
-		level, ticket, err := st.CaptainShip(spot, tickets)
+		level, ticket, err := st.CaptainShip(spot, tickets, now)
 		if err != nil {
 			return ActionResult{}, err
 		}
@@ -581,7 +587,7 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 		if err != nil {
 			return FishingView{}, err
 		}
-		level, ticket, err := bst.CaptainShip(p.Spot, tickets)
+		level, ticket, err := bst.CaptainShip(p.Spot, tickets, now)
 		if err != nil {
 			return FishingView{}, err
 		}
@@ -1103,9 +1109,9 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			o := PartyOption{Spot: spot, Label: fishing.SpotLabel(spot), Fee: boat.TripFee(spot)}
 			why := gearErr
 			if why == nil {
-				why = st.CrewError(spot, farm.Level, bait, farm.Gold, now, true)
+				why = st.CrewError(spot, farm.Level, bait, farm.Gold, now, true, tickets)
 			}
-			_, ticket, shipErr := st.CaptainShip(spot, tickets)
+			_, ticket, shipErr := st.CaptainShip(spot, tickets, now)
 			if why == nil {
 				why = shipErr
 			}
@@ -1154,7 +1160,7 @@ func (f *FishingService) sailParty(ctx context.Context, t *db.Tx, farm *models.F
 	}
 	if room.IsCaptain { // 招募中升級魚艙、保養好船或拿到出航券都會影響出發
 		room.Capacity = boat.HoldCapacity(st.HoldLevel)
-		room.Ticket = !st.OwnBoatReady(p.Spot)
+		room.Ticket = !st.OwnBoatReady(p.Spot, now)
 	} else if room.Blocked, err = crewBlocked(ctx, t, farm, st, p.Spot, now); err != nil {
 		return v, err
 	}

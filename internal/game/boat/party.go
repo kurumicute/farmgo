@@ -3,7 +3,8 @@ package boat
 // ⛵ 組隊出航（Go 版新增，2026-12-22 使用者要求，設計見「組隊出航_流程圖.md」v3；資料庫的部分在 services/party.go）。
 //
 //   - 1～MaxCrew 人（含船長）搭同一艘船出航，不限群組（2026-12-25）；每個人都付出航費，農場等級要到（FarmLevel(NeedLevel)）。
-//   - 船長要有能去的船（外海 Lv.3、深海 Lv.5，不用保養），或用 1 張 🎫 出航券。出航券只能由管理網站發，用在組隊。
+//   - 船長要有能去的船（外海 Lv.3、深海 Lv.5，不用保養、不在整備中），或用 1 張 🎫 出航券。出航券用在組隊（一個人也能組隊），
+//     無視出航冷卻（2026-12-27 使用者要求）；每天的次數照算。
 //   - 單人、組隊共用每天次數與冷卻（沒有船的人也算在自己的漁船狀態裡）。
 //   - 釣到的魚先進共用魚艙（容量看船長的魚艙等級），回航後結算：最貴的一條給釣到的人，其他賣掉，船員的 SharePct% 給船長。
 
@@ -17,7 +18,7 @@ import (
 	"farmgm/internal/numfmt"
 )
 
-// 出航券的代碼（素材背包；不能買、不能上架，只能由管理網站「調整背包」發）。
+// 出航券的代碼（素材背包；不能買、不能上架）。來源：管理網站「調整背包」、每週拍賣的出航補給箱、週末釣魚大賽前三名（2026-12-27）。
 const (
 	ItemTicketOffshore = exploration.FishTicketOffshore
 	ItemTicketAbyss    = exploration.FishTicketAbyss
@@ -97,17 +98,22 @@ func Ticket(spot int) string {
 	return ItemTicketOffshore
 }
 
-// OwnBoatReady 自己的船現在能不能開去這個釣點（等級夠、不用保養）。
-func (s State) OwnBoatReady(spot int) bool { return SpotUnlocked(s.Level, spot) && !s.NeedsService() }
+// OwnBoatReady 自己的船現在能不能開去這個釣點（等級夠、不用保養、不在整備中）。
+func (s State) OwnBoatReady(spot int, now time.Time) bool {
+	return SpotUnlocked(s.Level, spot) && !s.NeedsService() && !s.Cooling(now)
+}
 
-// CaptainShip 船長這次開的船：能用自己的船就用（ticket = false），不行但有出航券時用券；兩個都沒有時回傳錯誤。
-func (s State) CaptainShip(spot, tickets int) (level int, ticket bool, err error) {
+// CaptainShip 船長這次開的船：能用自己的船就用（ticket = false），不行（沒船、要保養、整備中）但有出航券時用券；
+// 兩個都沒有時回傳錯誤。
+func (s State) CaptainShip(spot, tickets int, now time.Time) (level int, ticket bool, err error) {
 	need := NeedLevel(spot)
 	switch {
-	case s.OwnBoatReady(spot):
+	case s.OwnBoatReady(spot, now):
 		return s.Level, false, nil
-	case tickets > 0: // 出航券的船至少是 need 級；船長自己的船更好（只是要保養）時，全船照船長的船算（2026-12-26）
+	case tickets > 0: // 出航券的船至少是 need 級；船長自己的船更好（只是要保養、整備中）時，全船照船長的船算（2026-12-26）
 		return max(need, s.Level), true, nil
+	case SpotUnlocked(s.Level, spot) && s.Cooling(now):
+		return 0, false, s.coolingError(now)
 	case SpotUnlocked(s.Level, spot):
 		return 0, false, gameerr.Validationf("🔧 漁船出航 %d 次了，要先保養（%s 金幣）才能再出航。", s.TripsSinceService, numfmt.Comma(s.ServiceFee()))
 	}
@@ -116,8 +122,8 @@ func (s State) CaptainShip(spot, tickets int) (level int, ticket bool, err error
 
 // CrewError 能不能上船（船另外看 CaptainShip）：農場等級、次數、冷卻、魚餌、出航費。
 // 船員（captain = false）的農場等級門檻低 CrewLevelCut 級，而且自己的漁船還在整備（冷卻）也能上別人的船；
-// 每天的次數照算（2026-12-22 使用者要求）。
-func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Time, captain bool) error {
+// 每天的次數照算（2026-12-22 使用者要求）。船長有這個釣點的出航券（tickets）時也不看整備（2026-12-27 使用者要求）。
+func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Time, captain bool, tickets int) error {
 	if !IsSea(spot) {
 		return gameerr.Validationf("只有外海、深海要出航。")
 	}
@@ -131,7 +137,7 @@ func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Ti
 		}
 		return gameerr.Validationf("去%s要農場 Lv.%d（目前 Lv.%d）。", fishing.SpotLabel(spot), need, farmLevel)
 	}
-	return s.tripCheck(spot, bait, gold, now, captain)
+	return s.tripCheck(spot, bait, gold, now, captain && tickets <= 0)
 }
 
 // DepartParty 組隊出發：每個人都算 1 次出航、開始冷卻；ownBoat 是開自己的船的船長（只有這個人要累計保養次數）。

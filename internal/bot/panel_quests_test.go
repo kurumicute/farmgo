@@ -17,6 +17,10 @@ func TestPanelFishQuestsAndCodexSpots(t *testing.T) {
 	e := setup(t)
 	p := e.fisher(alice, "漁夫")
 	p.goPage("fishing")
+	contains(t, p.Text, Line+"\n📜 ") // 分隔線自己一行（2026-12-27）
+	if _, rest, _ := strings.Cut(p.Text, Line+"\n📜 "); strings.Contains(rest, "\n\n") {
+		t.Fatal("委託和目前狀態之間不要空行：" + p.Text)
+	}
 	p.click("委託 0/3")
 	contains(t, p.Text, "漁會委託", "老漁夫 阿海", "今天的委託", "進度", "下一次 免費")
 	if p.button("領取 1").Disabled != true {

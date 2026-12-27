@@ -597,7 +597,9 @@
     setText("g-visit-days", v.min_days);
     setText("g-visit-king", v.king_min_likers);
     setText("g-cup-min", cup.min_participants);
-    setText("g-cup-prizes", cup.prizes.map((x) => num.format(x)).join("／"));
+    const cupRanks = ["🥇 冠軍", "🥈 亞軍", "🥉 季軍"]; // 🎫 出航券（2026-12-27）
+    fillRows("g-cup-prizes", cup.prizes.map((x, i) => [cupRanks[i], num.format(x),
+      (cup.tickets?.[i] || []).map((t) => `${t.name} ×${t.qty}`).join("、") || "—"]));
     setText("g-cup-gold", num.format(cup.participation_gold));
     setText("g-cup-frag", cup.fragments);
     setList("g-rm-kinds", r.kinds);

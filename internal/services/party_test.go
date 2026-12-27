@@ -381,9 +381,17 @@ func TestPartyTicketAndHoldUpgrade(t *testing.T) {
 	if rep := e.report(cap1); rep.Best != nil || rep.Sold != 0 {
 		t.Fatalf("%+v", rep)
 	}
-	// 券還有 1 張，但是冷卻照算
-	_, err = e.f.CreateParty(e.ctx, cap1, fishing.SpotAbyss)
+	// 券還有 1 張：無視整備（2026-12-27 使用者要求）；外海沒有券，照樣要等
+	if v := e.sail(cap1); v.NextTripAt == nil || !v.Party[1].Ticket || !v.Party[1].Ready || v.Party[0].Ready {
+		t.Fatalf("%+v", v)
+	}
+	_, err = e.f.CreateParty(e.ctx, cap1, fishing.SpotOffshore)
 	wantMsg(t, err, gameerr.Validation, "整備")
+	e.ok(e.f.CreateParty(e.ctx, cap1, fishing.SpotAbyss))
+	e.ok(e.f.LeaveParty(e.ctx, cap1))
+	if e.itemQty(cap1, boat.ItemTicketAbyss) != 1 {
+		t.Fatal("沒出發不能用掉出航券")
+	}
 	// 升到最高級
 	e.setGold(cap1, 10_000_000)
 	for range 5 {
@@ -394,6 +402,49 @@ func TestPartyTicketAndHoldUpgrade(t *testing.T) {
 	if e.gold(cap1) != 10_000_000-2_500_000 || boat.HoldCapacity(e.boatState(cap1).HoldLevel) != 500 {
 		t.Fatal(e.gold(cap1))
 	}
+}
+
+// 🎫 出航券無視冷卻（2026-12-27 使用者要求）：自己的船剛出航回來也能馬上用券再出航；不算進保養次數，每天的次數照算。
+func TestTicketIgnoresCooldown(t *testing.T) {
+	e := setup(t)
+	pid := e.crew(1)[0]
+	e.boatOf(pid, 5)
+	e.give(pid, boat.ItemTicketAbyss, 3)
+	depart := func(spot int) error {
+		e.settleMine(pid) // 面板打開出航頁時會先結算上一趟
+		if _, err := e.f.CreateParty(e.ctx, pid, spot); err != nil {
+			return err
+		}
+		if r := e.sail(pid).Room; r == nil || r.Ticket != (spot == fishing.SpotAbyss) {
+			t.Fatalf("%+v", r)
+		}
+		e.giveUp(pid, e.ready(pid))
+		e.ok(e.f.LeaveParty(e.ctx, pid))
+		return nil
+	}
+	// 船可以用的時候先用自己的船，券留著
+	if err := depart(fishing.SpotOffshore); err != nil {
+		t.Fatal(err)
+	}
+	if st := e.boatState(pid); st.TripsSinceService != 1 || e.itemQty(pid, boat.ItemTicketAbyss) != 3 {
+		t.Fatalf("%+v", st)
+	}
+	wantMsg(t, depart(fishing.SpotOffshore), gameerr.Validation, "整備") // 沒有外海的券
+	if v := e.sail(pid); v.NextTripAt == nil || v.Party[0].Ready || !v.Party[1].Ready || !v.Party[1].Ticket {
+		t.Fatalf("%+v", v)
+	}
+	_, err := e.f.DepartFishing(e.ctx, pid, fishing.SpotAbyss) // 單人出航不用券
+	wantMsg(t, err, gameerr.Validation, "整備")
+	for i := range boat.Current().TripsPerDay - 1 {
+		if err := depart(fishing.SpotAbyss); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	st := e.boatState(pid)
+	if st.TripsSinceService != 1 || e.itemQty(pid, boat.ItemTicketAbyss) != 1 || st.TripsLeft(e.clock.Now()) != 0 {
+		t.Fatalf("%+v", st)
+	}
+	wantMsg(t, depart(fishing.SpotAbyss), gameerr.Validation, "已經出航")
 }
 
 func TestPartyHoldFullAndLateFight(t *testing.T) {
