@@ -427,7 +427,7 @@ type FishSpec struct {
 	Tide       string
 }
 
-// InitialFish 初始魚種（與 Migration 0063、0064 之後相同；測試用來重設目錄。正式資料以資料庫為準）
+// InitialFish 初始魚種（與 Migration 0063、0064、0072 之後相同；測試用來重設目錄。正式資料以資料庫為準）
 var InitialFish = []FishSpec{
 	// 原本的 45 種（Migration 0016、0033、0035；0063 依棲地換釣點、重訂價格，0064 標上習性）
 	{"pale_chub", "溪哥", "🐟", "common", 4, 23, 20, 120, 1, "溪流裡成群游動的小魚。", 0, "school", "top", false, "nibble", ""},
@@ -444,7 +444,7 @@ var InitialFish = []FishSpec{
 	{"grouper", "石斑魚", "🐡", "epic", 520, 830, 3000, 25000, 4, "被釣到會拚命往礁石裡躲。", 1, "burrow", "bottom", true, "strike", "rising"},
 	{"formosan_salmon", "櫻花鉤吻鮭", "🌸", "legendary", 350, 560, 200, 1500, 3, "冰河時期留下的國寶魚。", 0, "jump", "mid", true, "strike", ""},
 	{"golden_koi", "黃金錦鯉", "🎏", "legendary", 410, 580, 3000, 12000, 4, "傳說釣到就會好運連連。", 0, "heavy", "mid", false, "drag", ""},
-	{"oarfish", "皇帶魚", "🐉", "legendary", 18200, 29120, 20000, 150000, 5, "深海中的神秘巨魚。", 3, "coil", "mid", false, "nibble", ""},
+	{"oarfish", "皇帶魚", "🐉", "legendary", 27300, 43680, 20000, 150000, 5, "深海中的神秘巨魚。", 3, "coil", "mid", false, "nibble", ""},
 	{"goby", "鰕虎", "🐟", "common", 6, 27, 10, 80, 1, "趴在溪底石頭上的小魚，一點也不怕人。", 0, "burrow", "bottom", false, "nibble", ""},
 	{"pond_smelt", "公魚", "🐟", "common", 4, 18, 10, 60, 1, "冬天湖面上最受歡迎的小魚。", 0, "school", "mid", false, "nibble", ""},
 	{"bluegill", "藍鰓太陽魚", "🐟", "common", 6, 30, 50, 400, 1, "鰓蓋上有一抹藍色，貪吃又好釣。", 0, "school", "mid", true, "strike", ""},
@@ -463,7 +463,7 @@ var InitialFish = []FishSpec{
 	{"yellowfin_tuna", "黃鰭鮪", "🐟", "epic", 2770, 4420, 10000, 80000, 5, "外海的速度之王，一上鉤就往深處狂奔。", 2, "dash", "mid", true, "strike", ""},
 	{"swordfish", "旗魚", "🗡️", "epic", 2910, 4670, 30000, 200000, 5, "用長劍般的上顎突擊獵物。", 2, "jump", "mid", true, "strike", ""},
 	{"moon_ray", "月光魟", "🌙", "legendary", 10400, 16640, 10000, 80000, 5, "月圓時才浮上海面的發光魟魚。", 2, "burrow", "bottom", false, "nibble", ""},
-	{"coelacanth", "腔棘魚", "🦴", "legendary", 19500, 31200, 30000, 90000, 5, "活化石，只會被龍涎香餌吸引。", 3, "burrow", "bottom", true, "strike", ""},
+	{"coelacanth", "腔棘魚", "🦴", "legendary", 29250, 46800, 30000, 90000, 5, "活化石，只會被龍涎香餌吸引。", 3, "burrow", "bottom", true, "strike", ""},
 	{"dragon_king_carp", "龍王鯉", "🐲", "legendary", 880, 1460, 5000, 30000, 5, "躍過龍門的鯉魚王，只吃龍涎香餌。", 0, "heavy", "bottom", false, "drag", ""},
 	{"dawn_trout", "黎明鱒", "🌅", "rare", 100, 180, 300, 2500, 3, "只在天剛亮（04–07 點）時出現的鱒魚。", 0, "jump", "mid", true, "strike", ""},
 	{"snow_icefish", "雪精靈冰魚", "❄️", "rare", 120, 190, 50, 300, 2, "冬天清晨才會游到淺水的透明小魚。", 0, "school", "mid", false, "nibble", ""},
@@ -471,10 +471,10 @@ var InitialFish = []FishSpec{
 	{"lanternfish", "燈籠魚", "🏮", "epic", 5240, 8370, 100, 600, 3, "夏夜提著小燈籠浮上海面的深海魚。", 3, "school", "mid", false, "nibble", ""},
 	{"maple_salmon", "楓紅鮭", "🍁", "epic", 320, 500, 2000, 12000, 4, "秋天黃昏逆流而上，身上像楓葉一樣紅。", 0, "jump", "mid", true, "strike", ""},
 	{"rainbow_wrasse", "虹彩隆頭魚", "🌈", "epic", 580, 940, 200, 2000, 3, "夏天正午的珊瑚礁上閃著七彩光芒。", 1, "burrow", "mid", false, "nibble", ""},
-	{"midnight_angler", "午夜鮟鱇", "🌑", "legendary", 20280, 32450, 5000, 40000, 5, "只在午夜 0–3 點提著燈在深海出沒。", 3, "burrow", "bottom", true, "strike", ""},
+	{"midnight_angler", "午夜鮟鱇", "🌑", "legendary", 30420, 48675, 5000, 40000, 5, "只在午夜 0–3 點提著燈在深海出沒。", 3, "burrow", "bottom", true, "strike", ""},
 	{"spring_koi", "春神錦鯉", "🌸", "legendary", 1020, 1760, 3000, 15000, 5, "春天早晨才會現身的神之錦鯉，只吃龍涎香餌。", 0, "heavy", "mid", false, "drag", ""},
-	{"ghost_shark", "幽靈鯊", "👻", "legendary", 19240, 30780, 20000, 150000, 5, "秋天深夜，深海裡有一道半透明的影子。", 3, "roll", "bottom", false, "nibble", ""},
-	{"frost_dragon_fish", "霜龍魚", "🧊", "legendary", 22100, 35360, 10000, 60000, 5, "冬天深夜冰海中的龍形巨魚，只吃龍涎香餌。", 3, "coil", "mid", true, "strike", ""},
+	{"ghost_shark", "幽靈鯊", "👻", "legendary", 28860, 46170, 20000, 150000, 5, "秋天深夜，深海裡有一道半透明的影子。", 3, "roll", "bottom", false, "nibble", ""},
+	{"frost_dragon_fish", "霜龍魚", "🧊", "legendary", 33150, 53040, 10000, 60000, 5, "冬天深夜冰海中的龍形巨魚，只吃龍涎香餌。", 3, "coil", "mid", true, "strike", ""},
 	// 以下 55 種由 Migration 0063 新增（小溪 8、海岸 15、外海 14、深海 18）
 	{"taiwan_shoveljaw_carp", "苦花", "🐟", "common", 12, 39, 50, 400, 1, "躲在急流石縫間啃食青苔。", 0, "school", "bottom", false, "nibble", ""},
 	{"hooksnout_chub", "馬口魚", "🐟", "common", 13, 42, 30, 250, 2, "雄魚身上有藍綠色的婚姻色。", 0, "school", "top", true, "strike", ""},
@@ -527,10 +527,10 @@ var InitialFish = []FishSpec{
 	{"sixgill_shark", "六鰓鯊", "🦈", "epic", 4910, 7860, 50000, 300000, 5, "比恐龍還古老的深海巨鯊。", 3, "roll", "bottom", true, "strike", ""},
 	{"vampire_squid", "吸血鬼魷", "🦑", "epic", 4990, 8000, 200, 1500, 4, "披著像斗篷的黑色膜，會發出藍光。", 3, "ink", "mid", false, "nibble", ""},
 	{"fangtooth_fish", "尖牙魚", "🐟", "epic", 5150, 8240, 100, 800, 4, "個子不大，牙齒卻是身體比例最長的魚。", 3, "dash", "mid", true, "strike", ""},
-	{"giant_squid", "大王魷", "🦑", "legendary", 18720, 29950, 50000, 300000, 5, "傳說中把船拖進海底的巨大魷魚。", 3, "ink", "mid", true, "strike", ""},
-	{"greenland_shark", "格陵蘭睡鯊", "🦈", "legendary", 17940, 28700, 100000, 500000, 5, "游得很慢，卻能活四百年。", 3, "heavy", "bottom", true, "drag", ""},
-	{"abyssal_maw", "深淵巨口", "🌀", "legendary", 19760, 31620, 30000, 200000, 5, "沒有人看過牠的全身，只看過那張大嘴。", 3, "heavy", "mid", true, "strike", ""},
-	{"dragon_palace_messenger", "龍宮使者", "🐉", "legendary", 21320, 34110, 10000, 80000, 5, "據說是海底龍宮派來的信差，只吃龍涎香餌。", 3, "coil", "mid", false, "nibble", ""},
+	{"giant_squid", "大王魷", "🦑", "legendary", 28080, 44925, 50000, 300000, 5, "傳說中把船拖進海底的巨大魷魚。", 3, "ink", "mid", true, "strike", ""},
+	{"greenland_shark", "格陵蘭睡鯊", "🦈", "legendary", 26910, 43050, 100000, 500000, 5, "游得很慢，卻能活四百年。", 3, "heavy", "bottom", true, "drag", ""},
+	{"abyssal_maw", "深淵巨口", "🌀", "legendary", 29640, 47430, 30000, 200000, 5, "沒有人看過牠的全身，只看過那張大嘴。", 3, "heavy", "mid", true, "strike", ""},
+	{"dragon_palace_messenger", "龍宮使者", "🐉", "legendary", 31980, 51165, 10000, 80000, 5, "據說是海底龍宮派來的信差，只吃龍涎香餌。", 3, "coil", "mid", false, "nibble", ""},
 }
 
 // FishRequiredBaits 要用指定魚餌才釣得到的魚（code → 可用的魚餌代碼）；沒列在這裡的魚任何魚餌都能釣到。

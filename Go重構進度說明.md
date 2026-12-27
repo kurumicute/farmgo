@@ -813,6 +813,13 @@
   - **加成檢查**：沒有新增會縮短時間的加成；券只跳過出航冷卻，每天 3 次的上限不變。`TestStackedBonuses*` 通過（作物 18.1 倍、實驗室 4 倍、加工 6.2 倍、探險 2 倍、釣魚機 1.7 倍，和之前相同）。
   - 測試：`TestTicketSkipsCooldownOnly`、`TestTicketIgnoresCooldown`、`TestFishingCupTicketsNotMultiplied`、`TestFishCupPrizesShown`，`TestRankAndPrize`、`TestFishingCup`、`TestCaptainShip`、`TestPartyTicketAndHoldUpgrade`、`TestCrewTripPanel` 一起更新。
   - **部署（2026-12-27 14:28，commit `1ff9e52`，不用 Migration）**：重啟前確認沒有人出航，11 秒完成，Bot、管理網站、介紹網站 0 錯誤，`/api/guide` 已經是新獎品；12/26～12/27 這一場就用新獎品結算。備份 `/opt/backup/pre_cup_20261227.dump`，舊映像 `farmgm-go:pre-cup-20261227`，重啟前的 Bot 日誌 `bot_log_20261227.txt`。已發更新日誌公告。
+- **2026-12-27（使用者要求，Migration 0072）🌀 深海傳說魚售價 ×1.5**：深海 9 種傳說魚（皇帶魚、腔棘魚、午夜鮟鱇、幽靈鯊、霜龍魚、大王魷、格陵蘭睡鯊、深淵巨口、龍宮使者）的最低價、最高價都乘 1.5，平均約 2.3 萬 → 3.4 萬。
+  - Migration 0072 只改管理網站沒動過的價格，降版改回；`fishing.InitialFish`、`AlembicHead` 一起更新。介紹網站、圖鑑、管理網站都讀資料庫，不用改。
+  - 已經釣到的魚照釣到當時的價格賣。外海、海岸、小溪的傳說魚不變。
+  - 跟著變的：捐給世界 Boss 的積分（深海傳說魚平均 74 → 111 分，只占深海魚約 1%，係數不調）、魚塘珍稀魚的極品價（要魚塘 Lv.6，目前最高只有 Lv.5）。
+  - 影響估計：12/23～12/26 每天約 8 條、25 萬金，漲價後每天多約 13 萬金，約是深海總收入的 3%。
+  - **加成檢查**：只改售價，沒有縮短任何時間；`TestStackedBonuses*` 通過。
+  - 還沒部署。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -1219,7 +1226,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 727 列（2026-12-27 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 728 列（2026-12-27 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1227,7 +1234,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
 | `Dockerfile` | `e183be482a0e542f490e216f581bdeda06b5909d1e4c209794b62277fe53bc15` |
-| `README.md` | `89f17af17134814309b80d6d7ab8d74df4f8c3eb72b303b0f296835f3a45835a` |
+| `README.md` | `c7d15c90fac4e3b82e002cdebe025df73bedcc4574a5e3329898cda30e3cb6f3` |
 | `cmd/farmgm-bot/main.go` | `d95b73f26e086742063bc6a6acb898f37d4f5b9a762f26e73dff5e5c7cfdba04` |
 | `cmd/farmgm-bot/main_test.go` | `857646c725d083c0075aade2272e386f86ac915f61e37c75bb3c9e8849b9ccc6` |
 | `cmd/farmgm-hash-password/echo_linux.go` | `c5bf2bd0fe6941167625dd003fdabf2a4225cbe1b784f00a50dbd6994d0a53a0` |
@@ -1396,7 +1403,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/config/config.go` | `8841c05de1c7b20b1d3a310c0240586b39b8570055054b62c6dddf5299014ed1` |
 | `internal/config/config_test.go` | `fa6a3a6eb9c17219b81e99d8dc063cd61399f6cff0bf07d6ec163e8f424ff7bf` |
 | `internal/db/catalog.go` | `911a747fb253112b8f2363225e2dad82997330ed40a407edabe39f26a11c5d57` |
-| `internal/db/check.go` | `974e3b03b23dcace5573b50b87c7d330bf4676b1c07c61062fa269f72d43e263` |
+| `internal/db/check.go` | `5d04ff523ddab9cef791e267cf792d1761ce38da7aca4e7da304f9711cc9f0df` |
 | `internal/db/db.go` | `7498451f242a1afb51dd89051550b69ac7d87205f2f2cb9b700c6b592235a326` |
 | `internal/db/db_test.go` | `bf473f1a9340324c4ba48da4104b59b728bf689c9b7400a81f41fa1f31fd6543` |
 | `internal/db/models/aid.go` | `948a4ef30db3cd35f13cf53441b0d8f07eb8a9e5ce139107050ba694ab4a724a` |
@@ -1469,7 +1476,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/game/featurecfg/featurecfg.go` | `9df670e9c365358bf783f89ea724663a69053f6390cb846ad8c80af317b28c80` |
 | `internal/game/fishcup/fishcup.go` | `ffc9ebb9a30a1797a51fff88fd95e0652948af8e11eb47a46294f65b9ad35aea` |
 | `internal/game/fishcup/fishcup_test.go` | `56e645d15f08be02ad363bb01ef87099802682544cbb37efe3531cddbeac529c` |
-| `internal/game/fishing/fishing.go` | `fb810527e5923da61047e837dabb08f19eb56ba81f1b5096cbe165ae7c312c97` |
+| `internal/game/fishing/fishing.go` | `2b74eee94505254e9f72f014ccb144ba457ab03f2ca388daa9df6189e6754924` |
 | `internal/game/fishing/fishing_test.go` | `f14fd8ebcee3a92b186c95b34ab1108faf7a3555a7c35fadca6f99b723ed1338` |
 | `internal/game/fishing/habits.go` | `b2789028ba7be1707a205cda11ff61e53f039065a66e047ee80aa97cb748cbb6` |
 | `internal/game/fishing/habits_test.go` | `24223df22eb3fa11d4d5189ab94d3b67b536e54ace0731910a0c8e1764fde482` |
@@ -1935,6 +1942,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `migrations/versions/0069_new_weekly_events_and_boss_tuning.py` | `b4ae9255698c72db64ed18a4e0f9cad4a358c18264aa0c310b82c4b3200974b2` |
 | `migrations/versions/0070_market_buy_orders.py` | `999f0db29f44384b21de3f784b4c939cea3062556f2a5482d64e536bd3e80a70` |
 | `migrations/versions/0071_auction_packs_and_npc_racers.py` | `f25571cb349a96edac88adf200c88f1443e53168dc25f7d53b6bcbd9ef2fa9d8` |
+| `migrations/versions/0072_abyss_legend_price.py` | `f23294cf5f0d7b2a5e11bc3c4ce9bf8555bf48b49a48f4b918e743639ff5ef15` |
 | `上線動機五項_流程圖.md` | `618e14f601d4d7c62de00ddb85778592ad94c4e6292b76beb9233e06eb6177ff` |
 | `付費道具流程圖.md` | `1bc4a3b87580cee6cd49dcfe6934e7d8e0e0658531172991921f0ff51b3378bc` |
 | `大鍋菜_流程圖.md` | `0455a4ae34cb4f3388df77360b3a105535deba2b14faaa1bfc93234367b3930d` |
@@ -1948,5 +1956,5 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `英文翻譯用語表_已填寫.md` | `fb6d67284a5a5ad70be2a0b2e152f22a2e51bd9db6b9cce8843edf055e9a4aa5` |
 | `金幣回收_外觀與擴充流程圖.md` | `642c2b938bb6205f2b745c5632d42ab92ebbc919ddababab53ebc32646424537` |
 | `金幣回收第三波_新玩法四項_流程圖.md` | `f325019046ed9a56286852250cb3c2ee14dcbbaef1fd54bc8d72d8835af1c9cc` |
-| `釣魚深化_流程圖.md` | `20528149ee524876e4fb6c31015fe11c17e1cd278d2156ddae3329941984d3e5` |
+| `釣魚深化_流程圖.md` | `3f1140f1dac56fc6a3f0d796e8bd4166e4b6ad67cab61934e443f52f3e3ad62f` |
 | `魚塘_流程圖.md` | `ccf4d1ed76e53a222460ca721662026e0eb21cfc61d6d33032b3aa17fcfd5ea8` |
