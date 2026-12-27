@@ -812,7 +812,7 @@
   - 出發時清掉上一趟「提早下船」的紀錄（`State.Depart`）：券可以緊接著出航，避免新的一趟被當成已經下船。
   - **加成檢查**：沒有新增會縮短時間的加成；券只跳過出航冷卻，每天 3 次的上限不變。`TestStackedBonuses*` 通過（作物 18.1 倍、實驗室 4 倍、加工 6.2 倍、探險 2 倍、釣魚機 1.7 倍，和之前相同）。
   - 測試：`TestTicketSkipsCooldownOnly`、`TestTicketIgnoresCooldown`、`TestFishingCupTicketsNotMultiplied`、`TestFishCupPrizesShown`，`TestRankAndPrize`、`TestFishingCup`、`TestCaptainShip`、`TestPartyTicketAndHoldUpgrade`、`TestCrewTripPanel` 一起更新。
-  - 還沒部署。
+  - **部署（2026-12-27 14:28，commit `1ff9e52`，不用 Migration）**：重啟前確認沒有人出航，11 秒完成，Bot、管理網站、介紹網站 0 錯誤，`/api/guide` 已經是新獎品；12/26～12/27 這一場就用新獎品結算。備份 `/opt/backup/pre_cup_20261227.dump`，舊映像 `farmgm-go:pre-cup-20261227`，重啟前的 Bot 日誌 `bot_log_20261227.txt`。已發更新日誌公告。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
