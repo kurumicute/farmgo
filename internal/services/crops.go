@@ -1535,35 +1535,58 @@ func (s *GameService) UprootPlots(ctx context.Context, playerID int64, plotNumbe
 		if len(nums) == 0 {
 			return ActionResult{}, gameerr.Validationf("請選擇要剷除的土地。")
 		}
-		var names []string
-		if err := t.Bulk(ctx, func() error {
-			for _, n := range nums {
-				plot, _, state, err := s.plotForAction(ctx, t, farm, n)
-				if err != nil {
-					return err
-				}
-				if state == rules.PlotEmpty {
-					return gameerr.New(gameerr.PlotEmpty, "第 %d 格土地沒有作物。", n)
-				}
-				crop, err := crops.Get(ctx, t, *plot.CropTypeID)
-				if err != nil {
-					return err
-				}
-				if err := farms.Clear(ctx, t, plot); err != nil {
-					return err
-				}
-				if err := s.record(ctx, t, farm, rules.EvClear, fmt.Sprintf("剷除第 %d 格的%s（%s，不退種子）", n, crop.Name,
-					rules.PlotStateLabels[state]), rec{}); err != nil {
-					return err
-				}
-				names = append(names, txf(ctx, "第 %d 格%s", n, crop.Name))
+		plots := make([]*models.FarmPlot, len(nums))
+		for i, n := range nums {
+			plot, _, state, err := s.plotForAction(ctx, t, farm, n)
+			if err != nil {
+				return ActionResult{}, err
 			}
-			return nil
-		}); err != nil {
+			if state == rules.PlotEmpty {
+				return ActionResult{}, gameerr.New(gameerr.PlotEmpty, "第 %d 格土地沒有作物。", n)
+			}
+			plots[i] = plot
+		}
+		done, err := s.uprootPlots(ctx, t, farm, plots)
+		if err != nil {
 			return ActionResult{}, err
+		}
+		names := make([]string, len(done))
+		for i, d := range done {
+			names[i] = txf(ctx, "第 %d 格%s", d.Plot, d.Crop)
 		}
 		return result(txf(ctx, "已剷除%s，土地恢復為空地（不退種子）。", strings.Join(names, "、")), farm.Gold, 0, "", len(nums)), nil
 	})
+}
+
+// uprooted 剷掉的一格。
+type uprooted struct {
+	Plot int
+	Crop string
+}
+
+// uprootPlots 剷掉已鎖定、有作物的土地，每格記一筆交易（剷除作物頁、只要珍稀鏟共用）。
+func (s *GameService) uprootPlots(ctx context.Context, t *db.Tx, farm *models.Farm, plots []*models.FarmPlot) ([]uprooted, error) {
+	now := s.now()
+	var done []uprooted
+	err := t.Bulk(ctx, func() error {
+		for _, plot := range plots {
+			state := rules.PlotStateAt(plot.CropTypeID, plot.WateredAt, plot.ReadyAt, now)
+			crop, err := crops.Get(ctx, t, *plot.CropTypeID)
+			if err != nil {
+				return err
+			}
+			if err := farms.Clear(ctx, t, plot); err != nil {
+				return err
+			}
+			if err := s.record(ctx, t, farm, rules.EvClear, fmt.Sprintf("剷除第 %d 格的%s（%s，不退種子）", plot.PlotNumber, crop.Name,
+				rules.PlotStateLabels[state]), rec{}); err != nil {
+				return err
+			}
+			done = append(done, uprooted{plot.PlotNumber, crop.Name})
+		}
+		return nil
+	})
+	return done, err
 }
 
 // ---------- 販售與擴建 ----------

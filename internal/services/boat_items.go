@@ -1,7 +1,7 @@
 package services
 
 // 船上道具（第 3 批，2026-12-21；規則在 game/boat/items.go）：漁船頁買、用道具；拋竿時套用效果；
-// 釣到魚時擲漂流瓶、三叉鉤；史詩、傳說魚斷線、逃走、脫鉤時用保險扣救回來。
+// 釣到魚時擲漂流瓶、三叉鉤；選好的稀有度的魚斷線、逃走、脫鉤時用保險扣救回來。
 
 import (
 	"context"
@@ -30,6 +30,7 @@ type BoatItemsState struct {
 	TridentLeft int        // 🪝 三叉鉤還剩幾竿
 	LuckyFloat  bool       // 🌟 幸運浮標
 	Clips       int        // 🛟 保險扣持有數量（自動使用）
+	ClipFor     []string   // 🛟 保險扣要救的稀有度
 	// 隨機事件的效果（第 5-1 批）
 	DolphinLeft int
 	JellyLeft   int
@@ -67,7 +68,7 @@ func timePtr(until, now time.Time) *time.Time {
 // boatItemsState 目前的道具效果；clips 是保險扣的數量。
 func boatItemsState(st boat.State, clips int, now time.Time) BoatItemsState {
 	return BoatItemsState{PowderLeft: st.PowderLeft, LampUntil: timePtr(st.LampUntil, now), IceUntil: timePtr(st.IceUntil, now),
-		MasterLeft: st.MasterLeft, TridentLeft: st.TridentLeft, LuckyFloat: st.LuckyFloat, Clips: clips,
+		MasterLeft: st.MasterLeft, TridentLeft: st.TridentLeft, LuckyFloat: st.LuckyFloat, Clips: clips, ClipFor: st.ClipRarities(),
 		DolphinLeft: st.DolphinLeft, JellyLeft: st.JellyLeft, SchoolLeft: st.SchoolLeft, Gull: st.GullNext, Rainbow: st.RainbowNext,
 		DealerUntil: timePtr(st.DealerUntil, now)}
 }
@@ -86,7 +87,7 @@ func boatItemDesc(ctx context.Context, code string) string {
 	case boat.ItemMaster:
 		return txf(ctx, "接下來 %d 竿脫鉤機率降到 %d%%", c.MasterCasts, c.MasterSlipPct)
 	case boat.ItemClip:
-		return txt(ctx, "自動使用：史詩、傳說魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷")
+		return txt(ctx, "自動使用：魚斷線、逃走、脫鉤時救回來，算釣到、連竿不斷（要救的稀有度在漁船頁選）")
 	case boat.ItemTrident:
 		return txf(ctx, "接下來 %d 竿，釣到時 %d%% 多 1 條一樣的魚", c.TridentCasts, c.TridentPct)
 	case boat.ItemFloat:
@@ -290,6 +291,37 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 	})
 }
 
+// SetClipRarities 選 🛟 保險扣要救哪些稀有度的魚（2026-12-27 使用者要求；空的 = 都不救，先存著）。出航中、釣魚中都能改。
+func (f *FishingService) SetClipRarities(ctx context.Context, playerID int64, rarities []string) (ActionResult, error) {
+	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
+		farm, err := f.lockedFarm(ctx, t, playerID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		tool, st, err := lockedBoat(ctx, t, farm.ID)
+		if err != nil {
+			return ActionResult{}, err
+		}
+		if st.Level < boat.LevelCoast {
+			return ActionResult{}, gameerr.Validationf("要先有漁船才能使用船上道具。")
+		}
+		if !st.SetClipRarities(rarities) {
+			return ActionResult{}, gameerr.Validationf("找不到這個項目。")
+		}
+		if err := saveBoat(ctx, t, farm.ID, tool, st, f.now()); err != nil {
+			return ActionResult{}, err
+		}
+		if len(st.ClipFor) == 0 {
+			return result(txt(ctx, "🛟 保險扣先存著：魚跑掉時不會用掉。"), farm.Gold, 0, "", 0), nil
+		}
+		names := make([]string, len(st.ClipFor))
+		for i, r := range st.ClipFor {
+			names[i] = fishing.RarityEmoji[r] + " " + txt(ctx, fishing.RarityNames[r])
+		}
+		return result(txf(ctx, "🛟 保險扣改成只救：%s。", strings.Join(names, txt(ctx, "、"))), farm.Gold, 0, "", 0), nil
+	})
+}
+
 // castItemsNote 拋竿畫面的道具說明（沒用到道具時是 ""）。
 func castItemsNote(ctx context.Context, ci boat.CastItems, st boat.State) string {
 	var parts []string
@@ -336,11 +368,15 @@ func castItemsNote(ctx context.Context, ci boat.CastItems, st boat.State) string
 	return "🧰 " + strings.Join(parts, txt(ctx, "、"))
 }
 
-// rescueWithClip 保險扣（海岸以上）：史詩、傳說魚斷線、逃走、脫鉤時扣 1 個保險扣，改成釣到。回傳有沒有救回來。
-// 普通、稀有魚跑掉不會用掉（2026-12-24 使用者要求：留給值錢的魚）。
+// rescueWithClip 保險扣（海岸以上）：玩家選的稀有度的魚斷線、逃走、脫鉤時扣 1 個保險扣，改成釣到。回傳有沒有救回來。
+// 沒選過時只救史詩、傳說（2026-12-24 使用者要求：留給值錢的魚；2026-12-27 起可以自己選）。
 func rescueWithClip(ctx context.Context, t *db.Tx, farmID int64, spot int, rarity, res string) (bool, error) {
-	if spot == fishing.SpotCreek || !slices.Contains(boat.RescueRarities, rarity) || !slices.Contains(boat.RescueStatuses, res) {
+	if spot == fishing.SpotCreek || !slices.Contains(boat.RescueStatuses, res) {
 		return false, nil
+	}
+	_, st, err := lockedBoat(ctx, t, farmID)
+	if err != nil || !slices.Contains(st.ClipRarities(), rarity) {
+		return false, err
 	}
 	return inventory.Remove(ctx, t, farmID, boat.ItemClip, 1, "normal", "none")
 }

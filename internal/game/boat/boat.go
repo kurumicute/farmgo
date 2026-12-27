@@ -631,6 +631,7 @@ type State struct {
 	TridentLeft int       `json:"trident_left,omitempty"` // 🪝 三叉鉤還剩幾竿
 	LuckyFloat  bool      `json:"lucky_float,omitempty"`  // 🌟 幸運浮標：下一竿（海岸以上）至少史詩
 	ChartTrip   time.Time `json:"chart_trip,omitzero"`    // 🗺️ 海圖結束了哪一次出航（= 那次的 TripStart）的冷卻
+	ClipFor     []string  `json:"clip_for,omitzero"`      // 🛟 保險扣要救哪些稀有度（nil = 沒選過，用預設；空的 = 都不救）
 	// 釣魚機零件的保底計數（第 4 批）
 	GearMiss  int `json:"gear_miss,omitempty"`
 	MotorMiss int `json:"motor_miss,omitempty"`

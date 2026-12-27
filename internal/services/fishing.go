@@ -1834,7 +1834,7 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 	if next.Finish == fishing.FinishHaul { // 💪 直接拉起：連竿 +2（一般 +1）；下面的售價與漁船狀態都用 info.Streak+1
 		info.Streak++
 	}
-	rescued, err := rescueWithClip(ctx, t, farm.ID, info.Spot, row.Rarity, res) // 🛟 保險扣（第 3 批）：史詩、傳說魚斷線、逃走、脫鉤改成釣到
+	rescued, err := rescueWithClip(ctx, t, farm.ID, info.Spot, row.Rarity, res) // 🛟 保險扣（第 3 批）：選好的稀有度斷線、逃走、脫鉤改成釣到
 	if err != nil {
 		return "", err
 	}

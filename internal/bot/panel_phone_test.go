@@ -34,7 +34,7 @@ func (e *botEnv) richPlayer() *player {
 	for _, b := range []string{"barn", "mill", "bakery", "jam_workshop", "dairy"} {
 		ok(e.admin.Build(e.ctx, pid, b))
 	}
-	for _, it := range []string{"auto_waterer", "auto_planter", "auto_seller", "auto_fisher", "thief_glove"} {
+	for _, it := range []string{"auto_waterer", "auto_planter", "auto_seller", "auto_fisher", "thief_glove", "rare_shovel"} {
 		ok(e.admin.Buy(e.ctx, pid, it, 1))
 	}
 	for _, pet := range []string{"cat", "dog", "rabbit", "bird", "hedgehog"} {

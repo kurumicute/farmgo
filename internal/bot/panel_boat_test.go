@@ -71,6 +71,16 @@ func TestPanelBuyBoatAndSwitchToCoast(t *testing.T) {
 	p.choose("買道具", boat.ItemPowder)
 	p.modal("自訂數量", "99")
 	contains(t, p.Text, "×99")
+	// 🛟 保險扣要救哪些稀有度（2026-12-27 使用者要求）
+	const clip = "保險扣要救哪些魚"
+	p.goPage("boat")
+	contains(t, p.Text, "現在會救：🟣 史詩、🟡 傳說")
+	p.chooseMany(clip, []string{"rare", "epic", "legendary"})
+	contains(t, p.Text, "改成只救：🔵 稀有、🟣 史詩、🟡 傳說", "現在會救：🔵 稀有、🟣 史詩、🟡 傳說")
+	p.chooseMany(clip, []string{"rare", "epic", clipNone}) // 剛勾「都不救」
+	contains(t, p.Text, "先存著", "現在會救：都不救")
+	p.chooseMany(clip, []string{"legendary", clipNone}) // 原本都不救，再勾傳說
+	contains(t, p.Text, "現在會救：🟡 傳說")
 }
 
 // 漁船頁、釣魚中心的釣點那一行：繁中、英文都要能顯示，英文不留中文（2026-12-21）。
@@ -78,7 +88,7 @@ func TestBoatPagesTranslated(t *testing.T) {
 	views := map[string]services.BoatView{}
 	now := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC)
 	lamp := now.Add(20 * time.Minute)
-	active := services.BoatItemsState{PowderLeft: 42, LampUntil: &lamp, IceUntil: &lamp, MasterLeft: 12, TridentLeft: 3, LuckyFloat: true, Clips: 2,
+	active := services.BoatItemsState{PowderLeft: 42, LampUntil: &lamp, IceUntil: &lamp, MasterLeft: 12, TridentLeft: 3, LuckyFloat: true, Clips: 2, ClipFor: []string{"epic", "legendary"},
 		DolphinLeft: 3, JellyLeft: 2, SchoolLeft: 4, Gull: true, Rainbow: true, DealerUntil: &lamp} // 隨機事件（第 5-1 批）
 	for _, lv := range []int{0, 1, 2, 5} {
 		v := services.BoatView{Level: lv, Label: boat.Label(lv), Spot: 1, SpotLabel: fishing.SpotLabel(1), Streak: 3, StreakPct: 6,
@@ -142,7 +152,7 @@ func TestBoatPagesTranslated(t *testing.T) {
 		"🪝 換上三叉鉤：接下來 10 竿（海岸以上）釣到時有機會多 1 條。", "🌟 裝上幸運浮標：下一竿（海岸以上）至少是史詩魚！",
 		"🗺️ 照著海圖找到捷徑：漁船整備完成，現在就可以再出航！", "🔦 打開集魚燈：<t:1800000000:f> 前史詩、傳說魚變多（海岸以上）。",
 		"🧊 打開冰鮮箱：<t:1800000000:f> 前釣到的魚售價 +20%（海岸以上）。", "要先有漁船才能使用船上道具。", "要先有漁船才能買船上道具。",
-		"🛟 保險扣不用按：在海岸以上，史詩、傳說魚斷線、逃走、脫鉤時會自動用掉 1 個，把魚救回來。", "這不是可以使用的船上道具。", "🔦 集魚燈用完了。",
+		"🛟 保險扣不用按：在海岸以上，選好的稀有度的魚斷線、逃走、脫鉤時會自動用掉 1 個，把魚救回來。", "🛟 保險扣改成只救：🟣 史詩、🟡 傳說。", "🛟 保險扣先存著：魚跑掉時不會用掉。", "這不是可以使用的船上道具。", "🔦 集魚燈用完了。",
 		"集魚燈、冰鮮箱已經都開著了。", "限時道具同時只能開 1 個（漁船升到 ❄️ 冷藏艙可以同時開 2 個），等目前的用完再開。",
 		"已經裝上幸運浮標了，下一竿（海岸以上）至少是史詩。", "海圖要有 ⛵ 專業漁船、可以出航時才用得到。",
 		"出航中不能用海圖，回來後漁船整備時再用。", "漁船現在不用整備，可以直接出航，不用海圖。",
@@ -161,6 +171,9 @@ func TestBoatPagesTranslated(t *testing.T) {
 	for _, lang := range []string{i18n.Default, "en"} {
 		for name, v := range views {
 			p := offlinePanel(lang)
+			if v.Level == 2 {
+				v.Active.ClipFor = []string{} // 都不救
+			}
 			if lv := v.Level; lv > 0 && lv < 3 {
 				p.confirm = "buy_item:" + boat.ItemLamp // 選了要買的道具：數量按鈕
 			}

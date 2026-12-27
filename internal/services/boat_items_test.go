@@ -4,6 +4,7 @@ package services
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -179,6 +180,54 @@ func TestSafetyClipRescuesFailedFight(t *testing.T) {
 	if r = e.reelUntilEnd(pid, e.castAndHook(pid)); r.Status == "landed" {
 		t.Fatal(r.Status)
 	}
+}
+
+// 保險扣要救哪些稀有度自己選（2026-12-27 使用者要求）：沒選過時史詩、傳說；可以加普通、稀有，也可以都不救先存著。
+func TestSafetyClipRarityChoice(t *testing.T) {
+	e := setup(t)
+	e.fisher(5)
+	pid := e.sailor(1, "worm_bait")
+	e.setFishingSettings(successPct(100))
+	e.give(pid, boat.ItemClip, 3)
+	e.ok(e.f.SetFishingSpot(e.ctx, pid, fishing.SpotCoast))
+	view := func() BoatView { return must[BoatView](t)(e.f.FishingBoat(e.ctx, pid)) }
+	lose := func(rarity string) (saved bool) {
+		t.Helper()
+		e.alwaysRarity(rarity)
+		before := e.itemQty(pid, boat.ItemClip)
+		r := e.reelUntilEnd(pid, e.castAndHook(pid))
+		used := before - e.itemQty(pid, boat.ItemClip)
+		if saved = r.Status == "landed"; saved != (used == 1) || used > 1 {
+			t.Fatal(rarity, r.Status, used)
+		}
+		return saved
+	}
+	if got := view().Active.ClipFor; !slices.Equal(got, []string{"epic", "legendary"}) {
+		t.Fatal("預設史詩、傳說", got)
+	}
+	if r := e.ok(e.f.SetClipRarities(e.ctx, pid, []string{"rare", "common", "rare"})); !strings.Contains(r.Message, "⚪ 普通、🔵 稀有") {
+		t.Fatal(r.Message)
+	}
+	if got := e.fov(pid).Items.ClipFor; !slices.Equal(got, []string{"common", "rare"}) {
+		t.Fatal("依稀有度排好、去掉重複", got)
+	}
+	if !lose("common") || !lose("rare") || lose("epic") {
+		t.Fatal("只救選的稀有度")
+	}
+	if r := e.ok(e.f.SetClipRarities(e.ctx, pid, nil)); !strings.Contains(r.Message, "先存著") {
+		t.Fatal(r.Message)
+	}
+	if got := view().Active.ClipFor; len(got) != 0 || lose("epic") || lose("common") {
+		t.Fatal("都不救時不會用掉，也不會變回預設", got)
+	}
+	_, err := e.f.SetClipRarities(e.ctx, pid, []string{"epic", "mythic"})
+	wantKind(t, err, gameerr.Validation)
+	e.ok(e.f.SetClipRarities(e.ctx, pid, []string{"epic"}))
+	if !lose("epic") {
+		t.Fatal("改回來就會救")
+	}
+	_, err = e.f.SetClipRarities(e.ctx, e.farmer("沒有船", e.group("別群")), []string{"epic"})
+	wantMsg(t, err, gameerr.Validation, "要先有漁船")
 }
 
 func TestTridentAndBottle(t *testing.T) {

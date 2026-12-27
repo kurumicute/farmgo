@@ -5,6 +5,7 @@ package bot
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -240,6 +241,9 @@ func (p *Panel) boatItemLines(v services.BoatView) []string {
 			src = p.f("💰 %s 金", seaPrice(v.Sea, i.Price))
 		}
 		lines = append(lines, p.f("%s **×%d**　%s\n　%s", p.s(i.Label), i.Have, src, p.s(i.Desc)))
+		if i.Code == boat.ItemClip {
+			lines = append(lines, p.f("　👉 現在會救：%s", p.clipNames(v.Active.ClipFor)))
+		}
 	}
 	if v.TimedSlots > 1 {
 		lines = append(lines, p.s("❄️ 冷藏艙：集魚燈、冰鮮箱可以同時開"))
@@ -247,6 +251,42 @@ func (p *Panel) boatItemLines(v services.BoatView) []string {
 		lines = append(lines, p.s("⏱️ 集魚燈、冰鮮箱同時只能開 1 個（❄️ 冷藏艙可以同時開 2 個）"))
 	}
 	return lines
+}
+
+// clipNames 保險扣要救的稀有度（都不救時說明先存著）。
+func (p *Panel) clipNames(rarities []string) string {
+	if len(rarities) == 0 {
+		return p.s("都不救，先存著")
+	}
+	names := make([]string, len(rarities))
+	for i, r := range rarities {
+		names[i] = fishing.RarityEmoji[r] + " " + p.s(fishing.RarityNames[r])
+	}
+	return strings.Join(names, p.s("、"))
+}
+
+// clipNone 保險扣選單的「都不救」（Discord 的選單至少要選 1 項）。
+const clipNone = "none"
+
+// clipSelect 🛟 選保險扣要救哪些稀有度（可複選，2026-12-27 使用者要求）。
+func (p *Panel) clipSelect(current []string) {
+	opts := make([]ui.SelectOption, 0, len(fishing.Rarities)+1)
+	for _, r := range fishing.Rarities {
+		opts = append(opts, ui.SelectOption{Label: p.f("保險扣救%s魚", p.s(fishing.RarityNames[r])), Value: r, Emoji: fishing.RarityEmoji[r],
+			Default: slices.Contains(current, r)})
+	}
+	opts = append(opts, ui.SelectOption{Label: p.s("保險扣都不救，先存著"), Value: clipNone, Emoji: "🚫", Default: len(current) == 0})
+	p.add(&ui.Select{Placeholder: p.s("🛟 保險扣要救哪些魚（可複選）…"), Row: 3, MinValues: 1, MaxValues: len(opts), Options: opts,
+		OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+			picked := slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == clipNone })
+			if len(picked) < len(values) && len(current) > 0 { // 剛選了「都不救」：其他還勾著的不算；原本就是都不救時則以新勾的為準
+				picked = nil
+			}
+			p.act(ctx, it, p.call("set_clip_rarities", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().SetClipRarities(ctx, p.playerID, picked)
+			}), actOpts{})
+			return nil
+		}})
 }
 
 // itemsLine 開著的道具效果（前面帶換行；沒有時是空的）。
@@ -274,7 +314,14 @@ func (p *Panel) itemsLine(s services.BoatItemsState) string {
 		parts = append(parts, p.s("🌟 下一竿至少史詩"))
 	}
 	if s.Clips > 0 {
-		parts = append(parts, p.f("🛟 ×%d", s.Clips))
+		icons := "🚫"
+		if len(s.ClipFor) > 0 {
+			icons = ""
+			for _, r := range s.ClipFor {
+				icons += fishing.RarityEmoji[r]
+			}
+		}
+		parts = append(parts, p.f("🛟 ×%d（%s）", s.Clips, icons))
 	}
 	// 隨機事件的效果（第 5-1 批）
 	if s.DolphinLeft > 0 {
@@ -359,6 +406,9 @@ func (p *Panel) boatItemControls(v services.BoatView) {
 		}, btn{emoji: "✖️", row: 3})
 	}
 	if selected == "" {
+		if asking == "" { // 第 3 列空著時
+			p.clipSelect(v.Active.ClipFor)
+		}
 		return
 	}
 	price, title := 0, ""

@@ -168,6 +168,9 @@ func (s *GameService) BuyItem(ctx context.Context, playerID int64, itemCode stri
 				return ActionResult{}, err
 			}
 		}
+		if itemCode == balance.ToolRareShovel {
+			auto = txt(ctx, "到「🌱 農田」→「🪓 剷除作物」使用。")
+		}
 		return result(txf(ctx, "已購買 %d 個%s，花費 %d 金幣。%s", quantity, it.Name, cost, auto)+raised, farm.Gold, -cost, itemCode, quantity), nil
 	})
 }

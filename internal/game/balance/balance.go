@@ -157,6 +157,7 @@ const (
 	ToolAutoSeller       = "auto_seller"
 	ToolThiefGlove       = "thief_glove"
 	ToolAutoFisher       = "auto_fisher" // Go 版新增（2026-11-15），規則在 game/autofish
+	ToolRareShovel       = "rare_shovel" // 只要珍稀鏟（Go 版新增，2026-12-27），規則在 services/rareshovel.go
 	ItemHourglass        = "hourglass"   // 加速沙漏（Go 版新增，2026-11-15），規則在 game/hourglass
 	EffectEarthworm      = "earthworm"
 	ItemPatrolTicket     = "patrol_ticket"
@@ -172,7 +173,7 @@ const AutoPlantDelay = time.Hour
 // AutoHarvestInterval 自動收割機-改背景收成的間隔：每座農場最多每 30 分鐘收一次（2026-12-19 使用者要求）。
 const AutoHarvestInterval = 30 * time.Minute
 
-var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher}
+var LuxuryTools = []string{ToolAutoPlanter, ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolThiefGlove, ToolAutoFisher, ToolRareShovel}
 
 // toolRequires 要先持有哪個工具才能買（升級品；2026-12-19 自動播種機-改要先有自動播種機），商店也只對持有的人顯示。
 var toolRequires = map[string]string{ToolAutoPlanterPlus: ToolAutoPlanter, ToolAutoHarvesterPlus: MachineAutoHarvester}
@@ -191,7 +192,7 @@ type Item struct {
 
 // ItemOrder 道具顯示順序（Python ITEMS 的 dict 順序）。
 var ItemOrder = []string{ItemFertilizer, ItemEarthworm, ItemHourglass, ItemStormGuard, ItemSprinkler, ToolAutoWaterer, ToolAutoPlanter,
-	ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolAutoFisher, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
+	ToolAutoPlanterPlus, ToolAutoHarvesterPlus, ToolAutoSeller, ToolAutoFisher, ToolRareShovel, ToolThiefGlove, ItemPatrolTicket, ItemFishFeed}
 
 // priceOverrides 可在管理網站調整價格的道具（自動釣魚機、加速沙漏，由各規則套件的 init 以 RegisterPrice 登記）。
 var priceOverrides = map[string]func() int{}
@@ -266,6 +267,10 @@ var Items = map[string]Item{
 	ToolAutoFisher: {"自動釣魚機", 100_000, "tool",
 		"預設每 5 分鐘釣 1 條魚放進魚簍（要有魚餌，滿了就暫停）；有自動販售機時直接賣掉。不算進釣魚排行榜",
 		[]string{"釣魚機", "自動釣魚機"}},
+	// Go 版新增（2026-12-27 使用者要求）
+	ToolRareShovel: {"只要珍稀鏟", 100_000, "tool",
+		"選好要留下的品質和特殊變種，在「🪓 剷除作物」按一下，其他還沒成熟的作物一次剷掉（不退種子）",
+		[]string{"珍稀鏟", "只要珍稀鏟", "鏟子"}},
 	ToolThiefGlove: {"傳說扒手手套", 500_000, "tool",
 		"每天可以偷 3 家、每家最多 6 格（一般只能偷 1 格；每株作物仍只能偷一次，防守設施照常擋）",
 		[]string{"手套", "扒手手套", "傳說扒手手套"}},

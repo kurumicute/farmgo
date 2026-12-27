@@ -1335,7 +1335,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 	p.foldHolder = p.s("🔧 自動工具：開關與設定…") // 窄螢幕放不下時收成選單（layout.go）
 	// 工具開關：按鈕顯示「目前狀態」，開＝綠色 ✅、關＝灰色 ⏸️，按下切換
 	for _, t := range bp.Tools {
-		if !t.Owned {
+		if !t.Owned || t.Code == balance.ToolRareShovel { // 只要珍稀鏟按了才用，沒有開關（入口在下面）
 			continue
 		}
 		label, emoji, style := p.s(t.Name)+p.s("：關"), "⏸️", ui.Secondary
@@ -1380,6 +1380,9 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 	for _, t := range bp.Tools { // 自動播種機-改設定（2026-12-19）
 		if t.Code == balance.ToolAutoPlanterPlus && t.Owned {
 			p.nav(p.s("播種機-改設定"), "auto_planter", btn{emoji: "🤖", row: 3, fold: 1})
+		}
+		if t.Code == balance.ToolRareShovel && t.Owned { // 只要珍稀鏟（2026-12-27）
+			p.nav(p.s("只要珍稀鏟"), "uproot", btn{emoji: "⛏️", row: 4, fold: 1})
 		}
 	}
 	// 丟棄物品（2026-12-25）：和設定同一列，離常用的販售、商店遠一點
