@@ -6,7 +6,7 @@ package services
 // 分類（交易紀錄的 event_type ＋ item_code）：
 //   - 收入：賣魚 = fish_sell（item_code 不是 event_ 開頭）；隨機事件 = fish_sell 的 event_*；委託 = quest_reward 的 fishing_quest
 //   - 支出：出航費 = fishing_buy 的 fishing_trip；船上道具 = fishing_buy 的 boat.ShopItems；引擎故障 = fishing_buy 的 event_engine；
-//     老漁夫的賭金 = fishing_buy 的 event_dare（從隨機事件的收入扣掉）；釣具魚餌 = 其他 fishing_buy；漁船 = buy_item 的 fishing_boat；保養 = buy_item 的 boat_service；換委託 = buy_item 的 fishing_quest
+//     老漁夫的押金、幽靈船長的貝殼 = fishing_buy 的 event_dare、event_ghost（從隨機事件的收入扣掉）；釣具魚餌 = 其他 fishing_buy；漁船 = buy_item 的 fishing_boat；保養 = buy_item 的 boat_service；換委託 = buy_item 的 fishing_quest
 
 import (
 	"context"
@@ -115,7 +115,7 @@ func (m *MonitorService) FishingEconomy(ctx context.Context, days int) (*FishEco
 			switch {
 			case ev == "fish_sell" && len(code) > 6 && code[:6] == "event_":
 				at(out.Income, "event")[i] += g
-			case ev == "fishing_buy" && code == "event_"+boat.EnDare: // 🧓 老漁夫的賭金：從隨機事件的收入扣掉
+			case ev == "fishing_buy" && (code == "event_"+boat.EnDare || code == "event_"+boat.EnGhost): // 🧓 押金、👻 貝殼：從隨機事件的收入扣掉
 				at(out.Income, "event")[i] += g
 			case ev == "fish_sell":
 				at(out.Income, "sell")[i] += g

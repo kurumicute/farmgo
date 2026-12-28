@@ -1317,8 +1317,13 @@ func boatGuide(creek map[string]int) map[string]any {
 
 // legendGuide 🌠 傳說海域與深海的魚群動向（2026-12-28）。
 func legendGuide(c boat.LegendConfig) map[string]any {
+	bets := []map[string]any{}
+	for _, m := range fishing.Methods {
+		b := boat.BetOf(m)
+		bets = append(bets, map[string]any{"name": fishing.BetNames[m], "hint": fishing.StarHints[m], "sure": b.Sure(), "pct": b.Pct, "win": boat.BPText(b.Win), "lose": boat.BPText(b.Lose)})
+	}
 	return map[string]any{"fee": c.Fee, "captain_level": boat.CaptainFarmLevel(fishing.SpotLegend), "crew_level": c.CrewLevel, "max_crew": boat.MaxCrew(fishing.SpotLegend),
-		"combo": c.Combo, "boat": boat.Label(boat.LevelLegend), "keel_qty": c.KeelQty, "keel_per_day": c.KeelPerDay, "keel_bp": c.KeelBP, "keel_pity": c.KeelPity, "school_minutes": c.SchoolMinutes,
+		"bets": bets, "combo": c.Combo, "boat": boat.Label(boat.LevelLegend), "keel_qty": c.KeelQty, "keel_per_day": c.KeelPerDay, "keel_bp": c.KeelBP, "keel_pity": c.KeelPity, "school_minutes": c.SchoolMinutes,
 		"match_rare_pct": bpPct(c.MatchRareBP), "match_epic_pct": bpPct(c.MatchEpicBP), "match_wait_pct": c.MatchWaitPct, "miss_wait_pct": c.MissWaitPct}
 }
 
@@ -1336,16 +1341,22 @@ func encounterGuide(e boat.EventConfig) []map[string]any {
 		boat.EnCrates:  "三個箱子選 1 個：一個裝滿金幣、一個有零錢、一個沒有好東西（海岸以上是水母）",
 		boat.EnOctopus: "看牠的腳猜牠要出什麼：贏了拿金幣，平手沒事，輸了少 2 個魚餌",
 		boat.EnOtter:   fmt.Sprintf("用 %d 個魚餌換一顆石頭：%d%% 是寶石，賣很多金幣", boat.OtterBait, boat.OtterWinPct),
-		boat.EnDare:    fmt.Sprintf("付賭金，下一竿釣出 ⭐⭐⭐ 就拿回 %d 倍", boat.DarePrizeMul),
+		boat.EnDare:    fmt.Sprintf("付押金，下一竿釣出 ⭐⭐⭐ 就拿回 %d 倍", boat.DarePrizeMul),
 		boat.EnFog:     fmt.Sprintf("聽兩邊的動靜選方向：對了遇到魚群（接下來 %d 竿好魚變多），錯了 %d 竿上鉤變慢，也可以等霧散", e.SchoolCasts, boat.EncounterJelly),
 		boat.EnTurtle:  fmt.Sprintf("慢慢解開：%d 竿上鉤變慢，換 1 個船上道具；剪斷網子：馬上拿到金幣", boat.TurtleSlow),
 		boat.EnSiren:   fmt.Sprintf("靠過去有 %d%% 機率下一竿至少是史詩魚，不然會迷路掉魚餌；也可以離開", boat.SirenWinPct),
-		boat.EnChests:  "三個寶箱各說一句話，推理誰說真話、寶物在哪：答對拿到 1 個船上道具",
-		boat.EnGate:    "找出數字的規律，選下一個：答對拿金幣",
-		boat.EnScale:   fmt.Sprintf("看 3 個比較排出輕重：答對 🔮 共鳴 +%d", boat.PuzzleResonance),
-		boat.EnWhale:   "找出一直重複的那段歌，選下一個音：答對魚影至少變成史詩",
-		boat.EnGhost:   "三袋珍珠算出每顆多少錢，挑最便宜的：答對拿金幣",
-		boat.EnMeteor:  fmt.Sprintf("選金幣、大魚（下一竿至少史詩）或寶物（%d%% 機率拿到 1 個船上道具）", boat.MeteorGiftPct),
+		boat.EnChests: fmt.Sprintf("🪵 木箱一定有一些金幣；🥈 銀箱 %d%% 機率拿到約 2 倍；🌟 星光箱 %d%% 機率拿到約 8 倍，不然是空的",
+			boat.ChestSilverOdds, boat.ChestStarOdds),
+		boat.EnGate: fmt.Sprintf("隨時可以拿了就走；再開一道門有 %d%% 機率金幣變成 %s 倍，不然什麼都沒有，最多 %d 道",
+			boat.GateOdds, boat.BPText(boat.GateGrowPct), boat.GateDoors),
+		boat.EnScale: fmt.Sprintf("🫧 共鳴 +%d；🌊 %d%% 機率共鳴 +%d；🌌 %d%% 機率直接滿格，不然共鳴歸零",
+			boat.ScaleSmall, boat.ScaleMidOdds, boat.ScaleMid, boat.ScaleBigOdds),
+		boat.EnWhale: fmt.Sprintf("🎵 眼前的魚影至少變成稀有；🌊 %d%% 機率至少變成史詩；🌌 %d%% 機率變成傳說；沒跟上的話魚影小一號",
+			boat.WhaleDiveOdds, boat.WhaleRideOdds),
+		boat.EnGhost: fmt.Sprintf("付金幣猜珍珠在哪個貝殼（三個機會一樣），猜中拿回 %s 倍；也可以看看就好", boat.BPText(boat.GhostPrizePct)),
+		boat.EnMirror: fmt.Sprintf("讓剛釣到的魚照一照：%d%% 機率魚價變成 ×%s，不然變成 ×%s；也可以直接收好",
+			boat.MirrorOdds, boat.BPText(boat.MirrorBright), boat.BPText(boat.MirrorDim)),
+		boat.EnMeteor: fmt.Sprintf("選金幣、大魚（下一竿至少史詩）或寶物（%d%% 機率拿到 1 個船上道具）", boat.MeteorGiftPct),
 	}
 	rows := []map[string]any{}
 	for i, code := range boat.EncounterOrder {
@@ -1354,7 +1365,7 @@ func encounterGuide(e boat.EventConfig) []map[string]any {
 		}
 		where := "海岸、外海、深海"
 		switch creek, legend := boat.EncounterAt(code, fishing.SpotCreek), boat.EncounterAt(code, fishing.SpotLegend); {
-		case boat.IsPuzzle(code):
+		case legend && !boat.EncounterAt(code, fishing.SpotCoast):
 			where = "只在傳說海域"
 		case creek && legend:
 			where = "全部釣點"

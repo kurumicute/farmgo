@@ -914,6 +914,8 @@
       setText("g-abyss-school", `每 ${l.school_minutes} 分鐘換一次地方`);
       setText("g-abyss-match", `跟對：稀有 +${pct(l.match_rare_pct)}、史詩 +${pct(l.match_epic_pct)}、上鉤等待 −${l.match_wait_pct}%；沒跟對：上鉤等待 +${l.miss_wait_pct}%。`);
       setText("g-legend-who", `船長：農場 Lv.${l.captain_level}，而且有 ${l.boat}（Lv.6）或 1 張 🎫 出航券（傳說海域）；船員：農場 Lv.${l.crew_level}。最多 ${l.max_crew} 人，出航費每人 ${num.format(l.fee)} 金幣。`);
+      const bets = l.bets.map((x) => x.sure ? `${x.name}：魚價不變` : `${x.name}：${x.pct}% 機率亮起來 ×${x.win}，暗下去 ×${x.lose}`);
+      setText("g-legend-bets", bets.join("；"));
       setText("g-legend-combo", l.combo ? `滿 ${l.combo} 格時下一個魚影至少是史詩` : "目前沒有開放");
       setText("g-boat-keel", `每條 ${pct(l.keel_bp / 100)}，連續 ${l.keel_pity} 條沒撿到時下一條一定撿到，每天最多 ${l.keel_per_day} 個`);
     }
@@ -936,7 +938,7 @@
       ]);
       if (b.events) { // 隨機事件（第 5-1 批）
         const ev = b.events;
-        setText("g-boat-event-rate", `在 🌊 海岸以上自己手動釣到魚時，每條有 ${pct(ev.coast_bp / 100)} 機率遇到一件事（出航中 ${pct(ev.trip_bp / 100)}）；🏞️ 小溪和自動釣魚機不會遇到。遇到時，釣到魚的畫面會多一行說明。大部分是好事（約 8 成），偶爾會倒楣。`);
+        setText("g-boat-event-rate", `在 🌊 海岸以上自己手動釣到魚時，每條有 ${pct(ev.coast_bp / 100)} 機率遇到一件事（出航中 ${pct(ev.trip_bp / 100)}）；🏞️ 小溪、🌠 傳說海域和自動釣魚機不會遇到。遇到時，釣到魚的畫面會多一行說明。大部分是好事（約 8 成），偶爾會倒楣。`);
         fillRows("g-boat-events", ev.rows.map((r) => [r.label, r.coast_pct ? pct(r.coast_pct) : "—", pct(r.trip_pct), r.effect]));
         if (ev.encounters) { // 🎲 遭遇（2026-12-28）
           const [creek, coast, trip, legend] = ev.encounter_bp;

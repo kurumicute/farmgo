@@ -13,10 +13,14 @@ import (
 
 // encounterText 遭遇的說明，或剛選完的結果；沒有時是空字串。
 func (p *Panel) encounterText(v services.FishingView) string {
-	if v.EncounterText != "" {
-		return "\n🎲 **" + v.EncounterText + "**"
-	}
 	en := v.Encounter
+	if v.EncounterText != "" {
+		text := "\n🎲 **" + v.EncounterText + "**"
+		if en != nil && en.Hint != "" { // 🗿 石門：開了一道，還可以繼續選
+			text += "\n💡 " + en.Hint
+		}
+		return text
+	}
 	if en == nil {
 		return ""
 	}
@@ -41,7 +45,10 @@ func (p *Panel) encounterButtons(v services.FishingView, row int) {
 					return got, err
 				}
 				next := v // 連竿、撿到的材料等說明只有釣到那一刻才有，沿用原本的畫面
-				next.Encounter, next.EncounterText = nil, got.EncounterText
+				next.Encounter, next.EncounterText = got.Encounter, got.EncounterText
+				if got.Fish != nil { // 🪞 星光之鏡會改魚價
+					next.Fish = got.Fish
+				}
 				next.BaitLeft, next.Aim, next.Quests = got.BaitLeft, got.Aim, got.Quests
 				return next, nil
 			})

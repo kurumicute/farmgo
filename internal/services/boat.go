@@ -328,7 +328,6 @@ type boatInfo struct {
 	Rainbow bool  `json:"rainbow,omitempty"` // 🌈 彩虹（隨機事件）：品相 ⭐⭐⭐
 	Dare    int   `json:"dare,omitempty"`    // 🧓 老漁夫的挑戰：這一竿釣出 ⭐⭐⭐ 的獎金（2026-12-28）
 	Party   int64 `json:"party,omitempty"`   // 組隊出航：魚進哪一隊的魚艙（0 = 自己的魚簍，2026-12-22）
-	Master  bool  `json:"master,omitempty"`  // 🧑‍🏫 釣魚師傅支援（引魚全錯、換成別條魚時要再算一次脫鉤機率，2026-12-28）
 }
 
 // landedFish 剛釣到、已經寫進魚簍的魚（隨機事件用）。

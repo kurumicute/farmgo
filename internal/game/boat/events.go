@@ -156,9 +156,9 @@ func encodeEvents(e EventConfig, out featurecfg.Value) {
 	}
 }
 
-// RollEvent 釣到魚時擲隨機事件（小溪沒有）：回傳事件代碼，沒發生為 ""。
+// RollEvent 釣到魚時擲隨機事件（小溪沒有；傳說海域只有可以自己選的遭遇）：回傳事件代碼，沒發生為 ""。
 func (s State) RollEvent(spot int, rng func() float64) string {
-	if spot == fishing.SpotCreek {
+	if spot == fishing.SpotCreek || spot == fishing.SpotLegend {
 		return ""
 	}
 	c := Current().Events

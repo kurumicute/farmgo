@@ -9,10 +9,10 @@ import (
 
 func legendRng(seed uint64) RNG { return rand.New(rand.NewPCG(seed, 7)).Float64 }
 
-// 30 種幻想魚：三種釣法各 10 種、每種都有自己的線索、線索不會寫出釣法；平均售價照設計。
+// 30 種幻想魚：三種釣法各 10 種，而且每種釣法、每個稀有度都有魚；平均售價照設計。
 func TestLegendFish(t *testing.T) {
 	byMethod, sum, count := map[string]int{}, map[string]int{}, map[string]int{}
-	seen, rng := map[string]bool{}, legendRng(9)
+	seen, rng := map[string]bool{}, legendRng(9) // 釣法＋稀有度
 	const rolls = 4_000
 	for _, f := range InitialFish {
 		if f.Spot != SpotLegend {
@@ -20,11 +20,7 @@ func TestLegendFish(t *testing.T) {
 		}
 		m := HomeMethod(f.Layer)
 		byMethod[m]++
-		clue := ShadowClue(f.Code, f.Layer)
-		if _, own := ShadowClues[f.Code]; !own || seen[clue] {
-			t.Errorf("%s 沒有自己的線索：%q", f.Code, clue)
-		}
-		seen[clue] = true
+		seen[m+f.Rarity] = true
 		if f.Predator != (m == MethodLure) {
 			t.Error(f.Code, f.Predator)
 		}
@@ -34,102 +30,19 @@ func TestLegendFish(t *testing.T) {
 		}
 	}
 	for _, m := range Methods {
-		if byMethod[m] != 10 {
-			t.Error(m, byMethod[m])
+		if byMethod[m] != 10 || BetNames[m] == "" || MethodLabel(m, SpotLegend) != BetNames[m] {
+			t.Error(m, byMethod[m], BetNames[m])
 		}
-	}
-	for r, want := range map[string]int{"common": 4_100, "rare": 7_000, "epic": 13_600, "legendary": 88_000} {
-		if avg := sum[r] / count[r]; avg < want*99/100 || avg > want*101/100 {
-			t.Errorf("%s 平均 %d，設計是 %d", r, avg, want)
-		}
-	}
-	if ShadowClue("new_fish", "bottom") == "" {
-		t.Error("管理員新增的魚要有通用線索")
-	}
-}
-
-func rightTease(s State) string { return TeaseActions[s.TeaseCue/teaseCuesPer] }
-
-func TestTease(t *testing.T) {
-	if len(TeaseCues) != len(TeaseActions)*teaseCuesPer {
-		t.Fatal(len(TeaseCues))
-	}
-	rng := legendRng(1)
-	slip := 5
-	start := State{SlipTurn: &slip, Need: 9, MaxTension: 100}
-	start.StartTease("legendary", rng)
-	if !start.Teasing() || start.Tease != 3 || *start.SlipTurn != 8 || slip != 5 || start.TeaseText() == "" {
-		t.Fatal(start)
-	}
-	// 全對：咬得很深，不會脫鉤；每次的描述都換一句
-	s, lost, err := start, false, error(nil)
-	for s.Teasing() {
-		cue := s.TeaseText()
-		if s, lost, err = TeaseStep(s, rightTease(s), rng); err != nil || lost {
-			t.Fatal(s, lost, err)
-		}
-		if s.TeaseText() == cue {
-			t.Fatal("連續兩次同一句", cue)
-		}
-	}
-	if !s.Deep || s.SlipTurn != nil || s.TeaseGood != 3 || s.Turn != 3 {
-		t.Fatal(s)
-	}
-	if _, _, err := TeaseStep(s, TeaseStill, rng); err == nil {
-		t.Fatal("引完就不能再引")
-	}
-	if _, _, err := TeaseStep(start, "reel", rng); err == nil {
-		t.Fatal("引魚時不能收線")
-	}
-	// 全錯：魚影跑掉；對一次：照樣上鉤，但沒有加成
-	wrong := func(s State) string { return TeaseActions[(s.TeaseCue/teaseCuesPer+1)%3] }
-	bad := State{SlipTurn: &slip}
-	bad.StartTease("common", rng)
-	if bad.Tease != 2 {
-		t.Fatal(bad.Tease)
-	}
-	half, lost, _ := TeaseStep(bad, rightTease(bad), rng)
-	if half, lost, _ = TeaseStep(half, wrong(half), rng); lost || half.Deep || half.SlipTurn == nil || half.Teasing() {
-		t.Fatal(half, lost)
-	}
-	bad, _, _ = TeaseStep(bad, wrong(bad), rng)
-	if _, lost, _ = TeaseStep(bad, wrong(bad), rng); !lost {
-		t.Fatal("全錯要跑掉")
-	}
-}
-
-// 換層取代一部分的竄動：要按對動作；一般的魚不能用換層的動作。
-func TestShift(t *testing.T) {
-	settings := DefaultSettings()
-	for _, rarity := range Rarities {
-		s := NewFightWith(settings, rarity, 3, nil, legendRng(3), FightOpts{ExtraPulls: 5, ExtraDodges: 1, Shifts: ShiftCount[rarity]})
-		if len(s.ShiftAt) != ShiftCount[rarity] {
-			t.Fatal(rarity, s.ShiftAt, s.DodgeAt)
-		}
-		for _, at := range s.ShiftAt {
-			if !slices.Contains(s.DodgeAt, at) {
-				t.Fatal("換層要在竄動的進度裡", s.ShiftAt, s.DodgeAt)
+		for _, r := range Rarities {
+			if !seen[m+r] {
+				t.Errorf("%s 沒有 %s 的魚", m, r)
 			}
 		}
 	}
-	rng := legendRng(5)
-	s := State{Need: 6, Progress: 2, MaxTension: 200, Tension: 40, DodgeAt: []int{2}, ShiftAt: []int{2}, Intent: "calm"}
-	s.nextDodge(rng)
-	if !s.Shifting() || s.ShiftText() == "" {
-		t.Fatal(s)
-	}
-	dir := s.DodgeDir()
-	bad := ShiftActions[(slices.Index(ShiftActions, dir)+1)%3]
-	miss, _, err := StepWith(s, bad, settings.Difficulty["epic"], nil, rng, nil)
-	if err != nil || miss.Progress != 2 || miss.Mistakes != 1 || !miss.Shifting() {
-		t.Fatal(miss, err)
-	}
-	hit, _, err := StepWith(s, dir, settings.Difficulty["epic"], nil, rng, nil)
-	if err != nil || hit.Progress != 3 || hit.Shifting() || hit.Mistakes != 0 {
-		t.Fatal(hit, err)
-	}
-	if _, _, err := StepWith(hit, dir, settings.Difficulty["epic"], nil, rng, nil); err == nil {
-		t.Fatal("沒有換層時不能用換層的動作")
+	for r, want := range map[string]int{"common": 2_460, "rare": 4_200, "epic": 8_160, "legendary": 52_800} {
+		if avg := sum[r] / count[r]; avg < want*99/100 || avg > want*101/100 {
+			t.Errorf("%s 平均 %d，設計是 %d", r, avg, want)
+		}
 	}
 }
 
@@ -168,7 +81,6 @@ func TestSkills(t *testing.T) {
 	for name, bad := range map[string]State{
 		"沒有絕招": {Need: 9, MaxTension: 100}, "竄動中": {Need: 9, MaxTension: 100, Skills: 1, Dodge: &left},
 		"出招中": {Need: 9, MaxTension: 100, Skills: 1, Move: MoveDash}, "最後 1 下": {Need: 9, Progress: 8, MaxTension: 100, Skills: 1},
-		"引魚中": {Need: 9, MaxTension: 100, Skills: 1, Tease: 2},
 	} {
 		if bad.CanSkill() {
 			t.Error(name)
@@ -176,6 +88,93 @@ func TestSkills(t *testing.T) {
 		if _, _, err := StepWith(bad, ActionSkill, diff, nil, legendRng(1), nil); err == nil {
 			t.Error(name, "要被擋下")
 		}
+	}
+}
+
+// 🌀 換層：三種跟法都算 1 下、好處不同；換層時不能按別的；不會無故脫鉤；快拉完時不換，抽竿不會跳過收尾。
+func TestShift(t *testing.T) {
+	diff := DefaultSettings().Difficulty["epic"]
+	base := State{Need: 9, Progress: 2, MaxTension: 100, Tension: 80, Intent: "surge", DodgeAt: []int{}, Shift: 3, LastShift: 3, Skills: 1, ReelStreak: 2}
+	turn := 1
+	base.SlipTurn = &turn
+	luck := func(r float64) RNG { return func() float64 { return r } }
+	for _, tt := range []struct {
+		action string
+		rng    float64
+		want   State
+		text   string
+	}{
+		{ShiftRise, 0.99, State{Progress: 3, Tension: StartTension, CalmLeft: ShiftCalmTurns - 1}, ShiftResult[ShiftRise]},
+		{ShiftSink, 0.1, State{Progress: 3, Tension: 80, Gift: ShiftStars}, ShiftResult[ShiftSink]},
+		{ShiftSink, 0.9, State{Progress: 3, Tension: 80}, ShiftMiss[ShiftSink]},
+		{ShiftTwitch, 0.1, State{Progress: 8, Tension: 80}, ShiftResult[ShiftTwitch]},
+		{ShiftTwitch, 0.9, State{Progress: 3, Tension: 90}, ShiftMiss[ShiftTwitch]},
+	} {
+		s, res, err := StepWith(base, tt.action, diff, nil, luck(tt.rng), nil)
+		if err != nil || res != "" || s.Shift != 0 || s.Progress != tt.want.Progress || s.Tension != tt.want.Tension || s.Gift != tt.want.Gift ||
+			s.CalmLeft != tt.want.CalmLeft || s.Mistakes != 0 || *s.SlipTurn != 2 || s.Last.Text != tt.text {
+			t.Errorf("%s %+v %s %v", tt.action, s, res, err)
+		}
+	}
+	tense := base
+	tense.Tension = 97 // 快斷線時抽竿也不會斷
+	if s, res, _ := StepWith(tense, ShiftTwitch, diff, nil, luck(0.9), nil); res != "" || s.Tension != 97 {
+		t.Error("換層不會斷線", s, res)
+	}
+	for _, action := range []string{"reel", "wait", "left", ActionSkill} {
+		if _, _, err := StepWith(base, action, diff, nil, legendRng(1), nil); err == nil {
+			t.Error("換層時不能按", action)
+		}
+	}
+	calm := base
+	calm.Shift = 0
+	if _, _, err := StepWith(calm, ShiftRise, diff, nil, legendRng(1), nil); err == nil {
+		t.Error("沒有換層時不能按提竿")
+	}
+	if base.CanSkill() || CanFinish(State{Need: 9, Progress: 8, Shift: 1}) || !calm.CanSkill() {
+		t.Error("換層時不能用絕招、不能收尾")
+	}
+	if s := (State{Gift: 1}); s.FinalStars(1) != 2 || s.FinalStars(3) != 3 {
+		t.Error("沉竿的品相加成，最多 3 顆")
+	}
+	// 整場拉完：每種稀有度換層的次數照設定、同一條魚不會連續兩次一樣、最後 1 下一定留給收尾
+	rng, scenes := legendRng(5), map[int]bool{}
+	for _, rarity := range Rarities {
+		for range 300 {
+			s := NewFightWith(DefaultSettings(), rarity, 3, nil, rng, FightOpts{ExtraPulls: 2, Shifts: ShiftCount[rarity], NoSlip: true})
+			n, last := 0, 0
+			for range 200 {
+				action := "reel"
+				switch {
+				case s.Shift > 0:
+					if s.Shift == last || s.Dodge != nil || s.Move != "" || PullsLeft(s) < shiftKeep || s.ShiftText() == "" {
+						t.Fatalf("%+v", s)
+					}
+					n, last, scenes[s.Shift] = n+1, s.Shift, true
+					action = ShiftActions[int(rng()*3)]
+				case s.Dodge != nil:
+					action = *s.Dodge
+				case s.Tension > 40:
+					action = "release"
+				}
+				next, res, err := StepWith(s, action, DefaultSettings().Difficulty[rarity], nil, rng, nil)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if res == "landed" && contains(ShiftActions, action) {
+					t.Fatal("換層不能直接上岸，要留 1 下收尾", s)
+				}
+				if s = next; res != "" {
+					break
+				}
+			}
+			if n > ShiftCount[rarity] || rarity != "legendary" && n != ShiftCount[rarity] || rarity == "legendary" && n == 0 {
+				t.Fatalf("%s 換層 %d 次", rarity, n)
+			}
+		}
+	}
+	if len(scenes) != len(ShiftScenes) {
+		t.Error("每個地方都要遇得到", scenes)
 	}
 }
 
@@ -199,16 +198,5 @@ func TestSchoolAt(t *testing.T) {
 	}
 	if len(seen) != 3 {
 		t.Fatal(seen)
-	}
-}
-
-// 其他釣點的拉扯不受換層影響：同樣的亂數，結果一樣。
-func TestShiftsKeepOldFights(t *testing.T) {
-	settings := DefaultSettings()
-	for seed := range uint64(20) {
-		a := NewFightWith(settings, "epic", 4, nil, legendRng(seed), FightOpts{ExtraDodges: 1})
-		if len(a.ShiftAt) != 0 || a.Shifting() || a.Skills != 0 || a.Tease != 0 {
-			t.Fatal(a)
-		}
 	}
 }

@@ -646,7 +646,8 @@ func PricePoints(unitPrice, goldPerPoint int) int {
 }
 
 // FishSpotFactor 捐魚的釣點係數（2026-12-21 釣魚深化）：小溪、海岸、外海、深海、傳說海域（2026-12-28）。海上的魚原價高很多，依釣點打折。
-var FishSpotFactor = []float64{1, 3, 12, 24, 58}
+// 傳說海域的魚價 ×0.6 時（Migration 0076）係數 58 → 35，每條魚的積分不變。
+var FishSpotFactor = []float64{1, 3, 12, 24, 35}
 
 // FishPriceFactor 魚價 +30%（Migration 0063）後捐魚積分多除的倍率，Boss 難度不變。
 const FishPriceFactor = 1.3

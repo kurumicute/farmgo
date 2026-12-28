@@ -88,7 +88,7 @@ func (p *Panel) fishCall(ctx context.Context, it ui.Interaction, name string, wo
 	if view.AskGiveUp {
 		p.confirm = giveUpKey(view)
 		notice = p.s("⚠️ 再按一次「🛑 確定放棄」才會收竿：魚會跑掉、魚餌不會退還，連竿也會歸零。（不想確認：到釣魚中心關掉「放棄要確認」）")
-		if view.Spot == fishing.SpotLegend && (view.Phase == services.PhaseTease || view.Phase == "fighting") {
+		if view.Spot == fishing.SpotLegend && view.Phase == "fighting" {
 			notice += "\n" + p.s("🌠 上鉤後放棄，下一個魚影一定是普通魚。")
 		}
 	}
@@ -309,8 +309,6 @@ func (p *Panel) buildFishGame(_ context.Context, data any) (*ui.Embed, error) {
 	switch v.Phase {
 	case services.PhaseAim:
 		return p.buildAim(v), nil
-	case services.PhaseTease:
-		return p.buildTease(v), nil
 	case "check":
 		return p.buildCheck(v), nil
 	case "check_failed":
@@ -475,6 +473,9 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 		hint = p.f("🔥 連續收線 ×%s，下一次收線張力 **+%d**", num(v.ReelStreak), v.NextReelTension)
 	}
 	hints := []string{hint}
+	if v.Shift != "" { // 換層時沒有收線可以按
+		hints = nil
+	}
 	if v.Need != 0 {
 		hints = append([]string{p.f("🎯 還要成功拉 **%d** 下（%s%s）", v.PullsLeft, strings.Repeat("🟢", v.Progress),
 			strings.Repeat("⚪", max(0, v.PullsLeft)))}, hints...)
@@ -486,23 +487,22 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 		hints = append([]string{strings.TrimSpace(line)}, hints...)
 	}
 	prompt := fmt.Sprintf("💬 **%s**", v.IntentText)
-	if v.SkillsLeft > 0 { // ✨ 絕招（2026-12-28）
+	if v.SkillsLeft > 0 && v.Shift == "" { // ✨ 絕招（2026-12-28）
 		hints = append(hints, p.f("✨ %s：%s", p.s(fishing.SkillNames[v.Method]), p.s(fishing.SkillHints[v.Method])))
 	}
-	if v.Shift { // 🌀 換層：只有描述，要自己判斷按哪一顆
-		prompt = p.f("🌀 牠換地方了！**%s**", p.s(v.DodgeText))
-	} else if v.Dodge != "" {
+	if v.Dodge != "" {
 		// 魚竄向一邊時只能壓同方向：魚的狀態照樣顯示，但拿掉「⭐ 按收線」這類建議，避免和竄動提示互相矛盾（2026-11-16）
 		state, _, _ := strings.Cut(v.IntentText, "⭐")
 		prompt = p.f("💬 **%s**\n💬 %s（先處理竄動）", v.DodgeText, strings.TrimSpace(state))
 	}
 	switch { // 魚的個性招式（第 6 批）：招式提示取代魚的動作提示，放在最下面貼近按鈕
-	case v.MoveText != "" && v.Shift:
-		prompt += p.f("\n💬 **%s**", v.MoveText)
 	case v.MoveText != "" && v.Dodge != "":
 		prompt = fmt.Sprintf("💬 **%s**\n💬 **%s**", v.DodgeText, v.MoveText)
 	case v.MoveText != "":
 		prompt = fmt.Sprintf("💬 **%s**", v.MoveText)
+	}
+	if v.Shift != "" { // 🌀 換層（傳說海域）
+		prompt = p.shiftPrompt(v.Shift)
 	}
 	if v.Giant {
 		prompt = fishing.GiantText + "\n" + prompt
@@ -524,11 +524,11 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 	for _, action := range v.FinishOptions { // 收尾按鈕取代收線（第 7 批）
 		p.fightButton(v, action, p.s(fishing.FinishNames[action]), btn{emoji: fishing.FinishEmoji[action], row: 1, style: ui.Success})
 	}
-	if v.Shift {
+	if v.Shift != "" {
 		p.shiftButtons(v, 0)
 	}
 	for _, b := range fightButtons {
-		if v.Shift || b.action == "reel" && len(v.FinishOptions) > 0 {
+		if v.Shift != "" || b.action == "reel" && len(v.FinishOptions) > 0 {
 			continue
 		}
 		p.fightButton(v, b.action, fishing.ActionNames[b.action], btn{emoji: b.emoji, row: 0, style: b.style})
@@ -635,7 +635,7 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 			"%s\n這次的對手是 **%s** 級的魚。💡 拉扯技巧在「❓ 說明」",
 			deref(v.LastText), rarityTag(v.Rarity))}
 		if v.Dare > 0 { // 🧓 老漁夫的挑戰（2026-12-28）
-			e.Description += "\n" + p.s("🧓 挑戰失敗，老漁夫收下賭金")
+			e.Description += "\n" + p.s("🧓 挑戰失敗，老漁夫收下押金")
 		}
 		cast()
 		if v.Aim != nil {
@@ -997,9 +997,8 @@ func (p *Panel) loadFishCodex(ctx context.Context) (any, error) {
 
 // codexHabits 釣到過的魚：完整習性（個性、水層、潮汐）。
 func (p *Panel) codexHabits(x services.FishCodexEntry) string {
-	if x.Spot == fishing.SpotLegend { // 🌠 寫出用哪種釣法和牠的魚影線索，越釣越會認（2026-12-28）
-		return p.f("%s｜%s %s\n　👁️ %s", p.s(fishing.MethodNames[fishing.HomeMethod(x.Layer)]), fishing.TemperEmoji[x.Temper],
-			p.s(fishing.TemperNames[x.Temper]), p.s(fishing.ShadowClue(x.Code, x.Layer)))
+	if x.Spot == fishing.SpotLegend { // 🌠 用哪種釣法釣得到（2026-12-28）
+		return p.f("%s｜%s %s", p.s(fishing.BetNames[fishing.HomeMethod(x.Layer)]), fishing.TemperEmoji[x.Temper], p.s(fishing.TemperNames[x.Temper]))
 	}
 	out := p.f("%s %s・%s", fishing.TemperEmoji[x.Temper], p.s(fishing.TemperNames[x.Temper]), p.s(fishing.LayerNames[x.Layer]))
 	if x.Predator {
@@ -1013,8 +1012,8 @@ func (p *Panel) codexHabits(x services.FishCodexEntry) string {
 
 // codexHint 還沒釣到的魚的線索（設計第 21 節）：同一釣點釣到 10 條後顯示個性，30 條後多顯示好用的釣法和潮汐。
 func (p *Panel) codexHint(x services.FishCodexEntry, spotCaught int) string {
-	if x.Spot == fishing.SpotLegend { // 🌠 只有魚影線索
-		return "｜👁️ " + p.s(fishing.ShadowClue(x.Code, x.Layer))
+	if x.Spot == fishing.SpotLegend { // 🌠 用哪種釣法釣得到
+		return "｜" + p.s(fishing.BetNames[fishing.HomeMethod(x.Layer)])
 	}
 	var hints []string
 	if spotCaught >= 10 {
@@ -1105,7 +1104,7 @@ func (p *Panel) buildFishCodex(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	hint := p.f("在%s釣到 10 條後，❓ 會多顯示個性；30 條後再多顯示好用的釣法和潮汐（目前 %d 條）", p.s(fishing.SpotLabel(spot)), spotCaught)
 	if spot == fishing.SpotLegend {
-		hint = p.s("👁️ 沒釣過的只有魚影線索；釣到過就會寫出要用哪種釣法")
+		hint = p.s("🌌 每種魚後面寫的是用哪種釣法遇得到，三種都試試才能收集完")
 	}
 	e := &ui.Embed{Title: p.s("📖 魚類圖鑑"), Color: Sea, Description: runes(p.f("已發現 **%d / %d** 種（%s **%d / %d**）\n%s\n%s\n%s\n%s",
 		d.Discovered, d.Total, p.s(fishing.SpotLabel(spot)), spotFound, spotTotal, Line, strings.Join(blocks, "\n\n"), Line, hint), 4000),

@@ -31,7 +31,7 @@ func TestEncounterRates(t *testing.T) {
 			if e.Code == last {
 				t.Fatal("連續兩次一樣", e.Code)
 			}
-			if !EncounterAt(e.Code, tt.spot) || (IsPuzzle(e.Code) && (e.Answer == "" || !e.Has(e.Answer))) {
+			if !EncounterAt(e.Code, tt.spot) || (e.Code == EnGate) != (e.Pot > 0) || (e.Code == EnDare || e.Code == EnGhost) != (e.Stake > 0) {
 				t.Fatalf("釣點 %d 不該遇到 %+v", tt.spot, e)
 			}
 			if st.Encounter != e || st.LastEncounter != e.Code || e.Session != int64(i) {
@@ -43,7 +43,7 @@ func TestEncounterRates(t *testing.T) {
 		if p, want := float64(got)/n, float64(tt.bp)/10_000; math.Abs(p-want) > 0.003 {
 			t.Errorf("釣點 %d：%.4f，應該是 %.4f", tt.spot, p, want)
 		}
-		if want := []int{4, 8, 8, 8, 8}[tt.spot]; len(seen) != want {
+		if want := []int{4, 8, 8, 8, 9}[tt.spot]; len(seen) != want {
 			t.Errorf("釣點 %d 遇到 %v", tt.spot, seen)
 		}
 	}
@@ -130,7 +130,7 @@ func TestEncounterContent(t *testing.T) {
 			t.Fatal(code)
 		}
 		for i, c := range choices {
-			if c.Code == "" || (c.Emoji == "" && !IsPuzzle(code)) || c.Name == "" ||
+			if c.Code == "" || c.Emoji == "" || c.Name == "" ||
 				slices.ContainsFunc(choices[:i], func(o EncounterChoice) bool { return o.Code == c.Code || o.Name == c.Name }) {
 				t.Fatal(code, c)
 			}
@@ -138,6 +138,45 @@ func TestEncounterContent(t *testing.T) {
 	}
 	if EncounterLabel("nope") != "" || (Encounter{Code: "nope"}).Has("left") {
 		t.Fatal("不認得的遭遇")
+	}
+}
+
+// 🌠 傳說海域：每一種都可以選穩的或拚的；越刺激的選項平均稍微划算，但不會差太多；沒有隨機事件。
+func TestLegendEncounterOdds(t *testing.T) {
+	for _, code := range EncounterOrder {
+		if (code == EnOctopus || code == EnFog) && EncounterAt(code, fishing.SpotLegend) {
+			t.Error("傳說海域不用動腦", code)
+		}
+	}
+	rng := rand.New(rand.NewPCG(21, 22)).Float64
+	for range 100_000 {
+		if ev := (State{}).RollEvent(fishing.SpotLegend, rng); ev != "" {
+			t.Fatal("傳說海域沒有隨機事件", ev)
+		}
+	}
+	wood, silver, star := float64(ChestWoodPct), float64(ChestSilverOdds*ChestSilverPct)/100, float64(ChestStarOdds*ChestStarPct)/100
+	if !(wood < silver && silver < star && star < wood*1.3) {
+		t.Error("寶箱", wood, silver, star)
+	}
+	if ev := float64(GateOdds*GateGrowPct) / 10_000; ev <= 1 || ev > 1.15 {
+		t.Error("石門每一道平均", ev)
+	}
+	if ev := float64(GhostPrizePct) / 300; ev <= 1 || ev > 1.3 {
+		t.Error("貝殼平均", ev)
+	}
+	if ev := float64(MirrorOdds*MirrorBright+(100-MirrorOdds)*MirrorDim) / 10_000; ev <= 1 || ev > 1.2 {
+		t.Error("鏡子平均", ev)
+	}
+	// 石門：每開一道金幣變多，舊按鈕（上一道門的代碼）不能再按
+	e := Encounter{Code: EnGate, Pot: 1_000}
+	if !e.Has("go0") || !e.OpenDoor(func() float64 { return 0 }) || e.Pot != 1_700 || e.Door != 1 || e.Has("go0") || !e.Has("take1") || e.OpenDoor(func() float64 { return 0.99 }) {
+		t.Fatalf("%+v", e)
+	}
+	// 魚影
+	for _, tt := range [][3]string{{"common", "rare", "common"}, {"rare", "rare", "common"}, {"epic", "epic", "rare"}, {"legendary", "legendary", "epic"}} {
+		if ShadowUp(tt[0], "rare") != tt[1] || ShadowDown(tt[0]) != tt[2] {
+			t.Error(tt)
+		}
 	}
 }
 

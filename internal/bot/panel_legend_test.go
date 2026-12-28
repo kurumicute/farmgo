@@ -1,6 +1,6 @@
 package bot
 
-// 🌠 傳說海域與深海釣法選擇的面板（2026-12-28）：拋竿前、引魚、換層、絕招、出航頁、圖鑑；繁中與英文都能顯示。
+// 🌠 傳說海域與深海釣法選擇的面板（2026-12-28）：拋竿前、星光、換層、絕招、出航頁、圖鑑；繁中與英文都能顯示。
 
 import (
 	"context"
@@ -24,10 +24,9 @@ func legendCrew(now time.Time) *services.CrewView {
 }
 
 func legendAim() *services.AimView {
-	a := &services.AimView{Spot: fishing.SpotLegend, Rarity: "legendary", Size: fishing.ShadowSizes["legendary"],
-		Clue: fishing.ShadowClue("sky_whale", "top"), Resonance: 3, Combo: 5}
+	a := &services.AimView{Spot: fishing.SpotLegend, Rarity: "legendary", Size: fishing.ShadowSizes["legendary"], Resonance: 3, Combo: 5}
 	for _, m := range fishing.Methods {
-		a.Choices = append(a.Choices, services.AimChoice{Method: m, Label: fishing.MethodLabel(m, fishing.SpotLegend)})
+		a.Choices = append(a.Choices, services.AimChoice{Method: m, Label: fishing.MethodLabel(m, fishing.SpotLegend), Bet: boat.BetOf(m)})
 	}
 	return a
 }
@@ -51,18 +50,15 @@ func buttonLabels(p *Panel) string {
 
 func TestLegendFishScreens(t *testing.T) {
 	now := time.Now()
-	last := "👍 有效！牠更想咬了。"
 	price := 90_000
 	fish := &services.FishView{ID: 7, Name: "天空鯨", Emoji: "🐋", Rarity: "legendary", RarityName: "傳說", RarityEmoji: "🟡", WeightText: "300 kg", Price: price}
 	base := services.FishingView{ID: 1, Status: "fighting", Phase: "fighting", Spot: fishing.SpotLegend, Rarity: "legendary", Method: fishing.MethodFloat,
 		Tension: 40, MaxTension: 160, Need: 14, Progress: 4, PullsLeft: 10, EscapeDistance: 100, Distance: 30, IntentText: fishing.IntentText["calm"], Crew: legendCrew(now)}
-	tease := base
-	tease.Phase, tease.Tease, tease.TeaseDone, tease.TeaseGood, tease.TeaseText, tease.LastText = services.PhaseTease, 3, 1, 1, fishing.TeaseCues[6], &last
-	shift := base
-	shift.Shift, shift.Dodge, shift.DodgeText, shift.SkillsLeft = true, services.PhaseShift, fishing.ShiftCues[fishing.ShiftRise][0], 2
 	skill := base
 	skill.SkillsLeft, skill.SkillReady = 2, true
-	landed := services.FishingView{ID: 1, Status: "landed", Phase: "ended", Ended: true, Spot: fishing.SpotLegend, Fish: fish, Rarity: "legendary", Crew: legendCrew(now), Aim: legendAim()}
+	shift := skill
+	shift.SkillReady, shift.Shift = false, fishing.ShiftScenes[0]
+	landed := services.FishingView{ID: 1, Status: "landed", Phase: "ended", Ended: true, Spot: fishing.SpotLegend, Fish: fish, Boat: "🌌 **極光灑滿海面！** 整條魚都在發光，魚價 ×4", Rarity: "legendary", Crew: legendCrew(now), Aim: legendAim()}
 	lost := landed
 	lost.Status, lost.StatusName, lost.Fish = "escaped", "魚逃走了", nil
 	soloAbyss := landed
@@ -76,16 +72,14 @@ func TestLegendFishScreens(t *testing.T) {
 		not  []string
 	}{
 		{"拋竿前", services.FishingView{Phase: services.PhaseAim, Spot: fishing.SpotLegend, Aim: legendAim(), Crew: legendCrew(now)},
-			[]string{"🌠 傳說海域", "🔮 共鳴 ●●●○○", "👁️ 魚影 🟡 **巨大**：船邊多了一座島的影子", "選錯只會釣到普通魚"},
-			[]string{"浮釣", "底釣", "路亞", "魚艙", "航海船商", "回釣魚中心", "說明"}, []string{"再釣一次", "開始釣魚"}},
+			[]string{"🌠 傳說海域", "🔮 共鳴 ●●●○○", "👁️ 魚影 🟡 **巨大**（傳說）", "🎈 隨波輕漂：星光平穩（魚價不變）", "⚓ 沉入星溝：星光忽明忽暗（魚價 ×0.5～×1.6）", "🎣 追逐極光：極光難得一見（魚價 ×0.3～×4）", "沒有對錯"},
+			[]string{"隨波輕漂", "沉入星溝", "追逐極光", "魚艙", "航海船商", "回釣魚中心", "說明"}, []string{"再釣一次", "開始釣魚", "路亞"}},
 		{"深海拋竿前", services.FishingView{Phase: services.PhaseAim, Spot: fishing.SpotAbyss, Aim: abyssAim(now, fishing.MethodBottom)},
 			[]string{"🌀 深海", "🧭 魚群動向：**沉在海底**", "跟對"}, []string{"懸浮釣", "底釣", "路亞", "我的魚簍"}, []string{"再釣一次"}},
-		{"引魚", tease, []string{"把魚引過來", "引魚 **2 / 3**　❤️🤍🤍", "有效！", "💬 **牠轉過身，好像要走了**"},
-			[]string{"抖浮標", "穩住", "順浪漂", "收竿放棄", "說明"}, []string{"收線", "提竿"}},
-		{"換層", shift, []string{"🌀 牠換地方了！**線越來越鬆", "✨ 順浪：張力回到最低"}, []string{"提竿", "沉竿", "抽竿", "順浪 ×2"}, []string{"收線", "左壓", "等待"}},
-		{"絕招", skill, []string{"✨ 順浪：張力回到最低", "魚很平靜"}, []string{"收線", "順浪 ×2", "收竿放棄"}, []string{"提竿"}},
-		{"釣到", landed, []string{"天空鯨", "👁️ 魚影 🟡"}, []string{"浮釣", "底釣", "路亞", "分享到頻道", "魚艙"}, []string{"再釣一次", "放進魚塘"}},
-		{"跑掉", lost, []string{"魚逃走了", "👁️ 魚影 🟡"}, []string{"浮釣", "底釣", "路亞", "說明"}, []string{"再釣一次"}},
+		{"絕招", skill, []string{"✨ 順浪：張力回到最低", "魚很平靜"}, []string{"收線", "順浪 ×2", "收竿放棄"}, nil},
+		{"換層", shift, []string{"🌀 **" + fishing.ShiftScenes[0] + "**", "🎈 提竿：線放鬆", "⚓ 沉竿：一半機會品相 +2", "🎣 抽竿：有機會一路"}, []string{"提竿", "沉竿", "抽竿", "收竿放棄"}, []string{"收線", "放線", "等待"}},
+		{"釣到", landed, []string{"天空鯨", "🌌 **極光灑滿海面！**", "👁️ 魚影 🟡"}, []string{"隨波輕漂", "沉入星溝", "追逐極光", "分享到頻道", "魚艙"}, []string{"再釣一次", "放進魚塘"}},
+		{"跑掉", lost, []string{"魚逃走了", "👁️ 魚影 🟡"}, []string{"隨波輕漂", "沉入星溝", "追逐極光", "說明"}, []string{"再釣一次"}},
 		{"深海釣到", soloAbyss, []string{"🧭 魚群動向：**正在追獵物**"}, []string{"懸浮釣", "放進魚塘", "賣給觀光客"}, []string{"再釣一次"}},
 	}
 	for _, lang := range []string{i18n.Default, "en"} {
@@ -125,40 +119,32 @@ func TestLegendFishScreens(t *testing.T) {
 	if _, err := p.buildFishGame(context.Background(), soloAbyss); err != nil || p.fishDue == nil || !p.fishDue.at.Equal(soloAbyss.Aim.SchoolUntil) || p.fishEnded == nil {
 		t.Fatal("深海要在換地方的時間自動更新", p.fishDue, err)
 	}
-	// 選錯釣法不顯示絕招；絕招不能用時停用
+	// 絕招用完就不顯示；現在不能用時停用
 	p = offlinePanel(i18n.Default)
 	if _, err := p.buildFishGame(context.Background(), base); err != nil || strings.Contains(buttonLabels(p), "順浪") {
 		t.Fatal("沒有絕招時不顯示", buttonLabels(p), err)
 	}
 	p = offlinePanel(i18n.Default)
-	_, _ = p.buildFishGame(context.Background(), shift)
+	skill.SkillReady = false
+	_, _ = p.buildFishGame(context.Background(), skill)
 	for _, b := range p.View.Buttons() {
 		if strings.HasPrefix(b.Label, "順浪") && !b.Disabled {
-			t.Fatal("換層時不能用絕招")
+			t.Fatal("現在不能用的絕招要停用")
 		}
 	}
 }
 
-// 新增的文字都有英文：30 種線索、引魚反應、換層描述、各種訊息與稱號。
+// 新增的文字都有英文：星光、換層、絕招、各種訊息與稱號。
 func TestLegendTextTranslated(t *testing.T) {
 	var texts []string
-	for _, m := range []map[string]string{fishing.ShadowClues, fishing.ShadowSizes, fishing.SkillNames, fishing.SkillHints, fishing.SkillResult,
-		fishing.ShiftNames, fishing.SchoolText, fishing.MethodHints} {
+	for _, m := range []map[string]string{fishing.BetNames, fishing.StarHints, fishing.ShiftNames, fishing.ShiftHints, fishing.ShiftResult, fishing.ShadowSizes, fishing.SkillNames, fishing.SkillHints, fishing.SkillResult,
+		fishing.SchoolText, fishing.MethodHints} {
 		for _, s := range m {
 			texts = append(texts, s)
 		}
 	}
 	for _, layer := range []string{"top", "mid", "bottom"} {
-		texts = append(texts, fishing.ShadowClue("", layer), fishing.MethodLabel(fishing.HomeMethod(layer), fishing.SpotAbyss))
-	}
-	for _, cues := range fishing.ShiftCues {
-		texts = append(texts, cues...)
-	}
-	texts = append(texts, fishing.TeaseCues...)
-	for _, names := range fishing.TeaseNames {
-		for _, s := range names {
-			texts = append(texts, s)
-		}
+		texts = append(texts, fishing.MethodLabel(fishing.HomeMethod(layer), fishing.SpotAbyss))
 	}
 	for _, f := range fishing.InitialFish {
 		if f.Spot == fishing.SpotLegend {
@@ -166,19 +152,26 @@ func TestLegendTextTranslated(t *testing.T) {
 		}
 	}
 	texts = append(texts, "🌠 今天已經去過傳說海域了（每天 1 次，台灣時間 00:00 重置），還是可以去外海、深海。", "🌠 傳說海域的魚習慣不了魚塘，只能賣掉。",
-		"🌟 裝上幸運浮標：魚影變大了，現在是史詩！", "🎯 選對了！魚影靠過來了", "💨 選錯釣法，魚影跑掉了，只有小魚上鉤", "🎯 咬得很深！不會脫鉤，品相 +1 ⭐",
+		"🌟 裝上幸運浮標：魚影變大了，現在是史詩！", "🎣 魚上鉤了！順著浪慢慢拉上來吧", "🌌 上鉤了！魚鱗透著微光，拉上來才看得清楚", "🌀 魚換地方了，先選怎麼跟上去。",
 		"🔮 共鳴滿 5 格：下一個魚影至少是史詩！", "🎖️ 🎈 浮釣 熟練度 100 次！到「🏆 成就」領稱號",
-		"出航到🌠 傳說海域要漁船 🌠 星海方舟（目前：🌀 深海探測）。", "⚠️ 沒跟上魚的位置，魚線被猛扯了一下！",
+		"出航到🌠 傳說海域要漁船 🌠 星海方舟（目前：🌀 深海探測）。",
 		boat.ItemLabel(boat.ItemTicketLegend), boat.Label(boat.LevelLegend))
 	// 執行時先翻樣板再代入（txf）
 	texts = append(texts, i18n.Sprintf("en", "%s 撿到 1 個（%d / %d，今天還能撿 %d 個）", i18n.Text("en", "🌠 星海龍骨"), 12, 25, 1))
+	for _, m := range fishing.Methods {
+		texts = append(texts, i18n.Sprintf("en", fishing.StarBright[m], "4"), i18n.Sprintf("en", fishing.StarDim[m], "0.3"))
+	}
+	for _, s := range fishing.ShiftMiss {
+		texts = append(texts, s)
+	}
+	texts = append(texts, fishing.ShiftScenes...)
 	for _, s := range texts {
 		p := offlinePanel("en")
 		checkEnglish(t, "en", s, pageText(t, p, &ui.Embed{Description: s}))
 	}
 }
 
-// 圖鑑：沒釣過只有線索；釣到過寫出釣法。30 種全部釣到，英文也放得下一頁（Discord 4,000 字）。
+// 圖鑑：不管釣過沒有，都寫出用哪種釣法釣得到。30 種全部釣到，英文也放得下一頁（Discord 4,000 字）。
 func TestLegendCodexPage(t *testing.T) {
 	var all, some services.FishCodex
 	var last string
@@ -214,11 +207,10 @@ func TestLegendCodexPage(t *testing.T) {
 			if got := strings.Contains(e.Description, i18n.Text(lang, last)); got != (name == "全部釣到") {
 				t.Errorf("%s %s：%s 有沒有顯示 = %v", lang, name, last, got)
 			}
-			if !strings.Contains(e.Description, "👁️ "+i18n.Text(lang, fishing.ShadowClues["leviathan"])) {
-				t.Errorf("%s %s：少了線索", lang, name)
-			}
-			if lang == i18n.Default && strings.Contains(e.Description, "🎣 路亞｜") != (name == "全部釣到") {
-				t.Errorf("%s：沒釣過的不能寫出釣法", name)
+			for _, bet := range fishing.BetNames {
+				if strings.Count(e.Description, i18n.Text(lang, bet)) != 10 {
+					t.Errorf("%s %s：%s 要出現 10 次", lang, name, bet)
+				}
 			}
 		}
 	}
@@ -231,7 +223,7 @@ func TestLegendSailFlow(t *testing.T) {
 	level := 16
 	must[services.FarmValues](t)(e.admin.SetFarmValues(e.ctx, "test", a.panel.playerID, nil, &level))
 	a.goPage("sail")
-	contains(t, a.Text, "傳說海域 30,000", "🌠 傳說海域：今天還沒去", "不到 40 個")
+	contains(t, a.Text, "傳說海域 30,000", "🌠 傳說海域：今天還沒去", "不到 60 個")
 	if !a.button("組隊・傳說海域").Disabled {
 		t.Fatal("沒有星海方舟和出航券不能開船")
 	}
@@ -248,36 +240,27 @@ func TestLegendSailFlow(t *testing.T) {
 	card := a.panel.partyCard(must[services.SailView](t)(a.panel.svc().SailPage(e.ctx, a.panel.playerID)).Room)
 	contains(t, card.Embed.Description, "1/4 人", "農場 Lv.13 以上", "🪝 鐵板假餌和 🦑 深海誘餌", "每人每天 1 次")
 	a.click("出發")
-	contains(t, a.Text, "👁️ 魚影", "🔮 共鳴 ○○○○○", "看線索選釣法")
+	contains(t, a.Text, "👁️ 魚影", "🔮 共鳴 ○○○○○", "選一種釣法拋竿")
 	a.goPage("sail")
 	a.click("開始釣魚")
-	contains(t, a.Text, "看線索選釣法")
+	contains(t, a.Text, "選一種釣法拋竿")
 	a.goPage("fishing")
 	contains(t, a.Text, "👁️ 魚影")
 	if labels := buttonLabels(a.panel); strings.Contains(labels, "開始釣魚") {
 		t.Fatal("傳說海域不顯示「開始釣魚」", labels)
 	}
-	a.click("路亞")
+	a.click("追逐極光")
 	contains(t, a.Text, "你已經拋出魚竿", "鐵板假餌", "路亞沒有試探")
 	v := e.fishState(a.panel.playerID)
 	e.clock.Set(v.BiteAt)
 	a.goPage("fish_game")
 	a.click("拉竿")
-	switch v = e.fishState(a.panel.playerID); v.Phase { // 看魚影是不是正在追獵物
-	case services.PhaseTease:
-		contains(t, a.Text, "把魚引過來")
-		a.click("停住")
-		contains(t, a.Text, "引魚 **2 / ")
-	case "fighting":
-		contains(t, a.Text, "選錯釣法")
-	default:
-		t.Fatal(v.Phase, a.Text)
-	}
+	contains(t, a.Text, "魚鱗透著微光", "✨ 連抽")
 	a.click("收竿放棄")
 	contains(t, a.Text, "下一個魚影一定是普通魚")
 	a.click("確定放棄")
 	contains(t, a.Text, fmt.Sprintf("👁️ 魚影 ⚪ **%s**", fishing.ShadowSizes["common"]))
-	a.click("底釣")
+	a.click("沉入星溝")
 	contains(t, a.Text, "你已經拋出魚竿", "深海誘餌")
 	// 說明直接打開這個主題
 	a.goPage("fish_help")

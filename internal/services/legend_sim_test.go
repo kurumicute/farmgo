@@ -16,6 +16,7 @@ import (
 )
 
 // TestLegendIncomeSimulation 一個人、全部道具，一般玩家（竄動 6% 按錯、每回合 3 秒、每竿之間 4 秒）。
+// SIM 之後的 SEC 是每條魚從拋竿到上岸平均幾秒（不含每竿之間 4 秒；放棄、跑掉的不算）。
 // FARMGM_INCOME_SIM_SEED 換一批亂數（分開同時跑時用）；FARMGM_INCOME_SIM_ENCOUNTERS=1 會遇到 🎲 遭遇，看提示選（見 simEncounter）。
 func TestLegendIncomeSimulation(t *testing.T) {
 	if os.Getenv("FARMGM_INCOME_SIM") == "" {
@@ -31,26 +32,33 @@ func TestLegendIncomeSimulation(t *testing.T) {
 	for _, c := range []struct {
 		name  string
 		spot  int
-		right float64 // 選對釣法、引魚動作的機率（0 = 一直用底釣）
+		right float64 // 深海：跟對魚群的機率（0 = 一直用底釣）
+		bet   string  // 傳說海域：用哪一種釣法
 	}{
-		{"傳說海域亂選", fishing.SpotLegend, 1.0 / 3}, {"傳說海域對7成", fishing.SpotLegend, 0.7},
-		{"傳說海域對9成", fishing.SpotLegend, 0.9}, {"傳說海域全對", fishing.SpotLegend, 1},
-		{"深海一直底釣", fishing.SpotAbyss, 0}, {"深海跟對9成", fishing.SpotAbyss, 0.9},
+		{"傳說海域漂流", fishing.SpotLegend, 0, fishing.MethodFloat}, {"傳說海域星溝", fishing.SpotLegend, 0, fishing.MethodBottom},
+		{"傳說海域極光", fishing.SpotLegend, 0, fishing.MethodLure},
+		{"深海一直底釣", fishing.SpotAbyss, 0, ""}, {"深海跟對9成", fishing.SpotAbyss, 0.9, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var gross, net, casts, landed int
-			met = metCount{}
+			met, landSecs = metCount{}, map[string][2]float64{}
 			for run := range runs {
-				g, n, k, l := simulateAimTrip(t, c.spot, c.right, uint64((base+run)*7919+1))
+				g, n, k, l := simulateAimTrip(t, c.spot, c.right, c.bet, uint64((base+run)*7919+1))
 				gross, net, casts, landed = gross+g, net+n, casts+k, landed+l
 			}
 			t.Logf("SIM %s 趟 %d 魚價 %d 淨 %d 竿 %d 上岸 %d", c.name, runs, gross/runs, net/runs, casts, landed)
+			for _, r := range []string{"common", "rare", "epic", "legendary"} {
+				t.Logf("SEC %s %s 條 %.0f 秒 %.1f", c.name, r, landSecs[r][0], landSecs[r][1]/max(1, landSecs[r][0]))
+			}
 			t.Logf("MET %s 趟 %d 次 %d 金幣 %d 道具 %d 魚餌 %d", c.name, runs, met.n, met.gold, met.items, met.bait)
 		})
 	}
 }
 
-// metCount 模擬時遇到的遭遇合計（金幣含賭金與獎金）。
+// landSecs 各稀有度上岸的條數與從拋竿到上岸的秒數合計。
+var landSecs = map[string][2]float64{}
+
+// metCount 模擬時遇到的遭遇合計（金幣含押金與獎金）。
 type metCount struct{ n, gold, items, bait int }
 
 var met metCount
@@ -80,7 +88,7 @@ func TestEncounterIncomeSimulation(t *testing.T) {
 	}
 }
 
-// simEncounter 遇到遭遇時選一個做法：有提示的 9 成看對，挑戰一律接受，其他選最賺的；看說明、按按鈕多花 4 秒，謎題 12 秒。
+// simEncounter 遇到遭遇時選一個做法：有提示的 9 成看對，挑戰一律接受，其他選最賺的；傳說海域的隨便選。看說明、按按鈕多花 4 秒。
 func simEncounter(e *env, pid int64, v FishingView, rng func() float64) {
 	if strings.Contains(v.Boat, "🧓 挑戰成功") {
 		met.gold += e.scalar("SELECT gold_delta FROM game_transactions WHERE item_code = 'event_dare' ORDER BY id DESC LIMIT 1")
@@ -89,14 +97,15 @@ func simEncounter(e *env, pid int64, v FishingView, rng func() float64) {
 		return
 	}
 	en := *e.boatState(pid).Encounter
-	if e.clock.Advance(4); boat.IsPuzzle(en.Code) {
-		e.clock.Advance(8) // 謎題要想一下
-	}
+	e.clock.Advance(4)
 	choice := map[string]string{boat.EnCrates: "left", boat.EnOtter: "trade", boat.EnDare: "accept", boat.EnTurtle: "untie", boat.EnSiren: "follow", boat.EnMeteor: "fish"}[en.Code]
 	if en.Answer != "" {
 		if choice = en.Answer; rng() > 0.9 {
 			choice = en.Choices()[int(rng()*float64(len(en.Choices())))].Code
 		}
+	}
+	if choice == "" || boat.EncounterAt(en.Code, fishing.SpotLegend) && en.Answer == "" && en.Code != boat.EnDare {
+		choice = en.Choices()[int(rng()*float64(len(en.Choices())))].Code
 	}
 	bag := func() (n int) {
 		for _, code := range boat.BottleItems {
@@ -106,6 +115,14 @@ func simEncounter(e *env, pid int64, v FishingView, rng func() float64) {
 	}
 	gold, items, bait := e.gold(pid), bag(), e.baitLeftAll(pid)
 	e.view(e.f.AnswerEncounter(e.ctx, pid, v.ID, choice))
+	if next := e.boatState(pid).Encounter; next != nil { // 🗿 石門：一半機會再開一道
+		for next != nil {
+			e.clock.Advance(3)
+			choices := next.Choices()
+			e.view(e.f.AnswerEncounter(e.ctx, pid, v.ID, choices[int(rng()*2)].Code))
+			next = e.boatState(pid).Encounter
+		}
+	}
 	met.n, met.gold, met.items, met.bait = met.n+1, met.gold+e.gold(pid)-gold, met.items+bag()-items, met.bait+bait-e.baitLeftAll(pid)
 }
 
@@ -114,7 +131,7 @@ func (e *env) baitLeftAll(pid int64) int {
 }
 
 // simulateAimTrip 一趟 30 分鐘：(魚價合計, 淨收入, 竿數, 上岸數)。
-func simulateAimTrip(t *testing.T, spot int, right float64, seed uint64) (int, int, int, int) {
+func simulateAimTrip(t *testing.T, spot int, right float64, bet string, seed uint64) (int, int, int, int) {
 	e := setup(t)
 	fishing.HabitsEnabled = true
 	boat.EncountersEnabled = os.Getenv("FARMGM_INCOME_SIM_ENCOUNTERS") != ""
@@ -154,9 +171,7 @@ func simulateAimTrip(t *testing.T, spot int, right float64, seed uint64) (int, i
 	for e.clock.Now().Before(end) {
 		method := fishing.MethodBottom
 		if spot == fishing.SpotLegend {
-			shadow := e.boatState(pid).Shadow.Fish
-			layer := e.text("SELECT layer FROM fish_types WHERE code = $1", shadow)
-			method = pick(fishing.HomeMethod(layer), fishing.Methods, right)
+			method = bet
 		} else if right > 0 {
 			school, _ := e.boatState(pid).School(e.clock.Now())
 			method = pick(school, fishing.Methods, right)
@@ -169,6 +184,7 @@ func simulateAimTrip(t *testing.T, spot int, right float64, seed uint64) (int, i
 			break
 		}
 		casts++
+		cast := e.clock.Now()
 		e.clock.Set(v.BiteAt.Add(800 * time.Millisecond))
 		v = e.view(e.f.HookFish(e.ctx, pid, v.ID))
 		if spot == fishing.SpotAbyss && v.Phase == "fighting" && v.Rarity == "common" && rng() < 0.8 { // 正式環境實測：8 成的普通魚直接放棄
@@ -178,19 +194,18 @@ func simulateAimTrip(t *testing.T, spot int, right float64, seed uint64) (int, i
 			continue
 		}
 		for range 300 {
-			if v.Phase != PhaseTease && v.Phase != "fighting" {
+			if v.Phase != "fighting" {
 				break
 			}
 			e.clock.Advance(3)
 			var action string
 			s := e.lastState(pid)
 			switch {
-			case v.Phase == PhaseTease:
-				action = pick(fishing.TeaseActions[s.TeaseCue/3], fishing.TeaseActions, max(right, 1.0/3))
-			case s.Shifting():
-				action = pick(*s.Dodge, fishing.ShiftActions, 0.94)
 			case s.Dodge != nil:
 				action = pick(*s.Dodge, []string{"left", "right"}, 0.94)
+			case v.Shift != "": // 🌀 換層：看場景多花 2 秒，三種跟法隨便選
+				e.clock.Advance(2)
+				action = fishing.ShiftActions[int(rng()*3)]
 			case len(v.FinishOptions) > 0:
 				if action = fishing.FinishHaul; v.FinishOptions[0] != fishing.FinishGaff {
 					action = v.FinishOptions[0]
@@ -205,6 +220,8 @@ func simulateAimTrip(t *testing.T, spot int, right float64, seed uint64) (int, i
 		}
 		if v.Status == "landed" {
 			landed++
+			s := landSecs[v.Rarity]
+			landSecs[v.Rarity] = [2]float64{s[0] + 1, s[1] + e.clock.Now().Sub(cast).Seconds()}
 			simEncounter(e, pid, v, rng)
 		}
 		e.clock.Advance(4)

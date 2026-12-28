@@ -374,14 +374,10 @@ type FishingView struct {
 	Quests        []FishQuestView // 結算畫面：還沒領的漁會委託（2026-12-24）
 	// 🌠 傳說海域、深海選釣法（2026-12-28，legend.go）
 	Aim        *AimView // 拋竿前的提示與釣法按鈕（Phase aim、ended；不在深海、傳說海域出航時是 nil）
-	Matched    bool     // 選對釣法
-	Tease      int      // 引魚：總共幾次、已經幾次、對了幾次、魚影的反應
-	TeaseDone  int
-	TeaseGood  int
-	TeaseText  string
-	Shift      bool // 換層（DodgeText 是描述，Dodge 不是方向）
-	SkillsLeft int  // ✨ 絕招還能用幾次、現在能不能用
+	Matched    bool     // 算熟練度（深海跟對魚群動向、傳說海域）
+	SkillsLeft int      // ✨ 絕招還能用幾次、現在能不能用
 	SkillReady bool
+	Shift      string // 🌀 換層：魚游到哪裡（"" = 沒有換層）；要按提竿、沉竿、抽竿
 
 	// 人機確認
 	Note        string
@@ -1447,8 +1443,9 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	ftype, ok := pickFish(pools, rarity, rng, func(ft models.FishType) float64 { // 釣法、潮汐只改同一個稀有度裡抽到哪種魚
 		return fishing.FishWeight(mc, spot, method, coastTide, ft.Layer, ft.Predator, ft.Tide)
 	})
-	if legend { // 選對釣法釣到的就是那個魚影，選錯只有普通魚（上面抽的不算）
-		ftype, matched, ok = legendFish(pools, bst.Shadow, method, tide, rng)
+	if legend { // 魚影決定稀有度，釣法決定哪一種（上面抽的不算）；沒有對錯，都算熟練度
+		ftype, ok = legendFish(pools, bst.Shadow, method, rng)
+		matched = true
 	}
 	if !ok {
 		return FishingView{}, gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
@@ -1504,7 +1501,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 		party = hold.ID
 	}
 	if stateJSON, err = withBoatInfo(stateJSON, boatInfo{Spot: spot, Level: ship, Streak: streak, IcePct: items.IcePct,
-		Trident: items.Trident, Rainbow: items.Rainbow, Party: party, Master: items.Master, Dare: bst.EndEncounter()}); err != nil {
+		Trident: items.Trident, Rainbow: items.Rainbow, Party: party, Dare: bst.EndEncounter()}); err != nil {
 		return FishingView{}, err
 	}
 	bst.Streak, bst.StreakSpot, bst.LastCast = streak, spot, now
@@ -1774,10 +1771,8 @@ func (f *FishingService) HookFish(ctx context.Context, playerID, sessionID int64
 					return FishingView{}, err
 				}
 				hooked := "‼️ 拉竿成功，魚上鉤了！開始拉扯！"
-				if readBoatInfo(row.State).Spot == fishing.SpotLegend { // 🌠 選對先引魚；選錯魚影跑掉
-					if hooked, err = f.legendHooked(ctx, t, farm.ID, st, now); err != nil {
-						return FishingView{}, err
-					}
+				if readBoatInfo(row.State).Spot == fishing.SpotLegend { // 🌠 提醒釣上來才知道星光亮不亮
+					hooked = legendHooked(st.Method)
 				}
 				if st.Giant {
 					hooked += "\n" + fishing.GiantText
@@ -1800,7 +1795,7 @@ func (f *FishingService) HookFish(ctx context.Context, playerID, sessionID int64
 // FishingAction 拉扯操作（收線／放線／等待／左壓／右壓）。turn 必須等於畫面上的回合數，避免重複點擊或過期畫面重複執行。
 func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID int64, action string, turn int) (FishingView, error) {
 	if !slices.Contains(fishing.Actions, action) && !slices.Contains(fishing.FinishActions, action) && // 收尾（第 7 批）
-		!slices.Contains(fishing.TeaseActions, action) && !slices.Contains(fishing.ShiftActions, action) && action != fishing.ActionSkill { // 傳說海域
+		action != fishing.ActionSkill && !slices.Contains(fishing.ShiftActions, action) { // ✨ 絕招、🌀 換層（傳說海域）
 		return FishingView{}, gameerr.Validationf("沒有這個操作。")
 	}
 	now := f.now()
@@ -1867,9 +1862,7 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 	}
 	var next fishing.State
 	var res string
-	if state.Teasing() { // 🪝 引魚（傳說海域）
-		next, err = f.teaseFish(ctx, t, farm, row, state, action, now)
-	} else if slices.Contains(fishing.FinishActions, action) { // 🥅 收尾（第 7 批）：抄網、魚鉤叉、直接拉起
+	if slices.Contains(fishing.FinishActions, action) { // 🥅 收尾（第 7 批）：抄網、魚鉤叉、直接拉起
 		if state.Novice {
 			return "", gameerr.Validationf("累計釣到 %d 條魚之後才會開放收尾。", boat.NoviceCatches)
 		}
@@ -1933,14 +1926,16 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 	} else {
 		finish(row, res, now)
 	}
-	stars, event := 0, ""
+	stars, event, bet := 0, "", ""
 	if res == "landed" && info.Spot != fishing.SpotCreek { // 海岸以上：連竿、品相、冷藏艙、冰鮮箱的售價加成
-		stars = fishing.FinishStars(boat.Stars(next.Mistakes, next.PeakPct), next.Finish) // 抄網 +1、魚鉤叉 −1
-		if next.Deep {                                                                    // 🪝 引魚全對：咬得很深
-			stars = min(3, stars+1)
-		}
-		if info.Rainbow { // 🌈 彩虹（隨機事件）
+		stars = next.FinalStars(boat.Stars(next.Mistakes, next.PeakPct)) // 抄網 +1、魚鉤叉 −1、換層沉竿 +2
+		if info.Rainbow {                                                // 🌈 彩虹（隨機事件）
 			stars = 3
+		}
+		if info.Spot == fishing.SpotLegend { // 🌌 星光：倍數和連竿、品相等加成相乘
+			pct := 100
+			pct, bet = f.openBet(ctx, next.Method)
+			row.Price = max(1, numfmt.Round(float64(row.Price)*float64(pct)/100))
 		}
 		row.Price = boat.ApplyBonus(row.Price, boat.Bonus(info.Level, info.Spot, info.Streak+1, stars)+info.IcePct)
 		// 🎲 隨機事件（第 5-1 批，只有手動釣魚）：海獅搶魚要在寫入魚之前改售價
@@ -1971,6 +1966,9 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		}
 		if *boatNote, err = f.boatLanded(ctx, t, farm, info, stars, landedFish{fishID, row}, event, now); err != nil {
 			return "", err
+		}
+		if bet != "" { // 星光的結果放在最前面
+			*boatNote = strings.TrimSpace(bet + "\n" + *boatNote)
 		}
 		var notes []string
 		if rescued {

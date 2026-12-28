@@ -74,6 +74,9 @@ type MethodConfig struct {
 
 // MethodLabel 釣法在這個釣點的名稱：深海的浮釣是懸在中層，叫「懸浮釣」。
 func MethodLabel(method string, spot int) string {
+	if spot == SpotLegend {
+		return BetNames[method]
+	}
 	if method == MethodFloat && spot == SpotAbyss {
 		return "🎈 懸浮釣"
 	}
@@ -246,7 +249,7 @@ func HaulSlipPct(weightG int) int {
 
 // CanFinish 現在能不能收尾：只剩最後 1 下、沒有竄動、沒有招式進行中。
 func CanFinish(s State) bool {
-	return s.Need > 0 && PullsLeft(s) == 1 && s.Dodge == nil && s.Move == "" && !s.CoilTwice
+	return s.Need > 0 && PullsLeft(s) == 1 && s.Shift == 0 && s.Dodge == nil && s.Move == "" && !s.CoilTwice
 }
 
 // FinishOptions 收尾可以選的方式（依重量：30 kg 以下抄網，以上魚鉤叉；都可以直接拉起）。

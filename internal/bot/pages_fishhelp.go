@@ -129,13 +129,13 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		c := boat.Current().Legend
 		return p.f("**🌀 深海**：魚群每 %d 分鐘換地方，跟著換釣法（海底 ⚓、中層 🎈、追獵物 🎣）稀有、史詩變多，上鉤也快 %d%%；沒跟對會慢一點\n"+
 			"**🌠 傳說海域**：每人每天 1 次（算在每天的出航次數裡），最多 %d 人\n"+
-			"・👁️ 魚影：看線索選釣法（海面 🎈、海底 ⚓、追獵物 🎣）。選對才釣得到牠，選錯只有普通魚\n"+
-			"・🪝 引魚：停在遠處 → 逗牠；靠過來 → 別動；要走了 → 把餌拉開。全對就不會脫鉤、品相 +1，全錯魚影會跑掉\n"+
-			"・✨ 絕招（選對釣法才有）：🎈 順浪＝%s；⚓ 定錨＝%s；🎣 連抽＝%s\n"+
-			"・🌀 換層：往海面 → 提竿；往海底 → 沉竿；去追別的魚 → 抽竿\n"+
-			"・🔮 共鳴：選對又釣上來 +1，滿 %d 格下一個魚影至少史詩；選錯歸零\n"+
+			"・👁️ 魚影：越大越稀有\n"+
+			"・🌌 星光：三種釣法沒有對錯，各有 10 種魚。釣上來時星光越亮，魚賣得越貴\n%s\n"+
+			"・🌀 換層：稀有以上的魚會游到別的地方，選一個跟上去，都算拉到 1 下：%s\n"+
+			"・✨ 絕招：🎈 順浪＝%s；⚓ 定錨＝%s；🎣 連抽＝%s\n"+
+			"・🔮 共鳴：每釣上來 1 條 +1，滿 %d 格下一個魚影至少史詩\n"+
 			"・還沒上鉤就收竿，魚影不會變；上鉤後放棄，下一個一定是普通魚",
-			c.SchoolMinutes, c.MatchWaitPct, boat.MaxCrew(fishing.SpotLegend), p.s(fishing.SkillHints[fishing.MethodFloat]),
+			c.SchoolMinutes, c.MatchWaitPct, boat.MaxCrew(fishing.SpotLegend), p.betLines(), p.shiftHints(), p.s(fishing.SkillHints[fishing.MethodFloat]),
 			p.s(fishing.SkillHints[fishing.MethodBottom]), p.s(fishing.SkillHints[fishing.MethodLure]), c.Combo)
 	case 10:
 		q := boat.Current().Quests
@@ -146,19 +146,24 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			boat.QuestsPerDay, q.DeliverPct, money(q.RerollCostAt(0)))
 	case 11: // 🎲 隨機事件與遭遇（2026-12-28）
 		e := boat.Current().Events
-		return p.f("**隨機事件**：海岸以上釣到魚時偶爾發生（海岸 %s%%、出航 %s%%），直接生效\n"+
+		return p.f("**隨機事件**：海岸以上釣到魚時偶爾發生（海岸 %s%%、外海和深海 %s%%），直接生效\n"+
 			"**🎲 遭遇**：釣到魚後偶爾出現（小溪 %s%%、海岸 %s%%、外海和深海 %s%%、傳說海域 %s%%），自己選一個做法；不選就直接釣下一竿，沒有損失\n"+
 			"・📦 三個漂流箱：選 1 個，三個機會一樣\n"+
 			"・🐙 章魚猜拳：看牠的腳猜牠要出什麼\n"+
 			"・🦦 水獺換石頭：用 %d 個魚餌換，%d%% 是寶石\n"+
-			"・🧓 老漁夫的挑戰：付賭金，下一竿 ⭐⭐⭐ 就贏\n"+
+			"・🧓 老漁夫的挑戰：付押金，下一竿 ⭐⭐⭐ 就拿回 %d 倍\n"+
 			"・🌫️ 起霧了：有魚的那邊會有動靜\n"+
-			"・🐢 受困的海龜、🧜 遠處的歌聲、🌠 流星劃過：要穩還是要賭，自己決定\n"+
-			"**🧠 傳說海域**只有要動腦的：章魚、老漁夫、起霧，加上 5 種謎題\n"+
-			"・🗝️ 寶箱（推理）、🗿 石門（數字規律）、⚖️ 天秤（排輕重）、🐋 鯨魚（下一個音）、👻 幽靈船長（算單價）\n"+
-			"・題目每次不同，答錯會告訴你答案，接下來 %d 竿上鉤變慢",
+			"・🐢 受困的海龜、🧜 遠處的歌聲、🌠 流星劃過：要穩還是要拚，自己決定\n"+
+			"**🌠 傳說海域**沒有隨機事件，遭遇都是自己選：按鈕越右邊越刺激（老漁夫、歌聲、流星也會出現）\n"+
+			"・🗝️ 寶箱：🪵 一定有、🥈 %d%%、🌟 %d%%（金幣最多）\n"+
+			"・🗿 石門：每道 %d%% 會開，金幣 ×%s，最多 %d 道；隨時可以拿了就走\n"+
+			"・⚖️ 天秤：🫧 共鳴 +%d、🌊 %d%% +%d、🌌 %d%% 滿格，不然歸零\n"+
+			"・🐋 鯨魚：🎵 魚影至少稀有、🌊 %d%% 史詩、🌌 %d%% 傳說，沒跟上就小一號\n"+
+			"・👻 貝殼：三個猜一個，猜中拿回 %s 倍；🪞 鏡子：剛釣到的魚 %d%% 變成 ×%s，不然 ×%s",
 			boat.BPText(e.CoastBP), boat.BPText(e.TripBP), boat.BPText(e.EncounterBP[0]), boat.BPText(e.EncounterBP[1]), boat.BPText(e.EncounterBP[2]),
-			boat.BPText(e.EncounterBP[3]), boat.OtterBait, boat.OtterWinPct, boat.EncounterJelly)
+			boat.BPText(e.EncounterBP[3]), boat.OtterBait, boat.OtterWinPct, boat.DarePrizeMul, boat.ChestSilverOdds, boat.ChestStarOdds, boat.GateOdds, boat.BPText(boat.GateGrowPct), boat.GateDoors,
+			boat.ScaleSmall, boat.ScaleMidOdds, boat.ScaleMid, boat.ScaleBigOdds, boat.WhaleDiveOdds, boat.WhaleRideOdds,
+			boat.BPText(boat.GhostPrizePct), boat.MirrorOdds, boat.BPText(boat.MirrorBright), boat.BPText(boat.MirrorDim))
 	default:
 		return p.f("剛開始只要專心看浮標、照提示拉：\n"+
 			"・前 %d 條魚只會遇到 🐟 群游、🪨 鑽洞這兩種好懂的個性，最後 1 下也不用選收尾\n"+

@@ -1,8 +1,8 @@
 package services
 
 // 🌠 傳說海域與深海的魚群動向（Go 版新增，2026-12-28 使用者要求，設計見「傳說海域_流程圖.md」）。
-// 規則在 game/fishing/legend.go（引魚、換層、絕招、魚群動向）與 game/boat/legend.go（魚影抽籤、每天 1 次、星海龍骨）；
-// 這裡處理拋竿前的畫面、自動換魚餌、抽魚影、引魚，以及釣到之後的共鳴與熟練度。
+// 規則在 game/fishing/legend.go（絕招、魚群動向）與 game/boat/legend.go（魚影抽籤、星光、每天 1 次、星海龍骨）；
+// 這裡處理拋竿前的畫面、自動換魚餌、抽魚影、星光亮不亮，以及釣到之後的共鳴與熟練度。
 
 import (
 	"context"
@@ -25,7 +25,7 @@ import (
 // PhaseAim 拋竿前選釣法的畫面（FishingView.Phase）：深海、傳說海域出發後先看到這個，不會自動拋第一竿。
 const PhaseAim = "aim"
 
-// AimView 拋竿前要看的提示：深海是魚群動向、傳說海域是魚影。正確的釣法不放進來，只有描述。
+// AimView 拋竿前要看的提示：深海是魚群動向、傳說海域是魚影和賠率。
 type AimView struct {
 	Spot    int
 	Choices []AimChoice
@@ -33,15 +33,16 @@ type AimView struct {
 	School      string // 魚群在哪裡（例如「沉在海底」）
 	SchoolUntil time.Time
 	// 🌠 傳說海域
-	Size, Clue string // 魚影的大小與線索
-	Rarity     string
-	Resonance  int // 🔮 共鳴幾格
-	Combo      int // 滿幾格（0 = 沒有共鳴）
+	Size      string // 魚影的大小
+	Rarity    string
+	Resonance int // 🔮 共鳴幾格
+	Combo     int // 滿幾格（0 = 沒有共鳴）
 }
 
-// AimChoice 一種釣法的按鈕。
+// AimChoice 一種釣法的按鈕；傳說海域另外有賠率。
 type AimChoice struct {
 	Method, Label string
+	Bet           boat.Bet
 }
 
 // stateKeys fishing.State 的所有 JSON 欄位（mergeState 用來清掉歸零的欄位）。
@@ -70,7 +71,11 @@ func (f *FishingService) aimView(ctx context.Context, t *db.Tx, farm *models.Far
 	}
 	v := &AimView{Spot: spot}
 	for _, m := range fishing.Methods {
-		v.Choices = append(v.Choices, AimChoice{m, fishing.MethodLabel(m, spot)})
+		c := AimChoice{Method: m, Label: fishing.MethodLabel(m, spot)}
+		if spot == fishing.SpotLegend {
+			c.Bet = boat.BetOf(m)
+		}
+		v.Choices = append(v.Choices, c)
 	}
 	if spot == fishing.SpotAbyss {
 		school, until := st.School(now)
@@ -93,15 +98,7 @@ func (f *FishingService) aimView(ctx context.Context, t *db.Tx, farm *models.Far
 	if st.Shadow == nil {
 		return v, nil
 	}
-	ft, err := fishrepo.GetFishType(ctx, t, st.Shadow.Fish, false)
-	if err != nil {
-		return nil, err
-	}
-	layer := ""
-	if ft != nil {
-		layer = ft.Layer
-	}
-	v.Rarity, v.Size, v.Clue = st.Shadow.Rarity, fishing.ShadowSizes[st.Shadow.Rarity], fishing.ShadowClue(st.Shadow.Fish, layer)
+	v.Rarity, v.Size = st.Shadow.Rarity, fishing.ShadowSizes[st.Shadow.Rarity]
 	v.Resonance, v.Combo = st.Resonance, boat.Current().Legend.Combo
 	return v, nil
 }
@@ -299,12 +296,7 @@ func (f *FishingService) rollShadow(ctx context.Context, t *db.Tx, farm *models.
 	if roll.BigTide, err = f.tideCovers(ctx, t, farm, now); err != nil {
 		return err
 	}
-	rng := fishing.RNG(f.FishingRng)
-	ft, ok := fishing.PickFish(pools, st.RollShadowRarity(roll, now, rng), rng)
-	if !ok {
-		return gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
-	}
-	st.Shadow = &boat.Shadow{Fish: ft.Code, Rarity: ft.Rarity}
+	st.Shadow = &boat.Shadow{Rarity: st.RollShadowRarity(roll, now, f.FishingRng)}
 	return nil
 }
 
@@ -323,31 +315,20 @@ func legendPools(ctx context.Context, t *db.Tx) (map[string][]models.FishType, e
 	return pools, nil
 }
 
-// legendFish 這一竿釣到的魚：選對釣法就是魚影那條；選錯時是那種釣法的普通魚（大漁汛時是稀有魚）。
-func legendFish(pools map[string][]models.FishType, shadow *boat.Shadow, method string, bigTide bool, rng fishing.RNG) (fish models.FishType, matched, ok bool) {
-	for _, ft := range pools[shadow.Rarity] {
-		if ft.Code == shadow.Fish && fishing.HomeMethod(ft.Layer) == method {
-			return ft, true, true
-		}
-	}
-	fish, ok = wrongFish(pools, method, bigTide, rng)
-	return fish, false, ok
-}
-
-func wrongFish(pools map[string][]models.FishType, method string, bigTide bool, rng fishing.RNG) (models.FishType, bool) {
-	low := "common"
-	if bigTide {
-		low = "rare"
-	}
+// legendFish 這一竿釣到的魚：魚影決定稀有度，釣法決定是哪一種（每種釣法各有 10 種）。
+func legendFish(pools map[string][]models.FishType, shadow *boat.Shadow, method string, rng fishing.RNG) (models.FishType, bool) {
 	mine := map[string][]models.FishType{}
 	for r, list := range pools {
 		for _, ft := range list {
-			if fishing.HomeMethod(ft.Layer) == method && (!bigTide || r != "common") {
+			if fishing.HomeMethod(ft.Layer) == method {
 				mine[r] = append(mine[r], ft)
 			}
 		}
 	}
-	return fishing.PickFish(mine, low, rng)
+	if len(mine[shadow.Rarity]) == 0 { // 管理員把這種釣法、這個稀有度的魚都關掉了：不看釣法
+		mine = pools
+	}
+	return fishing.PickFish(mine, shadow.Rarity, rng)
 }
 
 // floatShadow 🌟 幸運浮標在傳說海域：立刻把現在的魚影換成史詩；正在釣魚時留到下一個魚影。回傳畫面文字（漁船已鎖定）。
@@ -359,16 +340,7 @@ func (f *FishingService) floatShadow(ctx context.Context, t *db.Tx, farm *models
 	if active != nil && !needsExpire(active, now) {
 		return txt(ctx, "🌟 裝上幸運浮標：下一個魚影至少是史詩！"), nil
 	}
-	pools, err := legendPools(ctx, t)
-	if err != nil {
-		return "", err
-	}
-	rng := fishing.RNG(f.FishingRng)
-	ft, ok := fishing.PickFish(pools, "epic", rng)
-	if !ok {
-		return "", gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
-	}
-	st.LuckyFloat, st.Shadow = false, &boat.Shadow{Fish: ft.Code, Rarity: ft.Rarity}
+	st.LuckyFloat, st.Shadow = false, &boat.Shadow{Rarity: "epic"}
 	return txt(ctx, "🌟 裝上幸運浮標：魚影變大了，現在是史詩！"), nil
 }
 
@@ -383,7 +355,7 @@ type catchPlan struct {
 	State    fishing.State
 }
 
-// fightPlan 決定這條魚的重量、售價（含巨物）與拉扯的初始狀態。拋竿時用；傳說海域引魚全錯、換成普通魚時也用。
+// fightPlan 決定這條魚的重量、售價（含巨物）與拉扯的初始狀態。
 func (f *FishingService) fightPlan(ft models.FishType, spot int, method string, matched, storm bool, catches int, line fishing.Effects,
 	settings fishing.Settings, raw json.RawMessage, items boat.CastItems, perks academy.Perks) (catchPlan, error) {
 	rng := fishing.RNG(f.FishingRng)
@@ -392,9 +364,6 @@ func (f *FishingService) fightPlan(ft models.FishType, spot int, method string, 
 	extraPulls, extraDodges := boat.ExtraPulls(spot)
 	// 新手期只有群游、鑽洞會出招（第 9 批）
 	opts := fishing.FightOpts{ExtraPulls: extraPulls, ExtraDodges: extraDodges, Temper: boat.NoviceTemper(ft.Temper, catches)}
-	if spot == fishing.SpotLegend { // 🌠 換層：有幾次竄動改成換位置
-		opts.Shifts = fishing.ShiftCount[ft.Rarity]
-	}
 	if fishing.HabitsEnabled { // 🐋 巨物（第 6 批）：重量超過最大重量，售價 ×2，多拉、多竄；習性亂數不影響原本的亂數順序
 		h := boat.Current().Habits
 		giantBP := h.GiantBP
@@ -436,86 +405,42 @@ func (f *FishingService) fightPlan(ft models.FishType, spot int, method string, 
 		opts.ExtraPulls += boat.Current().Habits.Method.LurePulls
 	}
 	fight.BaseSuccessPct = 100 - slipPct(settings, items, perks) // 無故脫鉤的機率：師傅支援、真正的釣魚大師
+	if spot == fishing.SpotLegend {                              // 🌀 換層
+		opts.Shifts = fishing.ShiftCount[ft.Rarity]
+	}
 	p.State = fishing.NewFightWith(fight, ft.Rarity, ft.Difficulty, line, rng, opts)
 	p.State.Method, p.State.Novice, p.State.Bite, p.State.Matched = method, boat.Novice(catches), ft.Bite, matched
-	if matched && spot == fishing.SpotLegend { // 選對釣法：先引魚，拉扯時可以用絕招
-		p.State.StartTease(ft.Rarity, rng)
+	if spot == fishing.SpotLegend { // ✨ 絕招
 		p.State.Skills = fishing.SkillUses(ft.Rarity)
 	}
 	return p, nil
 }
 
-// ---------- 拉竿、引魚、釣到 ----------
+// ---------- 拉竿、星光、釣到 ----------
 
-// legendHooked 傳說海域拉竿成功時的說明；選錯釣法時共鳴歸零。
-func (f *FishingService) legendHooked(ctx context.Context, t *db.Tx, farmID int64, state fishing.State, now time.Time) (string, error) {
-	if state.Matched {
-		return "🎯 選對了！魚影靠過來了", nil
+// legendHooked 傳說海域拉竿成功時的說明。
+func legendHooked(method string) string {
+	if boat.BetOf(method).Sure() {
+		return "🎣 魚上鉤了！順著浪慢慢拉上來吧"
 	}
-	return "💨 選錯釣法，魚影跑掉了，只有小魚上鉤", f.resetResonance(ctx, t, farmID, now)
+	return "🌌 上鉤了！魚鱗透著微光，拉上來才看得清楚"
 }
 
-func (f *FishingService) resetResonance(ctx context.Context, t *db.Tx, farmID int64, now time.Time) error {
-	tool, st, err := lockedBoat(ctx, t, farmID)
-	if err != nil || st.Resonance == 0 {
-		return err
+// openBet 🌌 傳說海域釣上來時看星光亮不亮：回傳售價變成幾 % 和結算畫面的說明（隨波輕漂固定是原價，不用說明）。
+func (f *FishingService) openBet(ctx context.Context, method string) (int, string) {
+	b := boat.BetOf(method)
+	if b.Sure() {
+		return 100, ""
 	}
-	st.Resonance = 0
-	return saveBoat(ctx, t, farmID, tool, st, now)
+	bright, pct := b.Roll(f.FishingRng)
+	text := fishing.StarDim[method]
+	if bright {
+		text = fishing.StarBright[method]
+	}
+	return pct, txf(ctx, text, boat.BPText(pct))
 }
 
-// teaseFish 引魚 1 次（applyAction 已經讀好狀態）：全部選錯時魚影跑掉，換成那種釣法的普通魚，共鳴歸零。
-func (f *FishingService) teaseFish(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession, state fishing.State,
-	action string, now time.Time) (fishing.State, error) {
-	next, lost, err := fishing.TeaseStep(state, action, fishing.RNG(f.FishingRng))
-	if err != nil || !lost {
-		return next, err
-	}
-	pools, err := legendPools(ctx, t)
-	if err != nil {
-		return next, err
-	}
-	bigTide, err := f.tideCovers(ctx, t, farm, now)
-	if err != nil {
-		return next, err
-	}
-	ft, ok := wrongFish(pools, state.Method, bigTide, fishing.RNG(f.FishingRng))
-	if !ok {
-		return next, gameerr.Validationf("目前沒有可以釣的魚，請稍後再試。")
-	}
-	_, raw, settings, err := f.settings(ctx, t)
-	if err != nil {
-		return next, err
-	}
-	catches, err := manualCatches(ctx, t, farm.ID)
-	if err != nil {
-		return next, err
-	}
-	_, st, err := lockedBoat(ctx, t, farm.ID)
-	if err != nil {
-		return next, err
-	}
-	line := decodeGear(row.Gear)["line"].Effects
-	p, err := f.fightPlan(ft, fishing.SpotLegend, state.Method, false, st.TripStorm, catches, line, settings, raw,
-		boat.CastItems{Master: readBoatInfo(row.State).Master}, perksOf(farm))
-	if err != nil {
-		return next, err
-	}
-	p.State.Turn, p.State.Hooked, p.State.Gaps, p.State.Tease, p.State.TeaseDone = next.Turn, true, next.Gaps, next.Tease, next.TeaseDone
-	if p.State.SlipTurn != nil { // 引魚的回合不算在脫鉤裡
-		at := *p.State.SlipTurn + next.Turn
-		p.State.SlipTurn = &at
-	}
-	p.State.Last = &fishing.Last{Action: action, Text: "💨 全都不對，魚影跑掉了，只有小魚上鉤"}
-	row.FishCode, row.Rarity, row.WeightG, row.Price, row.Settings = ft.Code, ft.Rarity, p.WeightG, p.Price, p.Settings
-	if _, err := db.UpdateByID(ctx, t, "fishing_sessions", row.ID, db.C("fish_code", row.FishCode), db.C("rarity", row.Rarity),
-		db.C("weight_g", row.WeightG), db.C("price", row.Price), db.C("settings", string(row.Settings))); err != nil { // saveSession 不寫這些欄位
-		return next, err
-	}
-	return p.State, f.resetResonance(ctx, t, farm.ID, now)
-}
-
-// matchedLanded 選對釣法而且釣上來：🎖️ 熟練度 +1；傳說海域另外 🔮 共鳴 +1。回傳結算畫面的說明（呼叫端寫回漁船狀態）。
+// matchedLanded 傳說海域釣上來、或深海跟對魚群動向釣上來：🎖️ 熟練度 +1；傳說海域另外 🔮 共鳴 +1。回傳結算畫面的說明（呼叫端寫回漁船狀態）。
 func matchedLanded(ctx context.Context, st *boat.State, spot int, state fishing.State) string {
 	if !state.Matched {
 		return ""
@@ -538,26 +463,14 @@ func matchedLanded(ctx context.Context, st *boat.State, spot int, state fishing.
 // masteryMarks 熟練度給稱號的次數（成就 mastery_*）。
 var masteryMarks = []int{100, 300, 1000}
 
-// legendView 引魚、換層、絕招的畫面欄位（不含答案）。
+// legendView 絕招、換層的畫面欄位。
 func legendView(v *FishingView, s fishing.State, row *models.FishingSession) {
 	v.Matched = s.Matched
 	if row.Status != "fighting" {
 		return
 	}
-	if s.Teasing() {
-		v.Phase, v.Tease, v.TeaseDone, v.TeaseGood, v.TeaseText = PhaseTease, s.Tease, s.TeaseDone, s.TeaseGood, s.TeaseText()
-		return
-	}
-	if s.Shifting() { // 只給描述：方向留在後端
-		v.Dodge, v.Shift, v.DodgeText = PhaseShift, true, s.ShiftText()
-	}
+	v.Shift = s.ShiftText()
 	if s.Skills > 0 {
 		v.SkillsLeft, v.SkillReady = s.Skills, s.CanSkill()
 	}
 }
-
-// PhaseTease 引魚中（FishingView.Phase）；PhaseShift 換層時 FishingView.Dodge 的值（不是方向）。
-const (
-	PhaseTease = "tease"
-	PhaseShift = "shift"
-)

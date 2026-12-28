@@ -98,7 +98,7 @@ func (s State) MoveHint() string {
 
 // rollMove 這一回合結束後要不要出招（只在沒有竄動、沒有招式進行中時）。
 func rollMove(s *State, h *Habit) {
-	if h == nil || h.Rng == nil || s.Move != "" || s.Dodge != nil || s.CoilTwice || s.Moves >= h.Moves.Max || PullsLeft(*s) <= 0 {
+	if h == nil || h.Rng == nil || s.Move != "" || s.Shift > 0 || s.Dodge != nil || s.CoilTwice || s.Moves >= h.Moves.Max || PullsLeft(*s) <= 0 {
 		return
 	}
 	pct := h.Moves.Pct[s.Temper]

@@ -176,7 +176,7 @@ func TestLegendSaveAndOldConfig(t *testing.T) {
 	featurecfg.Reset()
 	defer featurecfg.Reset()
 	s := State{Level: 6, SeaBait: "dragon_bait", KeelMiss: 3, KeelDay: "2026-12-28", KeelToday: 1, Resonance: 2, ShadowSession: 9,
-		LegendDay: "2026-12-28", Shadow: &Shadow{Fish: "sky_whale", Rarity: "legendary"}, Mastery: map[string]int{fishing.MethodLure: 4}}
+		LegendDay: "2026-12-28", Shadow: &Shadow{Rarity: "legendary"}, Mastery: map[string]int{fishing.MethodLure: 4}}
 	back := Parse(s.Encode())
 	if back.Shadow == nil || *back.Shadow != *s.Shadow || back.Mastery[fishing.MethodLure] != 4 || back.Resonance != 2 || back.ShadowSession != 9 ||
 		back.LegendDay != s.LegendDay || back.SeaBait != s.SeaBait || back.KeelMiss != 3 || back.KeelToday != 1 {
@@ -193,5 +193,45 @@ func TestLegendSaveAndOldConfig(t *testing.T) {
 	}
 	if LegendBaitError(1, 1) != nil || LegendBaitError(0, 9) == nil || LegendBaitError(9, 0) == nil {
 		t.Fatal("兩種餌都要帶")
+	}
+}
+
+// TestLegendPaceLikeAbyss 傳說海域要拉的下數和深海一樣（2026-12-28 使用者要求釣魚時間和深海差不多）。
+func TestLegendPaceLikeAbyss(t *testing.T) {
+	legend, legendDodges := ExtraPulls(fishing.SpotLegend)
+	abyss, abyssDodges := ExtraPulls(fishing.SpotAbyss)
+	if legend != abyss || legendDodges != abyssDodges {
+		t.Errorf("傳說海域多拉 %d 下、竄動 %d，深海 %d 下、竄動 %d", legend, legendDodges, abyss, abyssDodges)
+	}
+}
+
+// TestLegendBets 三種釣法的星光：隨波輕漂魚價不變；平均起來差不多，有起伏的稍微划算（不能讓某一種變成唯一的選擇）。
+func TestLegendBets(t *testing.T) {
+	if !BetOf(fishing.MethodFloat).Sure() {
+		t.Error("浮釣的魚價要固定不變", BetOf(fishing.MethodFloat))
+	}
+	for _, m := range []string{fishing.MethodBottom, fishing.MethodLure} {
+		b := BetOf(m)
+		if avg := (b.Pct*b.Win + (100-b.Pct)*b.Lose) / 100; b.Sure() || avg < 100 || avg > 110 {
+			t.Errorf("%s 平均 %d%%：%+v", m, avg, b)
+		}
+		if won, pct := b.Roll(func() float64 { return 0 }); !won || pct != b.Win {
+			t.Error(m, won, pct)
+		}
+		if won, pct := b.Roll(func() float64 { return 0.999 }); won || pct != b.Lose {
+			t.Error(m, won, pct)
+		}
+	}
+	if b := BetOf("unknown"); !b.Sure() {
+		t.Error("不認得的釣法魚價不變", b)
+	}
+	for _, bad := range []featurecfg.Value{{"legend_bet_pct": []int{100, 101, 20}}, {"legend_bet_win": []int{100, 160}}, {"legend_bet_lose": []int{0, 50, 30}}} {
+		cfg := featurecfg.Defaults(ConfigKey)
+		for k, v := range bad {
+			cfg[k] = v
+		}
+		if _, err := ValidateConfig(cfg); err == nil {
+			t.Error("要擋下", bad)
+		}
 	}
 }

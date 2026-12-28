@@ -5,11 +5,13 @@ package boat
 //   - 出航：只能組隊（一個人也能開船），最多 LegendConfig.MaxCrew 人；船長要漁船 Lv.6 星海方舟或 1 張 🎫 出航券（傳說海域），
 //     船員農場 Lv.CrewLevel。算在每天的出航次數裡，而且每人每天只能去 1 次（算出發那一天）。
 //   - 👁️ 魚影：拋竿前先抽好（RollShadowRarity），存在漁船狀態；釣到、跑掉、放棄後才換下一個。上鉤後自己放棄，下一個一定是普通魚。
-//   - 🔮 共鳴：選對釣法而且釣上來 +1，滿 Combo 格時下一個魚影至少史詩；選錯、引魚全錯歸零。
+//   - 🌌 星光：三種釣法沒有對錯，上岸時亮起來售價變多、暗下去變少（Bet、Roll）；🎈 浮釣固定 ×1。
+//   - 🔮 共鳴：釣上來 +1，滿 Combo 格時下一個魚影至少史詩；跑掉不加也不歸零。
 //   - 🌠 星海龍骨（漁船 Lv.6 的素材）：漁船 Lv.5 以下在深海、傳說海域釣到魚時掉落，有保底，每天最多 KeelPerDay 個。
 //   - 🌀 深海的魚群動向：每 SchoolMinutes 分鐘換一次，用對釣法稀有、史詩比較多，上鉤也比較快；沒用對只會慢一點。
 
 import (
+	"slices"
 	"time"
 
 	"farmgm/internal/game/featurecfg"
@@ -20,12 +22,14 @@ import (
 // LegendConfig 傳說海域與深海魚群動向的設定（管理網站「釣魚深化」卡片調整）。
 type LegendConfig struct {
 	Fee       int // 出航費
-	Pulls     int // 多拉幾下
+	Pulls     int // 多拉幾下（預設和深海一樣是 2：2026-12-28 使用者要求釣魚時間和深海差不多）
 	Dodges    int // 多幾次竄動
 	StormBP   int // 暴風天的傳說魚機率（萬分比）
 	MaxCrew   int // 最多幾個人（含船長）
 	CrewLevel int // 船員的農場等級
 	Combo     int // 🔮 共鳴幾格換一個史詩以上的魚影（0 = 關掉）
+	// 🌌 星光，依釣法的順序（浮釣、底釣、路亞）：亮起來的機率 %、亮起來和暗下去時售價變成幾 %
+	BetPct, BetWin, BetLose []int
 	// 🌠 星海龍骨
 	KeelQty    int
 	KeelBP     int
@@ -42,8 +46,9 @@ type LegendConfig struct {
 func legendDefaults() featurecfg.Value {
 	return featurecfg.Value{
 		"legend_bp":  []int{4_500, 3_500, 1_650, 350},
-		"legend_fee": 30_000, "legend_pulls": 5, "legend_dodges": 1, "legend_storm_bp": 450, "legend_max_crew": 4,
+		"legend_fee": 30_000, "legend_pulls": 2, "legend_dodges": 1, "legend_storm_bp": 450, "legend_max_crew": 4,
 		"legend_crew_level": 13, "legend_combo": 5,
+		"legend_bet_pct": []int{100, 50, 20}, "legend_bet_win": []int{100, 160, 400}, "legend_bet_lose": []int{100, 50, 30},
 		"keel_qty": 25, "keel_bp": 300, "keel_pity": 40, "keel_per_day": 2,
 		"abyss_school_minutes": 5, "abyss_match_rare_bp": 500, "abyss_match_epic_bp": 500, "abyss_match_wait_pct": 10,
 		"abyss_miss_wait_pct": 20,
@@ -75,6 +80,19 @@ func parseLegend(merged featurecfg.Value) (LegendConfig, error) {
 			return c, err
 		}
 	}
+	for _, f := range []struct {
+		key, label string
+		low, high  int
+		ptr        *[]int
+	}{
+		{"legend_bet_pct", "傳說海域星光亮起來的機率（%）", 0, 100, &c.BetPct},
+		{"legend_bet_win", "傳說海域星光亮起來時的售價（%）", 1, 2_000, &c.BetWin},
+		{"legend_bet_lose", "傳說海域星光暗下去時的售價（%）", 1, 2_000, &c.BetLose},
+	} {
+		if *f.ptr, err = featurecfg.IntList(merged[f.key], f.label, f.low, f.high, len(fishing.Methods), len(fishing.Methods)); err != nil {
+			return c, err
+		}
+	}
 	return c, nil
 }
 
@@ -88,6 +106,7 @@ func encodeLegend(c LegendConfig, out featurecfg.Value) {
 	} {
 		out[k] = v
 	}
+	out["legend_bet_pct"], out["legend_bet_win"], out["legend_bet_lose"] = c.BetPct, c.BetWin, c.BetLose
 }
 
 // ---------- 每天 1 次 ----------
@@ -144,10 +163,30 @@ func (s *State) DropKeel(spot int, now time.Time, rng func() float64) bool {
 
 // ---------- 魚影 ----------
 
-// Shadow 傳說海域目前的魚影（只存在後端；畫面只給大小和線索）。
+// Shadow 傳說海域目前的魚影：只決定稀有度，釣到哪一種魚看用哪種釣法。
 type Shadow struct {
-	Fish   string `json:"fish"`
 	Rarity string `json:"rarity"`
+}
+
+// Bet 傳說海域一種釣法的星光：亮起來的機率 %，亮起來、暗下去時售價變成幾 %。
+type Bet struct{ Pct, Win, Lose int }
+
+// BetOf 這種釣法的星光。
+func BetOf(method string) Bet {
+	c := Current().Legend
+	i := max(0, slices.Index(fishing.Methods, method))
+	return Bet{c.BetPct[i], c.BetWin[i], c.BetLose[i]}
+}
+
+// Sure 魚價固定不變，不用看星光。
+func (b Bet) Sure() bool { return b.Pct >= 100 && b.Win == 100 }
+
+// Roll 釣上來時星光亮不亮：回傳有沒有亮起來、售價變成幾 %。
+func (b Bet) Roll(rng func() float64) (won bool, pct int) {
+	if rng()*100 < float64(b.Pct) {
+		return true, b.Win
+	}
+	return false, b.Lose
 }
 
 // ShadowRoll 抽魚影的條件。
@@ -215,7 +254,7 @@ func (s State) ShadowUpgradable() bool {
 
 // ---------- 熟練度 ----------
 
-// AddMastery 選對釣法而且釣上來：這種釣法的熟練度 +1，回傳新的次數。
+// AddMastery 釣上來（深海要跟對魚群動向）：這種釣法的熟練度 +1，回傳新的次數。
 func (s *State) AddMastery(method string) int {
 	if s.Mastery == nil {
 		s.Mastery = map[string]int{}
@@ -272,4 +311,4 @@ func LegendBaitError(jigs, baits int) error {
 }
 
 // LegendBaitWarn 魚餌少於這個數量時，出航頁先提醒（不擋）。
-const LegendBaitWarn = 40
+const LegendBaitWarn = 60

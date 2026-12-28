@@ -2,16 +2,15 @@ package bot
 
 // 🌠 傳說海域與深海的釣法選擇（Go 版新增，2026-12-28 使用者要求，設計見「傳說海域_流程圖.md」）。
 //
-//   - 拋竿前（aim）：🌀 深海看魚群動向、🌠 傳說海域看魚影，「開始釣魚／再釣一次」換成 3 顆釣法按鈕，按了就用那種釣法拋竿。
-//   - 引魚（tease）：選對釣法、拉竿之後，看魚影的反應選動作。
-//   - 拉扯時的換層按鈕與 ✨ 絕招（buildFight 呼叫）。
-// 答案都在後端，畫面只有描述。
+//   - 拋竿前（aim）：🌀 深海看魚群動向；🌠 傳說海域看魚影的大小，選一種釣法。「開始釣魚／再釣一次」換成 3 顆按鈕，按了就用那種釣法拋竿。
+//   - 拉扯時的 ✨ 絕招、🌀 換層（buildFight 呼叫）。
 
 import (
 	"context"
 	"strings"
 
 	"farmgm/internal/bot/ui"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/services"
 )
@@ -25,10 +24,42 @@ func (p *Panel) aimLines(a *services.AimView) string {
 	if a.Combo > 0 {
 		lines = append(lines, p.f("🔮 共鳴 %s", strings.Repeat("●", a.Resonance)+strings.Repeat("○", max(0, a.Combo-a.Resonance))))
 	}
-	if a.Clue != "" {
-		lines = append(lines, p.f("👁️ 魚影 %s **%s**：%s", fishing.RarityEmoji[a.Rarity], p.s(a.Size), p.s(a.Clue)))
+	for _, c := range a.Choices {
+		if c.Bet.Win > 0 { // 🌌 星光：只寫氣氛和魚價的範圍，機率寫在說明頁
+			lines = append(lines, p.starLine(c.Method, c.Bet))
+		}
+	}
+	if a.Size != "" {
+		lines = append(lines, p.f("👁️ 魚影 %s **%s**（%s）", fishing.RarityEmoji[a.Rarity], p.s(a.Size), p.s(fishing.RarityNames[a.Rarity])))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// starLine 拋竿前的說明，例如「⚓ 沉入星溝：星光忽明忽暗（魚價 ×0.5～×1.6）」。
+func (p *Panel) starLine(method string, b boat.Bet) string {
+	name, hint := p.s(fishing.BetNames[method]), p.s(fishing.StarHints[method])
+	if b.Sure() {
+		return p.f("%s：%s（魚價不變）", name, hint)
+	}
+	return p.f("%s：%s（魚價 ×%s～×%s）", name, hint, boat.BPText(b.Lose), boat.BPText(b.Win))
+}
+
+// betLine 一種釣法的星光：亮起來的機率與魚價。
+func (p *Panel) betLine(method string, b boat.Bet) string {
+	name := p.s(fishing.BetNames[method])
+	if b.Sure() {
+		return p.f("%s：魚價不變", name)
+	}
+	return p.f("%s：**%d%%** 機率亮起來 **×%s**，暗下去 ×%s", name, b.Pct, boat.BPText(b.Win), boat.BPText(b.Lose))
+}
+
+// betLines 三種釣法的星光（說明頁）。
+func (p *Panel) betLines() string {
+	var out []string
+	for _, m := range fishing.Methods {
+		out = append(out, "　"+p.betLine(m, boat.BetOf(m)))
+	}
+	return strings.Join(out, "\n")
 }
 
 // aimButtons 3 顆釣法按鈕：按哪一顆就用哪種釣法拋竿（魚餌由後端自動換好）。
@@ -72,7 +103,7 @@ func (p *Panel) buildAim(v services.FishingView) *ui.Embed {
 	e := &ui.Embed{Title: p.s(fishing.SpotLabel(v.Spot)), Color: Sea}
 	hint := p.s("👇 選跟得上魚群的釣法，按了就拋竿。跟對：稀有、史詩比較多，上鉤比較快")
 	if v.Spot == fishing.SpotLegend {
-		hint = p.s("👇 看線索選釣法，按了就拋竿：🎈 海面、⚓ 海底、🎣 正在追獵物。選錯只會釣到普通魚")
+		hint = p.s("👇 選一種釣法拋竿，沒有對錯。這裡的魚鱗會映出星光，釣上來才知道有多亮")
 	}
 	parts := []string{}
 	if v.Trip != "" {
@@ -111,24 +142,7 @@ func (p *Panel) legendHelp(spot, row int) {
 	}, btn{emoji: "❓", row: row})
 }
 
-// buildTease 🪝 引魚：看魚影的反應選動作，三種釣法的動作名稱不同。
-func (p *Panel) buildTease(v services.FishingView) *ui.Embed {
-	last := ""
-	if v.LastText != nil && *v.LastText != "" {
-		last = p.s(*v.LastText) + "\n"
-	}
-	e := &ui.Embed{Title: p.s("🪝 把魚引過來！"), Color: rarityColor[v.Rarity], Description: p.crewBlock(v.Crew) + p.f(
-		"🐟 **%s**級的魚\n%s引魚 **%d / %d**　%s\n%s\n💬 **%s**", rarityTag(v.Rarity), last, v.TeaseDone+1, v.Tease,
-		strings.Repeat("❤️", v.TeaseGood)+strings.Repeat("🤍", max(0, v.Tease-v.TeaseGood)), Line, p.s(v.TeaseText))}
-	for _, action := range fishing.TeaseActions {
-		p.fightButton(v, action, p.s(fishing.TeaseNames[v.Method][action]), btn{emoji: fishing.TeaseEmoji[v.Method][action], row: 0, style: ui.Primary})
-	}
-	p.giveUpButton(v, 1)
-	p.legendHelp(v.Spot, 1)
-	return e
-}
-
-// fightButton 拉扯、引魚的操作按鈕。
+// fightButton 拉扯的操作按鈕。
 func (p *Panel) fightButton(v services.FishingView, action, label string, o btn) {
 	id, turn := v.ID, v.Turn
 	p.button(label, func(ctx context.Context, it ui.Interaction) error {
@@ -139,6 +153,24 @@ func (p *Panel) fightButton(v services.FishingView, action, label string, o btn)
 	}, o)
 }
 
+// shiftPrompt 🌀 換層的說明：魚游到哪裡，三種跟法各有什麼好處。
+func (p *Panel) shiftPrompt(scene string) string {
+	out := []string{p.f("🌀 **%s**", p.s(scene)), p.s("👇 選一個跟上去，都算拉到 1 下：")}
+	for _, a := range fishing.ShiftActions {
+		out = append(out, p.f("%s %s：%s", fishing.ShiftEmoji[a], p.s(fishing.ShiftNames[a]), p.s(fishing.ShiftHints[a])))
+	}
+	return strings.Join(out, "\n")
+}
+
+// shiftHints 三種跟法的好處寫成一行（說明頁）。
+func (p *Panel) shiftHints() string {
+	var out []string
+	for _, a := range fishing.ShiftActions {
+		out = append(out, p.f("%s %s＝%s", fishing.ShiftEmoji[a], p.s(fishing.ShiftNames[a]), p.s(fishing.ShiftHints[a])))
+	}
+	return strings.Join(out, p.s("；"))
+}
+
 // shiftButtons 🌀 換層：第一排換成提竿、沉竿、抽竿。
 func (p *Panel) shiftButtons(v services.FishingView, row int) {
 	for _, action := range fishing.ShiftActions {
@@ -146,7 +178,7 @@ func (p *Panel) shiftButtons(v services.FishingView, row int) {
 	}
 }
 
-// skillButton ✨ 絕招：選對釣法才有；現在不能用時停用。
+// skillButton ✨ 絕招（傳說海域）；現在不能用時停用。
 func (p *Panel) skillButton(v services.FishingView, row int) {
 	if v.SkillsLeft <= 0 {
 		return

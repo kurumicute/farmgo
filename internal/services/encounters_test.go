@@ -3,6 +3,7 @@ package services
 // 🎲 遭遇（2026-12-28）：每個選項的結果、只能選一次、只能選自己的、拋下一竿就結束、答案不會傳到畫面。
 
 import (
+	"context"
 	"encoding/json"
 	"math/rand/v2"
 	"regexp"
@@ -14,6 +15,7 @@ import (
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
+	"farmgm/internal/numfmt"
 )
 
 // onlyEncounter 只開 code 這種遭遇，每條魚都遇到；隨機事件與漂流瓶關掉。
@@ -214,12 +216,14 @@ func TestEncounterEnglish(t *testing.T) {
 		for _, answer := range answers {
 			for cue := range 3 {
 				en := boat.Encounter{Code: code, Answer: answer, Cue: cue, Cue2: cue, Stake: 500}
+				if legendOnly(code) { // 要在傳說海域，剛釣到的魚還在魚艙
+					continue
+				}
 				if code == boat.EnOctopus {
 					en.Cue = cue % 2
 				}
-				if boat.IsPuzzle(code) {
-					en.Seed = uint32(cue)
-					en.Answer = boat.NewPuzzle(code, en.Seed).Answer
+				if code == boat.EnGate {
+					en.Pot, en.Door = 3_000, cue+1
 				}
 				for _, choice := range en.Choices() {
 					for _, roll := range []float64{0.05, 0.5, 0.95} {
@@ -242,7 +246,7 @@ func TestEncounterEnglish(t *testing.T) {
 	}
 }
 
-// 老漁夫的挑戰：先付賭金，下一竿 ⭐⭐⭐ 拿回 3 倍；有失誤或沒釣到就沒了，只算一竿。
+// 老漁夫的挑戰：先付押金，下一竿 ⭐⭐⭐ 拿回 3 倍；有失誤或沒釣到就沒了，只算一竿。
 func TestEncounterDare(t *testing.T) {
 	e := setup(t)
 	pid := e.coastSailor()
@@ -266,7 +270,7 @@ func TestEncounterDare(t *testing.T) {
 		before := e.gold(pid)
 		e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, "accept"))
 		if e.gold(pid) != before-500 || e.boatState(pid).Dare != 1_500 {
-			t.Fatal("賭金", e.gold(pid)-before)
+			t.Fatal("押金", e.gold(pid)-before)
 		}
 		v := e.castAndHook(pid)
 		if v.Dare != 1_500 || e.boatState(pid).Dare != 0 {
@@ -295,7 +299,7 @@ func TestEncounterDare(t *testing.T) {
 	if !won {
 		t.Fatal("一直沒有 ⭐⭐⭐")
 	}
-	// 沒釣到：賭金就沒了，畫面會說
+	// 沒釣到：押金就沒了，畫面會說
 	e.meet(pid, r, dare)
 	e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, "accept"))
 	v := e.castAndHook(pid)
@@ -310,7 +314,7 @@ func TestEncounterDare(t *testing.T) {
 	}
 }
 
-// 沒有漁船在小溪也會遇到；裝假餌或魚餌不夠時不會遇到水獺，付不起賭金時不會遇到老漁夫；新手期不會出現。
+// 沒有漁船在小溪也會遇到；裝假餌或魚餌不夠時不會遇到水獺，付不起押金時不會遇到老漁夫；新手期不會出現。
 func TestEncounterCreekAndConditions(t *testing.T) {
 	e := setup(t)
 	pid := e.player()
@@ -348,10 +352,10 @@ func TestEncounterCreekAndConditions(t *testing.T) {
 	e.onlyEncounter(boat.EnDare)
 	e.setGold(pid, 20)
 	if r = e.landed(pid); r.Encounter != nil {
-		t.Fatal("付不起賭金")
+		t.Fatal("付不起押金")
 	}
 	e.setGold(pid, 5_000)
-	if r = e.landed(pid); r.Encounter == nil || !strings.Contains(r.Encounter.Hint, "賭金") {
+	if r = e.landed(pid); r.Encounter == nil || !strings.Contains(r.Encounter.Hint, "押金") {
 		t.Fatalf("%+v", r.Encounter)
 	}
 	// 小溪的挑戰也看品相
@@ -380,80 +384,136 @@ func TestEncounterNotWithEvent(t *testing.T) {
 	}
 }
 
-// 傳說海域的謎題：答對、答錯的結果；大魚直接換掉眼前的魚影，選項和釣法按鈕同時在；答案不會傳到畫面。
-func TestLegendPuzzles(t *testing.T) {
+func legendOnly(code string) bool {
+	return boat.EncounterAt(code, fishing.SpotLegend) && !boat.EncounterAt(code, fishing.SpotCoast)
+}
+
+// 🌠 傳說海域的遭遇：每個選項、好運和沒那麼好運的結果；中英文都有。
+func TestLegendEncounters(t *testing.T) {
 	e := setup(t)
 	pid := e.legendTrip()
 	e.onlyEncounter(boat.EnWhale)
-	e.setShadow(pid, "shadow_mackerel", "common")
-	r := e.legendFight(pid, e.tease(pid, e.hookWith(pid, fishing.MethodLure), 2))
-	if r.Status != "landed" || r.Encounter == nil || r.Aim == nil || !strings.Contains(r.Encounter.Text, "❓") {
+	e.setShadow(pid, "common")
+	r := e.legendFight(pid, e.hookWith(pid, fishing.MethodLure))
+	if r.Status != "landed" || r.Encounter == nil || r.Aim == nil || len(r.Encounter.Choices) != 3 || !strings.Contains(r.Encounter.Hint, "魚影") {
 		t.Fatalf("%s %+v", r.Status, r.Encounter)
 	}
-	if raw, _ := json.Marshal(r.Encounter); strings.Contains(strings.ToLower(string(raw)), "answer") || strings.Contains(strings.ToLower(string(raw)), "seed") {
-		t.Fatal("答案或種子傳到畫面了")
-	}
-	e.setShadow(pid, "shadow_mackerel", "common")
-	v := e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, e.boatState(pid).Encounter.Answer))
-	if st := e.boatState(pid); st.Shadow.Rarity != "epic" || st.LuckyFloat || !strings.Contains(v.EncounterText, "魚影變大了") {
-		t.Fatalf("%+v %q", st.Shadow, v.EncounterText)
-	}
-	if v.Aim == nil || v.Aim.Rarity != "epic" {
-		t.Fatal("畫面要換成新的魚影")
-	}
-
-	puzzle := func(code string, seed uint32) boat.Encounter {
-		return boat.Encounter{Code: code, Seed: seed, Answer: boat.NewPuzzle(code, seed).Answer}
-	}
-	// 已經是史詩以上：留給再下一個
-	e.meet(pid, r, puzzle(boat.EnWhale, 3))
-	v = e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, puzzle(boat.EnWhale, 3).Answer))
-	if st := e.boatState(pid); st.Shadow.Rarity != "epic" || !st.LuckyFloat || !strings.Contains(v.EncounterText, "再下一個") {
-		t.Fatalf("%+v %q", st.Shadow, v.EncounterText)
-	}
-
-	g, gap := boat.Current().Events.EncounterGold, e.goldGap()
-	gifts := func() (n int) {
-		for _, code := range boat.BottleItems {
-			n += e.itemQty(pid, code)
-		}
-		return n
-	}
-	for _, code := range []string{boat.EnChests, boat.EnGate, boat.EnScale, boat.EnGhost} {
-		for seed := range uint32(12) {
-			en := puzzle(code, seed)
-			for _, c := range en.Choices() {
-				e.exec(`UPDATE farm_tools SET settings = (settings::jsonb - 'resonance' - 'jelly_left')::json WHERE tool_code = $1`, boat.ToolCode)
-				e.meet(pid, r, en)
-				gold, items := e.gold(pid), gifts()
-				v := e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, c.Code))
-				gold, items = e.gold(pid)-gold, gifts()-items
-				st := e.boatState(pid)
-				right := c.Code == en.Answer
-				if right != strings.Contains(v.EncounterText, "✅ 答對了") || right != (st.JellyLeft == 0) {
-					t.Fatalf("%s %s：%q", code, c.Code, v.EncounterText)
+	g := boat.Current().Events.EncounterGold
+	at := func(r float64, pct int) int { return (g[6] + int(r*float64(g[7]-g[6]+1))) * pct / 100 }
+	chest, scale, whale := boat.Encounter{Code: boat.EnChests}, boat.Encounter{Code: boat.EnScale}, boat.Encounter{Code: boat.EnWhale}
+	ghost, mirror := boat.Encounter{Code: boat.EnGhost, Stake: 4_000}, boat.Encounter{Code: boat.EnMirror}
+	gate := boat.Encounter{Code: boat.EnGate, Pot: 3_000}
+	last := boat.Encounter{Code: boat.EnGate, Pot: 10_000, Door: boat.GateDoors - 1}
+	base := e.scalar("SELECT price FROM farm_fish WHERE session_id = $1", r.ID)
+	en, cjk := i18n.WithLang(e.ctx, "en"), regexp.MustCompile(`\p{Han}`)
+	gap := e.goldGap()
+	for _, tt := range []struct {
+		name          string
+		en            boat.Encounter
+		choice        string
+		rng           float64
+		shadow, after string // 眼前的魚影（"" = 史詩，不變）
+		gold, combo   int    // 金幣；共鳴（原本 2 格）
+		price         int    // 魚價變成幾 %（0 = 不變）
+		text          string
+	}{
+		{"木箱", chest, "wood", 0.9, "", "", at(0.9, boat.ChestWoodPct), 2, 0, "裡面有"},
+		{"銀箱", chest, "silver", 0.4, "", "", at(0.4, boat.ChestSilverPct), 2, 0, "銀光灑了出來"},
+		{"銀箱空的", chest, "silver", 0.6, "", "", 0, 2, 0, "只剩下海水"},
+		{"星光箱", chest, "star", 0.1, "", "", at(0.1, boat.ChestStarPct), 2, 0, "衝上天空"},
+		{"星光箱打不開", chest, "star", 0.2, "", "", 0, 2, 0, "打不開"},
+		{"石門拿了就走", gate, "take0", 0.1, "", "", 3_000, 2, 0, "離開了"},
+		{"石門關上", gate, "go0", 0.7, "", "", 0, 2, 0, "空著手"},
+		{"石門最後一道", last, "go3", 0.1, "", "", 17_000, 2, 0, "走到最裡面"},
+		{"小小的願望", scale, "small", 0.9, "", "", 0, 3, 0, "3 / 5"},
+		{"大大的願望", scale, "mid", 0.4, "", "", 0, 5, 0, "5 / 5"},
+		{"大大的願望沒成", scale, "mid", 0.6, "", "", 0, 2, 0, "什麼都沒發生"},
+		{"整片星空", scale, "big", 0.2, "", "", 0, 5, 0, "5 / 5"},
+		{"整片星空沒成", scale, "big", 0.4, "", "", 0, 0, 0, "歸零"},
+		{"聽歌", whale, "near", 0.9, "common", "rare", 0, 2, 0, "變成中型"},
+		{"聽歌不變", whale, "near", 0.9, "epic", "epic", 0, 2, 0, "沒有變"},
+		{"下潛", whale, "dive", 0.5, "common", "epic", 0, 2, 0, "變成大型"},
+		{"下潛沒跟上", whale, "dive", 0.6, "epic", "rare", 0, 2, 0, "變成中型"},
+		{"鯨背", whale, "ride", 0.05, "rare", "legendary", 0, 2, 0, "變成巨大"},
+		{"鯨背沒跟上", whale, "ride", 0.5, "common", "common", 0, 2, 0, "魚影還在"},
+		{"貝殼不玩", ghost, "no", 0.1, "", "", 0, 2, 0, "消失在霧裡"},
+		{"貝殼猜中", ghost, "left", 0.3, "", "", 14_400 - 4_000, 2, 0, "14,400"},
+		{"貝殼沒中", ghost, "right", 0.5, "", "", -4_000, 2, 0, "空的"},
+		{"鏡子不照", mirror, "keep", 0.1, "", "", 0, 2, 0, "收好"},
+		{"鏡子變亮", mirror, "show", 0.4, "", "", 0, 2, boat.MirrorBright, "亮了起來"},
+		{"鏡子變暗", mirror, "show", 0.6, "", "", 0, 2, boat.MirrorDim, "變淡"},
+	} {
+		for _, ctx := range []context.Context{e.ctx, en} {
+			if tt.shadow == "" {
+				tt.shadow, tt.after = "epic", "epic"
+			}
+			e.setShadow(pid, tt.shadow)
+			e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '2')::json WHERE tool_code = $1`, boat.ToolCode)
+			e.exec("UPDATE farm_fish SET price = $2 WHERE session_id = $1", r.ID, base)
+			e.meet(pid, r, tt.en)
+			shown := must[*FishingView](t)(e.f.FishingState(ctx, pid)).Encounter
+			gold := e.gold(pid)
+			e.roll(tt.rng)
+			v := e.view(e.f.AnswerEncounter(ctx, pid, r.ID, tt.choice))
+			st := e.boatState(pid)
+			want := base
+			if tt.price > 0 {
+				want = numfmt.Round(float64(base*tt.price) / 100)
+			}
+			if d := e.gold(pid) - gold; d != tt.gold || st.Resonance != tt.combo || st.Shadow.Rarity != tt.after || v.Aim.Rarity != tt.after ||
+				v.Fish.Price != want || st.Encounter != nil || v.Encounter != nil {
+				t.Errorf("%s：金幣 %d、共鳴 %d、魚影 %s、魚價 %d（應該 %d） %s", tt.name, d, st.Resonance, st.Shadow.Rarity, v.Fish.Price, want, v.EncounterText)
+			}
+			if ctx == e.ctx {
+				if !strings.Contains(v.EncounterText, tt.text) {
+					t.Errorf("%s：%q", tt.name, v.EncounterText)
 				}
-				want := map[string]bool{"gold": right && (code == boat.EnGate || code == boat.EnGhost), "item": right && code == boat.EnChests, "resonance": right && code == boat.EnScale}
-				if want["gold"] != (gold >= g[6]*boat.PuzzleGoldPct/100 && gold <= g[7]*boat.PuzzleGoldPct/100) || (!want["gold"] && gold != 0) ||
-					want["item"] != (items == 1) || want["resonance"] != (st.Resonance == boat.PuzzleResonance) {
-					t.Fatalf("%s %s：金幣 %d、道具 %d、共鳴 %d", code, c.Code, gold, items, st.Resonance)
-				}
-				if name := boat.NewPuzzle(code, seed).AnswerName(); !right && !strings.Contains(v.EncounterText, "正確答案是「"+name+"」") {
-					t.Fatal("答錯要告訴玩家答案", v.EncounterText)
-				}
+				continue
+			}
+			text := strings.Join([]string{shown.Label, shown.Text, shown.Hint, v.EncounterText}, " / ")
+			for _, c := range shown.Choices {
+				text += " / " + i18n.Text("en", c.Name)
+			}
+			if cjk.MatchString(text) || strings.Contains(text, "%!") {
+				t.Errorf("%s 英文：%s", tt.name, text)
 			}
 		}
 	}
+	// 🗿 石門一道一道開：開了留在原地繼續選，同一顆按鈕連點兩下只算一次，拿了就走才拿到金幣
+	e.meet(pid, r, gate)
+	e.roll(0.1)
+	gold := e.gold(pid)
+	v := e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, "go0"))
+	if v.Encounter == nil || !strings.Contains(v.EncounterText, "第 1 道門開了") || !strings.Contains(v.Encounter.Hint, "5,100") || e.gold(pid) != gold {
+		t.Fatalf("%+v %q", v.Encounter, v.EncounterText)
+	}
+	_, err := e.f.AnswerEncounter(e.ctx, pid, r.ID, "go0")
+	wantMsg(t, err, gameerr.Validation, "沒有這個選項")
+	if v = e.view(e.f.AnswerEncounter(en, pid, r.ID, "go1")); v.Encounter == nil || cjk.MatchString(v.EncounterText+v.Encounter.Hint) {
+		t.Fatalf("%+v %q", v.Encounter, v.EncounterText)
+	}
+	v = e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, "take2"))
+	if d := e.gold(pid) - gold; d != 8_670 || v.Encounter != nil {
+		t.Fatal(d, v.EncounterText)
+	}
+	_, err = e.f.AnswerEncounter(e.ctx, pid, r.ID, "take2")
+	wantMsg(t, err, gameerr.Validation, "結束")
 	if e.goldGap() != gap {
 		t.Fatal("金幣與交易紀錄不一致")
 	}
-	// 共鳴不會超過上限
-	e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '4')::json WHERE tool_code = $1`, boat.ToolCode)
-	e.meet(pid, r, puzzle(boat.EnScale, 1))
-	v = e.view(e.f.AnswerEncounter(e.ctx, pid, r.ID, puzzle(boat.EnScale, 1).Answer))
-	if combo := boat.Current().Legend.Combo; e.boatState(pid).Resonance != combo || !strings.Contains(v.EncounterText, "5 / 5") {
-		t.Fatal(v.EncounterText)
-	}
+	// 付不起、已經賣掉、已經回航
+	e.meet(pid, r, ghost)
+	e.exec("UPDATE farms SET gold = 3999 WHERE player_id = $1", pid)
+	_, err = e.f.AnswerEncounter(e.ctx, pid, r.ID, "left")
+	wantKind(t, err, gameerr.InsufficientGold)
+	e.meet(pid, r, mirror)
+	e.exec("UPDATE farm_fish SET sold_at = now(), sold_price = price WHERE session_id = $1", r.ID)
+	_, err = e.f.AnswerEncounter(e.ctx, pid, r.ID, "show")
+	wantMsg(t, err, gameerr.Validation, "結束")
+	e.meet(pid, r, whale)
+	e.clock.Advance(2 * 3600)
+	_, err = e.f.AnswerEncounter(e.ctx, pid, r.ID, "near")
+	wantMsg(t, err, gameerr.Validation, "結束")
 }
 
 // 預設設定下，照提示選的平均收穫（以每個釣點的遭遇金幣平均值為 1）：不能太多，也不能變成常常虧。

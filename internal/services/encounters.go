@@ -45,8 +45,12 @@ func (f *FishingService) meetEncounter(ctx context.Context, t *db.Tx, farm *mode
 		switch code {
 		case boat.EnOtter:
 			return bait >= boat.OtterBait
-		case boat.EnDare: // 付不起賭金就不會來
+		case boat.EnDare: // 付不起押金就不會來
 			return farm.Gold >= boat.EncounterGold(spot, boat.DareStakePct, func() float64 { return 0.999 })
+		case boat.EnGhost:
+			return farm.Gold >= boat.EncounterGold(spot, boat.GhostStakePct, func() float64 { return 0.999 })
+		case boat.EnScale: // 共鳴關掉時沒有意義
+			return boat.Current().Legend.Combo > 0
 		}
 		return true
 	}
@@ -85,10 +89,6 @@ func pendingEncounter(ctx context.Context, t *db.Tx, row *models.FishingSession)
 	}
 	v := &EncounterView{Session: e.Session, Label: txt(ctx, boat.EncounterLabel(e.Code)), Text: txt(ctx, boat.EncounterText(e.Code)),
 		Choices: e.Choices()}
-	if boat.IsPuzzle(e.Code) {
-		puzzleView(ctx, v, *e)
-		return v, nil
-	}
 	switch e.Code {
 	case boat.EnOctopus:
 		v.Text += txt(ctx, e.OctopusCue())
@@ -96,42 +96,30 @@ func pendingEncounter(ctx context.Context, t *db.Tx, row *models.FishingSession)
 		left, right := e.FogCues()
 		v.Text += "\n" + txf(ctx, "⬅️ 左邊：%s\n➡️ 右邊：%s", txt(ctx, left), txt(ctx, right))
 	case boat.EnDare:
-		v.Hint = txf(ctx, "賭金 %s 金幣，做到拿回 %s", numfmt.Comma(e.Stake), numfmt.Comma(e.Prize()))
+		v.Hint = txf(ctx, "押金 %s 金幣，做到拿回 %s", numfmt.Comma(e.Stake), numfmt.Comma(e.Prize()))
 	case boat.EnTurtle:
 		v.Hint = txf(ctx, "🤲 接下來 %d 竿上鉤變慢，但牠會送你 1 個道具；✂️ 馬上拿到金幣", boat.TurtleSlow)
 	case boat.EnSiren:
 		v.Hint = txt(ctx, "可能遇到大魚，也可能迷路掉魚餌")
 	case boat.EnMeteor:
 		v.Hint = txf(ctx, "🐟 下一竿至少史詩；🎁 有 %d%% 機率拿到 1 個道具", boat.MeteorGiftPct)
+	case boat.EnChests:
+		v.Hint = txt(ctx, "🪵 一定有一些金幣；🥈 一半機會裝滿銀光；🌟 很難打開，但是裡面最多")
+	case boat.EnGate:
+		v.Hint = txf(ctx, "現在可以帶走 %s 金幣；再開一道門會變成 %s，但門也可能關上，什麼都拿不到", numfmt.Comma(e.Pot), numfmt.Comma(e.NextPot()))
+	case boat.EnScale:
+		v.Hint = txf(ctx, "🫧 共鳴 +%d；🌊 一半機會共鳴 +%d；🌌 有機會直接滿格，不然共鳴會歸零", boat.ScaleSmall, boat.ScaleMid)
+	case boat.EnWhale:
+		v.Hint = txt(ctx, "🎵 魚影至少是稀有；🌊 一半機會變成史詩；🌌 有一點點機會變成傳說。沒跟上的話，魚影會小一號")
+	case boat.EnGhost:
+		v.Hint = txf(ctx, "猜一次 %s 金幣，找到珍珠拿回 %s", numfmt.Comma(e.Stake), numfmt.Comma(e.GhostPrize()))
+	case boat.EnMirror:
+		v.Hint = txf(ctx, "照一照，魚可能變得更亮、更值錢，也可能變得黯淡（魚價 ×%s～×%s）", boat.BPText(boat.MirrorDim), boat.BPText(boat.MirrorBright))
 	}
 	return v, nil
 }
 
-// puzzleView 🧠 謎題的題目和獎勵（傳說海域）。
-func puzzleView(ctx context.Context, v *EncounterView, e boat.Encounter) {
-	for _, l := range boat.NewPuzzle(e.Code, e.Seed).Lines {
-		args := make([]any, len(l.Args))
-		for i, a := range l.Args {
-			if s, ok := a.(string); ok {
-				a = txt(ctx, s)
-			}
-			args[i] = a
-		}
-		v.Text += "\n" + txf(ctx, l.Format, args...)
-	}
-	prize := txt(ctx, "拿到金幣")
-	switch e.Code {
-	case boat.EnChests:
-		prize = txt(ctx, "拿到 1 個船上道具")
-	case boat.EnScale:
-		prize = txf(ctx, "🔮 共鳴 +%d", boat.PuzzleResonance)
-	case boat.EnWhale:
-		prize = txt(ctx, "魚影至少變成史詩")
-	}
-	v.Hint = txf(ctx, "答對：%s；答錯：接下來 %d 竿上鉤變慢", prize, boat.EncounterJelly)
-}
-
-// AnswerEncounter 選一個做法。回傳那一竿的結算畫面（EncounterText 是結果）。
+// AnswerEncounter 選一個做法。回傳那一竿的結算畫面（EncounterText 是結果；石門開了之後 Encounter 是下一道門）。
 func (f *FishingService) AnswerEncounter(ctx context.Context, playerID, sessionID int64, choice string) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
@@ -158,7 +146,7 @@ func (f *FishingService) AnswerEncounter(ctx context.Context, playerID, sessionI
 			return FishingView{}, gameerr.Validationf("這個事件已經結束了。")
 		}
 		st.Encounter = nil
-		text, err := f.encounterResult(ctx, t, farm, &st, e, choice, readBoatInfo(row.State).Spot, now)
+		text, err := f.encounterResult(ctx, t, farm, &st, e, choice, row, now)
 		if err != nil {
 			return FishingView{}, err
 		}
@@ -173,8 +161,9 @@ func (f *FishingService) AnswerEncounter(ctx context.Context, playerID, sessionI
 
 // encounterResult 套用選擇的結果（農場、漁船都已鎖定；漁船狀態由呼叫端存回）；回傳畫面文字。
 func (f *FishingService) encounterResult(ctx context.Context, t *db.Tx, farm *models.Farm, st *boat.State, e boat.Encounter, choice string,
-	spot int, now time.Time) (string, error) {
-	rng := f.FishingRng
+	row *models.FishingSession, now time.Time) (string, error) {
+	rng, spot := f.FishingRng, readBoatInfo(row.State).Spot
+	lucky100 := func(pct int) bool { return rng()*100 < float64(pct) }
 	gold := func(pct int, format string) (string, error) { // 給金幣並回傳說明（format 有一個 %s：金額）
 		n := boat.EncounterGold(spot, pct, rng)
 		return txf(ctx, format, numfmt.Comma(n)), f.encounterGold(ctx, t, farm, e.Code, n)
@@ -196,28 +185,103 @@ func (f *FishingService) encounterResult(ctx context.Context, t *db.Tx, farm *mo
 		emoji, name, _ := strings.Cut(boat.ItemLabel(code), " ")
 		return emoji + " " + txt(ctx, name), inventory.Add(ctx, t, farm.ID, code, 1, "normal", "none")
 	}
-	if boat.IsPuzzle(e.Code) && choice != e.Answer { // 答錯：告訴玩家答案
-		slow()
-		return txf(ctx, "❌ 正確答案是「%s」，接下來 %d 竿上鉤比較慢", txt(ctx, boat.NewPuzzle(e.Code, e.Seed).AnswerName()), boat.EncounterJelly), nil
-	}
 	switch e.Code {
 	case boat.EnChests:
-		label, err := gift()
-		return txf(ctx, "✅ 答對了！寶箱裡有 %s ×1", label), err
+		switch {
+		case choice == "wood":
+			return gold(boat.ChestWoodPct, "🪵 裡面有 %s 金幣")
+		case choice == "silver" && lucky100(boat.ChestSilverOdds):
+			return gold(boat.ChestSilverPct, "🥈 銀光灑了出來！+%s 金幣")
+		case choice == "silver":
+			return txt(ctx, "🥈 裡面只剩下海水"), nil
+		case lucky100(boat.ChestStarOdds):
+			return gold(boat.ChestStarPct, "🌟 星光衝上天空！+%s 金幣")
+		}
+		return txt(ctx, "🌟 箱子打不開，慢慢沉回海底了"), nil
 	case boat.EnGate:
-		return gold(boat.PuzzleGoldPct, "✅ 答對了！石門後面有 %s 金幣")
-	case boat.EnGhost:
-		return gold(boat.PuzzleGoldPct, "✅ 答對了！幽靈船長把 %s 金幣送給你")
+		if strings.HasPrefix(choice, boat.GateGo) {
+			if !e.OpenDoor(rng) {
+				return txt(ctx, "🚪 門突然關上，你空著手跑出來"), nil
+			}
+			if e.Door < boat.GateDoors { // 還有下一道：遭遇留著繼續選
+				st.Encounter = &e
+				return txf(ctx, "🚪 第 %d 道門開了，裡面更亮！", e.Door), nil
+			}
+			return txf(ctx, "👑 你走到最裡面了！帶走 %s 金幣", numfmt.Comma(e.Pot)), f.encounterGold(ctx, t, farm, e.Code, e.Pot)
+		}
+		return txf(ctx, "🎒 你帶著 %s 金幣離開了", numfmt.Comma(e.Pot)), f.encounterGold(ctx, t, farm, e.Code, e.Pot)
 	case boat.EnScale:
 		combo := boat.Current().Legend.Combo
-		if combo <= 0 { // 共鳴關掉時改給金幣
-			return gold(boat.PuzzleGoldPct, "✅ 答對了！海神送你 %s 金幣")
+		switch {
+		case choice == "small":
+			st.Resonance = min(combo, st.Resonance+boat.ScaleSmall)
+		case choice == "mid" && lucky100(boat.ScaleMidOdds):
+			st.Resonance = min(combo, st.Resonance+boat.ScaleMid)
+		case choice == "mid":
+			return txt(ctx, "⚖️ 天秤晃了一下，什麼都沒發生"), nil
+		case lucky100(boat.ScaleBigOdds):
+			st.Resonance = combo
+		default:
+			st.Resonance = 0
+			return txt(ctx, "🌌 願望太重了，共鳴歸零"), nil
 		}
-		st.Resonance = min(combo, st.Resonance+boat.PuzzleResonance)
-		return txf(ctx, "✅ 答對了！🔮 共鳴增加到 %d / %d", st.Resonance, combo), nil
+		return txf(ctx, "🔮 海神答應了！共鳴增加到 %d / %d", st.Resonance, combo), nil
 	case boat.EnWhale:
-		text, err := lucky()
-		return txt(ctx, "✅ 答對了！鯨魚幫你找大魚：") + text, err
+		if st.SpotAt(now) != fishing.SpotLegend || st.Shadow == nil { // 已經回航
+			return "", gameerr.Validationf("這個事件已經結束了。")
+		}
+		old, ok := st.Shadow.Rarity, true
+		next := boat.ShadowUp(old, "rare")
+		switch choice {
+		case "dive":
+			ok, next = lucky100(boat.WhaleDiveOdds), boat.ShadowUp(old, "epic")
+		case "ride":
+			ok, next = lucky100(boat.WhaleRideOdds), "legendary"
+		}
+		if !ok {
+			next = boat.ShadowDown(old)
+		}
+		st.Shadow = &boat.Shadow{Rarity: next}
+		size := txt(ctx, fishing.ShadowSizes[next])
+		switch {
+		case !ok && next == old:
+			return txt(ctx, "🫧 你沒跟上，幸好魚影還在"), nil
+		case !ok:
+			return txf(ctx, "🫧 你沒跟上，魚影變成%s的了", size), nil
+		case next == old:
+			return txt(ctx, "🎵 歌聲真好聽，魚影沒有變"), nil
+		}
+		return txf(ctx, "🐋 牠帶你找到大魚了！眼前的魚影變成%s的", size), nil
+	case boat.EnGhost:
+		if choice == "no" {
+			return txt(ctx, "船長揮揮帽子，消失在霧裡"), nil
+		}
+		if farm.Gold < e.Stake {
+			return "", gameerr.New(gameerr.InsufficientGold, "金幣不足：需要 %s，目前只有 %s。", numfmt.Comma(e.Stake), numfmt.Comma(farm.Gold))
+		}
+		if rng()*3 < 1 { // 三個貝殼機會一樣；交易紀錄只記差額
+			return txf(ctx, "⚪ 找到珍珠了！拿回 %s 金幣", numfmt.Comma(e.GhostPrize())), f.encounterGold(ctx, t, farm, e.Code, e.GhostPrize()-e.Stake)
+		}
+		return txf(ctx, "🐚 裡面是空的，船長收下 %s 金幣", numfmt.Comma(e.Stake)),
+			f.eventGold(ctx, t, farm, -e.Stake, rules.EvFishingBuy, e.Code, fmt.Sprintf("遭遇：幽靈船長的貝殼 −%d 金幣", e.Stake))
+	case boat.EnMirror:
+		fish, err := fishrepo.SessionFish(ctx, t, row.ID)
+		if err != nil {
+			return "", err
+		}
+		if fish == nil || fish.SoldAt != nil { // 已經回航結算
+			return "", gameerr.Validationf("這個事件已經結束了。")
+		}
+		if choice == "keep" {
+			return txt(ctx, "🧺 你把魚收好，鏡子散成一片水花"), nil
+		}
+		pct, text := boat.MirrorDim, "🌫️ 魚的光芒變淡了，現在值 %s 金幣"
+		if lucky100(boat.MirrorOdds) {
+			pct, text = boat.MirrorBright, "🌟 魚全身亮了起來！現在值 %s 金幣"
+		}
+		price := max(1, numfmt.Round(float64(fish.Price)*float64(pct)/100))
+		_, err = db.UpdateByID(ctx, t, "farm_fish", fish.ID, db.C("price", price))
+		return txf(ctx, text, numfmt.Comma(price)), err
 	case boat.EnCrates: // 三個箱子一樣機會：大獎、小獎、空的
 		switch r := rng() * 3; {
 		case r < 1:
@@ -271,7 +335,7 @@ func (f *FishingService) encounterResult(ctx context.Context, t *db.Tx, farm *mo
 		}
 		st.Dare = e.Prize()
 		return txf(ctx, "付了 %s 金幣，下一竿釣出 ⭐⭐⭐ 就能拿回 %s！", numfmt.Comma(e.Stake), numfmt.Comma(st.Dare)),
-			f.eventGold(ctx, t, farm, -e.Stake, rules.EvFishingBuy, boat.EnDare, fmt.Sprintf("遭遇：老漁夫的挑戰賭金 %d 金幣", e.Stake))
+			f.eventGold(ctx, t, farm, -e.Stake, rules.EvFishingBuy, boat.EnDare, fmt.Sprintf("遭遇：老漁夫的挑戰押金 %d 金幣", e.Stake))
 	case boat.EnFog:
 		switch choice {
 		case e.Answer:
@@ -347,10 +411,10 @@ func (f *FishingService) dareResult(ctx context.Context, t *db.Tx, farm *models.
 		return "", nil
 	}
 	if info.Spot == fishing.SpotCreek {
-		stars = fishing.FinishStars(boat.Stars(state.Mistakes, state.PeakPct), state.Finish)
+		stars = state.FinalStars(boat.Stars(state.Mistakes, state.PeakPct))
 	}
 	if stars < 3 {
-		return txf(ctx, "🧓 挑戰失敗：這次只有 %s，老漁夫收下賭金", boat.StarText(stars)), nil
+		return txf(ctx, "🧓 挑戰失敗：這次只有 %s，老漁夫收下押金", boat.StarText(stars)), nil
 	}
 	return txf(ctx, "🧓 挑戰成功！老漁夫給你 %s 金幣", numfmt.Comma(info.Dare)), f.encounterGold(ctx, t, farm, boat.EnDare, info.Dare)
 }

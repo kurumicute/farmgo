@@ -533,38 +533,38 @@ var InitialFish = []FishSpec{
 	{"abyssal_maw", "深淵巨口", "🌀", "legendary", 29640, 47430, 30000, 200000, 5, "沒有人看過牠的全身，只看過那張大嘴。", 3, "heavy", "mid", true, "strike", ""},
 	{"dragon_palace_messenger", "龍宮使者", "🐉", "legendary", 31980, 51165, 10000, 80000, 5, "據說是海底龍宮派來的信差，只吃龍涎香餌。", 3, "coil", "mid", false, "nibble", ""},
 	// 🌠 傳說海域・🎈 浮釣（上層）（Migration 0075，2026-12-28）
-	{"cloud_puffer", "雲朵河豚", "☁️", "common", 3130, 5010, 200, 2000, 1, "把自己吹成一朵雲，會跟著海風飄。", 4, "school", "top", false, "nibble", ""},
-	{"stardust_flying_fish", "星屑飛魚", "✨", "common", 3530, 5650, 100, 800, 2, "飛過的地方會留下一條星星的尾巴。", 4, "jump", "top", false, "nibble", ""},
-	{"aurora_saury", "極光秋刀魚", "🌌", "rare", 5400, 8640, 300, 2500, 3, "成群游過時，海面會映出極光。", 4, "dash", "top", false, "nibble", ""},
-	{"wind_chime_fish", "風鈴魚", "🎐", "rare", 5740, 9180, 200, 1500, 3, "魚鰭薄得像玻璃，風一吹就叮噹響。", 4, "school", "top", false, "wary", ""},
-	{"moon_rabbit_fish", "月兔魚", "🐇", "rare", 5910, 9460, 500, 4000, 3, "耳朵一樣的長鰭，喜歡追著月光跳。", 4, "jump", "top", false, "nibble", ""},
-	{"rainbow_pegasus_fish", "彩虹天馬魚", "🦄", "epic", 10830, 17330, 8000, 60000, 4, "背上有一對鰭做的翅膀，跑過的地方會出現彩虹。", 4, "jump", "top", false, "nibble", ""},
-	{"thundercloud_ray", "雷雲魟", "⚡", "epic", 10720, 17150, 10000, 80000, 5, "翅膀拍一下，海面就打一次雷。", 4, "burrow", "top", false, "nibble", ""},
-	{"phoenix_fish", "鳳凰魚", "🔥", "epic", 11600, 18560, 5000, 40000, 5, "在水裡也不會熄滅的火，掉下的鱗片還是溫的。", 4, "dash", "top", false, "strike", ""},
-	{"sky_whale", "天空鯨", "🐋", "legendary", 67900, 108600, 200000, 500000, 5, "白天睡在雲上，晚上才回到海裡喝水。", 4, "heavy", "top", false, "drag", ""},
-	{"solar_dragon", "日曜金龍", "🌞", "legendary", 75100, 120200, 50000, 300000, 5, "傳說太陽每天落海，就是回到牠的肚子裡。", 4, "jump", "top", false, "strike", ""},
+	{"cloud_puffer", "雲朵河豚", "☁️", "common", 1880, 3010, 200, 2000, 1, "把自己吹成一朵雲，會跟著海風飄。", 4, "school", "top", false, "nibble", ""},
+	{"stardust_flying_fish", "星屑飛魚", "✨", "common", 2120, 3390, 100, 800, 2, "飛過的地方會留下一條星星的尾巴。", 4, "jump", "top", false, "nibble", ""},
+	{"aurora_saury", "極光秋刀魚", "🌌", "rare", 3240, 5180, 300, 2500, 3, "成群游過時，海面會映出極光。", 4, "dash", "top", false, "nibble", ""},
+	{"wind_chime_fish", "風鈴魚", "🎐", "rare", 3440, 5510, 200, 1500, 3, "魚鰭薄得像玻璃，風一吹就叮噹響。", 4, "school", "top", false, "wary", ""},
+	{"moon_rabbit_fish", "月兔魚", "🐇", "rare", 3550, 5680, 500, 4000, 3, "耳朵一樣的長鰭，喜歡追著月光跳。", 4, "jump", "top", false, "nibble", ""},
+	{"rainbow_pegasus_fish", "彩虹天馬魚", "🦄", "epic", 6500, 10400, 8000, 60000, 4, "背上有一對鰭做的翅膀，跑過的地方會出現彩虹。", 4, "jump", "top", false, "nibble", ""},
+	{"thundercloud_ray", "雷雲魟", "⚡", "epic", 6430, 10290, 10000, 80000, 5, "翅膀拍一下，海面就打一次雷。", 4, "burrow", "top", false, "nibble", ""},
+	{"phoenix_fish", "鳳凰魚", "🔥", "epic", 6960, 11140, 5000, 40000, 5, "在水裡也不會熄滅的火，掉下的鱗片還是溫的。", 4, "dash", "top", false, "strike", ""},
+	{"sky_whale", "天空鯨", "🐋", "legendary", 40740, 65160, 200000, 500000, 5, "白天睡在雲上，晚上才回到海裡喝水。", 4, "heavy", "top", false, "drag", ""},
+	{"solar_dragon", "日曜金龍", "🌞", "legendary", 45060, 72120, 50000, 300000, 5, "傳說太陽每天落海，就是回到牠的肚子裡。", 4, "jump", "top", false, "strike", ""},
 	// 🌠 傳說海域・⚓ 底釣（底層）（Migration 0075，2026-12-28）
-	{"jewel_flounder", "寶石比目魚", "💎", "common", 3230, 5170, 300, 3000, 1, "背上長滿寶石，躺著不動就是一堆寶藏。", 4, "burrow", "bottom", false, "nibble", ""},
-	{"stone_idol_fish", "石像魚", "🗿", "common", 3430, 5490, 2000, 15000, 2, "一百年才翻一次身，常常被當成石頭。", 4, "heavy", "bottom", false, "drag", ""},
-	{"ancient_coin_bream", "古錢鯛", "🪙", "rare", 5520, 8830, 300, 2500, 3, "鱗片是一枚一枚的古錢，沒有人看得懂上面的字。", 4, "school", "bottom", false, "wary", ""},
-	{"clockwork_fish", "時計魚", "🕰️", "rare", 5570, 8910, 500, 4000, 3, "肚子裡的齒輪一直在走，永遠準時。", 4, "coil", "bottom", false, "wary", ""},
-	{"lava_eel", "熔岩鰻", "🌋", "rare", 5970, 9550, 1000, 9000, 4, "住在海底火山口，身體像流動的岩漿。", 4, "coil", "bottom", false, "strike", ""},
-	{"ghost_captain_fish", "幽靈船長魚", "🏴‍☠️", "epic", 10500, 16800, 10000, 70000, 4, "戴著船長帽，還在找一百年前沉掉的船。", 4, "burrow", "bottom", false, "nibble", ""},
-	{"crystal_sturgeon", "水晶鱘", "🔮", "epic", 11160, 17860, 20000, 120000, 5, "背上的水晶會映出明天的天氣。", 4, "heavy", "bottom", false, "drag", ""},
-	{"elder_tree_catfish", "古木鯰", "🌳", "epic", 11490, 18380, 20000, 150000, 5, "背上長著一整座森林，小魚都住在裡面。", 4, "burrow", "bottom", false, "drag", ""},
-	{"black_tortoise", "玄武", "🐢", "legendary", 70100, 112200, 200000, 500000, 5, "守護北方的神獸，背上的殼比小島還大。", 4, "heavy", "bottom", false, "drag", ""},
-	{"abyss_dragon_king", "海淵龍王", "🐲", "legendary", 72900, 116600, 100000, 500000, 5, "住在海的最底層，打個呵欠就會起漩渦。", 4, "coil", "bottom", false, "strike", ""},
+	{"jewel_flounder", "寶石比目魚", "💎", "common", 1940, 3100, 300, 3000, 1, "背上長滿寶石，躺著不動就是一堆寶藏。", 4, "burrow", "bottom", false, "nibble", ""},
+	{"stone_idol_fish", "石像魚", "🗿", "common", 2060, 3290, 2000, 15000, 2, "一百年才翻一次身，常常被當成石頭。", 4, "heavy", "bottom", false, "drag", ""},
+	{"ancient_coin_bream", "古錢鯛", "🪙", "rare", 3310, 5300, 300, 2500, 3, "鱗片是一枚一枚的古錢，沒有人看得懂上面的字。", 4, "school", "bottom", false, "wary", ""},
+	{"clockwork_fish", "時計魚", "🕰️", "rare", 3340, 5350, 500, 4000, 3, "肚子裡的齒輪一直在走，永遠準時。", 4, "coil", "bottom", false, "wary", ""},
+	{"lava_eel", "熔岩鰻", "🌋", "rare", 3580, 5730, 1000, 9000, 4, "住在海底火山口，身體像流動的岩漿。", 4, "coil", "bottom", false, "strike", ""},
+	{"ghost_captain_fish", "幽靈船長魚", "🏴‍☠️", "epic", 6300, 10080, 10000, 70000, 4, "戴著船長帽，還在找一百年前沉掉的船。", 4, "burrow", "bottom", false, "nibble", ""},
+	{"crystal_sturgeon", "水晶鱘", "🔮", "epic", 6700, 10720, 20000, 120000, 5, "背上的水晶會映出明天的天氣。", 4, "heavy", "bottom", false, "drag", ""},
+	{"elder_tree_catfish", "古木鯰", "🌳", "epic", 6890, 11030, 20000, 150000, 5, "背上長著一整座森林，小魚都住在裡面。", 4, "burrow", "bottom", false, "drag", ""},
+	{"black_tortoise", "玄武", "🐢", "legendary", 42060, 67320, 200000, 500000, 5, "守護北方的神獸，背上的殼比小島還大。", 4, "heavy", "bottom", false, "drag", ""},
+	{"abyss_dragon_king", "海淵龍王", "🐲", "legendary", 43740, 69960, 100000, 500000, 5, "住在海的最底層，打個呵欠就會起漩渦。", 4, "coil", "bottom", false, "strike", ""},
 	// 🌠 傳說海域・🎣 路亞（中層）（Migration 0075，2026-12-28）
-	{"silver_blade_fish", "銀刃魚", "🗡️", "common", 3300, 5280, 300, 2500, 1, "身體像一把劍，游過去會切開水流。", 4, "dash", "mid", true, "strike", ""},
-	{"shadow_mackerel", "影子鯖", "🌑", "common", 3360, 5380, 300, 2000, 2, "沒有顏色，只看得到影子。", 4, "school", "mid", true, "strike", ""},
-	{"twin_headed_barracuda", "雙頭梭魚", "🐍", "rare", 5290, 8460, 2000, 12000, 4, "兩個頭常常為了誰先吃而吵架。", 4, "roll", "mid", true, "strike", ""},
-	{"frostfang_wolffish", "冰牙狼魚", "❄️", "rare", 5690, 9100, 2000, 15000, 4, "咬過的東西都會結冰。", 4, "roll", "mid", true, "strike", ""},
-	{"phantom_marlin", "幻影旗魚", "👻", "rare", 6080, 9730, 10000, 60000, 4, "你看到牠的時候，牠已經不在那裡了。", 4, "jump", "mid", true, "strike", ""},
-	{"thunderfang_shark", "雷牙鯊", "🦈", "epic", 11820, 18910, 30000, 200000, 5, "牙齒會放電，打獵時整片海都在發光。", 4, "roll", "mid", true, "strike", ""},
-	{"griffin_fish", "獅鷲魚", "🦅", "epic", 11050, 17680, 15000, 90000, 5, "有老鷹的爪子和獅子的尾巴，從不放過獵物。", 4, "dash", "mid", true, "strike", ""},
-	{"nine_tailed_fox_fish", "九尾狐魚", "🦊", "epic", 10270, 16430, 3000, 20000, 4, "會變成別的魚騙人，尾巴藏不起來。", 4, "ink", "mid", true, "strike", ""},
-	{"leviathan", "利維坦", "🐉", "legendary", 78600, 125800, 200000, 500000, 5, "傳說中的海中巨獸，一口能吞下整艘船。", 4, "roll", "mid", true, "strike", ""},
-	{"star_eater_shark", "噬星鯊", "🌠", "legendary", 64300, 102900, 80000, 400000, 5, "專吃掉進海裡的流星，肚子裡有一片夜空。", 4, "dash", "mid", true, "strike", ""},
+	{"silver_blade_fish", "銀刃魚", "🗡️", "common", 1980, 3170, 300, 2500, 1, "身體像一把劍，游過去會切開水流。", 4, "dash", "mid", true, "strike", ""},
+	{"shadow_mackerel", "影子鯖", "🌑", "common", 2020, 3230, 300, 2000, 2, "沒有顏色，只看得到影子。", 4, "school", "mid", true, "strike", ""},
+	{"twin_headed_barracuda", "雙頭梭魚", "🐍", "rare", 3170, 5080, 2000, 12000, 4, "兩個頭常常為了誰先吃而吵架。", 4, "roll", "mid", true, "strike", ""},
+	{"frostfang_wolffish", "冰牙狼魚", "❄️", "rare", 3410, 5460, 2000, 15000, 4, "咬過的東西都會結冰。", 4, "roll", "mid", true, "strike", ""},
+	{"phantom_marlin", "幻影旗魚", "👻", "rare", 3650, 5840, 10000, 60000, 4, "你看到牠的時候，牠已經不在那裡了。", 4, "jump", "mid", true, "strike", ""},
+	{"thunderfang_shark", "雷牙鯊", "🦈", "epic", 7090, 11350, 30000, 200000, 5, "牙齒會放電，打獵時整片海都在發光。", 4, "roll", "mid", true, "strike", ""},
+	{"griffin_fish", "獅鷲魚", "🦅", "epic", 6630, 10610, 15000, 90000, 5, "有老鷹的爪子和獅子的尾巴，從不放過獵物。", 4, "dash", "mid", true, "strike", ""},
+	{"nine_tailed_fox_fish", "九尾狐魚", "🦊", "epic", 6160, 9860, 3000, 20000, 4, "會變成別的魚騙人，尾巴藏不起來。", 4, "ink", "mid", true, "strike", ""},
+	{"leviathan", "利維坦", "🐉", "legendary", 47160, 75480, 200000, 500000, 5, "傳說中的海中巨獸，一口能吞下整艘船。", 4, "roll", "mid", true, "strike", ""},
+	{"star_eater_shark", "噬星鯊", "🌠", "legendary", 38580, 61740, 80000, 400000, 5, "專吃掉進海裡的流星，肚子裡有一片夜空。", 4, "dash", "mid", true, "strike", ""},
 }
 
 // FishRequiredBaits 要用指定魚餌才釣得到的魚（code → 可用的魚餌代碼）；沒列在這裡的魚任何魚餌都能釣到。
@@ -1018,18 +1018,15 @@ type State struct {
 	Method string `json:"method,omitempty"`
 	Finish string `json:"finish,omitempty"` // 最後 1 下怎麼收尾（抄網、魚鉤叉、直接拉起）
 	Novice bool   `json:"novice,omitempty"` // 新手期（第 9 批）：還不能收尾
-	// 🌠 傳說海域（2026-12-28，legend.go）：換層、引魚、絕招
+	// 🌠 傳說海域（2026-12-28，legend.go）：絕招、換層
 	Hooked    bool  `json:"hooked,omitempty"`     // 已經拉竿成功（傳說海域：魚影用掉了）
-	ShiftAt   []int `json:"shift_at,omitempty"`   // DodgeAt 裡哪幾個進度是換層（不是左右竄動）
-	ShiftCue  int   `json:"shift_cue,omitempty"`  // 換層用哪一句描述
-	Matched   bool  `json:"matched,omitempty"`    // 選對釣法（傳說海域看魚影、深海看魚群動向）
-	Tease     int   `json:"tease,omitempty"`      // 要引魚幾次（0 = 不用引）
-	TeaseDone int   `json:"tease_done,omitempty"` // 已經引了幾次
-	TeaseGood int   `json:"tease_good,omitempty"` // 選對幾次
-	TeaseCue  int   `json:"tease_cue,omitempty"`  // 目前的反應（TeaseCues 的位置）
-	Deep      bool  `json:"deep,omitempty"`       // 引魚全對：咬得很深，不會無故脫鉤、品相 +1
+	Matched   bool  `json:"matched,omitempty"`    // 算熟練度：深海跟對魚群動向、傳說海域（沒有對錯）
 	Skills    int   `json:"skills,omitempty"`     // 絕招還能用幾次
-	CalmLeft  int   `json:"calm_left,omitempty"`  // 定錨：接下來幾回合魚都很平靜
+	CalmLeft  int   `json:"calm_left,omitempty"`  // 定錨、提竿：接下來幾回合魚都很平靜
+	ShiftAt   []int `json:"shift_at,omitempty"`   // 拉到第幾下時換層
+	Shift     int   `json:"shift,omitempty"`      // 正在換層：ShiftScenes 的第幾個（從 1 開始，0 = 沒有）
+	LastShift int   `json:"last_shift,omitempty"` // 上一次換到哪裡
+	Gift      int   `json:"gift,omitempty"`       // 換層時沉竿加的品相
 }
 
 // upgradeLegacy 升級時進行中的舊拉扯（沒有 need 欄位）：再成功拉 2 下就上岸，不再有強制竄動（Python _upgrade_legacy）。
@@ -1089,7 +1086,7 @@ type FightOpts struct {
 	NoSlip      bool
 	Temper      string // 魚的個性（第 6 批）：群游少 1 下、笨重多 2 下、翻滾多竄 2 次
 	Giant       bool   // 巨物（多拉、多竄由呼叫端加在 ExtraPulls、ExtraDodges）
-	Shifts      int    // 🌠 幾次竄動改成換層（傳說海域）
+	Shifts      int    // 🌠 換層幾次（傳說海域）
 }
 
 // NewFight 拋竿時建立拉扯初始狀態（小溪：沒有額外難度）。
@@ -1135,11 +1132,11 @@ func NewFightWith(settings Settings, rarity string, fishDifficulty int, line Eff
 		SlipTurn: slipTurn, Intent: "calm", Last: nil, ReelStreak: 0, Dodge: nil,
 		Need: need, Progress: 0, DodgeAt: dodgeAt, Slack: 0, Temper: opts.Temper, Giant: opts.Giant,
 	}
-	state.ShiftAt = pickShifts(dodgeAt, opts.Shifts, rng)
 	if slices.Contains(dodgeAt, 0) {
-		state.nextDodge(rng)
+		state.Dodge = strPtr(dodgeDirection(rng))
 	}
 	state.Intent = NextIntent(state, temperDiff(diff, opts.Temper), "", rng)
+	state.ShiftAt = pickShifts(need, opts.Shifts, rng)
 	return state
 }
 
@@ -1218,11 +1215,12 @@ func Step(state State, action string, diff Difficulty, rod Effects, rng RNG) (St
 // StepWith 同 Step，另外處理魚的個性招式（habit 為 nil 時沒有招式，結果與 Step 相同）。
 // 招式取代一般的回合：鑽洞時等待、衝刺時等待或放線、跳躍時放線都算 1 下；纏繞的魚每次竄動要往同一邊連壓 2 次（2 次都算 1 下）。
 func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG, habit *Habit) (State, string, error) {
-	if !contains(Actions, action) && !contains(ShiftActions, action) && action != ActionSkill {
+	shift := state.Shift > 0 // 🌀 換層（傳說海域）：只能選三種跟法
+	switch {
+	case shift && !contains(ShiftActions, action):
+		return state, "", gameerr.Validationf("🌀 魚換地方了，先選怎麼跟上去。")
+	case !shift && !contains(Actions, action) && action != ActionSkill:
 		return state, "", gameerr.Validationf("沒有這個操作。")
-	}
-	if contains(ShiftActions, action) && !state.Shifting() {
-		return state, "", gameerr.Validationf("魚現在沒有換位置，不用換動作。")
 	}
 	s := state
 	s.upgradeLegacy()
@@ -1235,7 +1233,6 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 	streak := s.ReelStreak
 	move := s.Move
 	coil := s.CoilTwice
-	shift := state.Shifting()
 	doublePull, skillText := false, ""
 	if action == ActionSkill { // ✨ 絕招（傳說海域）
 		if !state.CanSkill() {
@@ -1252,6 +1249,9 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 		}
 	}
 	s.Inked = false
+	if shift {
+		s.delaySlip()
+	}
 	if s.SlipTurn != nil && *s.SlipTurn != 0 && s.Turn >= *s.SlipTurn {
 		s.Last = &Last{Action: action, Intent: intent, Text: "🪝 魚鉤沒有咬牢，魚掙脫逃走了！"}
 		return s, "slipped", nil
@@ -1259,6 +1259,8 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 	missed := false
 	var text string
 	switch {
+	case shift:
+		text = s.follow(action, rng)
 	case dodge != "" && action == dodge: // 壓中：算 1 下
 		if !coil { // 纏線的第二次沒有排在 DodgeAt 裡
 			if i := slices.IndexFunc(s.DodgeAt, func(x int) bool { return x <= s.Progress }); i >= 0 {
@@ -1269,10 +1271,7 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 		s.ReelStreak = 0
 		s.Tension = max(0, s.Tension+DodgeHit.Tension)
 		text = "🎯 壓對方向！魚被你帶回來了。"
-		if shift {
-			text = "🎯 跟上了！魚換位置也甩不掉你。"
-		}
-		s.CoilTwice = s.Temper == "coil" && !coil && !shift
+		s.CoilTwice = s.Temper == "coil" && !coil
 	case dodge != "": // 沒壓中：不算進度，魚繼續竄
 		missed = true
 		extra := 0.0
@@ -1290,9 +1289,6 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 		s.Slack += DodgeMiss.Distance
 		s.Mistakes++
 		text = "⚠️ 沒壓對方向，魚線被猛扯了一下！"
-		if shift {
-			text = "⚠️ 沒跟上魚的位置，魚線被猛扯了一下！"
-		}
 	case move != "":
 		var lost bool
 		text, lost = stepMove(&s, move, action, intent, streak, rod)
@@ -1369,11 +1365,12 @@ func StepWith(state State, action string, diff Difficulty, rod Effects, rng RNG,
 		}
 	}
 	switch {
+	case !missed && s.startShift(rng): // 🌀 換層優先：同一個進度的竄動等換完再出現
 	case s.CoilTwice: // 纏線：同一個方向再竄一次
 		s.Dodge = strPtr(dodge)
 	case s.Move != "": // 招式進行中：竄動等招式結束再出現
 	case missed || pendingDodge(s):
-		s.nextDodge(rng)
+		s.Dodge = strPtr(dodgeDirection(rng))
 	}
 	if !anchored {
 		rollMove(&s, habit)

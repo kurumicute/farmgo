@@ -1,6 +1,6 @@
 package services
 
-// 🌠 傳說海域與深海的魚群動向（2026-12-28）：出航條件、魚影與釣法、引魚、共鳴、放棄、道具、熟練度、星海龍骨。
+// 🌠 傳說海域與深海的魚群動向（2026-12-28）：出航條件、魚影、星光、共鳴、放棄、道具、熟練度、星海龍骨。
 
 import (
 	"encoding/json"
@@ -35,17 +35,17 @@ func (e *env) legendTrip() int64 {
 	e.t.Helper()
 	pid := e.legendCrew(1)[0]
 	e.ok(e.f.CreateParty(e.ctx, pid, fishing.SpotLegend))
-	if v := e.ready(pid); v.Phase != PhaseAim || v.Aim == nil || v.Aim.Spot != fishing.SpotLegend || v.Aim.Clue == "" || v.Aim.Size == "" {
+	if v := e.ready(pid); v.Phase != PhaseAim || v.Aim == nil || v.Aim.Spot != fishing.SpotLegend || v.Aim.Size == "" || len(v.Aim.Choices) != 3 || v.Aim.Choices[2].Bet != boat.BetOf(fishing.MethodLure) {
 		e.t.Fatalf("%+v", v)
 	}
 	return pid
 }
 
-// setShadow 把目前的魚影換成指定的魚。
-func (e *env) setShadow(pid int64, code, rarity string) {
+// setShadow 把目前的魚影換成指定的稀有度。
+func (e *env) setShadow(pid int64, rarity string) {
 	e.t.Helper()
-	e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{shadow}', jsonb_build_object('fish', $2::text, 'rarity', $3::text))::json
-		WHERE tool_code = 'fishing_boat' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)`, pid, code, rarity)
+	e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{shadow}', jsonb_build_object('rarity', $2::text))::json
+		WHERE tool_code = 'fishing_boat' AND farm_id = (SELECT id FROM farms WHERE player_id = $1)`, pid, rarity)
 }
 
 // lastState 最近一竿存在資料庫的狀態。
@@ -70,23 +70,7 @@ func (e *env) hookWith(pid int64, method string) FishingView {
 	return e.view(e.f.HookFish(e.ctx, pid, v.ID))
 }
 
-// tease 引魚到結束：前 good 次選對，其他選錯。
-func (e *env) tease(pid int64, v FishingView, good int) FishingView {
-	e.t.Helper()
-	for i := 0; v.Phase == PhaseTease; i++ {
-		at := e.lastState(pid).TeaseCue / 3
-		if i >= good {
-			at = (at + 1) % 3
-		}
-		if v.TeaseText == "" || v.TeaseDone != i {
-			e.t.Fatalf("%+v", v)
-		}
-		v = e.view(e.f.FishingAction(e.ctx, pid, v.ID, fishing.TeaseActions[at], v.Turn))
-	}
-	return v
-}
-
-// legendFight 拉到結束：竄動、換層照正確的方向（從資料庫讀），其他照提示。
+// legendFight 拉到結束：竄動照正確的方向（從資料庫讀），換層一律提竿，其他照提示。
 func (e *env) legendFight(pid int64, v FishingView) FishingView {
 	e.t.Helper()
 	for range 300 {
@@ -96,9 +80,8 @@ func (e *env) legendFight(pid int64, v FishingView) FishingView {
 		action := ""
 		if s := e.lastState(pid); s.Dodge != nil {
 			action = *s.Dodge
-			if s.Shifting() && (v.Dodge != PhaseShift || !v.Shift || v.DodgeText == "" || strings.Contains(v.DodgeText, fishing.ShiftNames[action])) {
-				e.t.Fatalf("換層不能把答案給畫面：%+v", v)
-			}
+		} else if v.Shift != "" {
+			action = fishing.ShiftRise
 		} else {
 			action = fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bamboo)
 		}
@@ -145,10 +128,10 @@ func TestLegendPartyRules(t *testing.T) {
 	if v.Phase != PhaseAim || len(v.Crew.Members) != 4 {
 		t.Fatalf("%+v", v)
 	}
-	if st := e.boatState(ids[1]); st.SpotAt(e.clock.Now()) != sea || st.Shadow != nil && st.Shadow.Fish == "" || !st.LegendVisited(e.clock.Now()) {
+	if st := e.boatState(ids[1]); st.SpotAt(e.clock.Now()) != sea || st.Shadow != nil && st.Shadow.Rarity == "" || !st.LegendVisited(e.clock.Now()) {
 		t.Fatalf("%+v", st)
 	}
-	if ov := e.fov(ids[1]); ov.Aim == nil || ov.Aim.Clue == "" {
+	if ov := e.fov(ids[1]); ov.Aim == nil || ov.Aim.Size == "" {
 		t.Fatalf("船員也有自己的魚影：%+v", ov.Aim)
 	}
 	// 同一天不能再去，有券也一樣；還是可以去深海
@@ -184,11 +167,11 @@ func TestLegendTicket(t *testing.T) {
 	}
 }
 
-// 選對釣法：自動換魚餌、引魚全對咬得很深、絕招用完就沒有、釣到的就是魚影那條；熟練度、共鳴 +1；換下一個魚影。
-func TestLegendRightMethod(t *testing.T) {
+// 釣法沒有對錯：自動換魚餌、魚影決定稀有度、釣法決定魚種；沒有引魚；絕招用完就沒有；熟練度、共鳴 +1；換下一個魚影。
+func TestLegendAnyMethod(t *testing.T) {
 	e := setup(t)
 	pid := e.legendTrip()
-	e.setShadow(pid, "leviathan", "legendary") // 路亞
+	e.setShadow(pid, "legendary")
 	if v := e.view(e.f.StartFishing(e.ctx, pid)); v.Phase != PhaseAim || e.gearQty(pid, "deep_sea_bait") != 50 {
 		t.Fatalf("沒選釣法不拋竿、不扣魚餌：%+v", v)
 	}
@@ -196,14 +179,7 @@ func TestLegendRightMethod(t *testing.T) {
 	if ov := e.fov(pid); ov.Bait.Code != boat.JigCode {
 		t.Fatal("要自動換成鐵板假餌", ov.Bait.Code)
 	}
-	if v.Phase != PhaseTease || !v.Matched || v.Tease != 3 || v.SkillsLeft != 0 || !strings.Contains(*v.LastText, "選對") {
-		t.Fatalf("%+v", v)
-	}
-	if _, err := e.f.FishingAction(e.ctx, pid, v.ID, "reel", v.Turn); err == nil {
-		t.Fatal("引魚時不能收線")
-	}
-	v = e.tease(pid, v, 3)
-	if v.Phase != "fighting" || v.SkillsLeft != 2 || !e.lastState(pid).Deep {
+	if v.Phase != "fighting" || !v.Matched || v.SkillsLeft != 2 || !strings.Contains(*v.LastText, "魚鱗透著微光") {
 		t.Fatalf("%+v", v)
 	}
 	used := 0
@@ -213,6 +189,8 @@ func TestLegendRightMethod(t *testing.T) {
 			action := fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bamboo)
 			if s.Dodge != nil {
 				action = *s.Dodge
+			} else if v.Shift != "" {
+				action = fishing.ShiftTwitch
 			}
 			v = e.view(e.f.FishingAction(e.ctx, pid, v.ID, action, v.Turn))
 			continue
@@ -229,66 +207,57 @@ func TestLegendRightMethod(t *testing.T) {
 		}
 	}
 	v = e.legendFight(pid, v)
-	if v.Status != "landed" || v.Fish.Code != "leviathan" || v.Aim == nil || v.Aim.Resonance != 1 || v.Aim.Clue == "" {
+	if v.Status != "landed" || !slices.Contains([]string{"leviathan", "star_eater_shark"}, v.Fish.Code) || v.Aim == nil || v.Aim.Resonance != 1 || v.Aim.Size == "" {
 		t.Fatalf("%+v", v)
 	}
 	st := e.boatState(pid)
 	if st.Resonance != 1 || st.Mastery[fishing.MethodLure] != 1 || st.ShadowSession != v.ID {
 		t.Fatalf("%+v", st)
 	}
-	if n := e.scalar("SELECT count(*) FROM farm_fish WHERE party_id IS NOT NULL AND fish_code = 'leviathan'"); n != 1 {
+	if n := e.scalar("SELECT count(*) FROM farm_fish WHERE party_id IS NOT NULL AND rarity = 'legendary'"); n != 1 {
 		t.Fatal("要進共用魚艙", n)
 	}
 	// 再看一次畫面不會重抽魚影
-	if again := e.fov(pid).Aim; again.Clue != v.Aim.Clue || e.boatState(pid).Shadow.Fish != st.Shadow.Fish {
+	e.setShadow(pid, "epic")
+	if again := e.fov(pid).Aim; again.Rarity != "epic" || e.boatState(pid).Shadow.Rarity != "epic" {
 		t.Fatal(again)
 	}
-	// 換回底釣：自動換回深海誘餌
-	e.setShadow(pid, "stone_idol_fish", "common")
-	if v = e.hookWith(pid, fishing.MethodBottom); v.Phase != PhaseTease || e.fov(pid).Bait.Code != "deep_sea_bait" || v.Tease != 2 {
+	// 換回底釣：自動換回深海誘餌，釣到的是底釣的史詩魚
+	if v = e.hookWith(pid, fishing.MethodBottom); v.Phase != "fighting" || v.Rarity != "epic" || e.fov(pid).Bait.Code != "deep_sea_bait" || v.SkillsLeft != 1 {
 		t.Fatalf("%+v", v)
 	}
 }
 
-// 選錯釣法：魚影跑掉，只剩那種釣法的普通魚；沒有引魚和絕招；共鳴歸零、熟練度不加。
-func TestLegendWrongMethod(t *testing.T) {
-	e := setup(t)
-	pid := e.legendTrip()
-	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '3')::json WHERE tool_code = 'fishing_boat'")
-	e.setShadow(pid, "leviathan", "legendary") // 路亞才對
-	v := e.hookWith(pid, fishing.MethodBottom)
-	if v.Phase != "fighting" || v.Matched || v.Tease != 0 || v.SkillsLeft != 0 || !strings.Contains(*v.LastText, "選錯") || e.boatState(pid).Resonance != 0 {
-		t.Fatalf("%+v", v)
+// 🌌 星光：隨波輕漂是原價；亮起來、暗下去時售價照倍數變，畫面寫出結果，進魚艙的價錢也一樣。
+func TestLegendBetPrice(t *testing.T) {
+	land := func(method string, pct ...int) (int, string) {
+		e := setup(t)
+		pid := e.legendTrip()
+		e.mustFeature(boat.ConfigKey, featurecfg.Value{"legend_bet_pct": pct, "event_trip_bp": 0}) // 100 = 一定亮，0 = 一定暗；關掉隨機事件
+		e.setShadow(pid, "epic")
+		v := e.legendFight(pid, e.hookWith(pid, method))
+		if v.Status != "landed" {
+			t.Fatalf("%+v", v)
+		}
+		if n := e.scalar("SELECT price FROM farm_fish ORDER BY id DESC LIMIT 1"); n != v.Fish.Price {
+			t.Fatal("魚艙的價錢", n, v.Fish.Price)
+		}
+		return v.Fish.Price, v.Boat
 	}
-	v = e.legendFight(pid, v)
-	if v.Status != "landed" || !slices.Contains([]string{"jewel_flounder", "stone_idol_fish"}, v.Fish.Code) || len(e.boatState(pid).Mastery) != 0 {
-		t.Fatalf("%+v", v)
+	if _, note := land(fishing.MethodFloat, 100, 50, 20); strings.Contains(note, "魚價 ×") {
+		t.Error("隨波輕漂不用說明星光", note)
 	}
-}
-
-// 引魚全錯：換成那種釣法的普通魚（魚種、重量、價格、設定都換掉），共鳴歸零。
-func TestLegendTeaseAllWrong(t *testing.T) {
-	e := setup(t)
-	pid := e.legendTrip()
-	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '4')::json WHERE tool_code = 'fishing_boat'")
-	e.setShadow(pid, "sky_whale", "legendary") // 浮釣
-	v := e.hookWith(pid, fishing.MethodFloat)
-	before := e.lastState(pid)
-	v = e.tease(pid, v, 0)
-	after := e.lastState(pid)
-	if v.Phase != "fighting" || v.Matched || v.SkillsLeft != 0 || after.Matched || after.Skills != 0 || after.Deep || after.Need >= before.Need ||
-		e.boatState(pid).Resonance != 0 || !strings.Contains(*v.LastText, "跑掉") {
-		t.Fatalf("%+v\n%+v", v, after)
-	}
-	v = e.legendFight(pid, v)
-	if v.Status != "landed" || !slices.Contains([]string{"cloud_puffer", "stardust_flying_fish"}, v.Fish.Code) || v.Fish.Price > 20_000 {
-		t.Fatalf("%+v", v.Fish)
-	}
-	// 引對一半：還是原本那條魚，沒有咬得很深
-	e.setShadow(pid, "phoenix_fish", "epic")
-	v = e.tease(pid, e.hookWith(pid, fishing.MethodFloat), 1)
-	if s := e.lastState(pid); v.Phase != "fighting" || !v.Matched || s.Deep || s.Skills != 1 {
-		t.Fatalf("%+v", s)
+	for _, m := range []string{fishing.MethodBottom, fishing.MethodLure} {
+		b := boat.BetOf(m)
+		win, won := land(m, 100, 100, 100)
+		lose, lost := land(m, 100, 0, 0)
+		featurecfg.Reset()
+		if !strings.HasPrefix(won, strings.TrimSuffix(fishing.StarBright[m], "%s")) || !strings.HasPrefix(lost, strings.TrimSuffix(fishing.StarDim[m], "%s")) {
+			t.Error(m, won, lost)
+		}
+		if ratio, want := float64(win)/float64(lose), float64(b.Win)/float64(b.Lose); ratio < want*0.99 || ratio > want*1.01 {
+			t.Errorf("%s 亮 %d、暗 %d，差 %.2f 倍，應該是 %.2f 倍", m, win, lose, ratio, want)
+		}
 	}
 }
 
@@ -296,19 +265,19 @@ func TestLegendTeaseAllWrong(t *testing.T) {
 func TestLegendShadowKeptOrReplaced(t *testing.T) {
 	e := setup(t)
 	pid := e.legendTrip()
-	e.setShadow(pid, "leviathan", "legendary")
+	e.setShadow(pid, "legendary")
 	v := e.view(e.f.StartFishingWith(e.ctx, pid, fishing.MethodLure))
 	e.giveUp(pid, v)
-	if st := e.boatState(pid); st.Shadow.Fish != "leviathan" {
+	if st := e.boatState(pid); st.Shadow.Rarity != "legendary" {
 		t.Fatal("還沒上鉤就收竿", st.Shadow)
 	}
 	v = e.view(e.f.StartFishingWith(e.ctx, pid, fishing.MethodLure))
 	e.clock.Set(v.ReactDeadline.Add(time.Minute))
-	if v = *must[*FishingView](t)(e.f.FishingState(e.ctx, pid)); v.Status != "missed" || v.Aim == nil || e.boatState(pid).Shadow.Fish != "leviathan" {
+	if v = *must[*FishingView](t)(e.f.FishingState(e.ctx, pid)); v.Status != "missed" || v.Aim == nil || e.boatState(pid).Shadow.Rarity != "legendary" {
 		t.Fatalf("沒及時拉竿：%+v", v)
 	}
 	for range 5 { // 上鉤後放棄：傳說魚影換成普通魚影，共鳴不會用掉
-		e.setShadow(pid, "leviathan", "legendary")
+		e.setShadow(pid, "legendary")
 		e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '5')::json WHERE tool_code = 'fishing_boat'")
 		e.giveUp(pid, e.hookWith(pid, fishing.MethodLure))
 		if ov := e.fov(pid); ov.Aim.Rarity != "common" || ov.Aim.Resonance != 5 || e.boatState(pid).Shadow.Rarity != "common" {
@@ -339,20 +308,20 @@ func TestLegendLuckyFloat(t *testing.T) {
 	e := setup(t)
 	pid := e.legendTrip()
 	e.give(pid, boat.ItemFloat, 3)
-	e.setShadow(pid, "shadow_mackerel", "common")
+	e.setShadow(pid, "common")
 	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat, true))
 	if st := e.boatState(pid); st.Shadow.Rarity != "epic" || st.LuckyFloat || e.itemQty(pid, boat.ItemFloat) != 2 {
 		t.Fatalf("%+v", st)
 	}
 	_, err := e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat, true)
 	wantKind(t, err, gameerr.Validation)
-	e.setShadow(pid, "shadow_mackerel", "common")
+	e.setShadow(pid, "common")
 	v := e.hookWith(pid, fishing.MethodLure)
 	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemFloat, true))
 	if st := e.boatState(pid); st.Shadow.Rarity != "common" || !st.LuckyFloat {
 		t.Fatalf("%+v", st)
 	}
-	e.legendFight(pid, e.tease(pid, v, 2))
+	e.legendFight(pid, v)
 	if st := e.boatState(pid); st.LuckyFloat || (st.Shadow.Rarity != "epic" && st.Shadow.Rarity != "legendary") {
 		t.Fatalf("%+v", st)
 	}
@@ -363,8 +332,8 @@ func TestLegendResonance(t *testing.T) {
 	e := setup(t)
 	pid := e.legendTrip()
 	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{resonance}', '4')::json WHERE tool_code = 'fishing_boat'")
-	e.setShadow(pid, "shadow_mackerel", "common")
-	v := e.legendFight(pid, e.tease(pid, e.hookWith(pid, fishing.MethodLure), 2))
+	e.setShadow(pid, "common")
+	v := e.legendFight(pid, e.hookWith(pid, fishing.MethodLure))
 	if v.Status != "landed" || !strings.Contains(v.Boat, "共鳴滿") || (v.Aim.Rarity != "epic" && v.Aim.Rarity != "legendary") || v.Aim.Resonance != 0 {
 		t.Fatalf("%+v %+v", v, v.Aim)
 	}
@@ -377,7 +346,7 @@ func TestAbyssSchoolAndKeel(t *testing.T) {
 	e.exec("UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{level}', '5')::json WHERE tool_code = 'fishing_boat'")
 	e.mustFeature(boat.ConfigKey, featurecfg.Value{"event_coast_bp": 0, "event_trip_bp": 0, "bottle_coast_bp": 0, "bottle_trip_bp": 0, "keel_pity": 1})
 	v := e.view(e.f.DepartFishing(e.ctx, pid, fishing.SpotAbyss))
-	if v.Phase != PhaseAim || v.Aim.School == "" || v.Aim.Choices[0].Label != "🎈 懸浮釣" || v.Aim.Clue != "" || !strings.Contains(v.Trip, "出航") {
+	if v.Phase != PhaseAim || v.Aim.School == "" || v.Aim.Choices[0].Label != "🎈 懸浮釣" || v.Aim.Size != "" || v.Aim.Choices[2].Bet != (boat.Bet{}) || !strings.Contains(v.Trip, "出航") {
 		t.Fatalf("%+v", v)
 	}
 	if v = *must[*FishingView](t)(e.f.FishingState(e.ctx, pid)); v.Phase != PhaseAim {
