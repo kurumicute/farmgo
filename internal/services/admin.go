@@ -708,7 +708,7 @@ func parseFishHabits(data map[string]any) (*fishHabits, error) {
 	if data["spot"] == nil {
 		return nil, nil
 	}
-	spot, err := adminInt(data["spot"], "釣點", fishing.SpotCreek, fishing.SpotAbyss)
+	spot, err := adminInt(data["spot"], "釣點", fishing.SpotCreek, fishing.SpotLegend)
 	if err != nil {
 		return nil, err
 	}

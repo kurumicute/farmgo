@@ -173,5 +173,8 @@ func Prepare(t *testing.T, clearCaches func()) *db.DB {
 	oldNovice := boat.NoviceEnabled // 新手逐步開放（第 9 批）同樣預設關閉
 	boat.NoviceEnabled = false
 	t.Cleanup(func() { boat.NoviceEnabled = oldNovice })
+	oldEncounters := boat.EncountersEnabled // 遭遇（2026-12-28）同樣預設關閉
+	boat.EncountersEnabled = false
+	t.Cleanup(func() { boat.EncountersEnabled = oldEncounters })
 	return d
 }

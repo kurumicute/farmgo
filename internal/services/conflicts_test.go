@@ -14,8 +14,11 @@ import (
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/rules"
+	"farmgm/internal/game/stewpot"
 	"farmgm/internal/game/town"
 	"farmgm/internal/game/weather"
+
+	petrules "farmgm/internal/game/pets"
 )
 
 // 道具與機器互相衝突的地方（2026-12-22）：每個測試對應一個修正。
@@ -237,6 +240,113 @@ func TestTideKeepsGull(t *testing.T) {
 	e.clock.Advance(3600) // 大漁汛結束：海鷗指路用在這一竿
 	if r := e.coastCatch(pid); r.Fish.Rarity == "common" || e.boatState(pid).GullNext {
 		t.Fatalf("海鷗指路：至少稀有 %+v", r.Fish)
+	}
+}
+
+// 大漁汛 × 魚群經過：沒有普通魚可以換掉時，魚群只會擠掉史詩、傳說，次數留到之後；機率表也不算（2026-12-28）。
+func TestTideKeepsSchool(t *testing.T) {
+	e := setup(t)
+	e.onlyEvent(boat.EvSchool)
+	pid := e.coastSailor()
+	e.academyAt(pid, 0, 0, 0, 30)
+	e.f.AcademyRng = func() float64 { return 0.999 }
+	e.ok(e.s.StartTide(e.ctx, pid))
+	before := e.fov(pid).Chances
+	e.coastCatch(pid)
+	e.onlyEvent("")
+	left := e.boatState(pid).SchoolLeft
+	if left != boat.Current().Events.SchoolCasts {
+		t.Fatal("要先碰到魚群經過", left)
+	}
+	if after := e.fov(pid).Chances; !reflect.DeepEqual(after, before) || after["legendary"] <= 0 {
+		t.Fatalf("大漁汛期間機率不能因為魚群變低：%v → %v", before, after)
+	}
+	e.coastCatch(pid)
+	if got := e.boatState(pid).SchoolLeft; got != left {
+		t.Fatalf("大漁汛期間不能用掉魚群經過：%d → %d", left, got)
+	}
+	e.clock.Advance(3600) // 大漁汛結束：照常使用
+	e.coastCatch(pid)
+	if got := e.boatState(pid).SchoolLeft; got != left-1 {
+		t.Fatalf("大漁汛結束後要用掉 1 竿：%d → %d", left, got)
+	}
+}
+
+// 寵物零食 × 自動釣魚機：看每條魚釣到的時間，不是結算的時間（2026-12-28）。
+// 亂數固定在「只有零食生效時才會是稀有魚」的位置，所以稀有度就看得出那條魚有沒有加成。
+func TestAutoFisherPetTreatByCatchTime(t *testing.T) {
+	e := setup(t)
+	pid := e.machine(1_000, 5_000_000)
+	e.exec("UPDATE farms SET fish_basket_level = 3 WHERE player_id = $1", pid) // 80 格
+	e.ok(e.r.BuyPet(e.ctx, pid, petrules.Bird))
+	e.give(pid, balance.ItemPetTreat, 2)
+	common := func(pct int) int { // 這個加成下普通魚佔的萬分比
+		n := boat.RarityBP(fishing.SpotCreek, fishing.DefaultSettings().RarityBP)["common"]
+		for _, bp := range petrules.BirdFishBP(pct) {
+			n -= bp
+		}
+		return n
+	}
+	base := petrules.BasePct(petrules.Bird)
+	low, high := common(balance.PetTreatBoost(base)), common(base)
+	if low >= high {
+		t.Fatal("測試用的加成太小", low, high)
+	}
+	e.s.AutoFishRng = func() float64 { return float64(low+high) / 2 / 10_000 }
+	count := func(where string, args ...any) int {
+		return e.scalar("SELECT count(*)::int FROM farm_fish WHERE auto AND "+where, args...)
+	}
+	e.clock.Advance((10 * time.Minute).Seconds())
+	r := e.ok(e.s.UseBoost(e.ctx, pid, balance.ItemPetTreat))
+	if count("rarity = 'common'") != 2 || count("true") != 2 || !strings.Contains(r.Message, "自動釣魚機釣到 2 條魚") {
+		t.Fatal("使用前累積的魚先結算，沒有加成", count("rarity = 'common'"), count("true"), r.Message)
+	}
+	start := e.clock.Now()
+	end := start.Add(6 * time.Hour)
+	e.clock.Advance(7 * 3600) // 過期 1 小時後才來看
+	e.autoFish(pid)
+	inside, outside := count("caught_at > $1 AND caught_at < $2", start, end), count("caught_at >= $1", end) // 剛好在 start 的那條是使用前結算的
+	if inside == 0 || outside == 0 {
+		t.Fatal("生效期間、過期後都要有魚", inside, outside)
+	}
+	if n := count("caught_at > $1 AND caught_at < $2 AND rarity <> 'common'", start, end); n != inside {
+		t.Fatalf("生效期間的 %d 條都要有加成，只有 %d 條", inside, n)
+	}
+	if n := count("caught_at >= $1 AND rarity = 'common'", end); n != outside {
+		t.Fatalf("過期後的 %d 條都不能有加成，只有 %d 條沒有", outside, n)
+	}
+	// 過期後再用一次會蓋掉上一次的時間：同樣先結算
+	e.exec("DELETE FROM farm_fish") // 清空魚簍，滿了不會再釣
+	e.clock.Advance((10 * time.Minute).Seconds())
+	e.ok(e.s.UseBoost(e.ctx, pid, balance.ItemPetTreat))
+	if n := count("true"); n != 2 {
+		t.Fatal("重新開始前要先結算", n)
+	}
+	e.invariant()
+}
+
+// 誘魚粉 × 海鮮鍋：上鉤加速已經到上限時，大鍋菜頁要提醒吃了不會更快（2026-12-28）。
+func TestSeafoodStewWarnsAtBiteCap(t *testing.T) {
+	e := setup(t)
+	pid := e.coastSailor()
+	e.exec(`INSERT INTO group_pots (group_id, dish, status, players, slot_target, done_at) SELECT home_group_id, $2, 'done', 1, 400, $3 FROM farms WHERE player_id = $1`,
+		pid, stewpot.Seafood, e.clock.Now())
+	e.exec("INSERT INTO group_pot_contribs (pot_id, player_id, veg, bowl) SELECT max(id), $1, 400, true FROM group_pots", pid)
+	bait := func(pct int) {
+		e.exec(`UPDATE fishing_gear SET effects = jsonb_set(effects::jsonb, '{bite_speed_pct}', to_jsonb($1::int))::json WHERE code = 'worm_bait'`, pct)
+	}
+	t.Cleanup(func() { bait(0) })
+	bait(40)
+	if v := e.stew(pid); v.Done == nil || v.Done.BiteCap != 0 {
+		t.Fatalf("還沒到上限：%+v", v.Done)
+	}
+	e.give(pid, boat.ItemPowder, 1)
+	e.ok(e.f.UseBoatItem(e.ctx, pid, boat.ItemPowder, false))
+	if v := e.stew(pid); v.Done.BiteCap != maxBiteSpeedPct {
+		t.Fatalf("魚餌 40＋誘魚粉 40：%+v", v.Done)
+	}
+	if got := e.boatState(pid).PowderLeft; got != boat.Current().PowderCasts {
+		t.Fatal("看頁面不能扣次數", got)
 	}
 }
 

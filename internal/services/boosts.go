@@ -135,7 +135,16 @@ func (s *GameService) UseBoost(ctx context.Context, playerID int64, code string)
 		if !ok {
 			return ActionResult{}, gameerr.New(gameerr.InsufficientItems, "沒有%s。", name)
 		}
-		now := s.now()
+		now, note := s.now(), ""
+		if code == balance.ItemPetTreat { // 重新開始會蓋掉上一次的生效時間：自動釣魚機先結算到現在（2026-12-28）
+			st, err := s.settleAutoFish(ctx, t, farm)
+			if err != nil {
+				return ActionResult{}, err
+			}
+			if n := st.Note(); n != "" {
+				note = "\n" + n
+			}
+		}
 		e, action, err := extendEffect(ctx, t, farm.ID, code, duration, now)
 		if err != nil {
 			return ActionResult{}, err
@@ -146,7 +155,7 @@ func (s *GameService) UseBoost(ctx context.Context, playerID int64, code string)
 			return ActionResult{}, err
 		}
 		left := LongDuration(rules.RemainingSeconds(&e.ExpiresAt, now))
-		return result(txf(ctx, "已%s%s：%s。效果剩餘 %s（到 %s）。", action, name, b.Desc, left, until), farm.Gold, 0, code, 1), nil
+		return result(txf(ctx, "已%s%s：%s。效果剩餘 %s（到 %s）。", action, name, b.Desc, left, until)+note, farm.Gold, 0, code, 1), nil
 	})
 }
 
@@ -196,6 +205,26 @@ func (s *GameService) petPct(ctx context.Context, t *db.Tx, farmID int64, code s
 		pct = balance.PetTreatBoost(pct)
 	}
 	return pct, nil
+}
+
+// petPctAt 同 petPct，但寵物零食看 at 這個時間有沒有生效（自動釣魚機補算用，2026-12-28）：之前累積的魚不會跟著加成，
+// 零食過期後才結算時，生效期間釣到的也照樣有。
+func (s *GameService) petPctAt(ctx context.Context, t *db.Tx, farmID int64, code string) (func(at time.Time) int, error) {
+	level, err := db.Memo(t, petKey{farmID, code}, func() (*int, error) { return pets.Level(ctx, t, farmID, code) })
+	if err != nil || level == nil {
+		return func(time.Time) int { return 0 }, err
+	}
+	treat, err := items.GetEffect(ctx, t, farmID, balance.ItemPetTreat)
+	if err != nil {
+		return nil, err
+	}
+	pct := petrules.BonusPct(code, level)
+	return func(at time.Time) int {
+		if treat != nil && !at.Before(treat.StartedAt) && at.Before(treat.ExpiresAt) {
+			return balance.PetTreatBoost(pct)
+		}
+		return pct
+	}, nil
 }
 
 // fishEffects 魚餌效果加上當天天氣與小鳥的稀有度加成（2026-11-18；小鳥加成受寵物零食影響）。

@@ -157,6 +157,11 @@ func (p *ProgressService) grantComebackReward(ctx context.Context, t *db.Tx, far
 			continue
 		}
 		for _, code := range e.codes {
+			if code == balance.ItemPetTreat { // 同 UseBoost：自動釣魚機先結算到現在
+				if _, err := p.settleAutoFish(ctx, t, farm); err != nil {
+					return "", err
+				}
+			}
 			if _, _, err := extendEffect(ctx, t, farm.ID, code, time.Duration(e.hours)*time.Hour, now); err != nil {
 				return "", err
 			}

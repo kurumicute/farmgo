@@ -216,6 +216,8 @@ func useItems(e *env, pid int64, codes []string) {
 func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 	e := setup(t)
 	fishing.HabitsEnabled = true // 魚的習性與招式（正式環境開著；setup 預設關閉）
+	boat.EncountersEnabled = os.Getenv("FARMGM_INCOME_SIM_ENCOUNTERS") != ""
+	pick := rand.New(rand.NewPCG(seed, 7)).Float64 // 玩家選遭遇
 	e.f.FishingRng = rand.New(rand.NewPCG(seed, 99)).Float64
 	start := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC) // 台灣時間 17:00（不在季節、時段限定的邊界）
 	e.clock.Set(start)
@@ -331,6 +333,7 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 		}
 		if v.Status == "landed" {
 			landed++
+			simEncounter(e, pid, v, pick)
 		}
 		e.clock.Advance(4)
 		if landed%8 == 0 {

@@ -1311,7 +1311,15 @@ func boatGuide(creek map[string]int) map[string]any {
 		// 組隊出航（2026-12-22）
 		"party": map[string]any{"max_crew": c.Party.MaxCrew, "recruit_minutes": c.Party.RecruitMinutes, "share_pct": c.Party.SharePct, "share_low_pct": c.Party.Share(true),
 			"hold_base": boat.HoldCapacity(0), "hold_step": c.Party.HoldStep, "hold_prices": c.Party.HoldPrices, "result_days": c.Party.ResultDays,
-			"farm_levels": []int{boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss)}}}
+			"farm_levels": []int{boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss), boat.CrewFarmLevel(fishing.SpotLegend)}},
+		"legend": legendGuide(c.Legend)}
+}
+
+// legendGuide 🌠 傳說海域與深海的魚群動向（2026-12-28）。
+func legendGuide(c boat.LegendConfig) map[string]any {
+	return map[string]any{"fee": c.Fee, "captain_level": boat.CaptainFarmLevel(fishing.SpotLegend), "crew_level": c.CrewLevel, "max_crew": boat.MaxCrew(fishing.SpotLegend),
+		"combo": c.Combo, "boat": boat.Label(boat.LevelLegend), "keel_qty": c.KeelQty, "keel_per_day": c.KeelPerDay, "keel_bp": c.KeelBP, "keel_pity": c.KeelPity, "school_minutes": c.SchoolMinutes,
+		"match_rare_pct": bpPct(c.MatchRareBP), "match_epic_pct": bpPct(c.MatchEpicBP), "match_wait_pct": c.MatchWaitPct, "miss_wait_pct": c.MissWaitPct}
 }
 
 // stewGuide 大鍋菜（2026-12-22）：份量、門檻與增益（管理網站可調整）。
@@ -1320,6 +1328,44 @@ func stewGuide() map[string]any {
 	return map[string]any{"enabled": c.Enabled != 0, "min_level": c.MinLevel, "bowl": c.BowlValue, "special_pct": c.SpecialPct, "relax_days": c.RelaxDays,
 		"eat_hours": c.EatHours, "buff_hours": c.BuffHours, "harvest_pct": c.HarvestPct, "explore_rolls": c.ExploreRolls,
 		"craft_cut_pct": c.CraftCutPct, "bite_pct": c.BitePct}
+}
+
+// encounterGuide 🎲 遭遇（2026-12-28）：名稱、哪裡會遇到、可以怎麼選。
+func encounterGuide(e boat.EventConfig) []map[string]any {
+	effects := map[string]string{
+		boat.EnCrates:  "三個箱子選 1 個：一個裝滿金幣、一個有零錢、一個沒有好東西（海岸以上是水母）",
+		boat.EnOctopus: "看牠的腳猜牠要出什麼：贏了拿金幣，平手沒事，輸了少 2 個魚餌",
+		boat.EnOtter:   fmt.Sprintf("用 %d 個魚餌換一顆石頭：%d%% 是寶石，賣很多金幣", boat.OtterBait, boat.OtterWinPct),
+		boat.EnDare:    fmt.Sprintf("付賭金，下一竿釣出 ⭐⭐⭐ 就拿回 %d 倍", boat.DarePrizeMul),
+		boat.EnFog:     fmt.Sprintf("聽兩邊的動靜選方向：對了遇到魚群（接下來 %d 竿好魚變多），錯了 %d 竿上鉤變慢，也可以等霧散", e.SchoolCasts, boat.EncounterJelly),
+		boat.EnTurtle:  fmt.Sprintf("慢慢解開：%d 竿上鉤變慢，換 1 個船上道具；剪斷網子：馬上拿到金幣", boat.TurtleSlow),
+		boat.EnSiren:   fmt.Sprintf("靠過去有 %d%% 機率下一竿至少是史詩魚，不然會迷路掉魚餌；也可以離開", boat.SirenWinPct),
+		boat.EnChests:  "三個寶箱各說一句話，推理誰說真話、寶物在哪：答對拿到 1 個船上道具",
+		boat.EnGate:    "找出數字的規律，選下一個：答對拿金幣",
+		boat.EnScale:   fmt.Sprintf("看 3 個比較排出輕重：答對 🔮 共鳴 +%d", boat.PuzzleResonance),
+		boat.EnWhale:   "找出一直重複的那段歌，選下一個音：答對魚影至少變成史詩",
+		boat.EnGhost:   "三袋珍珠算出每顆多少錢，挑最便宜的：答對拿金幣",
+		boat.EnMeteor:  fmt.Sprintf("選金幣、大魚（下一竿至少史詩）或寶物（%d%% 機率拿到 1 個船上道具）", boat.MeteorGiftPct),
+	}
+	rows := []map[string]any{}
+	for i, code := range boat.EncounterOrder {
+		if e.EncounterWeights[i] <= 0 {
+			continue
+		}
+		where := "海岸、外海、深海"
+		switch creek, legend := boat.EncounterAt(code, fishing.SpotCreek), boat.EncounterAt(code, fishing.SpotLegend); {
+		case boat.IsPuzzle(code):
+			where = "只在傳說海域"
+		case creek && legend:
+			where = "全部釣點"
+		case creek:
+			where = "傳說海域以外"
+		case legend:
+			where = "海岸以上"
+		}
+		rows = append(rows, map[string]any{"label": boat.EncounterLabel(code), "where": where, "effect": effects[code]})
+	}
+	return rows
 }
 
 // boatEventsGuide 隨機事件（2026-12-21 釣魚深化第 5-1 批）：觸發機率、各事件的機率（海岸、出航）與效果。
@@ -1367,5 +1413,5 @@ func boatEventsGuide(e boat.EventConfig) map[string]any {
 		rows = append(rows, map[string]any{"label": boat.EventLabel(code), "good": boat.GoodEvent(code), "coast_pct": coast,
 			"trip_pct": pct(e.Weights[i], tripTotal), "effect": effects[code]})
 	}
-	return map[string]any{"coast_bp": e.CoastBP, "trip_bp": e.TripBP, "rows": rows}
+	return map[string]any{"coast_bp": e.CoastBP, "trip_bp": e.TripBP, "rows": rows, "encounter_bp": e.EncounterBP, "encounters": encounterGuide(e)}
 }

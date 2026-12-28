@@ -112,8 +112,10 @@ func TestCrewTripPanel(t *testing.T) {
 	a.goPage("sail")
 	contains(t, a.Text, "大家都準備好了")
 	a.click("出發")
-	contains(t, a.Text, "魚艙 **0/250**", "👑阿明的農場 等上鉤｜小美的農場 沒在釣", "2 人一起出航", "你已經拋出魚竿",
+	contains(t, a.Text, "魚艙 **0/250**", "👑阿明的農場 沒在釣｜小美的農場 沒在釣", "2 人一起出航", "🧭 魚群動向", "選跟得上魚群的釣法",
 		"全船都有 **🌀 深海探測** 的效果：上鉤等待 −15%、魚價 +5%")
+	a.click("底釣") // 2026-12-28：深海先看魚群選釣法，不會自動拋第一竿
+	contains(t, a.Text, "👑阿明的農場 等上鉤｜小美的農場 沒在釣", "你已經拋出魚竿")
 	// 🧭 航海船商、岸上的商店關門（2026-12-26）：沒有船的船員也能跟船商買魚餌
 	b.goPage("fishing")
 	contains(t, b.Text, "全船都有 **🌀 深海探測** 的效果")
@@ -150,6 +152,7 @@ func TestCrewTripPanel(t *testing.T) {
 	fish(b, "legendary", 9_000)
 	fish(a, "epic", 2_000)
 	b.click("開始釣魚")
+	b.click("懸浮釣")
 	contains(t, b.Text, "魚艙 **30/250**", "🟣 阿明的農場 釣到", "🟡 **你**釣到") // 自己的好魚也會顯示（2026-12-24）
 	notContains(t, b.Text, "🟡 小美")
 	a.goPage("party_hold")
@@ -205,7 +208,7 @@ func TestFishCupPrizesShown(t *testing.T) {
 	e := setup(t)
 	a := e.sailorOf(alice, "阿明")
 	a.goPage("fish_cup")
-	contains(t, a.Text, "🥇 **", "＋🎫 出航券（深海） ×2", "＋🎫 出航券（外海） ×2", "＋🎫 出航券（外海） ×1", "至少 3 人參加", "漁船整備中也能組隊出航", "參加獎", "下一場起改成全伺服器一起比")
+	contains(t, a.Text, "🥇 **", "🎫 出航券（傳說海域） ×1", "🎫 出航券（深海） ×2", "＋🎫 出航券（外海） ×2", "＋🎫 出航券（外海） ×1", "至少 3 人參加", "漁船整備中也能組隊出航", "參加獎", "下一場起改成全伺服器一起比")
 	a.goPage("main")
 	a.choose("更多功能", langToggle)
 	a.goPage("fish_cup")

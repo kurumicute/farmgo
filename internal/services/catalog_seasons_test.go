@@ -97,7 +97,7 @@ func TestMigrationInsertedCatalog(t *testing.T) {
 	for _, f := range newFish {
 		rarities[f.Rarity]++
 	}
-	if len(newFish) != 20 || len(fishing.InitialFish) != 100 ||
+	if len(newFish) != 20 || len(fishing.InitialFish) != 130 ||
 		!maps.Equal(rarities, map[string]int{"common": 6, "rare": 6, "epic": 5, "legendary": 3}) {
 		t.Fatal(rarities)
 	}
@@ -114,7 +114,7 @@ func TestMigrationInsertedCatalog(t *testing.T) {
 		}
 		fish[r[0].(string)] = fishRow{r[1].(string), req, int(r[3].(int32)), int(r[4].(int32))}
 	}
-	if len(fish) != 100 { // Migration 0063 起 100 種
+	if len(fish) != 130 { // Migration 0063 起 100 種，0075 加 30 種幻想魚
 		t.Fatal(len(fish))
 	}
 	// Migration 0037、0038 各把魚價調高 1.5 倍：資料庫的售價要等於 InitialFish（Go 版的初始值）

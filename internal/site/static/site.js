@@ -854,7 +854,7 @@
       setText("g-quest-per-day", q.per_day);
       setText("g-quest-giant-days", q.giant_days);
       setText("g-quest-deliver", q.deliver_pct / 100);
-      const spots = ["🏞️ 小溪", "🌊 海岸", "⛵ 外海、🌀 深海"];
+      const spots = ["🏞️ 小溪", "🌊 海岸", "⛵ 外海以上"];
       const extra = [
         (p) => `${p}% 機率 🍾 漂流瓶`,
         (p) => `${p}% 機率 🍾 漂流瓶或 🪵 防水船板`,
@@ -891,12 +891,12 @@
     setText("g-merchant-pct", `${b.merchant_pct}%`); // 航海船商（2026-12-26）
     setText("g-party-perks", `上鉤等待 −${b.speed_pct}%、魚價 +${b.cold_pct}%`);
     fillRows("g-trip-rules", [
-      ["出航費（每次）", `⛵ 外海 ${num.format(b.trip_fees[0])}、🌀 深海 ${num.format(b.trip_fees[1])} 金幣`],
+      ["出航費（每次）", `⛵ 外海 ${num.format(b.trip_fees[0])}、🌀 深海 ${num.format(b.trip_fees[1])}、🌠 傳說海域 ${num.format(b.legend.fee)} 金幣`],
       ["每次多久", `${b.trip_minutes} 分鐘`],
-      ["多久可以再出航", `從出發算 ${hours(b.cooldown_minutes)}（外海、深海共用同一艘船）`],
-      ["每天最多", `${b.trips_per_day} 次（台灣時間 00:00 重置，外海、深海合計）`],
+      ["多久可以再出航", `從出發算 ${hours(b.cooldown_minutes)}（所有海域共用同一艘船）`],
+      ["每天最多", `${b.trips_per_day} 次（台灣時間 00:00 重置，所有海域合計；🌠 傳說海域最多 1 次）`],
       ["魚簍提醒", `魚簍空位少於 ${b.basket_warn} 格時，按鈕會先問「⚠️ 魚簍只剩 N 格，確定出航？」，再按一次才出發`],
-      ["🔧 保養", `每出航 ${b.service_every} 次（外海、深海一起算）要保養一次才能再出航：最後一次去外海付 ${num.format(b.service_fees[0])}、去深海付 ${num.format(b.service_fees[1])} 金幣`],
+      ["🔧 保養", `每出航 ${b.service_every} 次（所有海域一起算）要保養一次才能再出航：最後一次去外海付 ${num.format(b.service_fees[0])}、去深海或傳說海域付 ${num.format(b.service_fees[1])} 金幣`],
     ]);
     if (b.party) { // 組隊出航（2026-12-22）
       const p = b.party;
@@ -904,10 +904,18 @@
       setText("g-party-minutes", `${p.recruit_minutes} 分鐘`);
       setText("g-party-share", `${p.share_pct}%`);
       setText("g-party-share-low", `${p.share_low_pct}%`);
-      setText("g-party-levels", `外海 Lv.${p.farm_levels[0]}、深海 Lv.${p.farm_levels[1]}`);
+      setText("g-party-levels", `外海 Lv.${p.farm_levels[0]}、深海 Lv.${p.farm_levels[1]}、傳說海域 Lv.${p.farm_levels[2]}`);
       setText("g-party-days", `${p.result_days} 天`);
       setText("g-party-base", `${p.hold_base} 格`);
       fillRows("g-party-hold", p.hold_prices.map((price, i) => [`Lv.${i + 1}`, num.format(price), `${p.hold_base + p.hold_step * (i + 1)} 格`]));
+    }
+    if (b.legend) { // 🌠 傳說海域、🌀 深海的魚群動向（2026-12-28）
+      const l = b.legend;
+      setText("g-abyss-school", `每 ${l.school_minutes} 分鐘換一次地方`);
+      setText("g-abyss-match", `跟對：稀有 +${pct(l.match_rare_pct)}、史詩 +${pct(l.match_epic_pct)}、上鉤等待 −${l.match_wait_pct}%；沒跟對：上鉤等待 +${l.miss_wait_pct}%。`);
+      setText("g-legend-who", `船長：農場 Lv.${l.captain_level}，而且有 ${l.boat}（Lv.6）或 1 張 🎫 出航券（傳說海域）；船員：農場 Lv.${l.crew_level}。最多 ${l.max_crew} 人，出航費每人 ${num.format(l.fee)} 金幣。`);
+      setText("g-legend-combo", l.combo ? `滿 ${l.combo} 格時下一個魚影至少是史詩` : "目前沒有開放");
+      setText("g-boat-keel", `每條 ${pct(l.keel_bp / 100)}，連續 ${l.keel_pity} 條沒撿到時下一條一定撿到，每天最多 ${l.keel_per_day} 個`);
     }
     setText("g-novice-catches", `${b.novice_catches} 條`);
     setText("g-sea-legend", pct(b.sea_legend_bp / 100));
@@ -930,6 +938,11 @@
         const ev = b.events;
         setText("g-boat-event-rate", `在 🌊 海岸以上自己手動釣到魚時，每條有 ${pct(ev.coast_bp / 100)} 機率遇到一件事（出航中 ${pct(ev.trip_bp / 100)}）；🏞️ 小溪和自動釣魚機不會遇到。遇到時，釣到魚的畫面會多一行說明。大部分是好事（約 8 成），偶爾會倒楣。`);
         fillRows("g-boat-events", ev.rows.map((r) => [r.label, r.coast_pct ? pct(r.coast_pct) : "—", pct(r.trip_pct), r.effect]));
+        if (ev.encounters) { // 🎲 遭遇（2026-12-28）
+          const [creek, coast, trip, legend] = ev.encounter_bp;
+          setText("g-boat-encounter-rate", `自己手動釣到魚後，偶爾會遇到一件要你選的事：🏞️ 小溪 ${pct(creek / 100)}、🌊 海岸 ${pct(coast / 100)}、⛵ 外海和深海 ${pct(trip / 100)}、🌠 傳說海域 ${pct(legend / 100)}。`);
+          fillRows("g-boat-encounters", ev.encounters.map((r) => [r.label, r.where, r.effect]));
+        }
       }
       if (b.gear_pity) { // 釣魚機零件（第 4 批）
         fillList("g-fish-parts", [

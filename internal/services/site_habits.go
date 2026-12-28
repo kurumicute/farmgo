@@ -81,12 +81,12 @@ func habitsGuide(types []models.FishType) map[string]any {
 		return habitExamples(types, 12, func(f models.FishType) bool { return f.Tide != nil && *f.Tide == tide })
 	}
 	methods := []map[string]any{
-		{"label": fishing.MethodNames[fishing.MethodFloat], "where": "🏞️ 小溪、🌊 海岸、⛵ 外海（🌀 深海不能用）",
+		{"label": fishing.MethodNames[fishing.MethodFloat], "where": "全部（🌀 深海叫「懸浮釣」，釣中層的魚）",
 			"effect": fmt.Sprintf("「上層」的魚出現機會 ×%d；浮標最好判斷", mc.LayerWeight)},
 		{"label": fishing.MethodNames[fishing.MethodBottom], "where": "全部",
 			"effect": fmt.Sprintf("「底層」的魚 ×%d；巨物 %s；上鉤等待 +%d%%；看竿尖判斷（試探和真咬比較像）", mc.LayerWeight,
 				pyG(float64(h.GiantBottomBP)/100)+"%", mc.BottomWaitPct)},
-		{"label": fishing.MethodNames[fishing.MethodLure], "where": "全部（⛵ 外海、🌀 深海要用 🪝 鐵板假餌）",
+		{"label": fishing.MethodNames[fishing.MethodLure], "where": "全部（出航要用 🪝 鐵板假餌）",
 			"effect": fmt.Sprintf("不用魚餌（要裝假餌）；掠食魚 ×%d、其他魚 ×%s；上鉤等待 −%d%%；沒有試探；拉扯多 %d 下",
 				mc.PredatorWeight, pyG(float64(mc.LureOtherPct)/100), mc.LureWaitPct, mc.LurePulls)},
 	}

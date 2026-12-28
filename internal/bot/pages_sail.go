@@ -52,9 +52,19 @@ func (p *Panel) buildSail(_ context.Context, data any) (*ui.Embed, error) {
 
 func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 	e := &ui.Embed{Title: p.s("⛵ 出航"), Color: Sea}
-	lines := []string{p.f("今天剩 **%d** 次｜出航費 外海 %s・深海 %s", v.TripsLeft, money(boat.TripFee(fishing.SpotOffshore)), money(boat.TripFee(fishing.SpotAbyss)))}
-	if a, b := v.Tickets[fishing.SpotOffshore], v.Tickets[fishing.SpotAbyss]; a+b > 0 {
-		lines = append(lines, p.f("🎫 出航券 外海 **%d**・深海 **%d**（沒有船、漁船整備中也能當一次船長）", a, b))
+	lines := []string{p.f("今天剩 **%d** 次｜出航費 外海 %s・深海 %s・傳說海域 %s", v.TripsLeft, money(boat.TripFee(fishing.SpotOffshore)),
+		money(boat.TripFee(fishing.SpotAbyss)), money(boat.TripFee(fishing.SpotLegend)))}
+	if a, b, c := v.Tickets[fishing.SpotOffshore], v.Tickets[fishing.SpotAbyss], v.Tickets[fishing.SpotLegend]; a+b+c > 0 {
+		lines = append(lines, p.f("🎫 出航券 外海 **%d**・深海 **%d**・傳說海域 **%d**（沒有船、漁船整備中也能當一次船長）", a, b, c))
+	}
+	switch { // 🌠 傳說海域每天 1 次（2026-12-28）；等級還不能去的人不顯示
+	case v.LegendVisited:
+		lines = append(lines, p.s("🌠 傳說海域：今天去過了（每天 1 次，台灣時間 00:00 重置）"))
+	case v.FarmLevel >= boat.CrewFarmLevel(fishing.SpotLegend):
+		lines = append(lines, p.s("🌠 傳說海域：今天還沒去（每天 1 次）"))
+		if v.LegendBaitLow {
+			lines = append(lines, p.f("🪱 深海誘餌、龍涎香餌不到 %d 個，去傳說海域可能不夠用一趟", boat.LegendBaitWarn))
+		}
 	}
 	if v.StormToday {
 		lines = append(lines, p.s("⛈️ 今天暴風：出航的傳說魚變多，但魚更兇"))
@@ -75,10 +85,10 @@ func (p *Panel) buildSailMenu(v services.SailView) *ui.Embed {
 				where = p.s("｜🌐 其他伺服器")
 			}
 			where = p.f("｜👑 收 %d%%", o.SharePct) + where
-			lines = append(lines, p.f("%d. %s｜%s｜%d/%d 人｜魚艙 %d｜%s解散", i+1, escapeMD(o.Captain), spot, o.Crew, boat.Current().Party.MaxCrew,
+			lines = append(lines, p.f("%d. %s｜%s｜%d/%d 人｜魚艙 %d｜%s解散", i+1, escapeMD(o.Captain), spot, o.Crew, boat.MaxCrew(o.Spot),
 				o.Capacity, tsv(o.ExpiresAt, "R"))+where)
 		}
-		desc := p.f("%d/%d 人｜出航費 %s 金", o.Crew, boat.Current().Party.MaxCrew, money(boat.TripFee(o.Spot))) + p.f("｜👑 收 %d%%", o.SharePct)
+		desc := p.f("%d/%d 人｜出航費 %s 金", o.Crew, boat.MaxCrew(o.Spot), money(boat.TripFee(o.Spot))) + p.f("｜👑 收 %d%%", o.SharePct)
 		open = append(open, option{p.f("上 %s 的船（%s）", plainName(o.Captain), spot), strconv.FormatInt(o.ID, 10), desc, fishing.SpotEmoji[o.Spot]})
 	}
 	// 現在能不能出航放最後，貼近按鈕
@@ -331,6 +341,10 @@ func (p *Panel) shareParty(ctx context.Context, it ui.Interaction) {
 }
 
 func (p *Panel) partyCard(r *services.PartyRoom) ui.Message {
+	need := p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線和 🦑 深海誘餌以上的魚餌（不用有船）", boat.CrewFarmLevel(r.Spot))
+	if r.Spot == fishing.SpotLegend { // 三種釣法都會用到，兩種餌都要帶
+		need = p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線，帶 🪝 鐵板假餌和 🦑 深海誘餌（不用有船；每人每天 1 次）", boat.CrewFarmLevel(r.Spot))
+	}
 	view := ui.NewView(PanelTimeout)
 	view.Add(&ui.Button{Label: p.s("上船"), Emoji: "🙋", Style: ui.Success, FixedID: PartyJoinPrefix + strconv.FormatInt(r.ID, 10)})
 	return ui.Message{View: view, Embed: &ui.Embed{Color: Sea,
@@ -338,7 +352,7 @@ func (p *Panel) partyCard(r *services.PartyRoom) ui.Message {
 		Description: strings.Join([]string{
 			p.f("👥 %d/%d 人｜💰 每人出航費 %s｜📦 魚艙 %d 格", len(r.Members), r.MaxCrew, money(r.Fee), r.Capacity),
 			p.shareLine(r.SharePct),
-			p.f("🎒 農場 Lv.%d 以上，裝好魚竿、魚線和 🦑 深海誘餌以上的魚餌（不用有船）", boat.CrewFarmLevel(r.Spot)),
+			need,
 			p.f("⏰ %s沒出發就解散", tsv(r.ExpiresAt, "R")),
 			p.s("👇 按「上船」加入，不同群組的人也可以")}, "\n")}}
 }
@@ -478,6 +492,11 @@ func (p *Panel) buildPartySailing(v services.SailView) *ui.Embed {
 		}, btn{emoji: "🎣", style: ui.Success, row: 0})
 	case v.OnTrip:
 		p.button(p.s("開始釣魚"), func(ctx context.Context, it ui.Interaction) error {
+			if boat.ChooseMethod(v.Crew.Spot) { // 🌀 深海、🌠 傳說海域：先看魚群、魚影選釣法（2026-12-28）
+				p.fishCache = nil
+				p.goTo(ctx, it, "fish_game", "")
+				return nil
+			}
 			p.fishCall(ctx, it, "start_fishing", func(ctx context.Context) (services.FishingView, error) {
 				return p.svc().StartFishing(ctx, p.playerID)
 			})

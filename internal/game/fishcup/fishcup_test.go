@@ -101,8 +101,8 @@ func TestRankAndPrize(t *testing.T) {
 	if _, err := ValidateConfig(featurecfg.Value{"prize_1": 100, "prize_2": 200}); err == nil {
 		t.Fatal("獎金要遞減")
 	}
-	// 🎫 出航券（2026-12-27 使用者要求）：冠軍深海 ×2、亞軍外海 ×2、季軍外海 ×1
-	want := map[int][]Item{1: {{boat.ItemTicketAbyss, 2}}, 2: {{boat.ItemTicketOffshore, 2}}, 3: {{boat.ItemTicketOffshore, 1}}, 4: nil}
+	// 🎫 出航券（2026-12-27 使用者要求）：冠軍傳說海域 ×1（2026-12-28）＋深海 ×2、亞軍外海 ×2、季軍外海 ×1
+	want := map[int][]Item{1: {{boat.ItemTicketLegend, 1}, {boat.ItemTicketAbyss, 2}}, 2: {{boat.ItemTicketOffshore, 2}}, 3: {{boat.ItemTicketOffshore, 1}}, 4: nil}
 	for rank, w := range want {
 		if got := c.Tickets(rank, 3); !slices.Equal(got, w) {
 			t.Fatal(rank, got)
@@ -113,10 +113,10 @@ func TestRankAndPrize(t *testing.T) {
 	}
 	// 加出航券之前存的設定：沒有的欄位用預設值；存成 0 就不發
 	old, err := ValidateConfig(featurecfg.Value{"enabled": 1, "prize_1": 5_000, "prize_2": 3_000, "prize_3": 1_000})
-	if err != nil || old["abyss_1"] != 2 || old["offshore_2"] != 2 || old["prize_1"] != 5_000 {
+	if err != nil || old["abyss_1"] != 2 || old["offshore_2"] != 2 || old["legend_1"] != 1 || old["prize_1"] != 5_000 {
 		t.Fatal(old, err)
 	}
-	old["abyss_1"] = 0
+	old["abyss_1"], old["legend_1"] = 0, 0
 	if c, err = parse(old); err != nil || c.Tickets(1, 3) != nil {
 		t.Fatal(c.Tickets(1, 3), err)
 	}

@@ -43,7 +43,7 @@ var UseItems = []string{ItemPowder, ItemLamp, ItemIce, ItemMaster, ItemTrident, 
 
 var itemEmoji = map[string]string{
 	ItemPowder: "🍤", ItemLamp: "🔦", ItemIce: "🧊", ItemMaster: "🧑‍🏫", ItemClip: "🛟", ItemTrident: "🪝", ItemFloat: "🌟", ItemChart: "🗺️",
-	ItemTicketOffshore: "🎫", ItemTicketAbyss: "🎫",
+	ItemTicketOffshore: "🎫", ItemTicketAbyss: "🎫", ItemTicketLegend: "🎫",
 }
 
 // ItemEmoji 道具的表情。
@@ -133,6 +133,9 @@ func (s State) UseError(code string, have int, now time.Time) error {
 		if s.LuckyFloat {
 			return gameerr.Validationf("已經裝上幸運浮標了，下一竿（海岸以上）至少是史詩。")
 		}
+		if s.SpotAt(now) == fishing.SpotLegend && !s.ShadowUpgradable() {
+			return gameerr.Validationf("現在的魚影已經是史詩以上了，先釣牠，幸運浮標留到之後再用。")
+		}
 	case ItemChart:
 		switch end := s.CooldownEnd(); {
 		case s.Level < LevelOffshore:
@@ -194,14 +197,18 @@ type CastItems struct {
 }
 
 // Cast 拋竿時套用道具並扣掉次數（小溪沒有效果、不扣次數）。
+// 🌠 傳說海域的稀有度在抽魚影時就決定了：幸運浮標、魚群經過、海鷗指路在那時候才用掉（RollShadowRarity）。
 func (s *State) Cast(spot int, now time.Time) CastItems {
 	var out CastItems
 	if spot == fishing.SpotCreek {
 		return out
 	}
 	c := Current()
+	legend := spot == fishing.SpotLegend
 	if s.PowderLeft > 0 {
-		s.PowderLeft--
+		if s.DolphinLeft == 0 { // 海豚帶路期間多半已經到上鉤加速的上限：誘魚粉照常有效，但不扣次數（2026-12-28）
+			s.PowderLeft--
+		}
 		out.BitePct, out.Powder = c.PowderPct, true
 	}
 	if now.Before(s.LampUntil) {
@@ -218,7 +225,7 @@ func (s *State) Cast(spot int, now time.Time) CastItems {
 		s.TridentLeft--
 		out.Trident = true
 	}
-	if s.LuckyFloat {
+	if s.LuckyFloat && !legend {
 		s.LuckyFloat = false
 		out.Float = true
 	}
@@ -234,13 +241,13 @@ func (s *State) Cast(spot int, now time.Time) CastItems {
 		out.BitePct -= e.JellyPct
 		out.Jelly = true
 	}
-	if s.SchoolLeft > 0 {
+	if s.SchoolLeft > 0 && !out.Float && !legend { // 幸運浮標已經保證史詩：魚群經過留到下一竿（2026-12-28）
 		s.SchoolLeft--
 		out.RareBP += e.SchoolRareBP
 		out.EpicBP += e.SchoolEpicBP
 		out.School = true
 	}
-	if s.GullNext && !out.Float { // 幸運浮標已經保證史詩：海鷗指路（至少稀有）留到下一竿，不會白白用掉（2026-12-22）
+	if s.GullNext && !out.Float && !legend { // 幸運浮標已經保證史詩：海鷗指路（至少稀有）留到下一竿，不會白白用掉（2026-12-22）
 		s.GullNext = false
 		out.Gull = true
 	}
@@ -254,6 +261,19 @@ func (s *State) Cast(spot int, now time.Time) CastItems {
 	}
 	s.TouristFish, s.TouristPrice = 0, 0 // 觀光客只等到下一竿
 	return out
+}
+
+// KeepSchool 這一竿不用魚群經過，次數留到之後（大漁汛期間；2026-12-28）：沒有普通魚可以換掉時，
+// 魚群加的稀有魚會擠掉史詩、傳說的機率。
+func (s *State) KeepSchool(ci *CastItems) {
+	if !ci.School {
+		return
+	}
+	e := Current().Events
+	s.SchoolLeft++
+	ci.RareBP -= e.SchoolRareBP
+	ci.EpicBP -= e.SchoolEpicBP
+	ci.School = false
 }
 
 // Effects 把集魚燈的稀有度加成加到魚餌、天氣等加成上（回傳新的 map）。

@@ -291,6 +291,8 @@ func (s *GameService) SetAutoFishSpot(ctx context.Context, playerID int64, spot 
 		switch {
 		case spot == fishing.SpotAbyss:
 			return ActionResult{}, gameerr.Validationf("釣魚機到不了 🌀 深海，深海只能自己出航。")
+		case spot == fishing.SpotLegend:
+			return ActionResult{}, gameerr.Validationf("釣魚機到不了 🌠 傳說海域，只能自己出航。")
 		case spot < fishing.SpotCreek || spot > fishing.SpotAbyss:
 			return ActionResult{}, gameerr.Validationf("這不是釣魚機可以去的釣點。")
 		case !autofish.SpotUnlocked(installed, spot):

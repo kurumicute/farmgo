@@ -46,7 +46,7 @@ type Pack struct {
 // Packs 可以拍賣的道具包（2026-12-25 使用者要求：只賣外觀很少人出價，改成大部分賣實用道具）。都是遊戲裡原本就有的道具，沒有新的加成。
 var Packs = map[string]Pack{
 	"sailing": {"⛵", "出航補給箱", []PackItem{{exploration.FishTicketOffshore, 3}, {exploration.FishTicketAbyss, 1},
-		{exploration.FishChart, 2}, {exploration.FishFloat, 1}}},
+		{exploration.FishTicketLegend, 1}, {exploration.FishChart, 2}, {exploration.FishFloat, 1}}},
 	"speed":    {"⏳", "加速補給箱", []PackItem{{balance.ItemHourglass, 20}}},
 	"treasure": {"🧩", "尋寶補給箱", []PackItem{{Fragment, 3}}},
 }

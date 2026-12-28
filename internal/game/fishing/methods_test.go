@@ -24,7 +24,7 @@ func TestFishWeightByMethodAndTide(t *testing.T) {
 		{MethodBottom, TideRising, "bottom", false, &rising, 9}, {MethodFloat, TideFalling, "mid", false, &rising, 1},
 	}
 	for _, c := range cases {
-		if got := FishWeight(testMethods, c.method, c.tide, c.layer, c.predator, c.fishTide); got != c.want {
+		if got := FishWeight(testMethods, SpotCoast, c.method, c.tide, c.layer, c.predator, c.fishTide); got != c.want {
 			t.Errorf("%+v: %v", c, got)
 		}
 	}
@@ -81,8 +81,11 @@ func TestTideAt(t *testing.T) {
 }
 
 func TestMethodError(t *testing.T) {
-	if MethodError(MethodFloat, SpotAbyss, "deep_sea_bait") == "" || MethodError(MethodBottom, SpotAbyss, "deep_sea_bait") != "" {
-		t.Fatal("float not in abyss")
+	for _, spot := range []int{SpotAbyss, SpotLegend} { // 2026-12-28 起深海也能浮釣（懸浮釣），三種釣法都可以用
+		if MethodError(MethodFloat, spot, "deep_sea_bait") != "" || MethodError(MethodBottom, spot, "deep_sea_bait") != "" ||
+			MethodError(MethodLure, spot, "lure_jig") != "" || MethodError(MethodLure, spot, "lure_minnow") == "" {
+			t.Fatal("all methods in the abyss and the legend sea", spot)
+		}
 	}
 	if MethodError(MethodLure, SpotCreek, "worm_bait") == "" || MethodError(MethodFloat, SpotCreek, "lure_minnow") == "" {
 		t.Fatal("lure needs lure, lure needs lure method")

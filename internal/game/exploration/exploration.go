@@ -48,6 +48,7 @@ var Materials = map[string]Material{
 	// 釣魚素材（2026-12-21 釣魚深化）：只能靠釣魚拿到，不在 MaterialOrder（探險、商隊、市集都不會出現）
 	FishPlank: {"防水船板", "稀有", "漁船升級（專業漁船）"},
 	FishHull:  {"耐壓艙板", "極稀有", "漁船升級（深海探測）"},
+	FishKeel:  {"星海龍骨", "極稀有", "漁船升級（星海方舟）"}, // 2026-12-28
 	// 釣魚機零件（第 4 批）：只有手動釣魚掉，組裝自動釣魚機的組件
 	FishGearPart: {"防鏽齒輪", "稀有", "自動釣魚機組件"},
 	FishMotor:    {"防水馬達", "稀有", "自動釣魚機組件"},
@@ -65,12 +66,14 @@ var Materials = map[string]Material{
 	// 商店、漂流瓶都沒有，也不能上架市集
 	FishTicketOffshore: {"出航券（外海）", "釣魚道具", "當船長組隊出航到外海 1 次，沒有船、漁船整備中也能用"},
 	FishTicketAbyss:    {"出航券（深海）", "釣魚道具", "當船長組隊出航到深海 1 次，沒有船、漁船整備中也能用"},
+	FishTicketLegend:   {"出航券（傳說海域）", "釣魚道具", "當船長組隊出航到傳說海域 1 次，沒有船、漁船整備中也能用（每天還是只能去 1 次）"},
 }
 
 // 釣魚素材的代碼（放素材背包；掉落規則在 game/boat）。
 const (
 	FishPlank = "waterproof_plank" // 🪵 防水船板：海岸釣到魚時掉落
 	FishHull  = "pressure_hull"    // 🛡️ 耐壓艙板：外海出航釣到魚時掉落
+	FishKeel  = "star_keel"        // 🌠 星海龍骨：深海、傳說海域出航釣到魚時掉落，每天有上限（2026-12-28）
 )
 
 // 釣魚機零件的代碼（第 4 批；掉落規則在 game/boat，組件在 game/autofish）。
@@ -81,7 +84,7 @@ const (
 )
 
 // FishingMaterialOrder 釣魚素材的顯示順序。
-var FishingMaterialOrder = []string{FishPlank, FishHull, FishGearPart, FishMotor, FishCore}
+var FishingMaterialOrder = []string{FishPlank, FishHull, FishKeel, FishGearPart, FishMotor, FishCore}
 
 // 船上道具的代碼（第 3 批；規則在 game/boat/items.go）。
 const (
@@ -96,10 +99,12 @@ const (
 
 	FishTicketOffshore = "ticket_offshore" // 🎫 出航券（外海）
 	FishTicketAbyss    = "ticket_abyss"    // 🎫 出航券（深海）
+	FishTicketLegend   = "ticket_legend"   // 🎫 出航券（傳說海域）
 )
 
 // FishingItemOrder 船上道具的顯示順序（放素材背包）。
-var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishMaster, FishClip, FishTrident, FishFloat, FishChart, FishTicketOffshore, FishTicketAbyss}
+var FishingItemOrder = []string{FishPowder, FishLamp, FishIceBox, FishMaster, FishClip, FishTrident, FishFloat, FishChart, FishTicketOffshore, FishTicketAbyss,
+	FishTicketLegend}
 
 // Sawdust 木屑：每次探險（含古代遺跡）在原本的掉落之外固定再帶回 SawdustDrop 個，投入地下菇房提高稀有菇機率（Go 版新增）。
 const Sawdust = "sawdust"

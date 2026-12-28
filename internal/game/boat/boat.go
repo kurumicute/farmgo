@@ -1,8 +1,9 @@
 // Package boat 漁船與釣點（Go 版新增，2026-12-21，設計見「釣魚深化_流程圖.md」v11）。數值可在管理網站「釣魚深化」調整
 // （featurecfg key = ConfigKey）。
 //
-//   - 漁船 5 級（Names）：Lv.1 舢舨開放 🌊 海岸；Lv.2 快艇上鉤更快；Lv.3 專業漁船可以出航到 ⛵ 外海、船上有 🧭 航海船商；Lv.4 冷藏艙售價加成；
-//     Lv.5 深海探測可以出航到 🌀 深海。每級要有對應的農場等級；Lv.3、Lv.5 另外要釣魚掉的造船材料。
+//   - 漁船 6 級（Names）：Lv.1 舢舨開放 🌊 海岸；Lv.2 快艇上鉤更快；Lv.3 專業漁船可以出航到 ⛵ 外海、船上有 🧭 航海船商；Lv.4 冷藏艙售價加成；
+//     Lv.5 深海探測可以出航到 🌀 深海；Lv.6 星海方舟可以當船長去 🌠 傳說海域（2026-12-28，legend.go）。
+//     每級要有對應的農場等級；Lv.3、Lv.5、Lv.6 另外要釣魚掉的造船材料。
 //   - 每種魚只屬於一個釣點（fish_types.spot），拋竿時只從目前釣點的魚抽；各釣點有自己的稀有度機率與拉扯加難。
 //   - 海岸以上有 🔥 連竿（連續釣到，每連售價 +StreakPct%）與 ⭐ 品相（拉扯沒失誤 +Star3Pct%、失誤 1 次 +Star2Pct%）。
 //     小溪全部是 0，售價和以前一樣。
@@ -36,14 +37,14 @@ import (
 const (
 	ConfigKey = "fishing_boat"
 	ToolCode  = "fishing_boat"
-	MaxLevel  = 5
+	MaxLevel  = 6
 	priceMax  = 1_000_000_000
 )
 
-// 各級漁船的名稱與表情（等級 1–5）。
+// 各級漁船的名稱與表情（等級 1–6）。
 var (
-	Names = []string{"舢舨", "快艇", "專業漁船", "冷藏艙", "深海探測"}
-	Emoji = []string{"🛶", "🚤", "⛵", "❄️", "🌀"}
+	Names = []string{"舢舨", "快艇", "專業漁船", "冷藏艙", "深海探測", "星海方舟"}
+	Emoji = []string{"🛶", "🚤", "⛵", "❄️", "🌀", "🌠"}
 )
 
 // 漁船等級解鎖的功能。
@@ -54,12 +55,13 @@ const (
 	LevelMerchant  = 3 // 🧭 航海船商：出航中可以買魚餌、道具（2026-12-26）
 	LevelColdStore = 4 // 售價加成
 	LevelAbyss     = 5 // 出航到深海
+	LevelLegend    = 6 // 當船長去傳說海域（2026-12-28）
 )
 
 // Config 目前生效的設定（唯讀）。
 type Config struct {
-	Prices      []int // 升到 1–5 級的價格
-	FarmLevels  []int // 升到 1–5 級要的農場等級
+	Prices      []int // 升到 1–6 級的價格
+	FarmLevels  []int // 升到 1–6 級要的農場等級
 	PlankQty    int   // 升 Lv.3 要的防水船板
 	HullQty     int   // 升 Lv.5 要的耐壓艙板
 	PlankBP     int   // 海岸每條魚掉防水船板的機率（萬分比）
@@ -120,6 +122,7 @@ type Config struct {
 	Quests QuestConfig  // 漁會委託（第 8 批）
 	Upkeep UpkeepConfig // 漁船保養（第 9 批）
 	Party  PartyConfig  // 組隊出航（2026-12-22，party.go）
+	Legend LegendConfig // 傳說海域、深海魚群動向（2026-12-28，legend.go）
 }
 
 // SeaBaits 出航要裝的魚餌（深海誘餌以上；鐵板假餌是路亞用的出航魚餌）。
@@ -129,8 +132,8 @@ var rarityKeys = []string{"common", "rare", "epic", "legendary"}
 
 func defaults() featurecfg.Value {
 	return featurecfg.Value{
-		"prices":        []int{50_000, 200_000, 450_000, 800_000, 1_700_000},
-		"farm_levels":   []int{8, 11, 12, 13, 14}, // v11：對齊 VPS 上各等級玩家的收入；2026-12-21 舢舨（海岸）提前到農場 Lv.8
+		"prices":        []int{50_000, 200_000, 450_000, 800_000, 1_700_000, 3_000_000},
+		"farm_levels":   []int{8, 11, 12, 13, 14, 16}, // v11：對齊 VPS 上各等級玩家的收入；2026-12-21 舢舨（海岸）提前到農場 Lv.8
 		"plank_qty":     18,
 		"hull_qty":      9,
 		"plank_bp":      250,
@@ -213,16 +216,26 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	for k, v := range habitDefaults() {
 		merged[k] = v
 	}
+	for k, v := range legendDefaults() {
+		merged[k] = v
+	}
 	for k, v := range raw { // 之後新增的設定：之前存的快照沒有時用預設值
 		merged[k] = v
 	}
 	c := &Config{RarityBP: map[int]map[string]int{}}
 	var err error
-	if c.Prices, err = featurecfg.IntList(merged["prices"], "漁船各級價格", 1, priceMax, MaxLevel, MaxLevel); err != nil {
+	if c.Prices, err = featurecfg.IntList(merged["prices"], "漁船各級價格", 1, priceMax, LevelAbyss, MaxLevel); err != nil {
 		return nil, err
 	}
-	if c.FarmLevels, err = featurecfg.IntList(merged["farm_levels"], "漁船各級需要的農場等級", 1, 100, MaxLevel, MaxLevel); err != nil {
+	if c.FarmLevels, err = featurecfg.IntList(merged["farm_levels"], "漁船各級需要的農場等級", 1, 100, LevelAbyss, MaxLevel); err != nil {
 		return nil, err
+	}
+	if len(c.Prices) < MaxLevel { // 舊快照只有 5 級（2026-12-28 之前）：新的等級用預設值
+		c.Prices = append(slices.Clone(c.Prices), defaults()["prices"].([]int)[len(c.Prices):]...)
+	}
+	if len(c.FarmLevels) < MaxLevel {
+		last := c.FarmLevels[len(c.FarmLevels)-1]
+		c.FarmLevels = append(slices.Clone(c.FarmLevels), max(last, defaults()["farm_levels"].([]int)[LevelLegend-1]))
 	}
 	for i := 1; i < MaxLevel; i++ {
 		if c.FarmLevels[i] < c.FarmLevels[i-1] {
@@ -233,7 +246,8 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		spot  int
 		key   string
 		label string
-	}{{fishing.SpotCoast, "coast_bp", "海岸"}, {fishing.SpotOffshore, "offshore_bp", "外海"}, {fishing.SpotAbyss, "abyss_bp", "深海"}} {
+	}{{fishing.SpotCoast, "coast_bp", "海岸"}, {fishing.SpotOffshore, "offshore_bp", "外海"}, {fishing.SpotAbyss, "abyss_bp", "深海"},
+		{fishing.SpotLegend, "legend_bp", "傳說海域"}} {
 		list, err := featurecfg.IntList(merged[s.key], s.label+"稀有度機率", 0, 10_000, 4, 4)
 		if err != nil {
 			return nil, err
@@ -336,6 +350,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 	if c.Habits, err = parseHabits(merged); err != nil {
 		return nil, err
 	}
+	if c.Legend, err = parseLegend(merged); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 
@@ -363,6 +380,7 @@ func encode(c *Config) featurecfg.Value {
 	encodeQuests(c.Quests, out)
 	encodeUpkeep(c.Upkeep, out)
 	encodeParty(c.Party, out)
+	encodeLegend(c.Legend, out)
 	return out
 }
 
@@ -371,7 +389,7 @@ func encodeBase(c *Config) featurecfg.Value {
 		"prices": c.Prices, "farm_levels": c.FarmLevels, "plank_qty": c.PlankQty, "hull_qty": c.HullQty,
 		"plank_bp": c.PlankBP, "hull_bp": c.HullBP, "plank_pity": c.PlankPity, "hull_pity": c.HullPity,
 		"coast_bp": bpList(c.RarityBP[fishing.SpotCoast]), "offshore_bp": bpList(c.RarityBP[fishing.SpotOffshore]),
-		"abyss_bp": bpList(c.RarityBP[fishing.SpotAbyss]), "extra_pulls": c.ExtraPulls, "extra_dodges": c.ExtraDodges,
+		"abyss_bp": bpList(c.RarityBP[fishing.SpotAbyss]), "legend_bp": bpList(c.RarityBP[fishing.SpotLegend]), "extra_pulls": c.ExtraPulls, "extra_dodges": c.ExtraDodges,
 		"speed_pct": c.SpeedPct, "cold_pct": c.ColdPct, "streak_pct": c.StreakPct, "streak_max": c.StreakMax,
 		"streak_idle": c.StreakIdle, "star3_pct": c.Star3Pct, "star2_pct": c.Star2Pct, "star3_tension": c.Star3Tense,
 		"trip_fees": c.TripFees, "trip_minutes": c.TripMinutes, "cooldown_minutes": c.CooldownMinutes,
@@ -455,6 +473,8 @@ func Material(level int) (code string, qty int) {
 		return exploration.FishPlank, c.PlankQty
 	case LevelAbyss:
 		return exploration.FishHull, c.HullQty
+	case LevelLegend:
+		return exploration.FishKeel, c.Legend.KeelQty
 	}
 	return "", 0
 }
@@ -466,6 +486,8 @@ func MaterialLabel(code string) string {
 		return "🪵 " + exploration.Materials[code].Name
 	case exploration.FishHull:
 		return "🛡️ " + exploration.Materials[code].Name
+	case exploration.FishKeel:
+		return "🌠 " + exploration.Materials[code].Name
 	}
 	return exploration.Materials[code].Name
 }
@@ -491,8 +513,11 @@ func UpgradeError(level, farmLevel, gold, have int) error {
 }
 
 func dropSpotName(code string) string {
-	if code == exploration.FishHull {
+	switch code {
+	case exploration.FishHull:
 		return "⛵ 外海出航時"
+	case exploration.FishKeel:
+		return "🌀 深海、🌠 傳說海域出航時"
 	}
 	return "🌊 海岸"
 }
@@ -508,6 +533,8 @@ func SpotUnlocked(level, spot int) bool {
 		return level >= LevelOffshore
 	case fishing.SpotAbyss:
 		return level >= LevelAbyss
+	case fishing.SpotLegend:
+		return level >= LevelLegend
 	}
 	return false
 }
@@ -526,6 +553,9 @@ func RarityBP(spot int, creek map[string]int) map[string]int {
 // ExtraPulls 釣點多拉幾下、多幾次竄動。
 func ExtraPulls(spot int) (pulls, dodges int) {
 	c := Current()
+	if spot == fishing.SpotLegend {
+		return c.Legend.Pulls, c.Legend.Dodges
+	}
 	if spot < 0 || spot >= len(c.ExtraPulls) {
 		return 0, 0
 	}
@@ -647,6 +677,10 @@ type State struct {
 	TailwindTrip time.Time `json:"tailwind_trip,omitzero"`  // ⛵ 順風用在哪一次出航（= 那次的 TripStart）
 	TouristFish  int64     `json:"tourist_fish,omitempty"`  // 🛥️ 觀光客想買的魚（下一竿前有效）
 	TouristPrice int       `json:"tourist_price,omitempty"` // 觀光客的出價
+	// 🎲 遭遇（2026-12-28，encounters.go）
+	Encounter     *Encounter `json:"encounter,omitempty"`      // 正在等玩家選的遭遇（下一竿前有效）
+	LastEncounter string     `json:"last_encounter,omitempty"` // 上一次遇到的（不會連續兩次一樣）
+	Dare          int        `json:"dare,omitempty"`           // 🧓 接受了老漁夫的挑戰：下一竿釣出 ⭐⭐⭐ 的獎金
 	// 組隊出航（2026-12-22，party.go）：沒有船的人也會有一列 Level 0 的狀態
 	Party        int64     `json:"party,omitempty"`         // 最近一次出航是哪一隊（0 = 單人）
 	ShipLevel    int       `json:"ship_level,omitempty"`    // 那一隊的船的等級（出航券算 Lv.3、Lv.5）
@@ -654,10 +688,20 @@ type State struct {
 	PendingParty int64     `json:"pending_party,omitempty"` // 按了準備好了、正在做人機確認的隊伍
 	HoldLevel    int       `json:"hold_level,omitempty"`    // 📦 共用魚艙等級（自己當船長時用）
 	LowShare     bool      `json:"low_share,omitempty"`     // 當船長時收比較低的分成（上次的選擇，下次開船沿用）
+	// 🌠 傳說海域（2026-12-28，legend.go）
+	LegendDay     string         `json:"legend_day,omitempty"`     // 哪一天去過傳說海域（台灣時間，算出發那天）
+	Shadow        *Shadow        `json:"shadow,omitempty"`         // 👁️ 目前的魚影
+	ShadowSession int64          `json:"shadow_session,omitempty"` // 目前的魚影是在哪一竿結束之後抽的（同一竿不會重抽）
+	Resonance     int            `json:"resonance,omitempty"`      // 🔮 共鳴幾格
+	Mastery       map[string]int `json:"mastery,omitempty"`        // 🎖️ 各釣法的熟練度（選對而且釣上來的次數）
+	SeaBait       string         `json:"sea_bait,omitempty"`       // 浮釣、底釣用的魚餌（從路亞換回來時用這個）
+	KeelMiss      int            `json:"keel_miss,omitempty"`      // 🌠 星海龍骨連續沒掉的條數（保底）
+	KeelDay       string         `json:"keel_day,omitempty"`       // KeelToday 是哪一天
+	KeelToday     int            `json:"keel_today,omitempty"`     // 這一天掉了幾個
 }
 
 // DropParts 釣到魚時擲釣魚機零件（只有手動釣魚；need 是還用得到的零件，用不到的不掉也不累積保底）：回傳掉落的零件代碼。
-// 🔩 防鏽齒輪：海岸 GearCoastBP、出航 GearTripBP；⚙️ 防水馬達：出航 MotorBP；💠 深海晶核：深海 CoreBP。
+// 🔩 防鏽齒輪：海岸 GearCoastBP、出航 GearTripBP；⚙️ 防水馬達：出航 MotorBP；💠 深海晶核：深海、傳說海域 CoreBP。
 func (s *State) DropParts(spot int, need map[string]bool, rng func() float64) []string {
 	c := Current()
 	type roll struct {
@@ -670,7 +714,7 @@ func (s *State) DropParts(spot int, need map[string]bool, rng func() float64) []
 		{exploration.FishGearPart, c.GearCoastBP, c.GearPity, &s.GearMiss, spot == fishing.SpotCoast},
 		{exploration.FishGearPart, c.GearTripBP, c.GearPity, &s.GearMiss, IsSea(spot)},
 		{exploration.FishMotor, c.MotorBP, c.MotorPity, &s.MotorMiss, IsSea(spot)},
-		{exploration.FishCore, c.CoreBP, c.CorePity, &s.CoreMiss, spot == fishing.SpotAbyss},
+		{exploration.FishCore, c.CoreBP, c.CorePity, &s.CoreMiss, spot == fishing.SpotAbyss || spot == fishing.SpotLegend},
 	}
 	var out []string
 	for _, r := range rolls {
@@ -720,7 +764,7 @@ func (s State) StreakNow(now time.Time) int {
 }
 
 // Drop 釣到魚時擲造船材料（rng 回傳 [0, 1)）：回傳掉落的材料代碼（沒掉為 ""），並更新保底計數。
-// 海岸掉防水船板、外海掉耐壓艙板；漁船已經升到用得到這個材料的等級就不再掉。
+// 海岸掉防水船板、外海掉耐壓艙板；漁船已經升到用得到這個材料的等級就不再掉。深海、傳說海域掉星海龍骨（DropKeel）。
 func (s *State) Drop(spot int, rng func() float64) string {
 	c := Current()
 	var code string
@@ -744,13 +788,18 @@ func (s *State) Drop(spot int, rng func() float64) string {
 
 // ---------- 出航 ----------
 
-// IsSea 外海、深海（要出航的釣點）。
-func IsSea(spot int) bool { return spot == fishing.SpotOffshore || spot == fishing.SpotAbyss }
+// IsSea 外海、深海、傳說海域（要出航的釣點）。
+func IsSea(spot int) bool {
+	return spot == fishing.SpotOffshore || spot == fishing.SpotAbyss || spot == fishing.SpotLegend
+}
 
-// TripFee 出航到這個釣點的費用（不是外海、深海時為 0）。
+// TripFee 出航到這個釣點的費用（不用出航的釣點為 0）。
 func TripFee(spot int) int {
-	if !IsSea(spot) {
+	switch {
+	case !IsSea(spot):
 		return 0
+	case spot == fishing.SpotLegend:
+		return Current().Legend.Fee
 	}
 	return Current().TripFees[spot-fishing.SpotOffshore]
 }
@@ -834,14 +883,13 @@ func (s State) TripsLeft(now time.Time) int { return max(0, Current().TripsPerDa
 // 出航費夠不夠由呼叫端另外判斷（要先扣金幣）。
 func (s State) DepartError(spot int, bait string, gold int, now time.Time) error {
 	if !IsSea(spot) {
-		return gameerr.Validationf("只有外海、深海要出航。")
+		return gameerr.Validationf("只有外海、深海、傳說海域要出航。")
+	}
+	if spot == fishing.SpotLegend {
+		return gameerr.Validationf("🌠 傳說海域只能組隊出航（一個人也能開船），請到「⛵ 出航」按「組隊・傳說海域」。")
 	}
 	if !SpotUnlocked(s.Level, spot) {
-		need := LevelOffshore
-		if spot == fishing.SpotAbyss {
-			need = LevelAbyss
-		}
-		return gameerr.Validationf("出航到%s要漁船 %s（目前：%s）。", fishing.SpotLabel(spot), Label(need), Label(s.Level))
+		return gameerr.Validationf("出航到%s要漁船 %s（目前：%s）。", fishing.SpotLabel(spot), Label(NeedLevel(spot)), Label(s.Level))
 	}
 	if s.NeedsService() && !s.OnTrip(now) { // 🔧 保養（第 9 批）
 		return gameerr.Validationf("🔧 漁船出航 %d 次了，要先保養（%s 金幣）才能再出航。", s.TripsSinceService, numfmt.Comma(s.ServiceFee()))
@@ -861,6 +909,9 @@ func (s State) tripCheck(spot int, bait string, gold int, now time.Time, cooldow
 	}
 	if s.TripsLeft(now) <= 0 {
 		return gameerr.Validationf("今天已經出航 %d 次了，台灣時間 00:00 重置。", Current().TripsPerDay)
+	}
+	if spot == fishing.SpotLegend && s.LegendVisited(now) { // 出航券、海圖也不能多去一次
+		return legendVisitedError()
 	}
 	if cooldown && s.Cooling(now) {
 		return s.coolingError(now)
@@ -886,14 +937,26 @@ func (s *State) Depart(spot int, storm bool, now time.Time) {
 	s.LeftTrip = time.Time{}                       // 上一趟提早下船的紀錄（🎫 出航券無視冷卻，兩趟可能緊接著）
 	s.Party, s.ShipLevel, s.PendingParty = 0, 0, 0 // 單人；組隊由 DepartParty 填
 	s.Spot, s.Streak = fishing.SpotCoast, 0
+	s.Shadow, s.Resonance = nil, 0 // 魚影和共鳴每趟重新開始
+	if spot == fishing.SpotLegend {
+		s.LegendDay = day
+	}
 }
 
 // SeaLegendBP 海上這一竿的傳說魚機率（萬分比）：暴風天出航用 StormLegendBP，其他用釣點稀有度設定的傳說那一格。
 func (s State) SeaLegendBP(spot int) int {
 	if s.TripStorm {
-		return Current().StormLegendBP
+		return StormLegendBP(spot)
 	}
 	return Current().RarityBP[spot]["legendary"]
+}
+
+// StormLegendBP 暴風天出航到這個釣點的傳說魚機率（萬分比）。
+func StormLegendBP(spot int) int {
+	if spot == fishing.SpotLegend {
+		return Current().Legend.StormBP
+	}
+	return Current().StormLegendBP
 }
 
 // SeaEffects 海上的稀有度加成：傳說加成改加到史詩（傳說魚機率固定）。

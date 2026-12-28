@@ -91,7 +91,7 @@ func boatItemDesc(ctx context.Context, code string) string {
 	case boat.ItemTrident:
 		return txf(ctx, "接下來 %d 竿，釣到時 %d%% 多 1 條一樣的魚", c.TridentCasts, c.TridentPct)
 	case boat.ItemFloat:
-		return txt(ctx, "下一竿至少是史詩魚")
+		return txt(ctx, "下一竿至少是史詩魚（傳說海域：魚影變成史詩）")
 	case boat.ItemChart:
 		return txt(ctx, "出航冷卻立刻結束（還是算在每天的出航次數裡）")
 	}
@@ -268,6 +268,15 @@ func (f *FishingService) UseBoatItem(ctx context.Context, playerID int64, code s
 			return ActionResult{}, err
 		}
 		var msg string
+		if code == boat.ItemFloat && st.SpotAt(now) == fishing.SpotLegend { // 🌠 傳說海域：換掉現在的魚影
+			if msg, err = f.floatShadow(ctx, t, farm, &st, now); err != nil {
+				return ActionResult{}, err
+			}
+			if err := saveBoat(ctx, t, farm.ID, tool, st, now); err != nil {
+				return ActionResult{}, err
+			}
+			return result(msg, farm.Gold, 0, code, -1), nil
+		}
 		switch code {
 		case boat.ItemPowder:
 			msg = txf(ctx, "🍤 撒了誘魚粉：接下來 %d 竿（海岸以上）上鉤更快。", st.PowderLeft)

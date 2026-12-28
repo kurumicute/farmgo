@@ -461,7 +461,7 @@ func (s *QuestState) Reroll(id int, now time.Time, maxSpot int, fish []QuestFish
 	return 0, gameerr.Validationf("現在沒有別的委託可以換。")
 }
 
-// MaxQuestSpot 玩家已經解鎖的最遠釣點。
+// MaxQuestSpot 委託會出題的最遠釣點：玩家已經解鎖的最遠釣點，最遠到深海（🌠 傳說海域每天只能去 1 次，不出題）。
 func MaxQuestSpot(level int) int {
 	for _, spot := range []int{fishing.SpotAbyss, fishing.SpotOffshore, fishing.SpotCoast} {
 		if SpotUnlocked(level, spot) {

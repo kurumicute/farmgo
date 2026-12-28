@@ -88,6 +88,9 @@ func (p *Panel) fishCall(ctx context.Context, it ui.Interaction, name string, wo
 	if view.AskGiveUp {
 		p.confirm = giveUpKey(view)
 		notice = p.s("⚠️ 再按一次「🛑 確定放棄」才會收竿：魚會跑掉、魚餌不會退還，連竿也會歸零。（不想確認：到釣魚中心關掉「放棄要確認」）")
+		if view.Spot == fishing.SpotLegend && (view.Phase == services.PhaseTease || view.Phase == "fighting") {
+			notice += "\n" + p.s("🌠 上鉤後放棄，下一個魚影一定是普通魚。")
+		}
 	}
 	p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
 }
@@ -114,6 +117,7 @@ func (p *Panel) scheduleFishTimer(it ui.Interaction) {
 	p.fishTimer = time.AfterFunc(max(0, delay), func() {
 		p.cmds.Registry.RunFor(context.Background(), it, view, func(ctx context.Context) error {
 			if p.Page == "fish_game" && !view.Stopped() {
+				p.reloadAim(ctx)                             // 結算畫面只更新魚群動向（2026-12-28）
 				p.refresh(ctx, it, "", nil, "", time.Time{}) // 自動更新不算玩家操作的延遲
 			}
 			return nil
@@ -161,7 +165,7 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 		bait = p.f("%s **%d** 個", p.s(o.Bait.Name), o.BaitQuantity)
 	}
 	method := ""
-	if o.MethodLabel != "" && o.CoastUnlocked { // 有漁船才能選釣法（第 9 批）
+	if o.MethodLabel != "" && o.CoastUnlocked && o.Aim == nil { // 有漁船才能選釣法（第 9 批）
 		method = p.s("｜") + p.s(o.MethodLabel)
 	}
 	var status string
@@ -194,12 +198,17 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 		// 週末釣魚大賽（2026-12-04）：放在分隔線上方，目前狀態仍是最後一行
 		p.luckLine(o.LuckEvent)+p.cupLine(o.Cup)+Line+quests+p.tripLine(o)+p.itemsLine(o.Items), status)}
 	// 目前狀態（下一步要做什麼）放在最後一行，緊貼按鈕；拉扯規則在搏鬥畫面第 1 回合顯示
+	more := 0 // 委託、圖鑑放哪一列
 	if o.Active {
 		p.button(p.s("繼續釣魚"), func(ctx context.Context, it ui.Interaction) error {
 			p.fishCache = nil
 			p.goTo(ctx, it, "fish_game", "")
 			return nil
 		}, btn{emoji: "🎣", style: ui.Success, row: 0})
+	} else if o.Aim != nil { // 🌀 深海、🌠 傳說海域：選釣法就拋竿，切換釣法的選單用不到，那一列放委託、圖鑑（2026-12-28）
+		more = 3
+		e.Description += "\n" + p.aimLines(o.Aim)
+		p.aimButtons(o.Aim, 0, o.Crew != nil && o.Crew.Full())
 	} else {
 		p.button(p.s("開始釣魚"), func(ctx context.Context, it ui.Interaction) error {
 			p.fishCall(ctx, it, "start_fishing", func(ctx context.Context) (services.FishingView, error) {
@@ -224,8 +233,8 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 	if o.QuestsTotal == 0 { // 還沒有漁船：只有教學委託（第 9 批）
 		questLabel = p.s("教學委託")
 	}
-	p.nav(questLabel, "fish_quests", btn{emoji: "📜", row: 0, style: questStyle, fold: questFold})
-	p.nav(p.s("魚類圖鑑"), "fish_codex", btn{emoji: "📖", row: 0, fold: 1})
+	p.nav(questLabel, "fish_quests", btn{emoji: "📜", row: more, style: questStyle, fold: questFold})
+	p.nav(p.s("魚類圖鑑"), "fish_codex", btn{emoji: "📖", row: more, fold: 1})
 	p.merchantNav(o.OnTrip, btn{row: 1, fold: 3})              // 釣具商店；出航中是 🧭 航海船商（2026-12-26）
 	p.nav(p.s("魚塘"), "pond", btn{emoji: "🐟", row: 1, fold: 1}) // 2026-11-24
 	// 🤖 釣魚機頁（2026-12-21）：組件、釣點、加速（原本在這裡的「釣魚機加速」搬進去）
@@ -233,7 +242,9 @@ func (p *Panel) buildFishing(_ context.Context, data any) (*ui.Embed, error) {
 	p.nav(p.s("釣魚排行榜"), "fish_rank", btn{emoji: "🏆", row: 1, fold: 1})
 	p.nav(p.s("回總覽"), "main", btn{emoji: "🏠", row: 1})
 	p.equipSelect(d.shop.Items, 2)
-	p.spotSelect(o, 3) // 2026-12-21：小溪、海岸
+	if o.Aim == nil {
+		p.spotSelect(o, 3) // 2026-12-21：小溪、海岸
+	}
 	p.sailButton(o, 4)
 	if o.Cup != nil {
 		p.nav(p.s("釣魚大賽"), "fish_cup", btn{emoji: "🏅", row: 4, fold: 1})
@@ -294,8 +305,12 @@ func (p *Panel) loadFishGame(ctx context.Context) (any, error) {
 
 func (p *Panel) buildFishGame(_ context.Context, data any) (*ui.Embed, error) {
 	v := data.(services.FishingView)
-	p.fishDue = nil
+	p.fishDue, p.fishEnded = nil, nil
 	switch v.Phase {
+	case services.PhaseAim:
+		return p.buildAim(v), nil
+	case services.PhaseTease:
+		return p.buildTease(v), nil
 	case "check":
 		return p.buildCheck(v), nil
 	case "check_failed":
@@ -413,6 +428,7 @@ func (p *Panel) buildWaiting(v services.FishingView) *ui.Embed {
 	if v.Items != "" { // 這一竿用到的船上道具（第 3 批）
 		e.Description += "\n" + v.Items
 	}
+	e.Description += p.dareLine(v)
 	id := v.ID
 	p.button(p.s("拉竿"), func(ctx context.Context, it ui.Interaction) error { // 拉太早會嚇跑魚（第 6 批）
 		p.fishCall(ctx, it, "hook_fish", func(ctx context.Context) (services.FishingView, error) {
@@ -466,13 +482,23 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 	if v.Distance >= float64(v.EscapeDistance)*0.8 { // 距離平常不顯示（2026-12-24 使用者要求），真的快逃走才提醒
 		hints = append(hints, p.s("⚠️ 魚快游遠逃走了，別再放線，先拉回來"))
 	}
+	if line := p.dareLine(v); line != "" { // 🧓 老漁夫的挑戰（2026-12-28）
+		hints = append([]string{strings.TrimSpace(line)}, hints...)
+	}
 	prompt := fmt.Sprintf("💬 **%s**", v.IntentText)
-	if v.Dodge != "" {
+	if v.SkillsLeft > 0 { // ✨ 絕招（2026-12-28）
+		hints = append(hints, p.f("✨ %s：%s", p.s(fishing.SkillNames[v.Method]), p.s(fishing.SkillHints[v.Method])))
+	}
+	if v.Shift { // 🌀 換層：只有描述，要自己判斷按哪一顆
+		prompt = p.f("🌀 牠換地方了！**%s**", p.s(v.DodgeText))
+	} else if v.Dodge != "" {
 		// 魚竄向一邊時只能壓同方向：魚的狀態照樣顯示，但拿掉「⭐ 按收線」這類建議，避免和竄動提示互相矛盾（2026-11-16）
 		state, _, _ := strings.Cut(v.IntentText, "⭐")
 		prompt = p.f("💬 **%s**\n💬 %s（先處理竄動）", v.DodgeText, strings.TrimSpace(state))
 	}
 	switch { // 魚的個性招式（第 6 批）：招式提示取代魚的動作提示，放在最下面貼近按鈕
+	case v.MoveText != "" && v.Shift:
+		prompt += p.f("\n💬 **%s**", v.MoveText)
 	case v.MoveText != "" && v.Dodge != "":
 		prompt = fmt.Sprintf("💬 **%s**\n💬 **%s**", v.DodgeText, v.MoveText)
 	case v.MoveText != "":
@@ -495,30 +521,25 @@ func (p *Panel) buildFight(v services.FishingView) *ui.Embed {
 		rarityTag(v.Rarity),
 		fbar(v.Tension, v.MaxTension), num(v.Tension), num(v.MaxTension), tensionWarn, Line,
 		last, strings.Join(hints, "\n"), prompt)}
-	id, turn := v.ID, v.Turn
-	for _, fin := range v.FinishOptions { // 收尾按鈕取代收線（第 7 批）
-		action := fin
-		p.button(p.s(fishing.FinishNames[action]), func(ctx context.Context, it ui.Interaction) error {
-			p.fishCall(ctx, it, "fishing_action", func(ctx context.Context) (services.FishingView, error) {
-				return p.svc().FishingAction(ctx, p.playerID, id, action, turn)
-			})
-			return nil
-		}, btn{emoji: fishing.FinishEmoji[action], row: 1, style: ui.Success})
+	for _, action := range v.FinishOptions { // 收尾按鈕取代收線（第 7 批）
+		p.fightButton(v, action, p.s(fishing.FinishNames[action]), btn{emoji: fishing.FinishEmoji[action], row: 1, style: ui.Success})
+	}
+	if v.Shift {
+		p.shiftButtons(v, 0)
 	}
 	for _, b := range fightButtons {
-		action := b.action
-		if action == "reel" && len(v.FinishOptions) > 0 {
+		if v.Shift || b.action == "reel" && len(v.FinishOptions) > 0 {
 			continue
 		}
-		p.button(fishing.ActionNames[action], func(ctx context.Context, it ui.Interaction) error {
-			p.fishCall(ctx, it, "fishing_action", func(ctx context.Context) (services.FishingView, error) {
-				return p.svc().FishingAction(ctx, p.playerID, id, action, turn)
-			})
-			return nil
-		}, btn{emoji: b.emoji, row: 0, style: b.style})
+		p.fightButton(v, b.action, fishing.ActionNames[b.action], btn{emoji: b.emoji, row: 0, style: b.style})
 	}
+	p.skillButton(v, 1)
 	p.giveUpButton(v, 1)
-	p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 1})
+	if v.Spot == fishing.SpotLegend {
+		p.legendHelp(v.Spot, 1)
+	} else {
+		p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 1})
+	}
 	return e
 }
 
@@ -545,6 +566,16 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 			return p.svc().StartFishing(ctx, p.playerID)
 		})
 		return nil
+	}
+	// 🌀 深海、🌠 傳說海域：「再釣一次」換成 3 顆釣法按鈕，其他按鈕往下移一列（2026-12-28）
+	row := 0
+	cast := func() {
+		p.button(p.s("再釣一次"), again, btn{emoji: "🎣", style: ui.Success, row: 0})
+	}
+	if v.Aim != nil {
+		row, p.fishEnded = 1, &v
+		p.aimDue(v.Aim)
+		cast = func() { p.aimButtons(v.Aim, 0, v.Crew != nil && v.Crew.Full()) }
 	}
 	var e *ui.Embed
 	if fish := v.Fish; v.Status == "landed" && fish != nil {
@@ -577,11 +608,11 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 		}
 		id := fish.ID
 		p.fishSelected = &id
-		p.button(p.s("再釣一次"), again, btn{emoji: "🎣", style: ui.Success, row: 0})
+		cast()
 		p.button(p.s("分享到頻道"), func(ctx context.Context, it ui.Interaction) error {
 			p.shareFish(ctx, it, id, false)
 			return nil
-		}, btn{emoji: "📢", row: 0, disabled: p.groupID == nil})
+		}, btn{emoji: "📢", row: row, disabled: p.groupID == nil})
 		// 魚塘（2026-11-24）：剛釣到的魚直接放進去（2026-12-21 魚塘 Lv.6 起傳說魚也能放；不能放時由服務層說明原因）
 		if v.Crew == nil { // 組隊出航的魚在魚艙裡，結算前不能動
 			p.button(p.s("放進魚塘"), func(ctx context.Context, it ui.Interaction) error {
@@ -589,7 +620,7 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 					return p.svc().PutFishInPond(ctx, p.playerID, []int64{id})
 				}), actOpts{page: "pond"})
 				return nil
-			}, btn{emoji: "🐟", row: 1})
+			}, btn{emoji: "🐟", row: row + 1})
 		}
 		if v.Tourist > 0 { // 🛥️ 觀光客買魚（隨機事件，2026-12-21）
 			p.button(p.f("賣給觀光客（%s 金）", money(v.Tourist)), func(ctx context.Context, it ui.Interaction) error {
@@ -597,24 +628,36 @@ func (p *Panel) buildFishResult(v services.FishingView) *ui.Embed {
 					return p.svc().SellToTourist(ctx, p.playerID)
 				}), actOpts{page: "fishing"})
 				return nil
-			}, btn{emoji: "💰", style: ui.Success, row: 1})
+			}, btn{emoji: "💰", style: ui.Success, row: row + 1})
 		}
 	} else {
 		e = &ui.Embed{Title: "😢 " + v.StatusName, Color: Grey, Description: p.f(
 			"%s\n這次的對手是 **%s** 級的魚。💡 拉扯技巧在「❓ 說明」",
 			deref(v.LastText), rarityTag(v.Rarity))}
-		p.button(p.s("再釣一次"), again, btn{emoji: "🎣", style: ui.Success, row: 0})
-		p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 1})
+		if v.Dare > 0 { // 🧓 老漁夫的挑戰（2026-12-28）
+			e.Description += "\n" + p.s("🧓 挑戰失敗，老漁夫收下賭金")
+		}
+		cast()
+		if v.Aim != nil {
+			p.legendHelp(v.Spot, 1)
+		} else {
+			p.nav(p.s("說明"), "fish_help", btn{emoji: "❓", row: 1})
+		}
 	}
 	if v.Crew != nil {
 		e.Description = p.crewBlock(v.Crew) + e.Description
-		p.nav(p.s("魚艙"), "party_hold", btn{emoji: "📦", row: 0})
+		p.nav(p.s("魚艙"), "party_hold", btn{emoji: "📦", row: row})
 	} else {
-		p.nav(p.s("我的魚簍"), "fish_basket", btn{emoji: "🎒", row: 0})
+		p.nav(p.s("我的魚簍"), "fish_basket", btn{emoji: "🎒", row: row})
 	}
-	p.merchantNav(boat.IsSea(v.Spot), btn{row: 0}) // 2026-11-19：結算後直接補魚餌、換裝備
-	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 0})
+	p.merchantNav(boat.IsSea(v.Spot), btn{row: row}) // 2026-11-19：結算後直接補魚餌、換裝備
+	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: row})
 	e.Description += "\n" + Line + "\n" + p.questHints(v.Quests) + suppliesText(v) // 委託、剩餘資源放在最下面，貼近「再釣一次」
+	e.Description += p.encounterText(v)                                            // 🎲 遭遇（2026-12-28）
+	p.encounterButtons(v, row+2)
+	if v.Aim != nil { // 下一竿要看的魚影、魚群動向：最後一行，貼近釣法按鈕
+		e.Description += "\n" + p.aimLines(v.Aim)
+	}
 	return e
 }
 
@@ -954,6 +997,10 @@ func (p *Panel) loadFishCodex(ctx context.Context) (any, error) {
 
 // codexHabits 釣到過的魚：完整習性（個性、水層、潮汐）。
 func (p *Panel) codexHabits(x services.FishCodexEntry) string {
+	if x.Spot == fishing.SpotLegend { // 🌠 寫出用哪種釣法和牠的魚影線索，越釣越會認（2026-12-28）
+		return p.f("%s｜%s %s\n　👁️ %s", p.s(fishing.MethodNames[fishing.HomeMethod(x.Layer)]), fishing.TemperEmoji[x.Temper],
+			p.s(fishing.TemperNames[x.Temper]), p.s(fishing.ShadowClue(x.Code, x.Layer)))
+	}
 	out := p.f("%s %s・%s", fishing.TemperEmoji[x.Temper], p.s(fishing.TemperNames[x.Temper]), p.s(fishing.LayerNames[x.Layer]))
 	if x.Predator {
 		out += p.s("・掠食")
@@ -966,6 +1013,9 @@ func (p *Panel) codexHabits(x services.FishCodexEntry) string {
 
 // codexHint 還沒釣到的魚的線索（設計第 21 節）：同一釣點釣到 10 條後顯示個性，30 條後多顯示好用的釣法和潮汐。
 func (p *Panel) codexHint(x services.FishCodexEntry, spotCaught int) string {
+	if x.Spot == fishing.SpotLegend { // 🌠 只有魚影線索
+		return "｜👁️ " + p.s(fishing.ShadowClue(x.Code, x.Layer))
+	}
 	var hints []string
 	if spotCaught >= 10 {
 		hints = append(hints, fishing.TemperEmoji[x.Temper]+" "+p.s(fishing.TemperNames[x.Temper]))
@@ -976,8 +1026,12 @@ func (p *Panel) codexHint(x services.FishCodexEntry, spotCaught int) string {
 			hints = append(hints, p.s("🎣 路亞容易"))
 		case x.Layer == "bottom":
 			hints = append(hints, p.s("⚓ 底釣容易"))
-		case x.Layer == "top" && x.Spot != fishing.SpotAbyss:
-			hints = append(hints, p.s("🎈 浮釣容易"))
+		case x.Layer == fishing.FloatLayer(x.Spot):
+			easy := "🎈 浮釣容易"
+			if x.Spot == fishing.SpotAbyss {
+				easy = "🎈 懸浮釣容易"
+			}
+			hints = append(hints, p.s(easy))
 		}
 		if x.Tide != "" {
 			hints = append(hints, p.s(fishing.TideLabel(x.Tide)))
@@ -1031,6 +1085,9 @@ func (p *Panel) buildFishCodex(_ context.Context, data any) (*ui.Embed, error) {
 				}
 				line = p.f("%s **%s** ×%d　最重 %s　💰 %d–%d", x.Emoji, p.s(x.Name), x.Count, fishing.WeightText(best), x.MinPrice, x.MaxPrice) +
 					"\n　" + p.codexHabits(x)
+				if x.Spot == fishing.SpotLegend { // 線索比較長：價格看上面的稀有度，30 種才放得下一頁
+					line = fmt.Sprintf("%s **%s** ×%d　", x.Emoji, p.s(x.Name), x.Count) + p.f("🏋️ 最重 %s", fishing.WeightText(best)) + "\n　" + p.codexHabits(x)
+				}
 			}
 			if len(x.BaitNames) > 0 {
 				line += p.s("　🔒 需要") + strings.Join(x.BaitNames, p.s("或"))
@@ -1047,11 +1104,14 @@ func (p *Panel) buildFishCodex(_ context.Context, data any) (*ui.Embed, error) {
 		blocks = append(blocks, p.f("**%s**（%s–%s 金）\n%s", rarityTag(r), money(lo), money(hi), strings.Join(lines, "\n")))
 	}
 	hint := p.f("在%s釣到 10 條後，❓ 會多顯示個性；30 條後再多顯示好用的釣法和潮汐（目前 %d 條）", p.s(fishing.SpotLabel(spot)), spotCaught)
+	if spot == fishing.SpotLegend {
+		hint = p.s("👁️ 沒釣過的只有魚影線索；釣到過就會寫出要用哪種釣法")
+	}
 	e := &ui.Embed{Title: p.s("📖 魚類圖鑑"), Color: Sea, Description: runes(p.f("已發現 **%d / %d** 種（%s **%d / %d**）\n%s\n%s\n%s\n%s",
 		d.Discovered, d.Total, p.s(fishing.SpotLabel(spot)), spotFound, spotTotal, Line, strings.Join(blocks, "\n\n"), Line, hint), 4000),
 		Footer: p.s("釣到一次就會登記；賣掉的魚也算。❓ 是還沒釣過的魚。🔒 要裝備指定的魚餌才釣得到；季節每 14 天輪替（冬→春→夏→秋），時段是台灣時間。")}
 	var spots []option
-	for _, s := range []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotOffshore, fishing.SpotAbyss} {
+	for _, s := range []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotOffshore, fishing.SpotAbyss, fishing.SpotLegend} {
 		if s != spot {
 			spots = append(spots, option{p.s(fishing.SpotLabel(s)), strconv.Itoa(s), "", ""})
 		}
@@ -1116,7 +1176,7 @@ func (p *Panel) buildFishRank(_ context.Context, data any) (*ui.Embed, error) {
 		Footer: p.s("各釣點分開排名，只算手動釣到的魚。")}
 	// 2026-12-21 釣魚深化：依釣點分頁（預設打開目前所在的釣點）
 	var spots []option
-	for spot := fishing.SpotCreek; spot <= fishing.SpotAbyss; spot++ {
+	for spot := fishing.SpotCreek; spot <= fishing.SpotLegend; spot++ {
 		if spot != d.spot {
 			spots = append(spots, option{p.s(fishing.SpotLabel(spot)), strconv.Itoa(spot), "", ""})
 		}

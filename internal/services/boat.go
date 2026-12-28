@@ -72,6 +72,7 @@ type BoatView struct {
 	Ship       int     // 現在搭的船的等級（組隊時可能是船長的船，比自己的高）
 	Sea        SeaShop // 出航中：🧭 航海船商（道具的 Price 是岸上的原價，2026-12-26）
 	Missed     string  // 🏝️ 沒上船的說明（用道具前看得到；沒有時是 ""）
+	KeelLeft   int     // 🌠 今天還能撿幾個星海龍骨（2026-12-28）
 }
 
 // boatUnlocks 各級漁船解鎖的功能（說明文字）。
@@ -81,6 +82,7 @@ var boatUnlocks = []string{
 	"⛵ 可以出航到外海",
 	"售價加成",
 	"🌀 可以出航到深海",
+	"🌠 可以出航到傳說海域（每天 1 次，最多 4 人）",
 }
 
 func boatUnlockText(level int) string {
@@ -93,6 +95,8 @@ func boatUnlockText(level int) string {
 		text = fmt.Sprintf("⛵ 可以出航到外海；船上有 🧭 航海船商，出航中可以買魚餌、道具（貴 %d%%）", c.MerchantPct)
 	case boat.LevelColdStore:
 		text = fmt.Sprintf("❄️ 海岸以上的魚售價 +%d%%", c.ColdPct)
+	case boat.LevelLegend:
+		text = fmt.Sprintf("🌠 可以出航到傳說海域（每天 1 次，最多 %d 人）", boat.MaxCrew(fishing.SpotLegend))
 	}
 	return text
 }
@@ -126,7 +130,8 @@ func saveBoat(ctx context.Context, t *db.Tx, farmID int64, tool *models.FarmTool
 
 func boatView(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, now time.Time) (BoatView, error) {
 	v := BoatView{Level: st.Level, Label: boat.Label(st.Level), Spot: st.Spot, SpotLabel: fishing.SpotLabel(st.Spot),
-		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold, HoldLevel: st.HoldLevel, Sea: seaShopOf(st, now), Ship: st.ShipLevelNow(now)}
+		Streak: st.StreakNow(now), FarmLevel: farm.Level, Gold: farm.Gold, HoldLevel: st.HoldLevel, Sea: seaShopOf(st, now), Ship: st.ShipLevelNow(now),
+		KeelLeft: st.KeelLeft(now)}
 	v.StreakPct = boat.StreakBonusPct(v.Streak)
 	v.Levels = BoatLevelInfos(st.Level)
 	for _, spot := range []int{fishing.SpotCreek, fishing.SpotCoast} {
@@ -257,7 +262,7 @@ func (f *FishingService) SetFishingSpot(ctx context.Context, playerID int64, spo
 			return ActionResult{}, err
 		}
 		if spot != fishing.SpotCreek && spot != fishing.SpotCoast {
-			return ActionResult{}, gameerr.Validationf("外海、深海要用專業漁船出航才能去。")
+			return ActionResult{}, gameerr.Validationf("外海、深海、傳說海域要出航才能去。")
 		}
 		now := f.now()
 		if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
@@ -307,7 +312,7 @@ func (f *FishingService) SetFishingMethod(ctx context.Context, playerID int64, m
 		if err := saveBoat(ctx, t, farm.ID, tool, st, now); err != nil {
 			return ActionResult{}, err
 		}
-		return result(txf(ctx, "釣法換成%s，下一竿開始生效。", fishing.MethodNames[method]), farm.Gold, 0, "", 0), nil
+		return result(txf(ctx, "釣法換成%s，下一竿開始生效。", fishing.MethodLabel(method, st.SpotAt(now))), farm.Gold, 0, "", 0), nil
 	})
 }
 
@@ -321,7 +326,9 @@ type boatInfo struct {
 	IcePct  int   `json:"ice_pct,omitempty"` // 🧊 冰鮮箱（第 3 批；漁市大盤商也加在這裡）
 	Trident bool  `json:"trident,omitempty"` // 🪝 三叉鉤
 	Rainbow bool  `json:"rainbow,omitempty"` // 🌈 彩虹（隨機事件）：品相 ⭐⭐⭐
+	Dare    int   `json:"dare,omitempty"`    // 🧓 老漁夫的挑戰：這一竿釣出 ⭐⭐⭐ 的獎金（2026-12-28）
 	Party   int64 `json:"party,omitempty"`   // 組隊出航：魚進哪一隊的魚艙（0 = 自己的魚簍，2026-12-22）
+	Master  bool  `json:"master,omitempty"`  // 🧑‍🏫 釣魚師傅支援（引魚全錯、換成別條魚時要再算一次脫鉤機率，2026-12-28）
 }
 
 // landedFish 剛釣到、已經寫進魚簍的魚（隨機事件用）。
@@ -387,6 +394,34 @@ func withBiteSpeed(effects fishing.Effects, pct int) fishing.Effects {
 	return out
 }
 
+// biteCapped 不靠大鍋菜，下一竿的上鉤加速是不是已經到上限（大鍋菜頁提醒海鮮鍋吃了不會更快，2026-12-28）；和拋竿時同一串計算。
+func biteCapped(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (bool, error) {
+	equipped, err := fishrepo.EquippedGear(ctx, t, farm.ID)
+	if err != nil {
+		return false, err
+	}
+	tool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
+	if err != nil {
+		return false, err
+	}
+	bst := boat.Parse(toolSettings(tool))
+	spot, ship, tide := bst.SpotAt(now), bst.ShipLevelNow(now), ""
+	if spot == fishing.SpotCoast {
+		tide, _ = fishing.TideAt(now)
+	}
+	bait, perks := equipped["bait"].Gear, perksOf(farm)
+	method := methodBiteSpeed(boat.Current().Habits.Method, castMethod(bst, ship, bait.Code), tide)
+	_, school := schoolMatched(bst, castMethod(bst, ship, bait.Code), now)
+	baitFx, err := seaBaitEffects(ctx, t, bait, spot)
+	if err != nil {
+		return false, err
+	}
+	method += school
+	items := castItems(&bst, spot, perks, now) // bst 是副本，不會扣掉次數
+	total := castBiteEffects(baitFx, perks, boat.BiteSpeedPct(ship, spot), items.BitePct, method, 0)["bite_speed_pct"]
+	return total >= maxBiteSpeedPct, nil
+}
+
 // boatLanded 海岸以上釣到魚：連竿 +1、擲造船材料（有保底）；回傳結算畫面的說明。
 func (f *FishingService) boatLanded(ctx context.Context, t *db.Tx, farm *models.Farm, info boatInfo, stars int,
 	fish landedFish, event string, now time.Time) (string, error) {
@@ -413,6 +448,22 @@ func (f *FishingService) boatLanded(ctx context.Context, t *db.Tx, farm *models.
 			_, need = boat.Material(boat.LevelAbyss)
 		}
 		text += "\n" + txf(ctx, "%s 撿到 1 個（%d / %d）", boat.MaterialLabel(code), have, need)
+	}
+	if st.DropKeel(info.Spot, now, f.FishingRng) { // 🌠 星海龍骨（2026-12-28）：深海、傳說海域，每天有上限
+		if err := inventory.Add(ctx, t, farm.ID, exploration.FishKeel, 1, "normal", "none"); err != nil {
+			return "", err
+		}
+		have, err := inventory.GetQuantity(ctx, t, farm.ID, exploration.FishKeel, "normal", "none")
+		if err != nil {
+			return "", err
+		}
+		_, need := boat.Material(boat.LevelLegend)
+		text += "\n" + txf(ctx, "%s 撿到 1 個（%d / %d，今天還能撿 %d 個）", boat.MaterialLabel(exploration.FishKeel), have, need, st.KeelLeft(now))
+	}
+	if state, _, err := decodeState(fish.Row.State); err != nil {
+		return "", err
+	} else if note := matchedLanded(ctx, &st, info.Spot, state); note != "" { // 🎖️ 熟練度、🔮 共鳴（2026-12-28）
+		text += "\n" + note
 	}
 	// 釣魚機零件（第 4 批）：組件都裝好後用不到的零件就不再掉
 	machine, err := items.GetTool(ctx, t, farm.ID, balance.ToolAutoFisher)
@@ -480,7 +531,7 @@ func equippedBaitCode(ctx context.Context, t *db.Tx, farmID int64) (string, erro
 }
 
 // DepartFishing 出航到外海或深海：先做一次人機確認（答對才出發、才扣出航費，見 AnswerFishingCheck），
-// 關閉人機確認時直接出發。出發後馬上拋第一竿。
+// 關閉人機確認時直接出發。去外海馬上拋第一竿；去深海先看魚群動向選釣法（2026-12-28）。
 func (f *FishingService) DepartFishing(ctx context.Context, playerID int64, spot int) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
@@ -528,7 +579,7 @@ func (f *FishingService) DepartFishing(ctx context.Context, playerID int64, spot
 	})
 }
 
-// departAndCast 扣出航費、出發，並拋第一竿（呼叫端已鎖定農場列與漁船）。
+// departAndCast 扣出航費、出發，並拋第一竿（深海先選釣法；呼叫端已鎖定農場列與漁船）。
 func (f *FishingService) departAndCast(ctx context.Context, t *db.Tx, farm *models.Farm, tool *models.FarmTool, st boat.State,
 	spot int, now time.Time) (FishingView, error) {
 	bait, err := equippedBaitCode(ctx, t, farm.ID)
@@ -558,7 +609,7 @@ func (f *FishingService) departAndCast(ctx context.Context, t *db.Tx, farm *mode
 	if err := f.questTrip(ctx, t, farm, now); err != nil { // 教學委託：完成第一次出航（第 9 批）
 		return FishingView{}, err
 	}
-	v, err := f.cast(ctx, t, farm, now)
+	v, err := f.firstCast(ctx, t, farm, st, now)
 	if err != nil {
 		return FishingView{}, err
 	}
@@ -568,6 +619,20 @@ func (f *FishingService) departAndCast(ctx context.Context, t *db.Tx, farm *mode
 		v.Trip += "\n" + txf(ctx, "⛈️ 暴風出航：傳說魚機率 %s%%，但魚的強力衝刺變多。", bpPctText(boat.Current().StormLegendBP))
 	}
 	return v, nil
+}
+
+// firstCast 出發後的第一個畫面：外海直接拋第一竿；深海、傳說海域先選釣法，但一樣先確認裝備和空間，不行就不出發。
+func (f *FishingService) firstCast(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, now time.Time) (FishingView, error) {
+	if !boat.ChooseMethod(st.SpotAt(now)) {
+		return f.cast(ctx, t, farm, now)
+	}
+	if _, err := castGear(ctx, t, farm.ID, st, now); err != nil {
+		return FishingView{}, err
+	}
+	if _, err := f.castRoom(ctx, t, farm, st, now); err != nil {
+		return FishingView{}, err
+	}
+	return f.aimPage(ctx, t, farm, st, now)
 }
 
 // bpPctText 萬分比 → 百分比文字（150 → 1.5）。

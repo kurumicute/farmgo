@@ -22,9 +22,11 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/achievements"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/boat"
 	"farmgm/internal/game/checkin"
 	"farmgm/internal/game/expansion"
 	"farmgm/internal/game/exploration"
+	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
 	"farmgm/internal/game/pets"
@@ -116,6 +118,7 @@ type CodexEntry struct {
 	Quantity    int
 	BestQuality string
 	Variant     bool
+	Extra       bool // 不算進圖鑑百分比的成就（傳說海域的魚、星海龍骨，2026-12-28）：很難收集，原本的收集進度不會倒退
 }
 
 type CodexCategory struct {
@@ -481,7 +484,9 @@ func codexCategories(ctx context.Context, t *db.Tx, farmID int64) ([]CodexCatego
 	}
 	var materials []CodexEntry
 	for _, code := range append(slices.Clone(exploration.MaterialOrder), exploration.FishingMaterialOrder...) {
-		materials = append(materials, entry(code, exploration.Materials[code].Name, false))
+		x := entry(code, exploration.Materials[code].Name, false)
+		x.Extra = code == exploration.FishKeel
+		materials = append(materials, x)
 	}
 	caught, err := fishrepo.Codex(ctx, t, farmID)
 	if err != nil {
@@ -495,7 +500,7 @@ func codexCategories(ctx context.Context, t *db.Tx, farmID int64) ([]CodexCatego
 	for _, ft := range fishTypes {
 		c, ok := caught[ft.Code]
 		if ft.Active || ok {
-			fish = append(fish, CodexEntry{Code: ft.Code, Name: ft.Name, Got: ok, Quantity: c.Count})
+			fish = append(fish, CodexEntry{Code: ft.Code, Name: ft.Name, Got: ok, Quantity: c.Count, Extra: ft.Spot == fishing.SpotLegend})
 		}
 	}
 	lists := map[string][]CodexEntry{"crop": cropList, "animal": animalList, "goods": goods, "material": materials, "fish": fish,
@@ -547,8 +552,20 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 		}
 	}
 	cats := map[string]CodexCategory{}
-	allFound, allTotal := 0, 0
+	allFound, allTotal, dreamFish := 0, 0, 0
 	for _, c := range categories {
+		for _, e := range c.Entries { // Extra 不算進百分比（Discovered、Total 是這裡的副本，圖鑑頁照樣全部列出）
+			if !e.Extra {
+				continue
+			}
+			c.Total--
+			if e.Got {
+				c.Discovered--
+				if c.Key == "fish" {
+					dreamFish++
+				}
+			}
+		}
 		cats[c.Key] = c
 		allFound += c.Discovered
 		allTotal += c.Total
@@ -618,7 +635,17 @@ func achievementMetrics(ctx context.Context, t *db.Tx, farm *models.Farm, catego
 			labHybrids++
 		}
 	}
+	boatTool, err := settingsTool(ctx, t, farm.ID, boat.ToolCode, false)
+	if err != nil {
+		return nil, err
+	}
+	mastery := boat.Parse(toolSettings(boatTool)).Mastery
 	return map[string]int{
+		// 傳說海域與釣法熟練度（2026-12-28）
+		"dream_fish_count":   dreamFish,
+		"mastery_float":      mastery[fishing.MethodFloat],
+		"mastery_bottom":     mastery[fishing.MethodBottom],
+		"mastery_lure":       mastery[fishing.MethodLure],
 		"lab_built":          labBuilt,
 		"lab_crosses":        labCrosses,
 		"lab_mutations":      labMutations,

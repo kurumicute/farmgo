@@ -280,6 +280,9 @@ func (p *Panel) stewBowlButtons(e *ui.Embed, v services.StewView, back func(row 
 				label = p.s("確認吃掉")
 				e.AddField(p.s("⚠️ 身上還有大鍋菜的增益"), p.f("%s %s（%s結束）會被取代，確定要吃就再按一次。", v.Buff.Emoji, p.stewEffect(*v.Buff), tsv(v.BuffUntil)), false)
 			}
+			if d.BiteCap > 0 {
+				e.AddField(p.s("⚠️ 現在吃海鮮鍋不會更快"), p.f("你的魚餌、誘魚粉等加起來，上鉤等待已經到上限 -%d%%。", d.BiteCap), false)
+			}
 			p.button(label, func(ctx context.Context, it ui.Interaction) error {
 				if replace {
 					p.confirm = "stew_eat"

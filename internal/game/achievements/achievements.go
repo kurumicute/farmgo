@@ -49,6 +49,8 @@ var MetricOrder = []string{
 	"popularity",
 	// 借花粉（Go 版新增，2026-12-18）
 	"pollen_lent", "pollen_crosses",
+	// 傳說海域與釣法熟練度（Go 版新增，2026-12-28）
+	"dream_fish_count", "mastery_float", "mastery_bottom", "mastery_lure",
 }
 
 var Metrics = map[string]Metric{
@@ -86,6 +88,11 @@ var Metrics = map[string]Metric{
 	"pollen_crosses":     {"用借來的花粉雜交成功", "次"},
 	"codex_lab_pct":      {"特殊種子圖鑑", "%"},
 	"popularity":         {"參觀人氣", "個讚"},
+	// 傳說海域與釣法熟練度（2026-12-28）：在深海、傳說海域選對釣法而且釣上來才算
+	"dream_fish_count": {"幻想魚圖鑑", "種"},
+	"mastery_float":    {"浮釣熟練度", "次"},
+	"mastery_bottom":   {"底釣熟練度", "次"},
+	"mastery_lure":     {"路亞熟練度", "次"},
 }
 
 // Category 成就分類。
@@ -202,6 +209,18 @@ var BaseAchievements = []Achievement{
 	ach("fish_10", "adventure", "🎣", "第一次釣魚", "fish", 10, 0, it{p: 2}, ""),
 	ach("fish_100", "adventure", "🐟", "釣魚高手", "fish", 100, 1_000, nil, "釣魚高手"),
 	ach("fish_legendary", "adventure", "🐋", "傳說釣手", "legendary_fish", 1, 0, it{e: 2}, "傳說釣手"),
+	// 🌠 傳說海域與釣法熟練度（2026-12-28 使用者要求）：只給稱號
+	ach("dream_fish_1", "adventure", "🌠", "傳說漁人", "dream_fish_count", 1, 0, nil, "傳說漁人"),
+	ach("dream_fish_all", "adventure", "🌌", "幻想圖鑑", "dream_fish_count", 30, 0, nil, "幻想航海家"),
+	ach("mastery_float_100", "adventure", "🎈", "聽浪人", "mastery_float", 100, 0, nil, "聽浪人"),
+	ach("mastery_float_300", "adventure", "🎈", "御浪者", "mastery_float", 300, 0, nil, "御浪者"),
+	ach("mastery_float_1000", "adventure", "🎈", "海面之主", "mastery_float", 1000, 0, nil, "海面之主"),
+	ach("mastery_bottom_100", "adventure", "⚓", "探底人", "mastery_bottom", 100, 0, nil, "探底人"),
+	ach("mastery_bottom_300", "adventure", "⚓", "鎮海者", "mastery_bottom", 300, 0, nil, "鎮海者"),
+	ach("mastery_bottom_1000", "adventure", "⚓", "海底之主", "mastery_bottom", 1000, 0, nil, "海底之主"),
+	ach("mastery_lure_100", "adventure", "🎣", "追影人", "mastery_lure", 100, 0, nil, "追影人"),
+	ach("mastery_lure_300", "adventure", "🎣", "獵潮者", "mastery_lure", 300, 0, nil, "獵潮者"),
+	ach("mastery_lure_1000", "adventure", "🎣", "獵場之主", "mastery_lure", 1000, 0, nil, "獵場之主"),
 	// 社交與娛樂
 	ach("steal_20", "social", "🥷", "神偷", "steals", 20, 0, it{p: 3}, "神偷"),
 	ach("defend_10", "social", "🛡️", "守護者", "defended", 10, 0, it{p: 3}, "守護者"),

@@ -234,7 +234,14 @@ func crewCheck(ctx context.Context, t *db.Tx, farm *models.Farm, st boat.State, 
 			return err
 		}
 	}
-	return st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain, tickets)
+	if err := st.CrewError(spot, farm.Level, bait, farm.Gold, now, captain, tickets); err != nil || spot != fishing.SpotLegend {
+		return err
+	}
+	jigs, baits, err := legendBaits(ctx, t, farm.ID) // 🌠 傳說海域三種釣法都會用到：兩種餌都要帶
+	if err != nil {
+		return err
+	}
+	return boat.LegendBaitError(jigs, baits)
 }
 
 // partyContext 組隊出航的交易紀錄算在哪個群組：船的群組；不是那個群組成員的船員（2026-12-25 起不限群組）算在自己的主群組。
@@ -293,7 +300,7 @@ func partyBusy(p *partyRow) error {
 // CreateParty 當船長建立隊伍，開始招募（還不扣出航費、不用掉出航券）。
 func (f *FishingService) CreateParty(ctx context.Context, playerID int64, spot int) (ActionResult, error) {
 	if !boat.IsSea(spot) {
-		return ActionResult{}, gameerr.Validationf("只有外海、深海要出航。")
+		return ActionResult{}, gameerr.Validationf("只有外海、深海、傳說海域要出航。")
 	}
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (ActionResult, error) {
@@ -416,7 +423,7 @@ func (f *FishingService) JoinParty(ctx context.Context, playerID, partyID int64)
 		if err != nil {
 			return ActionResult{}, err
 		}
-		if n >= boat.Current().Party.MaxCrew {
+		if n >= boat.MaxCrew(p.Spot) {
 			return ActionResult{}, gameerr.Validationf("這艘船已經滿了（%d 人）。", n)
 		}
 		if err := db.Insert(ctx, t, "fishing_party_members", db.C("party_id", partyID), db.C("farm_id", farm.ID), db.C("joined_at", now)); err != nil {
@@ -591,7 +598,7 @@ func lockPartyFarms(ctx context.Context, t *db.Tx, partyID int64) (*partyRow, ma
 	return p, out, err
 }
 
-// departParty 出發：船長和準備好、條件都符合的人一起扣出航費、開始冷卻；其他人留在岸上（不扣費）。出發後船長馬上拋第一竿。
+// departParty 出發：船長和準備好、條件都符合的人一起扣出航費、開始冷卻；其他人留在岸上（不扣費）。出發後船長馬上拋第一竿（深海、傳說海域先選釣法）。
 func (f *FishingService) departParty(ctx context.Context, playerID int64) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
@@ -686,7 +693,10 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			WHERE id = $1`, p.ID, now, ticket, level, boat.HoldCapacity(bst.HoldLevel)); err != nil {
 			return FishingView{}, err
 		}
-		v, err := f.cast(ctx, t, captain, now)
+		if _, bst, err = lockedBoat(ctx, t, captain.ID); err != nil { // 出發之後的狀態
+			return FishingView{}, err
+		}
+		v, err := f.firstCast(ctx, t, captain, bst, now)
 		if err != nil {
 			return FishingView{}, err
 		}
@@ -699,7 +709,7 @@ func (f *FishingService) departParty(ctx context.Context, playerID int64) (Fishi
 			v.Trip += "\n" + txf(ctx, "🏝️ 留在岸上（還沒準備好或條件不符，沒有扣費）：%s", strings.Join(ashore, txt(ctx, "、")))
 		}
 		if storm {
-			v.Trip += "\n" + txf(ctx, "⛈️ 暴風出航：傳說魚機率 %s%%，但魚的強力衝刺變多。", bpPctText(boat.Current().StormLegendBP))
+			v.Trip += "\n" + txf(ctx, "⛈️ 暴風出航：傳說魚機率 %s%%，但魚的強力衝刺變多。", bpPctText(boat.StormLegendBP(p.Spot)))
 		}
 		slog.Info("組隊出航", "party", p.ID, "group", p.GroupID, "spot", p.Spot, "crew", len(names), "ticket", ticket)
 		return v, nil
@@ -729,7 +739,7 @@ func (f *FishingService) boardParty(ctx context.Context, t *db.Tx, farm *models.
 		return err
 	}
 	st.DepartParty(p.Spot, storm, now, p.ID, shipLevel, ownBoat)
-	// 目前的釣法在這個釣點不能用（深海不能浮釣）時自動換成能用的：沒有船的人上船前還不能換釣法，不換就拋不了竿
+	// 目前的釣法在這個釣點不能用時自動換成能用的：沒有船的人上船前還不能換釣法，不換就拋不了竿
 	bait, err := crewBait(ctx, t, farm.ID)
 	if err != nil {
 		return err
@@ -1084,6 +1094,9 @@ type SailView struct {
 	Free        int         // 魚簍空位（單人出航前提醒用）
 	BasketWarn  int
 	Missed      string // 🏝️ 沒上船的說明（留在岸上、隊伍解散；沒有時是 ""）
+	// 🌠 傳說海域（2026-12-28）
+	LegendVisited bool // 今天已經去過
+	LegendBaitLow bool // 深海誘餌、龍涎香餌可能不夠一趟用
 }
 
 // SailPage 出航頁：單人、組隊、招募中的船、自己的隊伍。
@@ -1147,7 +1160,12 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			return v, gearErr
 		}
 		v.Solo = tripOptions(st, bait, farm.Gold, now)
-		for _, spot := range []int{fishing.SpotOffshore, fishing.SpotAbyss} {
+		jigs, baits, err := legendBaits(ctx, t, farm.ID)
+		if err != nil {
+			return v, err
+		}
+		v.LegendVisited, v.LegendBaitLow = st.LegendVisited(now), baits > 0 && baits < boat.LegendBaitWarn
+		for _, spot := range []int{fishing.SpotOffshore, fishing.SpotAbyss, fishing.SpotLegend} {
 			tickets, err := ticketCount(ctx, t, farm.ID, spot)
 			if err != nil {
 				return v, err
@@ -1157,6 +1175,9 @@ func (f *FishingService) SailPage(ctx context.Context, playerID int64) (SailView
 			why := gearErr
 			if why == nil {
 				why = st.CrewError(spot, farm.Level, bait, farm.Gold, now, true, tickets)
+			}
+			if why == nil && spot == fishing.SpotLegend {
+				why = boat.LegendBaitError(jigs, baits)
 			}
 			_, ticket, shipErr := st.CaptainShip(spot, tickets, now)
 			if why == nil {
@@ -1194,8 +1215,7 @@ func (f *FishingService) sailParty(ctx context.Context, t *db.Tx, farm *models.F
 	if err != nil {
 		return v, err
 	}
-	c := boat.Current().Party
-	room := &PartyRoom{ID: p.ID, Spot: p.Spot, IsCaptain: p.CaptainFarm == farm.ID, Members: crewMembers(rows, p, farm.ID, now), MaxCrew: c.MaxCrew,
+	room := &PartyRoom{ID: p.ID, Spot: p.Spot, IsCaptain: p.CaptainFarm == farm.ID, Members: crewMembers(rows, p, farm.ID, now), MaxCrew: boat.MaxCrew(p.Spot),
 		Capacity: p.HoldCapacity, Enough: boat.HoldEnough(len(rows)), Fee: boat.TripFee(p.Spot), Ticket: p.Ticket, SharePct: p.SharePct,
 		ExpiresAt: p.ExpiresAt, Signal: signal}
 	for _, m := range rows {

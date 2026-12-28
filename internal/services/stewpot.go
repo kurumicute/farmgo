@@ -152,6 +152,7 @@ type StewDone struct {
 	EatenAt   *time.Time
 	SoupNeed  int  // 還要加多少湯才能盛一碗（0 = 不用）
 	EatenDay  bool // 今天已經吃過一碗（別鍋的），明天才能再吃
+	BiteCap   int  // 海鮮鍋：現在的上鉤等待已經到這個上限（%），吃了不會更快；0 = 還沒到（2026-12-28）
 	SoupFoods []StewFood
 }
 
@@ -409,6 +410,13 @@ func (r *RanchService) StewPot(ctx context.Context, playerID int64) (StewView, e
 			}
 			if x.EatenDay, err = stewAteToday(ctx, t, playerID, now); err != nil {
 				return v, err
+			}
+			if d.Code == stewpot.Seafood && x.Bowl && x.EatenAt == nil && !x.EatenDay {
+				if capped, err := biteCapped(ctx, t, farm, now); err != nil {
+					return v, err
+				} else if capped {
+					x.BiteCap = maxBiteSpeedPct
+				}
 			}
 			v.Done = &x
 		}

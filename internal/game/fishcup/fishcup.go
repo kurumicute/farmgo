@@ -41,6 +41,7 @@ type Config struct {
 	Prizes            []int // 第 1、2、3 名獎金
 	Offshore          []int // 第 1、2、3 名的 🎫 出航券（外海）張數
 	Abyss             []int // 第 1、2、3 名的 🎫 出航券（深海）張數
+	Legend            []int // 第 1、2、3 名的 🎫 出航券（傳說海域）張數（2026-12-28）
 	MinParticipants   int   // 頒發前三名的最低參加人數
 	ParticipationGold int   // 參加獎金幣
 	Fragments         int   // 參加獎藏寶圖碎片
@@ -49,12 +50,12 @@ type Config struct {
 
 func defaults() featurecfg.Value {
 	return featurecfg.Value{"enabled": 1, "prize_1": 50_000, "prize_2": 30_000, "prize_3": 10_000, "min_participants": 3,
-		"abyss_1": 2, "abyss_2": 0, "abyss_3": 0, "offshore_1": 0, "offshore_2": 2, "offshore_3": 1,
+		"abyss_1": 2, "abyss_2": 0, "abyss_3": 0, "offshore_1": 0, "offshore_2": 2, "offshore_3": 1, "legend_1": 1, "legend_2": 0, "legend_3": 0,
 		"participation_gold": 100, "fragments": 1, "max_groups": 200}
 }
 
 func parse(raw featurecfg.Value) (*Config, error) {
-	c := &Config{Prizes: make([]int, 3), Offshore: make([]int, 3), Abyss: make([]int, 3)}
+	c := &Config{Prizes: make([]int, 3), Offshore: make([]int, 3), Abyss: make([]int, 3), Legend: make([]int, 3)}
 	enabled := 0
 	for _, f := range []struct {
 		key, label string
@@ -71,6 +72,9 @@ func parse(raw featurecfg.Value) (*Config, error) {
 		{"offshore_1", "冠軍的外海出航券", 0, 20, &c.Offshore[0]},
 		{"offshore_2", "亞軍的外海出航券", 0, 20, &c.Offshore[1]},
 		{"offshore_3", "季軍的外海出航券", 0, 20, &c.Offshore[2]},
+		{"legend_1", "冠軍的傳說海域出航券", 0, 20, &c.Legend[0]},
+		{"legend_2", "亞軍的傳說海域出航券", 0, 20, &c.Legend[1]},
+		{"legend_3", "季軍的傳說海域出航券", 0, 20, &c.Legend[2]},
 		{"min_participants", "頒發前三名的最低人數", 1, 100, &c.MinParticipants},
 		{"participation_gold", "參加獎金幣", 0, 10_000, &c.ParticipationGold},
 		{"fragments", "參加獎藏寶圖碎片", 0, 5, &c.Fragments},
@@ -109,6 +113,7 @@ func ValidateConfig(raw featurecfg.Value) (featurecfg.Value, error) {
 	return featurecfg.Value{"enabled": b01(c.Enabled), "prize_1": c.Prizes[0], "prize_2": c.Prizes[1], "prize_3": c.Prizes[2],
 		"abyss_1": c.Abyss[0], "abyss_2": c.Abyss[1], "abyss_3": c.Abyss[2],
 		"offshore_1": c.Offshore[0], "offshore_2": c.Offshore[1], "offshore_3": c.Offshore[2],
+		"legend_1": c.Legend[0], "legend_2": c.Legend[1], "legend_3": c.Legend[2],
 		"min_participants": c.MinParticipants, "participation_gold": c.ParticipationGold, "fragments": c.Fragments,
 		"max_groups": c.MaxGroups}, nil
 }
@@ -147,13 +152,13 @@ type Item struct {
 	Qty  int
 }
 
-// Tickets 第 rank 名（1 起算）的 🎫 出航券（深海在前）；人數不足、名次在三名外或沒有設定時是空的。不乘釣點倍數。
+// Tickets 第 rank 名（1 起算）的 🎫 出航券（傳說海域、深海、外海）；人數不足、名次在三名外或沒有設定時是空的。不乘釣點倍數。
 func (c *Config) Tickets(rank, participants int) []Item {
 	if participants < c.MinParticipants || rank < 1 || rank > len(c.Prizes) {
 		return nil
 	}
 	var out []Item
-	for _, x := range []Item{{boat.ItemTicketAbyss, c.Abyss[rank-1]}, {boat.ItemTicketOffshore, c.Offshore[rank-1]}} {
+	for _, x := range []Item{{boat.ItemTicketLegend, c.Legend[rank-1]}, {boat.ItemTicketAbyss, c.Abyss[rank-1]}, {boat.ItemTicketOffshore, c.Offshore[rank-1]}} {
 		if x.Qty > 0 {
 			out = append(out, x)
 		}
@@ -215,7 +220,7 @@ func Global(week time.Time) bool { return !week.Before(GlobalStart) }
 // RotationStart 開始輪流換釣點的那一場（之前的比賽都是小溪，結算舊比賽時指定魚不會變）。
 var RotationStart = time.Date(2026, 12, 26, 0, 0, 0, 0, clock.TaipeiTZ)
 
-// spotRotation 4 週一輪：小溪週 → 海岸週 → 小溪週 → 外海週（深海不排：每天出航有上限）。
+// spotRotation 4 週一輪：小溪週 → 海岸週 → 小溪週 → 外海週（深海、傳說海域不排：每天出航有上限）。
 var spotRotation = []int{fishing.SpotCreek, fishing.SpotCoast, fishing.SpotCreek, fishing.SpotOffshore}
 
 // WeekSpot week 這一場的釣點。

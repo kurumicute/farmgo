@@ -265,7 +265,7 @@ func (f *FishingService) Pond(ctx context.Context, playerID int64) (PondView, er
 		}
 		for _, r := range basket {
 			v.Candidates = append(v.Candidates, PondCandidate{BasketFish{NewFishView(r.Fish, r.Type), false},
-				pond.PlaceError(r.Fish.Rarity, seaFish(r.Type), st.Effective())})
+				pondPlaceError(r.Fish.Rarity, r.Type, st.Effective())})
 		}
 		return v, nil
 	})
@@ -447,7 +447,7 @@ func (f *FishingService) PutFishInPond(ctx context.Context, playerID int64, fish
 		var names []string
 		for _, r := range rows {
 			ft := typeOf[r.FishCode]
-			if reason := pond.PlaceError(r.Rarity, seaFish(ft), level); reason != "" {
+			if reason := pondPlaceError(r.Rarity, ft, level); reason != "" {
 				return ActionResult{}, gameerr.Validationf("%s：%s", ft.Name, reason)
 			}
 			if pond.IsRare(r.Rarity, seaFish(ft)) { // 🌟 珍稀魚另外算名額，不佔史詩名額
@@ -650,6 +650,14 @@ func (f *FishingService) SellPondFish(ctx context.Context, playerID int64, fishI
 		}
 		return result(msg, farm.Gold, total, "", len(chosen)), nil
 	})
+}
+
+// pondPlaceError 這隻魚不能放進魚塘的原因（可以放時 ""）：🌠 傳說海域的魚一律不能放（養大的收入會超過一整趟出航，2026-12-28）。
+func pondPlaceError(rarity string, ft models.FishType, level int) string {
+	if ft.Spot == fishing.SpotLegend {
+		return "🌠 傳說海域的魚習慣不了魚塘，只能賣掉。"
+	}
+	return pond.PlaceError(rarity, seaFish(ft), level)
 }
 
 // seaFish 外海、深海的魚（2026-12-21 釣魚深化起看釣點；指定魚餌的魚也算，和原本的規則相同）。

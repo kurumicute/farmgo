@@ -64,6 +64,9 @@ func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 		if n.MaterialQty > 0 {
 			need += p.f("　%s **%d / %d**", p.s(n.MaterialLabel), v.MaterialHave, n.MaterialQty)
 		}
+		if n.Level == boat.LevelLegend && v.MaterialHave < n.MaterialQty { // 🌠 星海龍骨（2026-12-28）
+			need += p.f("\n　在深海、傳說海域釣魚會撿到，今天還能撿 **%d** 個", v.KeelLeft)
+		}
 		if v.FarmLevel < n.FarmLevel {
 			need += p.f("　🔒 農場 Lv.%d（目前 Lv.%d）", n.FarmLevel, v.FarmLevel)
 		}
@@ -116,7 +119,7 @@ func (p *Panel) spotSelect(o services.FishingOverview, row int) {
 		if m == o.Method {
 			continue
 		}
-		options = append(options, option{p.f("釣法改成%s", p.s(fishing.MethodNames[m])), "method:" + m, p.s(fishing.MethodHints[m]), ""})
+		options = append(options, option{p.f("釣法改成%s", p.s(fishing.MethodLabel(m, o.Spot))), "method:" + m, p.s(fishing.MethodHints[m]), ""})
 	}
 	for _, s := range []struct {
 		spot  int
@@ -197,7 +200,8 @@ func (p *Panel) tripState(o services.FishingOverview) string {
 	case o.ResultNew:
 		return p.s("\n📦 組隊出航結算好了，按「組隊結算」查看")
 	case o.TicketOnly:
-		return p.f("\n🎫 你有出航券：農場等級到了（外海 Lv.%d、深海 Lv.%d）就能當船長組隊出航", boat.CaptainFarmLevel(fishing.SpotOffshore), boat.CaptainFarmLevel(fishing.SpotAbyss))
+		return p.f("\n🎫 你有出航券：農場等級到了（外海 Lv.%d、深海 Lv.%d、傳說海域 Lv.%d）就能當船長組隊出航", boat.CaptainFarmLevel(fishing.SpotOffshore),
+			boat.CaptainFarmLevel(fishing.SpotAbyss), boat.CaptainFarmLevel(fishing.SpotLegend))
 	case len(o.Trips) == 0 && o.SailOpen:
 		return p.s("\n🚢 沒有船也能組隊出航：按「出航」上別人的船")
 	case len(o.Trips) == 0:

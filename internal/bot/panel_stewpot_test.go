@@ -84,7 +84,7 @@ func TestStewPageTranslated(t *testing.T) {
 				Foods: []services.StewFood{{Code: "wheat", Name: name("小麥"), Have: 5, Pct: 150, Prices: []int{250, 250, 250, 250, 250}}}})
 		}
 		forest := stewpot.Dishes[1]
-		done := &services.StewDone{ID: 1, Dish: stewpot.Dishes[0], Chef: "A", Until: now, Mine: 300, Bowl: true}
+		done := &services.StewDone{ID: 1, Dish: stewpot.Dishes[0], Chef: "A", Until: now, Mine: 300, Bowl: true, BiteCap: 80}
 		for range 9 {
 			done.Cooks = append(done.Cooks, services.StewCook{Name: "A", Value: 300})
 		}

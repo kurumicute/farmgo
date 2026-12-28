@@ -9,7 +9,7 @@ import (
 
 func TestDefinitionsAreConsistent(t *testing.T) {
 	featurecfg.Reset()
-	if n := len(Active()); n < 30 || n > 60 { // Python 33 個＋實驗室與菇房 10 個＋新手引導＋參觀人氣 3 個
+	if n := len(Active()); n < 30 || n > 80 { // Python 33 個＋實驗室與菇房 10 個＋新手引導＋參觀人氣 3 個＋傳說海域與熟練度 11 個
 		t.Fatal(n)
 	}
 	for _, a := range Active() {

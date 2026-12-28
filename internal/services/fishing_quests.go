@@ -182,8 +182,12 @@ func questWhere(ctx context.Context, q boat.Quest, types map[string]models.FishT
 				parts = append(parts, txt(ctx, "🎣 路亞容易"))
 			case ft.Layer == "bottom":
 				parts = append(parts, txt(ctx, "⚓ 底釣容易"))
-			case ft.Layer == "top" && ft.Spot != fishing.SpotAbyss:
-				parts = append(parts, txt(ctx, "🎈 浮釣容易"))
+			case ft.Layer == fishing.FloatLayer(ft.Spot):
+				easy := "🎈 浮釣容易"
+				if ft.Spot == fishing.SpotAbyss {
+					easy = "🎈 懸浮釣容易"
+				}
+				parts = append(parts, txt(ctx, easy))
 			}
 		}
 		if ft.Tide != nil && *ft.Tide != "" && q.Kind != boat.QTide {
@@ -194,7 +198,7 @@ func questWhere(ctx context.Context, q boat.Quest, types map[string]models.FishT
 		var spots []string
 		for _, spot := range fishing.Spots {
 			for _, ft := range types {
-				if ft.Spot == spot && ft.Temper == q.Temper && ft.Rarity == "common" {
+				if spot != fishing.SpotLegend && ft.Spot == spot && ft.Temper == q.Temper && ft.Rarity == "common" {
 					spots = append(spots, txt(ctx, fishing.SpotLabel(spot)))
 					break
 				}

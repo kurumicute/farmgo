@@ -1,6 +1,6 @@
 package boat
 
-// 🔧 漁船保養（2026-12-21 釣魚深化 v10，第 9 批，設計第 22 節）：每出航 ServiceEvery 次（外海、深海一起算）
+// 🔧 漁船保養（2026-12-21 釣魚深化 v10，第 9 批，設計第 22 節）：每出航 ServiceEvery 次（外海、深海、傳說海域一起算）
 // 要保養一次才能再出航；費用看最後一次出航去哪裡（外海、深海）。保養費寫交易紀錄 buy_item。
 
 import (
@@ -44,10 +44,10 @@ func (s State) NeedsService() bool {
 	return every > 0 && s.TripsSinceService >= every
 }
 
-// ServiceFee 這次保養的費用（最後一次出航去深海就付深海的價錢）。
+// ServiceFee 這次保養的費用（最後一次出航去深海、傳說海域就付深海的價錢）。
 func (s State) ServiceFee() int {
 	fees := Current().Upkeep.Fees
-	if s.TripSpot == fishing.SpotAbyss {
+	if s.TripSpot == fishing.SpotAbyss || s.TripSpot == fishing.SpotLegend {
 		return fees[1]
 	}
 	return fees[0]

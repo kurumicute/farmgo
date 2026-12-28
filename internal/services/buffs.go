@@ -552,19 +552,34 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 	if err != nil {
 		return err
 	}
-	bait := equipped["bait"].Gear // 沒有裝魚餌時是空的
+	bait := equipped["bait"].Gear // 沒有裝魚餌時是空的（Effects 換成在這個釣點的加成，見下）
 	tool, err := settingsTool(ctx, t, b.farm.ID, boat.ToolCode, false)
 	if err != nil {
 		return err
 	}
 	bst := boat.Parse(toolSettings(tool))
 	spot, ship, c := bst.SpotAt(now), bst.ShipLevelNow(now), boat.Current()
+	if bait.Effects, err = seaBaitEffects(ctx, t, bait, spot); err != nil {
+		return err
+	}
 	sea, tide := boat.IsSea(spot), ""
 	if spot == fishing.SpotCoast {
 		tide, _ = fishing.TideAt(now)
 	}
 	next := bst // 用副本試算下一竿的道具，不會扣掉次數
 	cast := castItems(&next, spot, b.perks, now)
+	big, err := f.tideCovers(ctx, t, b.farm, now)
+	if err != nil {
+		return err
+	}
+	if big { // 大漁汛期間不用魚群經過（同拋竿）
+		next.KeepSchool(&cast)
+	}
+	if spot == fishing.SpotLegend && bst.SchoolLeft > 0 && !big { // 傳說海域：抽下一個魚影時才用掉
+		cast.School, cast.RareBP, cast.EpicBP = true, cast.RareBP+c.Events.SchoolRareBP, cast.EpicBP+c.Events.SchoolEpicBP
+	}
+	method := castMethod(bst, ship, bait.Code)
+	matched, schoolBite := schoolMatched(bst, method, now) // 🌀 深海的魚群動向
 	here := b.f("現在的釣點：%s", b.s(fishing.SpotNames[spot]))
 
 	// 稀有度：和拋竿時同一串計算
@@ -602,13 +617,16 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 	if cast.School {
 		add(BuffSource{Name: b.f("🐟 魚群經過（剩 %d 竿）", bst.SchoolLeft)}, fishing.Effects{"rare_bp": c.Events.SchoolRareBP, "epic_bp": c.Events.SchoolEpicBP})
 	}
+	if matched {
+		add(b.src("跟對魚群", ""), boat.SchoolEffects(nil, true))
+	}
 	if len(l.Sources) > 0 {
 		l.Note = here
 		if sea {
 			l.Note += b.s("；海上的傳說魚機率固定，傳說的加成改加到史詩")
 		}
 		l.Note += b.s("；自動釣魚機只算天氣、活動、小鳥和它自己的魚餌")
-		b.add(b.s("稀有度"), show(cast.Effects(risingEffects(academyFishEffects(base, b.perks), tide))), l)
+		b.add(b.s("稀有度"), show(boat.SchoolEffects(cast.Effects(risingEffects(academyFishEffects(base, b.perks), tide)), matched)), l)
 	}
 
 	// 上鉤等待
@@ -623,12 +641,17 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 			l.Sources = append(l.Sources, s)
 		}
 	}
-	method, speed := castMethod(bst, ship, bait.Code), boat.BiteSpeedPct(ship, spot)
+	speed := boat.BiteSpeedPct(ship, spot)
 	habit := methodBiteSpeed(c.Habits.Method, method, tide)
 	wait(b.src(bait.Name, ""), bait.Effects["bite_speed_pct"])
 	wait(b.src("農業學院", ""), b.perks.BitePct)
 	wait(b.src("漁船", ""), speed)
-	wait(b.src(fishing.MethodNames[method], ""), methodBiteSpeed(c.Habits.Method, method, ""))
+	wait(b.src(fishing.MethodLabel(method, spot), ""), methodBiteSpeed(c.Habits.Method, method, ""))
+	if matched {
+		wait(b.src("跟對魚群", ""), schoolBite)
+	} else {
+		wait(b.src("沒跟對魚群", ""), schoolBite)
+	}
 	wait(b.src("退潮", ""), habit-methodBiteSpeed(c.Habits.Method, method, ""))
 	if cast.Powder {
 		wait(BuffSource{Name: b.f("%s（剩 %d 竿）", b.s("誘魚粉"), bst.PowderLeft)}, c.PowderPct)
@@ -643,7 +666,7 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 		wait(b.stew(stewpot.EffectSeafood, ""), stew)
 	}
 	if len(l.Sources) > 0 {
-		total := castBiteEffects(bait.Effects, b.perks, speed, cast.BitePct, habit, stew)["bite_speed_pct"]
+		total := castBiteEffects(bait.Effects, b.perks, speed, cast.BitePct, habit+schoolBite, stew)["bite_speed_pct"]
 		if total == maxBiteSpeedPct {
 			l.Note = b.f("已經到上限 -%d%%，超過的不算", maxBiteSpeedPct)
 		}

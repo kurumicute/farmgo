@@ -6,7 +6,7 @@ package services
 // 分類（交易紀錄的 event_type ＋ item_code）：
 //   - 收入：賣魚 = fish_sell（item_code 不是 event_ 開頭）；隨機事件 = fish_sell 的 event_*；委託 = quest_reward 的 fishing_quest
 //   - 支出：出航費 = fishing_buy 的 fishing_trip；船上道具 = fishing_buy 的 boat.ShopItems；引擎故障 = fishing_buy 的 event_engine；
-//     釣具魚餌 = 其他 fishing_buy；漁船 = buy_item 的 fishing_boat；保養 = buy_item 的 boat_service；換委託 = buy_item 的 fishing_quest
+//     老漁夫的賭金 = fishing_buy 的 event_dare（從隨機事件的收入扣掉）；釣具魚餌 = 其他 fishing_buy；漁船 = buy_item 的 fishing_boat；保養 = buy_item 的 boat_service；換委託 = buy_item 的 fishing_quest
 
 import (
 	"context"
@@ -81,7 +81,7 @@ func (m *MonitorService) FishingEconomy(ctx context.Context, days int) (*FishEco
 		out.Expense = series([][2]string{{"gear", "釣具魚餌"}, {"item", "船上道具"}, {"trip", "出航費"}, {"service", "保養"},
 			{"boat", "買漁船"}, {"engine", "引擎故障"}, {"reroll", "換委託"}})
 		out.SpotSales = series([][2]string{{"0", fishing.SpotLabel(0)}, {"1", fishing.SpotLabel(1)}, {"2", fishing.SpotLabel(2)},
-			{"3", fishing.SpotLabel(3)}})
+			{"3", fishing.SpotLabel(3)}, {"4", fishing.SpotLabel(4)}})
 		out.Counts = series([][2]string{{"trips", "出航次數"}, {"quests", "委託領取"}, {"services", "保養次數"}})
 		at := func(s []FishEconomySeries, key string) []int {
 			for _, x := range s {
@@ -114,6 +114,8 @@ func (m *MonitorService) FishingEconomy(ctx context.Context, days int) (*FishEco
 			g, n := int(gold), int(count)
 			switch {
 			case ev == "fish_sell" && len(code) > 6 && code[:6] == "event_":
+				at(out.Income, "event")[i] += g
+			case ev == "fishing_buy" && code == "event_"+boat.EnDare: // 🧓 老漁夫的賭金：從隨機事件的收入扣掉
 				at(out.Income, "event")[i] += g
 			case ev == "fish_sell":
 				at(out.Income, "sell")[i] += g

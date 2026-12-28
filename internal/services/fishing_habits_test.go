@@ -184,3 +184,18 @@ func TestBurrowMoveInService(t *testing.T) {
 		t.Fatal(r.Status)
 	}
 }
+
+// 招式結束後存檔再讀回來也要結束：以前歸零的欄位沒有清掉，鑽洞、衝刺、纏線會一直留著（2026-12-28 修正）。
+func TestMoveEndsAfterSave(t *testing.T) {
+	e := setup(t)
+	habitsOn(t, 0.999) // 不會自己出招
+	pickWhere(t, func(f models.FishType) bool { return f.Temper == "burrow" })
+	pid := e.player()
+	e.equipStarter(pid, 10)
+	v := e.castAndHook(pid)
+	e.exec(`UPDATE fishing_sessions SET state = (state::jsonb || '{"move":"burrow","move_left":1,"coil_twice":true,"inked":true,"dodge":null,"dodge_at":[],"need":9}')::json WHERE id = $1`, v.ID)
+	v = e.view(e.f.FishingAction(e.ctx, pid, v.ID, "wait", v.Turn))
+	if s := e.lastState(pid); s.Move != "" || s.MoveLeft != 0 || s.Inked || v.Move != "" {
+		t.Fatalf("招式要結束：%+v", s)
+	}
+}

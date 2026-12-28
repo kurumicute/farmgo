@@ -313,7 +313,7 @@ func (s *GameService) autoCatch(ctx context.Context, t *db.Tx, farm *models.Farm
 		return err
 	}
 	rng := fishing.RNG(s.AutoFishRng)
-	bird, err := s.petPct(ctx, t, farm.ID, petrules.Bird) // 小鳥（2026-11-18）：自動釣魚機也適用
+	bird, err := s.petPctAt(ctx, t, farm.ID, petrules.Bird) // 小鳥（2026-11-18）：自動釣魚機也適用；寵物零食看每條魚釣到的時間
 	if err != nil {
 		return err
 	}
@@ -335,7 +335,7 @@ func (s *GameService) autoCatch(ctx context.Context, t *db.Tx, farm *models.Farm
 		if err != nil {
 			return err
 		}
-		fx := withBird(withEventLuck(weather.Today(at).FishEffects(effects), luck.Value), bird) // 雨天、小鳥：稀有魚機率提高
+		fx := withBird(withEventLuck(weather.Today(at).FishEffects(effects), luck.Value), bird(at)) // 雨天、小鳥：稀有魚機率提高
 		rarityBP := boat.RarityBP(st.Spot, settings.RarityBP)
 		var rarity string
 		if boat.IsSea(st.Spot) { // 外海：傳說魚固定機率（和手動出航一樣）

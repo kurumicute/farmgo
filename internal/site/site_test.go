@@ -607,20 +607,25 @@ func TestGuideHasRuinsNewsSeasonsAndFishLimits(t *testing.T) {
 	if len(baits) != 1 || baits[0] != "🐉 龍涎香餌" || !strings.Contains(frost["limit_text"].(string), "冬季限定") {
 		t.Fatal(frost)
 	}
-	// 漁船與釣點（2026-12-21）：每種魚標出釣點；漁船 5 級、4 個釣點的機率
+	// 漁船與釣點（2026-12-21）：每種魚標出釣點；漁船 6 級、5 個釣點的機率（2026-12-28 加上傳說海域）
 	if find(fish, "name", "鯽魚")["spot_name"] != "🏞️ 小溪" || find(fish, "name", "霜龍魚")["spot_name"] != "🌀 深海" {
 		t.Fatal("spot_name")
 	}
 	bt := m(m(g["fishing"])["boat"])
-	if lv := list(bt["levels"]); len(lv) != 5 || num(m(lv[0])["farm_level"]) != 8 || num(m(lv[2])["material_qty"]) != 18 {
+	if lv := list(bt["levels"]); len(lv) != 6 || num(m(lv[0])["farm_level"]) != 8 || num(m(lv[2])["material_qty"]) != 18 ||
+		num(m(lv[5])["farm_level"]) != 16 || num(m(lv[5])["material_qty"]) != 25 {
 		t.Fatal(bt["levels"])
 	}
-	if sp := list(bt["spots"]); len(sp) != 4 || num(list(m(sp[1])["chances"])[0]) != 70 {
+	if sp := list(bt["spots"]); len(sp) != 5 || num(list(m(sp[1])["chances"])[0]) != 70 || num(list(m(sp[4])["chances"])[3]) != 3.5 {
 		t.Fatal(bt["spots"])
 	}
 	if fees := list(bt["trip_fees"]); len(fees) != 2 || num(fees[1]) != 15_000 || num(bt["trip_minutes"]) != 30 ||
 		num(bt["trips_per_day"]) != 3 || num(bt["sea_legend_bp"]) != 100 { // 出航（第 2 批）
 		t.Fatal(bt)
+	}
+	if l := m(bt["legend"]); num(l["fee"]) != 30_000 || num(l["captain_level"]) != 16 || num(l["crew_level"]) != 13 || num(l["max_crew"]) != 4 ||
+		num(l["keel_per_day"]) != 2 || num(l["keel_pity"]) != 40 || num(l["school_minutes"]) != 5 { // 🌠 傳說海域（2026-12-28）
+		t.Fatal(l)
 	}
 	if num(bt["gear_pity"]) != 150 || num(bt["core_bp"]) != 500 { // 釣魚機零件（第 4 批）
 		t.Fatal(bt)

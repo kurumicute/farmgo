@@ -2,8 +2,8 @@ package boat
 
 // ⛵ 組隊出航（Go 版新增，2026-12-22 使用者要求，設計見「組隊出航_流程圖.md」v3；資料庫的部分在 services/party.go）。
 //
-//   - 1～MaxCrew 人（含船長）搭同一艘船出航，不限群組（2026-12-25）；每個人都付出航費，農場等級要到（FarmLevel(NeedLevel)）。
-//   - 船長要有能去的船（外海 Lv.3、深海 Lv.5，不用保養、不在整備中），或用 1 張 🎫 出航券。出航券用在組隊（一個人也能組隊），
+//   - 1～MaxCrew 人（含船長；傳說海域另外設定）搭同一艘船出航，不限群組（2026-12-25）；每個人都付出航費，農場等級要到（FarmLevel(NeedLevel)）。
+//   - 船長要有能去的船（外海 Lv.3、深海 Lv.5、傳說海域 Lv.6，不用保養、不在整備中），或用 1 張 🎫 出航券。出航券用在組隊（一個人也能組隊），
 //     無視出航冷卻（2026-12-27 使用者要求）；每天的次數照算。
 //   - 單人、組隊共用每天次數與冷卻（沒有船的人也算在自己的漁船狀態裡）。
 //   - 釣到的魚先進共用魚艙（容量看船長的魚艙等級），回航後結算：最貴的一條給釣到的人，其他賣掉，船員的 SharePct% 給船長。
@@ -23,6 +23,7 @@ import (
 const (
 	ItemTicketOffshore = exploration.FishTicketOffshore
 	ItemTicketAbyss    = exploration.FishTicketAbyss
+	ItemTicketLegend   = exploration.FishTicketLegend // 🌠 傳說海域（2026-12-28）
 )
 
 // HoldItemCode 升級魚艙的交易紀錄 item_code（buy_item）。
@@ -86,8 +87,11 @@ func (c PartyConfig) Share(low bool) int {
 
 // NeedLevel 出航到這個釣點要的漁船等級（出航券算同樣的等級）。
 func NeedLevel(spot int) int {
-	if spot == fishing.SpotAbyss {
+	switch spot {
+	case fishing.SpotAbyss:
 		return LevelAbyss
+	case fishing.SpotLegend:
+		return LevelLegend
 	}
 	return LevelOffshore
 }
@@ -98,13 +102,21 @@ func CaptainFarmLevel(spot int) int { return FarmLevel(NeedLevel(spot)) }
 // CrewLevelCut 上別人的船時，農場等級門檻比船長低幾級（2026-12-22 使用者要求；單人出航、船長不變）。
 const CrewLevelCut = 2
 
-// CrewFarmLevel 上別人的船要的農場等級：船長的門檻減 CrewLevelCut（最低 Lv.1）。
-func CrewFarmLevel(spot int) int { return max(1, CaptainFarmLevel(spot)-CrewLevelCut) }
+// CrewFarmLevel 上別人的船要的農場等級：船長的門檻減 CrewLevelCut（最低 Lv.1）；傳說海域另外設定（2026-12-28 使用者要求 Lv.13）。
+func CrewFarmLevel(spot int) int {
+	if spot == fishing.SpotLegend {
+		return min(CaptainFarmLevel(spot), Current().Legend.CrewLevel)
+	}
+	return max(1, CaptainFarmLevel(spot)-CrewLevelCut)
+}
 
 // Ticket 這個釣點的出航券代碼。
 func Ticket(spot int) string {
-	if spot == fishing.SpotAbyss {
+	switch spot {
+	case fishing.SpotAbyss:
 		return ItemTicketAbyss
+	case fishing.SpotLegend:
+		return ItemTicketLegend
 	}
 	return ItemTicketOffshore
 }
@@ -136,7 +148,7 @@ func (s State) CaptainShip(spot, tickets int, now time.Time) (level int, ticket 
 // 每天的次數照算（2026-12-22 使用者要求）。船長有這個釣點的出航券（tickets）時也不看整備（2026-12-27 使用者要求）。
 func (s State) CrewError(spot, farmLevel int, bait string, gold int, now time.Time, captain bool, tickets int) error {
 	if !IsSea(spot) {
-		return gameerr.Validationf("只有外海、深海要出航。")
+		return gameerr.Validationf("只有外海、深海、傳說海域要出航。")
 	}
 	need := CrewFarmLevel(spot)
 	if captain {

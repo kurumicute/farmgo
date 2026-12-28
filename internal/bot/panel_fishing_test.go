@@ -62,7 +62,7 @@ func (p *player) fishShop(bait bool) {
 
 func (p *player) buyGear(code string, quantity int) {
 	p.e.t.Helper()
-	p.fishShop(strings.HasSuffix(code, "_bait"))
+	p.fishShop(strings.HasSuffix(code, "_bait") || strings.HasPrefix(code, "lure_"))
 	p.choose("選擇要買的", "fish:"+code)
 	if quantity == 0 {
 		p.click("確認購買")

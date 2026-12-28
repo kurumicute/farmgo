@@ -76,10 +76,14 @@ type EventConfig struct {
 	JellyCasts      int
 	JellyPct        int   // 上鉤等待 +%
 	EngineFees      []int // 修理費：外海、深海
+	// 🎲 遭遇（2026-12-28，encounters.go）
+	EncounterBP      []int // 每條魚遇到的機率（萬分比）：小溪、海岸、外海與深海、傳說海域
+	EncounterWeights []int // 依 EncounterOrder
+	EncounterGold    []int // 遭遇的金幣：小溪、海岸、外海、深海各一組（最少、最多），共 8 個
 }
 
 func eventDefaults() featurecfg.Value {
-	return featurecfg.Value{
+	out := featurecfg.Value{
 		"event_coast_bp": 150, "event_trip_bp": 400,
 		"event_weights":     []int{12, 10, 12, 10, 8, 8, 10, 8, 8, 6, 8, 8, 6, 6},
 		"event_chest_gold":  []int{1_300, 3_900, 5_200, 13_000, 7_800, 19_500},
@@ -89,6 +93,10 @@ func eventDefaults() featurecfg.Value {
 		"event_sea_lion_pct": 40, "event_wave_bait": 5, "event_jelly_casts": 5, "event_jelly_pct": 50,
 		"event_engine_fees": []int{1_500, 4_000},
 	}
+	for k, v := range encounterDefaults() {
+		out[k] = v
+	}
+	return out
 }
 
 func parseEvents(merged featurecfg.Value) (EventConfig, error) {
@@ -130,7 +138,8 @@ func parseEvents(merged featurecfg.Value) (EventConfig, error) {
 			return e, err
 		}
 	}
-	return e, nil
+	err = parseEncounters(merged, &e)
+	return e, err
 }
 
 func encodeEvents(e EventConfig, out featurecfg.Value) {
@@ -141,6 +150,7 @@ func encodeEvents(e EventConfig, out featurecfg.Value) {
 		"event_dealer_minutes": e.DealerMinutes, "event_dealer_pct": e.DealerPct, "event_hot_hand": e.HotHand,
 		"event_tailwind_minutes": e.TailwindMinutes, "event_sea_lion_pct": e.SeaLionPct, "event_wave_bait": e.WaveBait,
 		"event_jelly_casts": e.JellyCasts, "event_jelly_pct": e.JellyPct, "event_engine_fees": e.EngineFees,
+		"encounter_bp": e.EncounterBP, "encounter_weights": e.EncounterWeights, "encounter_gold": e.EncounterGold,
 	} {
 		out[k] = v
 	}
@@ -195,16 +205,16 @@ func ChestGold(spot int, rng func() float64) int {
 	switch spot {
 	case fishing.SpotOffshore:
 		i = 2
-	case fishing.SpotAbyss:
+	case fishing.SpotAbyss, fishing.SpotLegend: // 傳說海域和深海相同
 		i = 4
 	}
 	lo, hi := g[i], g[i+1]
 	return lo + int(rng()*float64(hi-lo+1))
 }
 
-// EngineFee 引擎故障的修理費（外海、深海）。
+// EngineFee 引擎故障的修理費（外海、深海；傳說海域和深海相同）。
 func EngineFee(spot int) int {
-	if spot == fishing.SpotAbyss {
+	if spot != fishing.SpotOffshore {
 		return Current().Events.EngineFees[1]
 	}
 	return Current().Events.EngineFees[0]

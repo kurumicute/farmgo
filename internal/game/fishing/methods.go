@@ -4,6 +4,7 @@ package fishing
 //
 // - 釣法：🎈 浮釣（上層的魚多）、⚓ 底釣（底層的魚多、巨物多、等比較久）、🎣 路亞（掠食魚多、不用魚餌、要裝假餌）。
 //   釣法只改「同一個稀有度裡抽到哪種魚」，不改稀有度機率。
+//   🌀 深海沒有上層的魚：浮釣改成懸在中層（中層的魚多；2026-12-28 之前深海不能浮釣）。魚群動向、傳說海域見 legend.go。
 // - 潮汐：只有 🌊 海岸，依台灣時間每 3 小時換一次（0–3 點漲潮、3–6 點退潮…）。
 // - 收尾：還要拉最後 1 下時，可以選 🥅 抄網（30 kg 以下，一定上岸、品相 +1）、🪝 魚鉤叉（30 kg 以上，一定上岸、品相 −1）
 //   或 💪 直接拉起（品相不變、連竿 +2，重的魚可能掉）。都不多花回合。
@@ -27,7 +28,7 @@ var (
 	MethodNames = map[string]string{MethodFloat: "🎈 浮釣", MethodBottom: "⚓ 底釣", MethodLure: "🎣 路亞"}
 	// MethodHints 選單的說明。
 	MethodHints = map[string]string{
-		MethodFloat:  "上層的魚比較多；浮標最好判斷（深海不能用）",
+		MethodFloat:  "上層的魚比較多；浮標最好判斷（深海是懸在中層釣）",
 		MethodBottom: "底層的魚比較多、巨物比較多；上鉤比較慢，看竿尖判斷",
 		MethodLure:   "掠食魚比較多、不用魚餌；要裝假餌，拉扯多 1 下",
 	}
@@ -47,12 +48,10 @@ func MethodOrDefault(m string) string {
 // MethodError 這個釣法在這個釣點、用這個魚餌能不能釣（"" 表示可以）。
 func MethodError(method string, spot int, baitCode string) string {
 	switch {
-	case method == MethodFloat && spot == SpotAbyss:
-		return "🌀 深海太深，不能用 🎈 浮釣，請改成 ⚓ 底釣或 🎣 路亞。"
 	case method == MethodLure && !IsLure(baitCode):
 		return "🎣 路亞要裝假餌（🐟 路亞假餌或 🪝 鐵板假餌），請到釣具商店購買並裝備，或換回 🎈 浮釣、⚓ 底釣。"
 	case method == MethodLure && baitCode == "lure_minnow" && spot >= SpotOffshore:
-		return "外海、深海用路亞要裝 🪝 鐵板假餌。"
+		return "出航用路亞要裝 🪝 鐵板假餌。"
 	case method != MethodLure && IsLure(baitCode):
 		return "假餌只能用 🎣 路亞釣法，請在釣魚中心切換釣法，或換回一般魚餌。"
 	}
@@ -73,12 +72,28 @@ type MethodConfig struct {
 	FallingWaitPct int // 退潮：上鉤等待 −%
 }
 
+// MethodLabel 釣法在這個釣點的名稱：深海的浮釣是懸在中層，叫「懸浮釣」。
+func MethodLabel(method string, spot int) string {
+	if method == MethodFloat && spot == SpotAbyss {
+		return "🎈 懸浮釣"
+	}
+	return MethodNames[method]
+}
+
+// FloatLayer 浮釣釣的水層：深海懸在中層，其他地方是上層。
+func FloatLayer(spot int) string {
+	if spot == SpotAbyss {
+		return "mid"
+	}
+	return "top"
+}
+
 // FishWeight 同一個稀有度裡這條魚被抽到的權重（釣法、潮汐）。
-func FishWeight(c MethodConfig, method, tide, layer string, predator bool, fishTide *string) float64 {
+func FishWeight(c MethodConfig, spot int, method, tide, layer string, predator bool, fishTide *string) float64 {
 	w := 1.0
 	switch method {
 	case MethodFloat, "":
-		if layer == "top" {
+		if layer == FloatLayer(spot) {
 			w *= float64(c.LayerWeight)
 		}
 	case MethodBottom:

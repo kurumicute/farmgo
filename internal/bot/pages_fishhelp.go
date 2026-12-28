@@ -18,7 +18,10 @@ import (
 )
 
 // fishHelpTopics 主題標題（順序就是選單的值）。
-var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 拉扯", "🐟 魚的個性", "🎯 釣法", "🥅 收尾", "🌊 潮汐", "⛵ 出航與保養", "👥 組隊出航", "📜 漁會委託", "🪜 新手逐步開放"}
+var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 拉扯", "🐟 魚的個性", "🎯 釣法", "🥅 收尾", "🌊 潮汐", "⛵ 出航與保養", "👥 組隊出航", "🌠 深海與傳說海域", "📜 漁會委託", "🎲 事件與遭遇", "🪜 新手逐步開放"}
+
+// legendTopic 「🌠 深海與傳說海域」在 fishHelpTopics 的位置（深海、傳說海域的「說明」直接打開這個主題）。
+const legendTopic = "9"
 
 func (p *Panel) loadFishHelp(ctx context.Context) (any, error) {
 	return p.svc().FishingOverview(ctx, p.playerID)
@@ -83,7 +86,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			"🐋 巨物：很少見、特別重、售價 ×2，要多拉幾下\n📖 釣到過的魚，圖鑑會寫牠的個性、在哪一層、愛哪種潮汐")
 	case 4:
 		return p.s("有漁船以後，可以在釣點選單換釣法（沒有漁船時只能浮釣；裝路亞假餌會自動用路亞）：\n" +
-			"🎈 浮釣：上層的魚比較多，浮標最好判斷（深海不能用）\n" +
+			"🎈 浮釣：上層的魚比較多，浮標最好判斷（深海是 🎈 懸浮釣：中層的魚比較多）\n" +
 			"⚓ 底釣：底層的魚比較多、比較容易遇到巨物，上鉤稍慢\n" +
 			"🎣 路亞：要裝假餌、不扣魚餌（斷線或魚逃走才掉 1 個）；掠食魚比較多、上鉤快，但拉扯多 1 下\n" +
 			"釣法只改「抽到哪一種魚」，不改稀有度機率")
@@ -104,35 +107,63 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 		for i, f := range c.Upkeep.Fees {
 			fees[i] = money(f)
 		}
-		return p.f("⛵ 外海要專業漁船、🌀 深海要深海探測，而且要裝 🦑 深海誘餌以上（或鐵板假餌）\n"+
+		return p.f("⛵ 外海要專業漁船、🌀 深海要深海探測、🌠 傳說海域要星海方舟（只能組隊）；要裝 🦑 深海誘餌以上（或鐵板假餌）\n"+
 			"・每次出航 %d 分鐘，期間拋的竿都在那個釣點；每天最多 %d 次（台灣時間 00:00 重置）\n"+
 			"・出航要付出航費；回來後要等漁船整備好才能再出航\n"+
 			"・🧭 出航中不能在岸上的商店買東西；船上的航海船商有賣魚餌、釣具、船上道具，貴 %d%%\n"+
-			"・🔧 每出航 %d 次要保養一次（外海／深海：%s 金幣），保養完才能再出航",
+			"・🔧 每出航 %d 次要保養一次（外海／深海以上：%s 金幣），保養完才能再出航",
 			c.TripMinutes, c.TripsPerDay, c.MerchantPct, c.Upkeep.Every, strings.Join(fees, p.s("／")))
 	case 8: // 組隊出航（2026-12-22）
 		c := boat.Current()
 		return p.f("🚢 1～%d 人一起出航，不限群組，每人都付出航費；%d 分鐘沒出發就解散、不扣錢\n"+
 			"・船長要有到得了的漁船，或 1 張 🎫 出航券（漁船整備中也能用；農場等級和單人出航相同）\n"+
-			"・船員不用有船，農場等級低 %d 級就能上船（外海 Lv.%d、深海 Lv.%d）；自己的船在整備中也能上別人的船\n"+
+			"・船員不用有船，農場等級低 %d 級就能上船（外海 Lv.%d、深海 Lv.%d、傳說海域 Lv.%d）；自己的船在整備中也能上別人的船\n"+
 			"・全船都有船長那艘船的效果（上鉤等待 −%d%%；❄️ 冷藏艙以上魚價 +%d%%），船上道具各用各的\n"+
 			"・大家釣的魚先放 📦 共用魚艙（用船長的，在漁船頁升級，最多 %d 格）\n"+
 			"・回航後自動賣掉分錢：自己釣的錢歸自己，船員給船長 %d%%（船長可以改收 %d%%）；全船最貴的那條由釣到的人帶走，不抽成\n"+
 			"・單人、組隊合計每天 %d 次",
-			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewLevelCut, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss), c.SpeedPct, c.ColdPct,
+			c.Party.MaxCrew, c.Party.RecruitMinutes, boat.CrewLevelCut, boat.CrewFarmLevel(fishing.SpotOffshore), boat.CrewFarmLevel(fishing.SpotAbyss),
+			boat.CrewFarmLevel(fishing.SpotLegend), c.SpeedPct, c.ColdPct,
 			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.Party.Share(true), c.TripsPerDay)
-	case 9:
+	case 9: // 🌠 深海的魚群動向、傳說海域（2026-12-28）
+		c := boat.Current().Legend
+		return p.f("**🌀 深海**：魚群每 %d 分鐘換地方，跟著換釣法（海底 ⚓、中層 🎈、追獵物 🎣）稀有、史詩變多，上鉤也快 %d%%；沒跟對會慢一點\n"+
+			"**🌠 傳說海域**：每人每天 1 次（算在每天的出航次數裡），最多 %d 人\n"+
+			"・👁️ 魚影：看線索選釣法（海面 🎈、海底 ⚓、追獵物 🎣）。選對才釣得到牠，選錯只有普通魚\n"+
+			"・🪝 引魚：停在遠處 → 逗牠；靠過來 → 別動；要走了 → 把餌拉開。全對就不會脫鉤、品相 +1，全錯魚影會跑掉\n"+
+			"・✨ 絕招（選對釣法才有）：🎈 順浪＝%s；⚓ 定錨＝%s；🎣 連抽＝%s\n"+
+			"・🌀 換層：往海面 → 提竿；往海底 → 沉竿；去追別的魚 → 抽竿\n"+
+			"・🔮 共鳴：選對又釣上來 +1，滿 %d 格下一個魚影至少史詩；選錯歸零\n"+
+			"・還沒上鉤就收竿，魚影不會變；上鉤後放棄，下一個一定是普通魚",
+			c.SchoolMinutes, c.MatchWaitPct, boat.MaxCrew(fishing.SpotLegend), p.s(fishing.SkillHints[fishing.MethodFloat]),
+			p.s(fishing.SkillHints[fishing.MethodBottom]), p.s(fishing.SkillHints[fishing.MethodLure]), c.Combo)
+	case 10:
 		q := boat.Current().Quests
 		return p.f("📜 漁會每天（台灣時間 00:00）給 %d 個委託，買了漁船才開放；還沒有漁船時先做 📘 教學委託\n"+
 			"・釣魚時自動記進度，完成後到「📜 委託」領金幣或道具\n"+
 			"・🧺 交魚的委託看價值，魚越大條、品相越好算越多；領獎時從最便宜的開始收，並用售價的 %d%% 付錢\n"+
 			"・不想做的委託可以花金幣換一個（每天第一次 %s 金幣，越換越貴；教學委託不能換）",
 			boat.QuestsPerDay, q.DeliverPct, money(q.RerollCostAt(0)))
+	case 11: // 🎲 隨機事件與遭遇（2026-12-28）
+		e := boat.Current().Events
+		return p.f("**隨機事件**：海岸以上釣到魚時偶爾發生（海岸 %s%%、出航 %s%%），直接生效\n"+
+			"**🎲 遭遇**：釣到魚後偶爾出現（小溪 %s%%、海岸 %s%%、外海和深海 %s%%、傳說海域 %s%%），自己選一個做法；不選就直接釣下一竿，沒有損失\n"+
+			"・📦 三個漂流箱：選 1 個，三個機會一樣\n"+
+			"・🐙 章魚猜拳：看牠的腳猜牠要出什麼\n"+
+			"・🦦 水獺換石頭：用 %d 個魚餌換，%d%% 是寶石\n"+
+			"・🧓 老漁夫的挑戰：付賭金，下一竿 ⭐⭐⭐ 就贏\n"+
+			"・🌫️ 起霧了：有魚的那邊會有動靜\n"+
+			"・🐢 受困的海龜、🧜 遠處的歌聲、🌠 流星劃過：要穩還是要賭，自己決定\n"+
+			"**🧠 傳說海域**只有要動腦的：章魚、老漁夫、起霧，加上 5 種謎題\n"+
+			"・🗝️ 寶箱（推理）、🗿 石門（數字規律）、⚖️ 天秤（排輕重）、🐋 鯨魚（下一個音）、👻 幽靈船長（算單價）\n"+
+			"・題目每次不同，答錯會告訴你答案，接下來 %d 竿上鉤變慢",
+			boat.BPText(e.CoastBP), boat.BPText(e.TripBP), boat.BPText(e.EncounterBP[0]), boat.BPText(e.EncounterBP[1]), boat.BPText(e.EncounterBP[2]),
+			boat.BPText(e.EncounterBP[3]), boat.OtterBait, boat.OtterWinPct, boat.EncounterJelly)
 	default:
 		return p.f("剛開始只要專心看浮標、照提示拉：\n"+
 			"・前 %d 條魚只會遇到 🐟 群游、🪨 鑽洞這兩種好懂的個性，最後 1 下也不用選收尾\n"+
 			"・釣滿 %d 條以後，其他個性和 🥅 抄網收尾一起開放（結算畫面會寫「🆕 解鎖了」）\n"+
 			"・買了漁船：可以選釣法、到海岸、開放每日漁會委託\n"+
-			"・漁船升級：外海、深海出航", boat.NoviceCatches, boat.NoviceCatches)
+			"・漁船升級：外海、深海、傳說海域出航", boat.NoviceCatches, boat.NoviceCatches)
 	}
 }

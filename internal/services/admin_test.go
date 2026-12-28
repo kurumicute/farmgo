@@ -624,7 +624,7 @@ func TestAdminFishTypeLifecycle(t *testing.T) {
 	if e.text("SELECT tide FROM fish_types WHERE code = 'test_fish'") != "rising" {
 		t.Fatal("潮汐沒有存進資料庫")
 	}
-	for _, bad := range []map[string]any{with(sea, "spot", 4), with(sea, "temper", "fly"), with(sea, "tide", "high"), with(sea, "predator", "yes")} {
+	for _, bad := range []map[string]any{with(sea, "spot", 5), with(sea, "temper", "fly"), with(sea, "tide", "high"), with(sea, "predator", "yes")} {
 		_, err = e.a.UpdateFishType(e.ctx, actor, "test_fish", bad)
 		e.adminErr(err, gameerr.Validation)
 	}

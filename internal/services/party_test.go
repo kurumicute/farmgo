@@ -423,10 +423,9 @@ func TestPartyTicketAndHoldUpgrade(t *testing.T) {
 	if st.ShipLevel != 5 || st.Level != 0 || st.TripsSinceService != 0 || st.TripsLeft(e.clock.Now()) != boat.Current().TripsPerDay-1 {
 		t.Fatalf("%+v", st)
 	}
-	if v.Method != fishing.MethodBottom { // 深海不能浮釣：自動換成底釣
-		t.Fatal(v.Method)
+	if v.Phase != PhaseAim || v.Aim == nil || v.Aim.School == "" || len(v.Aim.Choices) != 3 { // 深海先選釣法，不會自動拋第一竿（2026-12-28）
+		t.Fatalf("%+v", v)
 	}
-	e.giveUp(cap1, v)
 	// 一個人也能組隊；提早下船就結算；沒有魚也能結算
 	e.ok(e.f.LeaveParty(e.ctx, cap1))
 	if s := e.sail(cap1); s.Crew != nil || s.Result != id || !s.ResultNew {
@@ -472,7 +471,9 @@ func TestTicketIgnoresCooldown(t *testing.T) {
 		if r := e.sail(pid).Room; r == nil || r.Ticket != (spot == fishing.SpotAbyss) {
 			t.Fatalf("%+v", r)
 		}
-		e.giveUp(pid, e.ready(pid))
+		if v := e.ready(pid); v.Phase != PhaseAim { // 深海先選釣法，不會自動拋第一竿（2026-12-28）
+			e.giveUp(pid, v)
+		}
 		e.ok(e.f.LeaveParty(e.ctx, pid))
 		return nil
 	}
