@@ -870,8 +870,8 @@
   - **收入**：不會再選錯，魚價不變時一趟約 100 萬，所以 30 種幻想魚的售價 ×0.6（**Migration 0076**，只改沒動過的價格；已經釣到的魚不變）。一趟淨收入（含遭遇）：隨波輕漂約 62 萬、沉入星溝 61 萬、追逐極光 69 萬；遭遇一趟約 9 次、直接給的金幣約 1.7 萬。捐世界 Boss 的釣點係數同時 58 → 35，每條魚的積分不變。
   - 出航頁的魚餌提醒 40 → 60 個（`boat.LegendBaitWarn`）。4 人滿載約 250 條，基礎魚艙 200 格會滿。
   - **加成檢查**：沒有動到縮短時間的加成，`TestStackedBonuses*` 通過。
-  - 測試：`TestLegendBets`、`TestLegendBetPrice`、`TestLegendAnyMethod`、`TestShift`、`TestLegendPaceLikeAbyss`、`TestLegendEncounterOdds`、`TestLegendEncounters`、`TestGateKeepsGoing`、面板與翻譯測試；Migration 升、降、再升都跑過。完整測試通過。**尚未部署**。
-  - 舊規則的攻略「🌠 傳說海域攻略」2026-12-28 22:48 已發到公告頻道，部署後要換成新的。
+  - 測試：`TestLegendBets`、`TestLegendBetPrice`、`TestLegendAnyMethod`、`TestShift`、`TestLegendPaceLikeAbyss`、`TestLegendEncounterOdds`、`TestLegendEncounters`、`TestGateKeepsGoing`、面板與翻譯測試；Migration 升、降、再升都跑過。完整測試通過。**2026-12-29 00:18 已部署**（commit `d536f5a`，Migration 0076，中斷 25 秒，重啟時沒有人在出航；備份 `/opt/backup/pre_0076_20261229.dump`，舊映像 `farmgm-go:pre-0076`，要先降版到 0075 才能換回去；Bot 日誌 `bot_log_20261229.txt`），更新日誌「2026/12/29」已發。
+  - 攻略「🌠 傳說海域攻略」：新版 2026-12-29 已發到公告頻道；2026-12-28 22:48 發的舊版在部署時已經不在頻道裡。
 - **2026-12-28（使用者要求，移植包 `farmgo-main_移植包_20261228.zip`，不用 Migration）🎲 釣魚遭遇：要玩家自己選的小事件**（規則 `game/boat/encounters.go`、服務 `services/encounters.go`、面板 `bot/pages_encounter.go`、謎題 `game/boat/puzzles.go`）：
   - **什麼時候出現**：自己手動釣到魚、而且沒有發生原本的隨機事件時擲骰，小溪 4%、海岸 5%、外海和深海 6%、傳說海域 10%；不會連續兩次一樣，新手期（前 20 條）和自動釣魚機不會有。
   - **8 種**：📦 三個漂流箱、🐙 章魚猜拳、🦦 水獺換石頭、🧓 老漁夫的挑戰（這 4 種小溪也有）；🌫️ 起霧了、🐢 受困的海龜、🧜 遠處的歌聲、🌠 流星劃過（海岸、外海、深海；起霧了在傳說海域也有）。
@@ -2050,7 +2050,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `migrations/versions/0076_legend_sea_bets.py` | `eb9c5f4a99030c6beb36b91b72e3f29c60ac1425c6d1384d65a7d87f34be6daf` |
 | `上線動機五項_流程圖.md` | `7b3a50388dccd3798063c4f7ffcdaeca698de154fe37fbb1b57a29d8aaba0f3f` |
 | `付費道具流程圖.md` | `1bc4a3b87580cee6cd49dcfe6934e7d8e0e0658531172991921f0ff51b3378bc` |
-| `傳說海域_流程圖.md` | `77bfaa5a7d00493de27f59076d0ea26dc737e313f3ce9000d79ce19cbd590cda` |
+| `傳說海域_流程圖.md` | `e1f525d29e2933f9c81a2f0cd10751a5becd137e7906071159781e22426cd8dd` |
 | `大鍋菜_流程圖.md` | `0455a4ae34cb4f3388df77360b3a105535deba2b14faaa1bfc93234367b3930d` |
 | `效能比較.md` | `5ae92c8fc2ef392bc332f241ef9a87432565549cbe82673114752a5a6e6c66f3` |
 | `新玩法六項_流程圖.md` | `bec5e99feb9369fa04e1cec95c7956a263cf4e9002a1c3afa2719028294174fb` |
