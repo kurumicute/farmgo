@@ -872,7 +872,7 @@
   - **設定**（管理網站「🎣 探險與釣魚」的漁船卡片）：`encounter_bp`（填 0 就是關掉）、`encounter_weights`、`encounter_gold`。
   - **加成檢查**：沒有新增縮短時間的加成；「魚群經過」「幸運浮標」「水母群」沿用原本的效果和上限。
   - **收入**（模擬，`FARMGM_INCOME_SIM_ENCOUNTERS=1`，提示看對 9 成）：深海一趟約 +1.1 萬（+3%）、傳說海域一趟淨約 63 萬（140 趟，謎題對 9 成、每題想 12 秒；沒有遭遇時 62 萬，差距在誤差內）；海岸每小時 +2,800（+5%）、小溪每小時 +740。
-  - 測試：`encounters_test.go`（規則、服務）、`puzzles_test.go`、`TestLegendPuzzles`、`panel_encounter_test.go`、`TestEncounterEnglish`。本機測試資料庫（0075）完整測試通過。**尚未部署**。
+  - 測試：`encounters_test.go`（規則、服務）、`puzzles_test.go`、`TestLegendPuzzles`、`panel_encounter_test.go`、`TestEncounterEnglish`。本機測試資料庫（0075）完整測試通過。已部署：和傳說海域同一次（2026-12-28 17:52）。
 - **2026-12-28（使用者要求，移植包 `farmgo-main_移植包_20261228.zip`，Migration 0075）🌠 傳說海域、深海的魚群動向**（設計與流程圖見 `傳說海域_流程圖.md`；規則 `game/fishing/legend.go`、`game/boat/legend.go`，服務 `services/legend.go`，面板 `bot/pages_legend.go`）：
   - **傳說海域（釣點 4）**：只能組隊去，1～4 人，每人每天 1 次，也算在每天 3 次裡（`legend_day`，出發時鎖定農場後再檢查）。船長農場 Lv.16＋漁船 Lv.6 或 1 張出航券（傳說海域），船員 Lv.13，出航費 30,000。要帶鐵板假餌和深海誘餌以上兩種餌。
   - **釣法玩法**：看魚影選釣法（正確的釣法＝魚的水層，`HomeMethod`）→ 引魚 → 拉扯（換層、絕招）；連續選對 5 條「共鳴」讓下一個魚影至少史詩。選錯只釣到普通魚；上鉤後放棄，下一個一定是普通魚。答案只留在後端，畫面只收到描述。
@@ -884,7 +884,7 @@
   - **修正既有問題**：`mergeState` 存檔時，歸零的欄位（招式、剩餘回合等）沒有清掉，鑽洞、衝刺、纏線這類招式存檔後不會結束。現在會先清掉舊欄位再寫。所有釣點的拉扯都會變得正常（`TestMoveEndsAfterSave`）。
   - **加成檢查**：深海跟對的上鉤加速 10% 算在原本的上限 −80% 裡；沒有新增作物、加工的縮短時間加成。
   - **收入**（`TestLegendIncomeSimulation`，要設定 `FARMGM_INCOME_SIM=1` 才跑）：傳說海域對 9 成一趟平均淨賺約 64 萬、每竿 41 秒（170 趟）；深海一直底釣 35.0 萬（和現在一樣）、跟對 9 成 39.1 萬（魚價合計，各 230 趟）。
-  - 測試：`legend_test.go`（規則、服務）、`panel_legend_test.go`、`TestLegendTextTranslated`、`TestSiteFullyTranslated` 等。本機測試資料庫（0075）完整測試通過；0075 升版、降版、有玩家資料時停止降版都實測過。**尚未部署**；上線時要先發一批 `ticket_legend`，不然前 2 週沒有人能開船。
+  - 測試：`legend_test.go`（規則、服務）、`panel_legend_test.go`、`TestLegendTextTranslated`、`TestSiteFullyTranslated` 等。本機測試資料庫（0075）完整測試通過；0075 升版、降版、有玩家資料時停止降版都實測過。**2026-12-28 17:52 已部署**（commit `8e440d8`，Migration 0075，中斷 28 秒；備份 `/opt/backup/pre_0075_20261228.dump`，舊映像 `farmgm-go:pre-0075`，要先降版到 0074 才能換回去；Bot 日誌 `bot_log_20261228.txt`），更新日誌「2026/12/28」已發。上線時沒有發 `ticket_legend`，在有人拿到出航券或漁船 Lv.6 之前沒有人能開船。
 - **2026-12-28（使用者要求，移植包 `farmgo-main_移植包_20261228.zip`，不用 Migration）🎣 釣魚道具和增益互相衝突的地方**：
   - **大漁汛 × 魚群經過**：大漁汛沒有普通魚可以換掉，魚群加的稀有魚會擠掉史詩、傳說的機率。大漁汛期間不用魚群，竿數留到之後（`boat.State.KeepSchool`；拋竿、機率表、增益總表都一樣）。
   - **幸運浮標 × 魚群經過**：用浮標的那一竿不扣魚群的竿數。
@@ -892,7 +892,7 @@
   - **誘魚粉 × 海豚帶路**：海豚帶路期間誘魚粉照常有效，但不扣竿數。
   - **誘魚粉 × 海鮮鍋**：上鉤等待已經到上限 -80% 時，盛一碗的按鈕上方會提醒海鮮鍋吃了不會更快（`biteCapped`、`StewDone.BiteCap`），還是可以吃。
   - **加成檢查**：沒有新增或調高任何縮短時間的加成；`TestStackedBonuses*` 通過。
-  - 測試：`TestSchoolKept`、`TestDolphinKeepsPowder`、`TestTideKeepsSchool`、`TestAutoFisherPetTreatByCatchTime`、`TestSeafoodStewWarnsAtBiteCap`、`TestStewPageTranslated`。本機測試資料庫（0074）完整測試通過。**尚未部署**。
+  - 測試：`TestSchoolKept`、`TestDolphinKeepsPowder`、`TestTideKeepsSchool`、`TestAutoFisherPetTreatByCatchTime`、`TestSeafoodStewWarnsAtBiteCap`、`TestStewPageTranslated`。本機測試資料庫（0074）完整測試通過。已部署：和傳說海域同一次（2026-12-28 17:52）。
 - **2026-12-22（使用者要求，不用 Migration）漁船 Lv.1 降到 50,000**：`fishing_boat` 預設值的 `prices` 第 1 級 150,000 → 50,000（其他等級不變）。正式環境沒有存過 `fishing_boat` 設定快照，改預設值就會生效。介紹網站漁船表讀取失敗時的預設值、`釣魚深化_流程圖.md` 一起改。已經用 150,000 買過的玩家退回差額（使用者決定）：`AdminService.RefundBoatPriceCut`（`services/boat_refund.go`，依交易紀錄「漁船升到 Lv.1 …」實際付的金額退回比現在價格多的部分，交易沿用 `buy_item`、金幣為正；寫 `admin_actions`（`boat_lv1_refund`），只能執行一次），由 `cmd/farmgm-tool boat-refund [-apply]` 執行。測試：`TestRefundBoatPriceCut`。
 
 ### 2026-11-15：自動販售機販售項目、季節輪替、商店分類
@@ -1299,7 +1299,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 
 ## 附錄：檔案清單與 SHA-256
 
-共 751 列（2026-12-28 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
+共 751 列（2026-12-27 更新；不含本說明檔、`.env` 與 `farmgmdiscordb-old/`；農田圖片素材 `internal/bot/farmimage/farm/` 合併成一列：各檔案「相對路徑:SHA-256」依路徑排序、以換行連接後的 SHA-256）。
 
 | 檔案 | SHA-256 |
 | --- | --- |
@@ -1307,7 +1307,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `.gitattributes` | `63ca547940a6eb8d6d98f5cdaf558d8b1ca507683405a68162bcc98a0399bafc` |
 | `.gitignore` | `ed067cba1c2cd0c55afd8095173c8430273d1ab5645a95e4861da299abfcd289` |
 | `Dockerfile` | `e183be482a0e542f490e216f581bdeda06b5909d1e4c209794b62277fe53bc15` |
-| `README.md` | `d53b1d8185d4025f82293f2b06511b93a5a1412b8ecf767de2664766c16d699a` |
+| `README.md` | `639b7568344076f3c8c7bdd760148602f7d15962514462b516970c68b094dd63` |
 | `cmd/farmgm-bot/main.go` | `d95b73f26e086742063bc6a6acb898f37d4f5b9a762f26e73dff5e5c7cfdba04` |
 | `cmd/farmgm-bot/main_test.go` | `857646c725d083c0075aade2272e386f86ac915f61e37c75bb3c9e8849b9ccc6` |
 | `cmd/farmgm-hash-password/echo_linux.go` | `c5bf2bd0fe6941167625dd003fdabf2a4225cbe1b784f00a50dbd6994d0a53a0` |
@@ -2040,14 +2040,14 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `migrations/versions/0075_legend_sea.py` | `66e9e2ed69ecd275451fb01af037b5065e53309715e1406bed332b8eded9a030` |
 | `上線動機五項_流程圖.md` | `7b3a50388dccd3798063c4f7ffcdaeca698de154fe37fbb1b57a29d8aaba0f3f` |
 | `付費道具流程圖.md` | `1bc4a3b87580cee6cd49dcfe6934e7d8e0e0658531172991921f0ff51b3378bc` |
-| `傳說海域_流程圖.md` | `3c1142e71862daec71952f21501d27c2218ce3d94a31e4d8eb4e7c679a48e4d8` |
+| `傳說海域_流程圖.md` | `839c60d06c935d805561f2a022bdc3e89bddb14341bbe3360ac0e9a561838487` |
 | `大鍋菜_流程圖.md` | `0455a4ae34cb4f3388df77360b3a105535deba2b14faaa1bfc93234367b3930d` |
 | `效能比較.md` | `5ae92c8fc2ef392bc332f241ef9a87432565549cbe82673114752a5a6e6c66f3` |
 | `新玩法六項_流程圖.md` | `bec5e99feb9369fa04e1cec95c7956a263cf4e9002a1c3afa2719028294174fb` |
 | `玩家市集_流程圖.md` | `9c12a1c6d61d9e97982070151194a49b1529b954400a11bd0135177636257a31` |
 | `種子實驗室_作物素材需求.md` | `df169c9ad994f81fbf5010d0bfed73bab982576633581130f6f89c05928643df` |
 | `種子實驗室流程圖.md` | `0def5c8d709210b790e9e5fc785f6328be7c169888e69660ab0ecbaa7a9fdd53` |
-| `組隊出航_流程圖.md` | `c01f6bf6f4db83065a4a28a8cf5d82bfe69efa08adc2a1b430af7603264a6235` |
+| `組隊出航_流程圖.md` | `667fa56e791e9cba9f289609a9612d2cca17f42c658f54d24bbe033c0a46cc07` |
 | `群組小鎮_流程圖.md` | `7c9905aca4bb9c4287a5fe387d2b2e32a11494d532e2b43cc7f519fcfe36821e` |
 | `英文翻譯用語表_已填寫.md` | `fb6d67284a5a5ad70be2a0b2e152f22a2e51bd9db6b9cce8843edf055e9a4aa5` |
 | `金幣回收_外觀與擴充流程圖.md` | `642c2b938bb6205f2b745c5632d42ab92ebbc919ddababab53ebc32646424537` |
