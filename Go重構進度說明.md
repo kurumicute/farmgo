@@ -872,7 +872,7 @@
     - 自動販售機目前只有 13 個項目，沒有這個問題。
   - 手機版：魚簍、魚塘的長按鈕在放不下時改用短標籤（`btn.short`）。
   - **加成檢查**：沒有縮短任何時間；`TestStackedBonuses*` 通過。
-  - 測試：`TestFishSellByRarity`、`TestPondStartsFishing`、`TestTitlesPaged`、`TestAutoPlanterPlusPaged`、`TestPhoneFishPagesWithFish`，並補了 `TestAutoPlanterPlusSettings`、`TestAbyssSchoolAndKeel`、`TestEncodeOnlySendsPresentFields`。本機測試資料庫（0076）完整測試通過。尚未部署。
+  - 測試：`TestFishSellByRarity`、`TestPondStartsFishing`、`TestTitlesPaged`、`TestAutoPlanterPlusPaged`、`TestPhoneFishPagesWithFish`，並補了 `TestAutoPlanterPlusSettings`、`TestAbyssSchoolAndKeel`、`TestEncodeOnlySendsPresentFields`。本機測試資料庫（0076）完整測試通過。**2026-12-29 19:38 已部署**（commit `0f1dbf2`，沒有 Migration，重啟 11 秒，重啟前確認沒有人出航；備份 `/opt/backup/pre_raritysell_20261229.dump`，舊映像 `farmgm-go:pre-raritysell-20261229`，Bot 日誌 `bot_log_20261229b.txt`），更新日誌「2026/12/29（2）」已發。
 - **2026-12-28（使用者要求，Migration 0076）🌠 傳說海域改成追星光、事件都可以自己選、釣魚時間和深海差不多**（取代下面移植包的看線索選釣法、引魚、傳說海域的 5 種謎題；設計見 `傳說海域_流程圖.md` v4）：
   - **三種釣法各有不同的星光**：🎈 隨波輕漂（魚價不變）、⚓ 沉入星溝（50% 亮起來 ×1.6，暗下去 ×0.5）、🎣 追逐極光（20% ×4，其他 ×0.3），沒有對錯，釣上來才知道（`boat.Bet`、`openBet`）。使用者要求不要直接寫賭：拋竿畫面只寫氣氛和魚價範圍，機率寫在「❓ 說明」和介紹網站。倍數和連竿、品相等加成相乘；大賽比重量、捐 Boss 用原價，不受影響。可在管理網站調整（`legend_bet_pct`、`legend_bet_win`、`legend_bet_lose`）。
   - **魚影只決定稀有度**，釣到哪一種看用哪種釣法（各 10 種，圖鑑會寫）。30 句線索、引魚的程式和翻譯都刪掉了；絕招每條魚都有；共鳴改成每釣上來 1 條 +1，不會歸零；熟練度釣上來就算。
