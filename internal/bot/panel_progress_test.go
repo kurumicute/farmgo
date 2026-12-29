@@ -198,3 +198,33 @@ func TestRuinsGuardianAttackFromPanel(t *testing.T) {
 	contains(t, p.Text, "探索結果", "遺跡裡多找到", "可再探索遺跡")
 	e.checkLedger()
 }
+
+// TestTitlesPaged 稱號超過 25 個時選單內翻頁，最新拿到的排最前面（2026-12-29 玩家反映選不到新稱號）。
+func TestTitlesPaged(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "玩家")
+	e.exec(`INSERT INTO farm_titles (farm_id, title, source, obtained_at)
+		SELECT f.id, '測試稱號' || lpad(i::text, 2, '0'), 'shop', '2026-01-01'::timestamptz + make_interval(days => i)
+		FROM farms f, generate_series(1, 33) i WHERE f.player_id = $1`, p.panel.playerID)
+	p.goPage("titles")
+	first := p.options("選擇要顯示的稱號（第 1/2 頁）")
+	if len(first) != 25 || first[0] != pagePrev || first[1] != noTitle || first[2] != "測試稱號33" || first[24] != pageNext {
+		t.Fatal(first)
+	}
+	if a, b := strings.Index(p.Text, "測試稱號33"), strings.Index(p.Text, "測試稱號01"); a < 0 || b < a {
+		t.Fatal("清單也要最新的在前", a, b)
+	}
+	p.choose("選擇要顯示的稱號", "測試稱號33")
+	contains(t, p.Text, "已設定稱號「測試稱號33」", "👉 **測試稱號33**")
+	p.choose("選擇要顯示的稱號", pageNext)
+	second := p.options("選擇要顯示的稱號（第 2/2 頁）")
+	if len(second) != 13 || second[1] != "測試稱號11" || second[11] != "測試稱號01" {
+		t.Fatal(second)
+	}
+	p.choose("選擇要顯示的稱號", "測試稱號01")
+	contains(t, p.Text, "👉 **測試稱號01**")
+	p.choose("選擇要顯示的稱號", pageNext) // 最後一頁再下一頁回到第 1 頁
+	if got := p.options("選擇要顯示的稱號（第 1/2 頁）"); len(got) != 25 {
+		t.Fatal(got)
+	}
+}

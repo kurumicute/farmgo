@@ -401,9 +401,15 @@ func TestAutoPlanterPlusSettings(t *testing.T) {
 	}
 	e.ok(e.s.BuyItem(e.ctx, pid, balance.ToolAutoPlanterPlus, 1))
 
-	_, err := e.s.SetAutoPlanterCrops(e.ctx, pid, nil)
+	_, err := e.s.SetAutoPlanterCrops(e.ctx, pid, nil, nil)
 	wantMsg(t, err, gameerr.Validation, "至少勾選一種作物")
-	if r := e.ok(e.s.SetAutoPlanterCrops(e.ctx, pid, []string{"wheat"})); !strings.Contains(r.Message, "只種：小麥") {
+	if r := e.ok(e.s.SetAutoPlanterCrops(e.ctx, pid, []string{"wheat"}, nil)); !strings.Contains(r.Message, "只種：小麥") {
+		t.Fatal(r.Message)
+	}
+	// 畫面只列出胡蘿蔔時（別頁的小麥）小麥照原本的設定（2026-12-29）；兩種都不種時擋下來
+	_, err = e.s.SetAutoPlanterCrops(e.ctx, pid, nil, []string{"wheat"})
+	wantMsg(t, err, gameerr.Validation, "至少勾選一種作物")
+	if r := e.ok(e.s.SetAutoPlanterCrops(e.ctx, pid, nil, []string{"carrot"})); !strings.Contains(r.Message, "只種：小麥") {
 		t.Fatal(r.Message)
 	}
 	_, err = e.s.SetAutoPlanterSeedLock(e.ctx, pid, []int64{999_999}, true)

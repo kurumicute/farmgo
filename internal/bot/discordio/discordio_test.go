@@ -146,13 +146,14 @@ func TestEncodeOnlySendsPresentFields(t *testing.T) {
 	v.Add(&ui.Button{Label: "連結", URL: "https://example.com", Row: 0})
 	v.Add(&ui.Select{Placeholder: "選擇", Row: 1, Options: []ui.SelectOption{{Label: "甲", Value: "a"}, {Label: "乙", Value: "b", Description: "說明", Emoji: "🌾", Default: true}}})
 	v.Add(&ui.Select{Placeholder: "複選", Row: 2, MinValues: 1, MaxValues: 2, Options: []ui.SelectOption{{Label: "甲", Value: "a"}, {Label: "乙", Value: "b"}}})
+	v.Add(&ui.Select{Placeholder: "可以全部取消", Row: 3, MinValues: 1, MaxValues: 1, AllowNone: true, Options: []ui.SelectOption{{Label: "甲", Value: "a"}}})
 	ui.NewRegistry().Bind(v)
 	e := encode(ui.Message{Embed: &ui.Embed{Title: "標題", Color: 0x57F287, Footer: "頁尾", Image: "attachment://farm.png"}, View: v}, true)
 	raw, _ := json.Marshal(e.msg)
 	var got map[string]any
 	_ = json.Unmarshal(raw, &got)
 	rows := got["components"].([]any)
-	if len(rows) != 3 {
+	if len(rows) != 4 {
 		t.Fatal(string(raw))
 	}
 	buttons := rows[0].(map[string]any)["components"].([]any)
@@ -172,8 +173,11 @@ func TestEncodeOnlySendsPresentFields(t *testing.T) {
 	if o := opts[1].(map[string]any); o["description"] != "說明" || o["default"] != true || o["emoji"].(map[string]any)["name"] != "🌾" {
 		t.Fatal(o)
 	}
-	if multi := rows[2].(map[string]any)["components"].([]any)[0].(map[string]any); multi["max_values"] != float64(2) {
+	if multi := rows[2].(map[string]any)["components"].([]any)[0].(map[string]any); multi["min_values"] != float64(1) || multi["max_values"] != float64(2) {
 		t.Fatal(multi)
+	}
+	if none := rows[3].(map[string]any)["components"].([]any)[0].(map[string]any); none["min_values"] != float64(0) || none["max_values"] != float64(1) {
+		t.Fatal("AllowNone 要送 min_values 0：", none)
 	}
 	if _, ok := got["attachments"]; ok { // 沒有指定附件：不變更
 		t.Fatal(got)

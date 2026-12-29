@@ -3,6 +3,7 @@ package bot
 // 自動播種機-改設定頁（2026-12-19 使用者要求，仿照自動販售機設定頁）：
 //   - 第 1 列：勾選要種的作物（有種子的作物；特殊種子和背包的一般種子都只種有勾選的）。
 //   - 第 2 列：鎖定的特殊種子，勾選後解除鎖定。鎖定要到種子庫選種子按「🔒 播種機不種這顆」。
+//   - 兩個選單超過 25 項時分頁（2026-12-29 玩家反映選不到第 26 種以後的作物），每一頁的勾選分開儲存，不會動到別頁。
 
 import (
 	"context"
@@ -62,12 +63,24 @@ func (p *Panel) buildAutoPlanter(_ context.Context, data any) (*ui.Embed, error)
 		e.AddField(p.s("🔒 鎖定的特殊種子"), runes(strings.Join(lines, "\n"), 1000), false)
 	}
 
-	// 第 1 列：要種的作物
-	if opts := v.Options[:min(len(v.Options), ui.MaxOptions)]; len(opts) > 0 {
-		sel := &ui.Select{Placeholder: p.s("🌱 勾選自動播種機-改要種的作物（可複選）…"), Row: 0, MinValues: 1, MaxValues: len(opts),
+	// 第 1 列：要種的作物（這一頁沒勾選的就不種，其他頁照原本的設定；有分頁時可以把一整頁都取消）
+	opts, cropPage, cropPages := pageOf(v.Options, p.planterPage)
+	p.planterPage = cropPage
+	if len(opts) > 0 {
+		shown := make([]string, len(opts))
+		for i, o := range opts {
+			shown[i] = o.Code
+		}
+		holder := p.s("🌱 勾選自動播種機-改要種的作物（可複選）…")
+		if cropPages > 1 {
+			holder = p.f("🌱 勾選要種的作物（可複選，第 %d/%d 頁）…", cropPage+1, cropPages)
+			e.AddField(p.s("📄 作物分頁"), p.f("共 %d 種作物，分成 %d 頁，按下方「作物下一頁」看其他的。每一頁的勾選分開儲存，不會動到別頁。",
+				len(v.Options), cropPages), false)
+		}
+		sel := &ui.Select{Placeholder: holder, Row: 0, MinValues: 1, MaxValues: len(opts), AllowNone: cropPages > 1,
 			OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
 				p.act(ctx, it, p.call("set_auto_planter_crops", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().SetAutoPlanterCrops(ctx, p.playerID, values)
+					return p.svc().SetAutoPlanterCrops(ctx, p.playerID, values, shown)
 				}), actOpts{})
 				return nil
 			}}
@@ -80,8 +93,14 @@ func (p *Panel) buildAutoPlanter(_ context.Context, data any) (*ui.Embed, error)
 	}
 
 	// 第 2 列：解除鎖定
-	if locked := v.Locked[:min(len(v.Locked), ui.MaxOptions)]; len(locked) > 0 {
-		sel := &ui.Select{Placeholder: p.s("🔓 勾選要解除鎖定的種子（可複選）…"), Row: 1, MinValues: 1, MaxValues: len(locked),
+	locked, lockPage, lockPages := pageOf(v.Locked, p.planterLockPage)
+	p.planterLockPage = lockPage
+	if len(locked) > 0 {
+		holder := p.s("🔓 勾選要解除鎖定的種子（可複選）…")
+		if lockPages > 1 {
+			holder = p.f("🔓 勾選要解除鎖定的種子（可複選，第 %d/%d 頁）…", lockPage+1, lockPages)
+		}
+		sel := &ui.Select{Placeholder: holder, Row: 1, MinValues: 1, MaxValues: len(locked),
 			OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
 				ids := make([]int64, 0, len(values))
 				for _, x := range values {
@@ -101,6 +120,8 @@ func (p *Panel) buildAutoPlanter(_ context.Context, data any) (*ui.Embed, error)
 		p.add(sel)
 	}
 
+	p.pageButtons(p.s("作物"), &p.planterPage, cropPages, 2, "auto_planter")
+	p.pageButtons(p.s("鎖定種子"), &p.planterLockPage, lockPages, 2, "auto_planter")
 	p.nav(p.s("種子庫"), "lab_seeds", btn{emoji: "🌰", row: 3})
 	p.nav(p.s("返回背包"), "backpack", btn{emoji: "↩️", row: 3})
 	p.navBack(3)

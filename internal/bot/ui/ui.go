@@ -126,8 +126,9 @@ type Select struct {
 	Row          int
 	Options      []SelectOption
 	Disabled     bool
-	MinValues    int // 0 視為 1
-	MaxValues    int // 0 視為 1
+	MinValues    int  // 0 視為 1
+	MaxValues    int  // 0 視為 1
+	AllowNone    bool // 可複選時可以全部取消勾選（min_values 0；OnSelectMany 收到空清單）
 	OnSelect     func(ctx context.Context, it Interaction, value string) error
 	OnSelectMany func(ctx context.Context, it Interaction, values []string) error
 	customID     string

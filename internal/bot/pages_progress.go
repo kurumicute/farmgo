@@ -307,8 +307,11 @@ func (p *Panel) loadTitles(ctx context.Context) (any, error) { return p.svc().Ti
 func (p *Panel) buildTitles(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(services.TitlesView)
 	current := deref(d.Current)
-	lines := make([]string, len(d.Owned))
-	for i, t := range d.Owned {
+	// 最新拿到的排最前面；超過 25 個時選單內翻頁（2026-12-29 玩家反映：稱號太多時選不到新拿到的）
+	owned := slices.Clone(d.Owned)
+	slices.SortStableFunc(owned, func(a, b services.TitleInfo) int { return b.ObtainedAt.Compare(a.ObtainedAt) })
+	lines := make([]string, len(owned))
+	for i, t := range owned {
 		mark := "🎖️"
 		if t.Title == current {
 			mark = "👉"
@@ -325,16 +328,26 @@ func (p *Panel) buildTitles(_ context.Context, data any) (*ui.Embed, error) {
 	}
 	e := &ui.Embed{Title: p.s("🎖️ ✦ 稱號 ✦"), Color: Purple, Description: runes(p.f("目前顯示：%s\n%s\n%s", cur, Line, list), 4000),
 		Footer: p.s("稱號會顯示在總覽、排行榜與世界 Boss 貢獻排行。")}
-	if len(d.Owned) > 0 {
-		options := []option{{p.s("不顯示稱號"), noTitle, "", "🚫"}}
-		for _, t := range d.Owned[:min(24, len(d.Owned))] {
-			options = append(options, option{t.Title, t.Title, t.Source, "🎖️"})
+	if len(owned) > 0 {
+		all := []option{{p.s("不顯示稱號"), noTitle, "", "🚫"}}
+		for _, t := range owned {
+			all = append(all, option{t.Title, t.Title, t.Source, "🎖️"})
+		}
+		options, page, pages := pagedOptions(all, p.titlePage)
+		p.titlePage = page
+		holder := p.s("選擇要顯示的稱號")
+		if pages > 1 {
+			holder = p.f("選擇要顯示的稱號（第 %d/%d 頁）", page+1, pages)
 		}
 		selected := current
 		if selected == "" {
 			selected = noTitle
 		}
-		p.selectMenu(p.s("選擇要顯示的稱號"), options, func(ctx context.Context, it ui.Interaction, value string) error {
+		p.selectMenu(holder, options, func(ctx context.Context, it ui.Interaction, value string) error {
+			if turnPage(value, &p.titlePage, pages) {
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+				return nil
+			}
 			title := value
 			if value == noTitle {
 				title = ""

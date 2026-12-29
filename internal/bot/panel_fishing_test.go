@@ -661,3 +661,147 @@ func TestFishShopSplitsBaitAndGear(t *testing.T) {
 		}
 	}
 }
+
+// addFish 直接放幾隻魚進魚簍，回傳 ID（依放入順序）。
+func (e *botEnv) addFish(pid int64, rarity string, prices ...int) []int64 {
+	e.t.Helper()
+	var ids []int64
+	for _, price := range prices {
+		ids = append(ids, e.scalar(`INSERT INTO farm_fish (farm_id, fish_code, rarity, weight_g, price, caught_at)
+			SELECT id, 'loach', $2, 10, $3, now() FROM farms WHERE player_id = $1 RETURNING id`, pid, rarity, price).(int64))
+	}
+	return ids
+}
+
+// TestFishSellByRarity 魚簍依稀有度一次賣（2026-12-29）：可複選、跨頁、要按確認，沒勾到的稀有度留著。
+func TestFishSellByRarity(t *testing.T) {
+	e := setup(t)
+	p := e.fisher(alice, "玩家")
+	pid := p.panel.playerID
+	epics := e.addFish(pid, "epic", 900, 800)
+	rares := e.addFish(pid, "rare", 300, 200, 100)
+	var prices []int
+	for i := range 30 { // 超過一頁（25 隻）
+		prices = append(prices, 10+i)
+	}
+	e.addFish(pid, "common", prices...)
+	left := func() map[string]int {
+		out := map[string]int{}
+		for _, f := range must[services.FishBasket](t)(e.admin.FishBasket(e.ctx, pid)).Fish {
+			out[f.Rarity]++
+		}
+		return out
+	}
+	p.goPage("fish_basket")
+	if got := p.options("依稀有度一次賣"); !slices.Equal(got, []string{"common", "rare", "epic"}) { // 沒有傳說魚就不列
+		t.Fatal(got)
+	}
+	if o := p.selectMenu("依稀有度一次賣").Options[1]; o.Label != "所有稀有魚（3 隻）" || o.Description != "共 600 金" {
+		t.Fatalf("%+v", o)
+	}
+	p.button("全部出售")
+
+	// 勾普通、稀有：還沒賣，列出數量、總價和剩下幾隻；這時沒有「全部出售」，避免按錯
+	p.chooseMany("依稀有度一次賣", []string{"common", "rare"})
+	total := 600
+	for _, x := range prices {
+		total += x
+	}
+	contains(t, p.Text, "確認出售", "共 **33** 隻，**1,335** 金幣", "賣完魚簍剩 2 隻", "還有 23 隻比較便宜的")
+	if total != 1335 || left()["common"] != 30 {
+		t.Fatal(total, left())
+	}
+	if labels := strings.Join(p.labels(), ","); strings.Contains(labels, "全部出售") {
+		t.Fatal(labels)
+	}
+	picked := func() (out []string) {
+		for _, o := range p.selectMenu("依稀有度一次賣").Options {
+			if o.Default {
+				out = append(out, o.Value)
+			}
+		}
+		return out
+	}
+	if got := picked(); !slices.Equal(got, []string{"common", "rare"}) {
+		t.Fatal(got)
+	}
+
+	// 翻頁保留勾選；在第 1 頁把一隻稀有魚取消，第 2 頁的勾選不受影響
+	p.click("下一頁")
+	contains(t, p.Text, "共 **33** 隻")
+	p.click("上一頁")
+	var keep []string
+	for _, o := range p.selectMenu("選魚").Options {
+		if o.Default && o.Value != fmt.Sprint(rares[0]) {
+			keep = append(keep, o.Value)
+		}
+	}
+	p.chooseMany("選魚", keep)
+	contains(t, p.Text, "共 **32** 隻，**1,035** 金幣")
+	if got := picked(); !slices.Equal(got, []string{"common"}) {
+		t.Fatal(got)
+	}
+
+	gold := e.gold(pid)
+	p.click("確認出售 32 隻")
+	if got := left(); got["common"] != 0 || got["rare"] != 1 || got["epic"] != 2 {
+		t.Fatal(got)
+	}
+	if g := e.gold(pid); g != gold+1035 {
+		t.Fatal(g, gold)
+	}
+
+	// 全部取消勾選就回到原本的畫面；沒有勾選時選 1 隻照舊打開那隻魚
+	p.chooseMany("依稀有度一次賣", []string{"epic"})
+	contains(t, p.Text, "共 **2** 隻")
+	if !p.selectMenu("依稀有度一次賣").AllowNone {
+		t.Fatal("勾選後要能全部取消")
+	}
+	p.chooseMany("依稀有度一次賣", nil)
+	notContains(t, p.Text, "確認出售")
+	p.button("全部出售")
+	p.choose("選魚", fmt.Sprint(epics[0]))
+	if p.panel.Page != "fish_detail" {
+		t.Fatal(p.panel.Page)
+	}
+	if got := left(); got["epic"] != 2 {
+		t.Fatal(got)
+	}
+	e.checkLedger()
+}
+
+// TestPondStartsFishing 魚塘可以直接拋下一竿（2026-12-29）；還在釣就回到那一竿。
+func TestPondStartsFishing(t *testing.T) {
+	e := setup(t)
+	e.allIn()
+	p := e.fisher(alice, "玩家")
+	pid := p.panel.playerID
+	p.readyToFish()
+	if _, err := e.admin.BuildPond(e.ctx, pid); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("pond")
+	p.click("開始釣魚")
+	v := e.fishState(pid)
+	if p.panel.Page != "fish_game" || v.Phase != "waiting" {
+		t.Fatal(p.panel.Page, v.Phase)
+	}
+	p.goPage("pond")
+	p.click("開始釣魚")
+	if again := e.fishState(pid); p.panel.Page != "fish_game" || again.ID != v.ID {
+		t.Fatal("要回到同一竿", p.panel.Page, again.ID, v.ID)
+	}
+	notContains(t, p.Text, "❌", "已經在釣魚")
+	// 正在確認出售魚塘的魚時不放「開始釣魚」
+	id := e.addFish(pid, "rare", 100)[0]
+	if _, err := e.admin.PutFishInPond(e.ctx, pid, []int64{id}); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("pond")
+	p.chooseMany("選魚塘裡的魚出售", []string{fmt.Sprint(id)})
+	if labels := strings.Join(p.labels(), ","); strings.Contains(labels, "開始釣魚") {
+		t.Fatal(labels)
+	}
+	p.click("取消")
+	p.button("開始釣魚")
+}

@@ -213,7 +213,7 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 			return p.svc().SellPondFish(ctx, p.playerID, nil)
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "✨", style: ui.Success, row: 2, disabled: v.Premiums == 0})
+	}, btn{emoji: "✨", style: ui.Success, row: 2, disabled: v.Premiums == 0, short: p.s("賣掉全部極品")})
 	need := v.FeedCap - v.Feed
 	buy := max(0, need-v.FeedInBag)
 	feedLabel := p.s("補滿飼料")
@@ -225,12 +225,12 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 			return p.svc().FillPondFeed(ctx, p.playerID)
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "🌾", style: ui.Primary, row: 2, disabled: need <= 0})
+	}, btn{emoji: "🌾", style: ui.Primary, row: 2, disabled: need <= 0, short: p.s("補滿飼料")})
 	if v.Level < v.MaxLevel {
 		confirming := p.confirm == "pond_upgrade"
-		label, style := p.f("升級（%s 金）", money(v.NextPrice)), ui.Secondary
+		label, style, short := p.f("升級（%s 金）", money(v.NextPrice)), ui.Secondary, p.s("升級")
 		if confirming {
-			label, style = p.f("確定花 %s 金幣升級？", money(v.NextPrice)), ui.Danger
+			label, style, short = p.f("確定花 %s 金幣升級？", money(v.NextPrice)), ui.Danger, ""
 		}
 		p.button(label, func(ctx context.Context, it ui.Interaction) error {
 			if p.confirm != "pond_upgrade" {
@@ -242,13 +242,13 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().UpgradePond(ctx, p.playerID)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "⬆️", style: style, row: 2, disabled: v.Gold < v.NextPrice})
+		}, btn{emoji: "⬆️", style: style, row: 2, disabled: v.Gold < v.NextPrice, short: short})
 	}
 	p.button(p.s("重新整理"), func(ctx context.Context, it ui.Interaction) error {
 		p.goTo(ctx, it, "pond", "")
 		return nil
 	}, btn{emoji: "🔄", row: 2})
-	// 第 3 列：確認出售、翻頁
+	// 第 3 列：確認出售、開始釣魚、翻頁
 	if len(p.pondSellIDs) > 0 {
 		var chosen []services.PondFishView
 		total := 0
@@ -270,12 +270,20 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 				return p.svc().SellPondFish(ctx, p.playerID, ids)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "✅", row: 3, style: ui.Danger})
+		}, btn{emoji: "✅", row: 3, style: ui.Danger, short: p.f("確認出售 %d 隻", len(chosen))})
 		p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
 			p.pondSellIDs = nil
 			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 			return nil
 		}, btn{emoji: "✖️", row: 3})
+	}
+	if len(p.pondSellIDs) == 0 { // 直接釣下一竿，不用先回釣魚中心（2026-12-29 玩家要求）；正在確認出售時不放，避免按錯
+		p.button(p.s("開始釣魚"), func(ctx context.Context, it ui.Interaction) error {
+			p.fishCall(ctx, it, "start_fishing", func(ctx context.Context) (services.FishingView, error) {
+				return p.svc().GoFishing(ctx, p.playerID)
+			})
+			return nil
+		}, btn{emoji: "🎣", style: ui.Success, row: 3})
 	}
 	if pages > 1 {
 		turn := func(step int) ui.Handler {

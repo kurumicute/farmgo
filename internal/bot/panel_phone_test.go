@@ -227,3 +227,48 @@ func TestLocalizeEmbedKeepsLimits(t *testing.T) {
 		t.Fatal(n(e.Title), n(e.Description), n(e.Footer), n(e.Fields[0].Name), n(e.Fields[0].Value))
 	}
 }
+
+// 魚簍、魚塘裡有魚時（兩個選單加上確認出售、翻頁）在窄螢幕上也排得下，不會有一列擠滿長標籤（2026-12-29）。
+func TestPhoneFishPagesWithFish(t *testing.T) {
+	e := setup(t)
+	p := e.richPlayer()
+	pid := p.panel.playerID
+	var prices []int
+	for i := range 30 {
+		prices = append(prices, 1000+i)
+	}
+	e.addFish(pid, "common", prices...)
+	if _, err := e.admin.PutFishInPond(e.ctx, pid, e.addFish(pid, "rare", 3000, 3100)); err != nil {
+		t.Fatal(err)
+	}
+	e.cmds.PhoneButtons = true
+	check := func(name string, want ...string) {
+		t.Helper()
+		rows := p.panel.View.Rows()
+		if len(rows) > ui.MaxRows {
+			t.Fatal(name, len(rows))
+		}
+		for _, row := range rows {
+			width := 0
+			for _, it := range row {
+				if b, ok := it.(*ui.Button); ok {
+					width += buttonWidth(b)
+				}
+			}
+			if width > 380 {
+				t.Errorf("%s 這一列太寬（%d）：%v", name, width, p.labels())
+			}
+		}
+		for _, w := range want {
+			p.button(w)
+		}
+	}
+	p.goPage("fish_basket")
+	check("魚簍", "全部出售", "上一頁", "魚塘", "升級魚簍")
+	p.chooseMany("依稀有度一次賣", []string{"common"})
+	check("魚簍勾選", "確認出售 30 隻", "取消", "上一頁", "魚塘")
+	p.goPage("pond")
+	check("魚塘", "補滿飼料", "開始釣魚", "我的魚簍")
+	p.chooseMany("選魚塘裡的魚出售", p.options("選魚塘裡的魚出售"))
+	check("魚塘勾選", "確認出售 2 隻", "取消", "我的魚簍")
+}

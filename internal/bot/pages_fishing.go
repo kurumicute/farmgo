@@ -701,9 +701,61 @@ func (p *Panel) sellFish(ids []int64) func(ctx context.Context) (string, error) 
 	})
 }
 
+// sellPreview 確認出售時最多列出幾隻魚。
+const sellPreview = 10
+
+// pickFishToSell 勾選要賣的魚（還沒賣，按「確認出售」才賣）；空清單 = 取消。
+func (p *Panel) pickFishToSell(ctx context.Context, it ui.Interaction, ids []int64) {
+	notice := ""
+	if len(ids) > 0 {
+		notice = p.s("👇 確認要賣的魚，再按「確認出售」。")
+	}
+	if len(ids) > fishing.SellMaxPerAction {
+		ids = ids[:fishing.SellMaxPerAction]
+		notice = p.f("⚠️ 一次最多賣 %d 隻，超過的沒有勾選。", fishing.SellMaxPerAction)
+	}
+	p.fishSellIDs, p.confirm = ids, ""
+	p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
+}
+
+// raritySellSelect 依稀有度一次賣（可複選，2026-12-29 玩家要求）：想留史詩魚放魚塘時，勾普通、稀有就好，不用一隻一隻選。
+// 勾好後和選多隻魚一樣要按「確認出售」；勾選當下的魚才賣，之後自動釣魚機釣到的不會一起賣掉。
+func (p *Panel) raritySellSelect(fish []services.BasketFish, row int) {
+	sel := &ui.Select{Placeholder: p.s("💰 依稀有度一次賣（可複選）…"), Row: row, MinValues: 1, AllowNone: len(p.fishSellIDs) > 0,
+		OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+			var ids []int64
+			for _, f := range fish {
+				if slices.Contains(values, f.Rarity) {
+					ids = append(ids, f.ID)
+				}
+			}
+			p.pickFishToSell(ctx, it, ids)
+			return nil
+		}}
+	for _, r := range fishing.Rarities {
+		n, value, all := 0, 0, true
+		for _, f := range fish {
+			if f.Rarity == r {
+				n, value, all = n+1, value+f.Price, all && slices.Contains(p.fishSellIDs, f.ID)
+			}
+		}
+		if n > 0 {
+			sel.Options = append(sel.Options, ui.SelectOption{Label: p.f("所有%s魚（%d 隻）", p.s(fishing.RarityNames[r]), n), Value: r,
+				Description: p.f("共 %s 金", money(value)), Emoji: fishing.RarityEmoji[r], Default: all})
+		}
+	}
+	sel.MaxValues = len(sel.Options)
+	p.add(sel)
+}
+
 func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) {
 	d := data.(services.FishBasket)
 	fish := d.Fish
+	// 已經賣掉、放進魚塘的魚不再算勾選
+	p.fishSellIDs = slices.DeleteFunc(p.fishSellIDs, func(id int64) bool {
+		return !slices.ContainsFunc(fish, func(f services.BasketFish) bool { return f.ID == id })
+	})
+	picking := len(p.fishSellIDs) > 0
 	pages := pageCount(len(fish), basketPage)
 	p.fishPage = min(p.fishPage, pages-1)
 	shown := fish[min(len(fish), p.fishPage*basketPage):min(len(fish), (p.fishPage+1)*basketPage)]
@@ -724,8 +776,9 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 	}
 	// 2026-11-16 原本有「選一隻魚」與「勾選多隻魚」兩個內容相同的選單，合併成一個：
 	// 選 1 隻 → 打開這隻魚（查看、出售、分享）；選多隻 → 一起出售，按「確認出售」才賣。
+	// 已經有勾選時（2026-12-29）：這一頁以這次選的為準，別頁的勾選留著，可以把想留下的取消掉。
 	if len(shown) > 0 {
-		multi := &ui.Select{Placeholder: p.s("🐟 選魚：1 隻可查看／分享，多隻一起出售…"), Row: 0, MinValues: 1, MaxValues: len(shown),
+		multi := &ui.Select{Placeholder: p.s("🐟 選魚：1 隻可查看／分享，多隻一起出售…"), Row: 0, MinValues: 1, MaxValues: len(shown), AllowNone: picking,
 			OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
 				var ids []int64
 				for _, v := range values {
@@ -735,13 +788,17 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 					}
 					ids = append(ids, id)
 				}
-				if len(ids) == 1 {
+				if len(ids) == 1 && !picking {
 					p.fishSelected = &ids[0]
 					p.goTo(ctx, it, "fish_detail", "")
 					return nil
 				}
-				p.fishSellIDs, p.confirm = ids, ""
-				p.refresh(ctx, it, p.s("👇 確認要賣的魚，再按「確認出售」。"), nil, p.s("重繪"), time.Time{})
+				for _, id := range p.fishSellIDs {
+					if !slices.ContainsFunc(shown, func(f services.BasketFish) bool { return f.ID == id }) {
+						ids = append(ids, id)
+					}
+				}
+				p.pickFishToSell(ctx, it, ids)
 				return nil
 			}}
 		for _, f := range shown {
@@ -750,8 +807,9 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 				Default: slices.Contains(p.fishSellIDs, f.ID)})
 		}
 		p.add(multi)
+		p.raritySellSelect(fish, 1)
 	}
-	if len(p.fishSellIDs) > 0 {
+	if picking {
 		var chosen []services.BasketFish
 		total := 0
 		for _, f := range fish {
@@ -760,47 +818,52 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 				total += f.Price
 			}
 		}
-		chosenLines := make([]string, len(chosen))
-		for i, f := range chosen {
-			chosenLines[i] = fishLine(f, 0)
+		chosenLines := make([]string, 0, sellPreview+1)
+		for _, f := range chosen[:min(len(chosen), sellPreview)] { // 魚簍由貴到便宜排，先列最貴的，才看得到有沒有勾錯
+			chosenLines = append(chosenLines, fishLine(f, 0))
 		}
-		e.AddField(p.s("⚠️ 確認出售"), runes(strings.Join(chosenLines, "\n"), 900)+p.f("\n共 **%d** 隻，**%s** 金幣", len(chosen), money(total)), false)
+		if more := len(chosen) - sellPreview; more > 0 {
+			chosenLines = append(chosenLines, p.f("…還有 %d 隻比較便宜的", more))
+		}
+		e.AddField(p.s("⚠️ 確認出售"), runes(strings.Join(chosenLines, "\n"), 900)+p.f("\n共 **%d** 隻，**%s** 金幣", len(chosen), money(total))+
+			p.f("（賣完魚簍剩 %d 隻）", len(fish)-len(chosen)), false)
 		p.button(p.f("確認出售 %d 隻（%s 金）", len(chosen), money(total)), func(ctx context.Context, it ui.Interaction) error {
 			ids := p.fishSellIDs
 			p.fishSellIDs = nil
 			p.act(ctx, it, p.sellFish(ids), actOpts{})
 			return nil
-		}, btn{emoji: "✅", row: 2, style: ui.Danger})
+		}, btn{emoji: "✅", row: 2, style: ui.Danger, short: p.f("確認出售 %d 隻", len(chosen))})
 		p.button(p.s("取消"), func(ctx context.Context, it ui.Interaction) error {
 			p.fishSellIDs = nil
 			p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 			return nil
 		}, btn{emoji: "✖️", row: 2})
 	}
-	confirming := p.confirm == "fish_sell_all"
-	label, style := p.s("全部出售"), ui.Success
-	if confirming {
-		label, style = p.s("確認全部出售"), ui.Danger
-	}
-	p.button(label, func(ctx context.Context, it ui.Interaction) error {
-		if p.confirm != "fish_sell_all" {
-			p.confirm = "fish_sell_all"
-			p.refresh(ctx, it, p.f("⚠️ 確定要把魚簍裡全部 %d 隻魚賣掉嗎（共 %s 金幣）？再按一次「確認全部出售」。", len(fish), money(d.TotalValue)),
-				nil, p.s("重繪"), time.Time{})
-			return nil
+	if !picking { // 正在確認出售勾選的魚時不放「全部出售」，避免按錯把想留的也賣掉
+		confirming := p.confirm == "fish_sell_all"
+		label, style := p.s("全部出售"), ui.Success
+		if confirming {
+			label, style = p.s("確認全部出售"), ui.Danger
 		}
-		p.act(ctx, it, p.sellFish(nil), actOpts{})
-		return nil
-	}, btn{emoji: "💰", row: 3, disabled: len(fish) == 0, style: style})
-	p.button(p.s("展示最珍貴的魚"), func(ctx context.Context, it ui.Interaction) error {
-		p.shareFish(ctx, it, fish[0].ID, true)
-		return nil
-	}, btn{emoji: "🏆", row: 3, disabled: len(fish) == 0 || p.groupID == nil})
+		p.button(label, func(ctx context.Context, it ui.Interaction) error {
+			if p.confirm != "fish_sell_all" {
+				p.confirm = "fish_sell_all"
+				p.refresh(ctx, it, p.f("⚠️ 確定要把魚簍裡全部 %d 隻魚賣掉嗎（共 %s 金幣）？再按一次「確認全部出售」。", len(fish), money(d.TotalValue)),
+					nil, p.s("重繪"), time.Time{})
+				return nil
+			}
+			p.act(ctx, it, p.sellFish(nil), actOpts{})
+			return nil
+		}, btn{emoji: "💰", row: 3, disabled: len(fish) == 0, style: style})
+		p.button(p.s("展示最珍貴的魚"), func(ctx context.Context, it ui.Interaction) error {
+			p.shareFish(ctx, it, fish[0].ID, true)
+			return nil
+		}, btn{emoji: "🏆", row: 3, disabled: len(fish) == 0 || p.groupID == nil})
+	}
 	if pages > 1 {
 		turn := func(step int) ui.Handler {
 			return func(ctx context.Context, it ui.Interaction) error {
-				p.fishPage = ((p.fishPage+step)%pages + pages) % pages
-				p.fishSellIDs = nil
+				p.fishPage = ((p.fishPage+step)%pages + pages) % pages // 勾選跨頁保留，下面的「確認出售」會列出來
 				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 				return nil
 			}
@@ -813,9 +876,9 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 	p.nav(p.s("魚塘"), "pond", btn{emoji: "🐟", row: 4}) // 2026-11-24
 	// 魚簍升級（2026-11-15）：價格高，按兩次確認
 	if d.NextCapacity > 0 {
-		label, style := p.f("升級魚簍（%d 格，%s 金）", d.NextCapacity, money(d.NextPrice)), ui.Primary
+		label, style, short := p.f("升級魚簍（%d 格，%s 金）", d.NextCapacity, money(d.NextPrice)), ui.Primary, p.s("升級魚簍")
 		if p.confirm == "fish_basket_upgrade" {
-			label, style = p.s("確認升級魚簍"), ui.Danger
+			label, style, short = p.s("確認升級魚簍"), ui.Danger, ""
 		}
 		p.button(label, func(ctx context.Context, it ui.Interaction) error {
 			if p.confirm != "fish_basket_upgrade" {
@@ -828,7 +891,7 @@ func (p *Panel) buildFishBasket(_ context.Context, data any) (*ui.Embed, error) 
 				return p.svc().UpgradeFishBasket(ctx, p.playerID)
 			}), actOpts{})
 			return nil
-		}, btn{emoji: "🧺", row: 4, style: style, disabled: d.Gold < d.NextPrice})
+		}, btn{emoji: "🧺", row: 4, style: style, disabled: d.Gold < d.NextPrice, short: short})
 	} else {
 		p.button(p.s("魚簍已是最大"), func(context.Context, ui.Interaction) error { return nil }, btn{emoji: "🧺", row: 4, disabled: true})
 	}

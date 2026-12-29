@@ -202,7 +202,7 @@
  "「🌱 農田」→「🥀 清除乾枯」": "\"🌱 Plots\" → \"🥀 Clear Withered\"",
  "「🌱 農田」→「🧪 種子實驗室」→ 鑑定種子 →「🧬 雜交培育」選母本、父本 →「開始培育」→ 完成後「領取」；「🌰 種子庫」種下或分享": "\"🌱 Plots\" → \"🧪 Seed Lab\" → analyze seeds → \"🧬 Crossbreed\", pick the Mother and Father Seeds → \"Start Breeding\" → \"Collect\" when done; plant or share them from \"🌰 Seed Vault\"",
  "「🎁 排名獎勵」每日／每週／每月自動發放，不用手動領，詳細規則見下方「🎁 排名獎勵」。": "\"🎁 Ranking Rewards\" are handed out automatically every day / week / month, no claiming needed. See \"🎁 Ranking Rewards\" below for the full rules.",
- "「🎒 我的魚簍」可以查看每隻魚的稀有度、重量與價值；可以單獨出售、勾選多隻出售或全部出售，出售前都會再確認一次。賣魚的金幣直接加到農場金幣。": "\"🎒 My Fish Basket\" shows each fish's rarity, weight and value. Sell them one at a time, check several to sell together, or sell them all; you'll always be asked to confirm first. Gold from fish goes straight into your farm Gold.",
+ "「🎒 我的魚簍」可以查看每隻魚的稀有度、重量與價值；可以單獨出售、勾選多隻出售、依稀有度一次賣（可複選）或全部出售，出售前都會再確認一次。賣魚的金幣直接加到農場金幣。": "\"🎒 My Fish Basket\" shows each fish's rarity, weight and value. Sell them one at a time, check several to sell together, sell whole rarities at once (pick as many as you like), or sell them all; you'll always be asked to confirm first. Gold from fish goes straight into your farm Gold.",
  "「🎒 背包」→「💱 兌換假幣」→ 選數量": "\"🎒 Inventory\" → \"💱 Exchange Old Coins\" → pick an amount",
  "「🎒 背包」→「🔧 啟用／停用（工具名稱）」": "\"🎒 Inventory\" → \"🔧 Turn On/Off (tool name)\"",
  "「🎣 釣魚」→「🎒 我的魚簍」→ 選魚 →「💰 出售」或「📢 分享到頻道」": "\"🎣 Fishing\" → \"🎒 My Fish Basket\" → pick a fish → \"💰 Sell\" or \"📢 Share to Channel\"",

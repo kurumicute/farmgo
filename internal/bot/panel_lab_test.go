@@ -12,6 +12,7 @@ import (
 
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/seedlab"
+	"farmgm/internal/services"
 )
 
 func TestLabPageFlow(t *testing.T) {
@@ -784,5 +785,63 @@ func TestAutoPlanterPlusPanel(t *testing.T) {
 	contains(t, p.Text, "已解除鎖定 1 顆種子")
 	if p.selectMenu("勾選要解除鎖定的種子") != nil {
 		t.Fatal("沒有鎖定的種子時不顯示解除選單")
+	}
+}
+
+// TestAutoPlanterPlusPaged 超過 25 種作物、超過 25 顆鎖定種子時分頁（2026-12-29 玩家反映選不到後面的作物）；
+// 每一頁分開儲存，別頁的勾選不變。
+func TestAutoPlanterPlusPaged(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.exec("INSERT INTO farm_tools (farm_id, tool_code, enabled, acquired_at) SELECT id, 'auto_planter_plus', true, now() FROM farms WHERE player_id = $1", pid)
+	all := e.scalar("SELECT string_agg(code, ',') FROM crop_types WHERE active").(string)
+	total := len(strings.Split(all, ","))
+	if total <= 25 {
+		t.Fatal(total)
+	}
+	for _, c := range strings.Split(all, ",") {
+		e.setInventory(pid, "seed_"+c, 1)
+	}
+	selected := func() (on []string) {
+		for _, o := range must[services.AutoPlanterView](t)(e.admin.AutoPlanter(e.ctx, pid)).Options {
+			if o.Selected {
+				on = append(on, o.Code)
+			}
+		}
+		return on
+	}
+	p.goPage("auto_planter")
+	contains(t, p.Text, "種：全部", fmt.Sprintf("共 %d 種作物，分成 2 頁", total))
+	first := p.options("勾選要種的作物（可複選，第 1/2 頁）")
+	if len(first) != 25 || !p.selectMenu("勾選要種的作物").AllowNone {
+		t.Fatal(first)
+	}
+	// 第 1 頁只取消 1 種：第 2 頁的作物不受影響（原本會全部變成不種）
+	p.chooseMany("勾選要種的作物", first[1:])
+	if got := selected(); len(got) != total-1 || slices.Contains(got, first[0]) {
+		t.Fatal(len(got), total, got)
+	}
+	p.click("作物下一頁")
+	second := p.options("勾選要種的作物（可複選，第 2/2 頁）")
+	if len(second) != total-25 {
+		t.Fatal(second)
+	}
+	p.chooseMany("勾選要種的作物", second[:1])
+	if got := selected(); len(got) != 24+1 || !slices.Contains(got, second[0]) || slices.Contains(got, second[1]) {
+		t.Fatal(got)
+	}
+	contains(t, p.Text, "自動播種機-改只種：")
+	// 整頁都取消：只種第 2 頁的那一種
+	p.click("作物上一頁")
+	p.chooseMany("勾選要種的作物（可複選，第 1/2 頁）", nil)
+	if got := selected(); !slices.Equal(got, second[:1]) {
+		t.Fatal(got)
+	}
+	// 一種都不剩時擋下來，設定不變
+	p.click("作物下一頁")
+	p.chooseMany("勾選要種的作物（可複選，第 2/2 頁）", nil)
+	if got := selected(); !slices.Equal(got, second[:1]) {
+		t.Fatal(got)
 	}
 }

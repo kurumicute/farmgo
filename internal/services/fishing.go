@@ -1203,13 +1203,31 @@ func (f *FishingService) StartFishingWith(ctx context.Context, playerID int64, m
 	if method != "" && !slices.Contains(fishing.Methods, method) {
 		return FishingView{}, gameerr.Validationf("沒有這種釣法。")
 	}
+	return f.startFishing(ctx, playerID, method, false)
+}
+
+// GoFishing 從別的頁面（魚塘）直接去釣魚（2026-12-29）：還在釣就回到那一竿；深海、傳說海域先選釣法（Phase = aim）；其他釣點直接拋竿。
+func (f *FishingService) GoFishing(ctx context.Context, playerID int64) (FishingView, error) {
+	return f.startFishing(ctx, playerID, "", true)
+}
+
+// startFishing 拋竿。direct = true（GoFishing）：還在釣時回到那一竿，要選釣法的釣點先看提示、不拋竿。
+func (f *FishingService) startFishing(ctx context.Context, playerID int64, method string, direct bool) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
 		farm, err := f.lockedFarm(ctx, t, playerID)
 		if err != nil {
 			return FishingView{}, err
 		}
-		if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
+		if direct {
+			row, err := f.activeSession(ctx, t, farm, now)
+			if err != nil {
+				return FishingView{}, err
+			}
+			if row != nil {
+				return f.sessionView(ctx, t, row, now)
+			}
+		} else if err := f.ensureNotFishing(ctx, t, farm, now); err != nil {
 			return FishingView{}, err
 		}
 		if _, err := f.settleAutoFish(ctx, t, farm); err != nil { // 先補算自動釣魚機，魚簍空間才是最新的
@@ -1236,7 +1254,7 @@ func (f *FishingService) StartFishingWith(ctx context.Context, playerID int64, m
 			if err := saveBoat(ctx, t, farm.ID, boatTool, bst, now); err != nil {
 				return FishingView{}, err
 			}
-		case spot == fishing.SpotLegend:
+		case spot == fishing.SpotLegend, direct && boat.ChooseMethod(spot):
 			return f.aimPage(ctx, t, farm, bst, now)
 		}
 		if fishing.GuardEnabled {
@@ -1264,12 +1282,18 @@ func (f *FishingService) StartFishingWith(ctx context.Context, playerID int64, m
 	})
 }
 
-func (f *FishingService) ensureNotFishing(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) error {
+// activeSession 還在釣的那一竿（逾時的先結算；沒有時 nil）。農場必須已鎖定。
+func (f *FishingService) activeSession(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) (*models.FishingSession, error) {
 	row, err := fishrepo.ActiveSession(ctx, t, farm.ID, true)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if row, err = expire(ctx, t, row, now); err != nil {
+	return expire(ctx, t, row, now)
+}
+
+func (f *FishingService) ensureNotFishing(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time) error {
+	row, err := f.activeSession(ctx, t, farm, now)
+	if err != nil {
 		return err
 	}
 	if row != nil {

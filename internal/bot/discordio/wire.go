@@ -144,6 +144,9 @@ func componentsOf(v *ui.View) []wireComponent {
 				r.Components = append(r.Components, b)
 			case *ui.Select:
 				minV, maxV := max(1, x.MinValues), max(1, x.MaxValues)
+				if x.AllowNone {
+					minV = 0
+				}
 				s := wireComponent{Type: componentSelect, CustomID: x.CustomID(), Placeholder: x.Placeholder, MinValues: &minV,
 					MaxValues: maxV, Disabled: x.Disabled}
 				for _, o := range x.Options {

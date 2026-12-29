@@ -352,6 +352,9 @@ func TestAbyssSchoolAndKeel(t *testing.T) {
 	if v = *must[*FishingView](t)(e.f.FishingState(e.ctx, pid)); v.Phase != PhaseAim {
 		t.Fatalf("重新整理還是選釣法：%+v", v)
 	}
+	if v = e.view(e.f.GoFishing(e.ctx, pid)); v.Phase != PhaseAim || v.Aim.School == "" { // 從魚塘按「開始釣魚」（2026-12-29）：先選釣法，不直接拋竿
+		t.Fatalf("%+v", v)
+	}
 	st := e.boatState(pid)
 	school, _ := st.School(e.clock.Now())
 	odds := map[string]float64{}

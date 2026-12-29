@@ -157,8 +157,10 @@ func saveToolSettings(ctx context.Context, t *db.Tx, tool *models.FarmTool, chan
 	return err
 }
 
-// SetAutoPlanterCrops 設定自動播種機-改要種哪些作物（codes：勾選的作物；選單沒列出的作物照原本的設定）。
-func (s *GameService) SetAutoPlanterCrops(ctx context.Context, playerID int64, codes []string) (ActionResult, error) {
+// SetAutoPlanterCrops 設定自動播種機-改要種哪些作物。codes：勾選的作物；shown：畫面上這一頁列出的作物，沒列出的
+// （別頁的、打開畫面之後才拿到的）照原本的設定，nil 表示全部都列出了。
+// 2026-12-29 修正：原本選單只列前 25 種，儲存時沒列出來的作物都被當成不種。
+func (s *GameService) SetAutoPlanterCrops(ctx context.Context, playerID int64, codes, shown []string) (ActionResult, error) {
 	return inTx(ctx, s, func(t *db.Tx) (ActionResult, error) {
 		farm, err := s.lockedFarm(ctx, t, playerID)
 		if err != nil {
@@ -175,7 +177,11 @@ func (s *GameService) SetAutoPlanterCrops(ctx context.Context, playerID int64, c
 		}
 		var skip, names []string
 		for _, o := range options {
-			if slices.Contains(codes, o.Code) {
+			picked := slices.Contains(codes, o.Code)
+			if shown != nil && !slices.Contains(shown, o.Code) {
+				picked = o.Selected
+			}
+			if picked {
 				names = append(names, txt(ctx, o.Name))
 			} else {
 				skip = append(skip, o.Code)
