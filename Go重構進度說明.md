@@ -872,7 +872,7 @@
   - **🌼 我開放的花粉**（`lab_pollen_mine`）：列出開放中的種子、謝禮和今天借出次數，選了就關閉。從「借花粉」頁或種子庫進去；沒有空的研究槽時也能進「借花粉」頁。
   - **收入**（`TestSchoolIncomeSimulation`，要設定 `FARMGM_INCOME_SIM=1`，各 24 趟）：海岸每小時 4.6 萬 → 一直底釣 4.9 萬、跟對 9 成 5.7 萬（約 +22%）；外海一趟 13.6 萬 → 14.3 萬、15.7 萬（約 +16%）。深海加了絕招後魚價合計 35.5 萬、跟對 9 成 39.8 萬（42 趟，和之前的 35.0、39.1 萬差不多）。
   - **加成檢查**：跟對的上鉤加速 10% 算在原本的上限 −80% 裡，沒有縮短作物、加工等時間；`TestStackedBonuses*` 通過。
-  - 測試：`TestCoastSchoolBonus`、`TestCoastMethodSwapsBait`、`TestUsableItemsOnFishingScreen`、`TestCoastHubAndItems`、`TestSkipEventNeedsSecondClick`、`TestEventScreens`、`TestMyPollenPage`。本機測試資料庫（0076）完整測試通過。尚未部署。
+  - 測試：`TestCoastSchoolBonus`、`TestCoastMethodSwapsBait`、`TestUsableItemsOnFishingScreen`、`TestCoastHubAndItems`、`TestSkipEventNeedsSecondClick`、`TestEventScreens`、`TestMyPollenPage`。本機測試資料庫（0076）完整測試通過。**2026-12-30 23:20 已部署**（commit `95d4991`，沒有 Migration，重啟約 20 秒，等最後一位出航的玩家回來才重啟；備份 `/opt/backup/pre_school_20261230.dump`，舊映像 `farmgm-go:pre-school-20261230`，Bot 日誌 `bot_log_20261230.txt`），更新日誌「2026/12/30」已發。
 - **2026-12-29（玩家要求，不用 Migration）🎣 依稀有度一次賣魚、魚塘直接釣魚；修正稱號與自動播種機-改選不到後面的項目**：
   - **魚簍依稀有度一次賣**：「🎒 我的魚簍」多一個可複選的選單「💰 依稀有度一次賣」，列出魚簍裡有的稀有度、隻數和總價。勾好後和選多隻魚一樣要按「確認出售」。想留史詩魚放魚塘時，勾普通、稀有就好。
     - 賣的是勾選當下的魚（用魚的 ID），之後自動釣魚機釣到的不會一起賣掉。一次最多 200 隻（`fishing.SellMaxPerAction`）。
