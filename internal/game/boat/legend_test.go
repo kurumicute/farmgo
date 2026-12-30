@@ -156,18 +156,24 @@ func TestSchoolBonus(t *testing.T) {
 	if m, until := s.School(legendNow.Add(6 * time.Minute)); m == "" || !until.Equal(legendNow.Add(10*time.Minute)) {
 		t.Fatal(m, until)
 	}
-	if m, _ := s.School(legendNow.Add(5 * time.Hour)); m != "" {
-		t.Fatal("回航後沒有")
+	// 回航後是海岸的魚群動向：依台灣時間每 10 分鐘換一次；小溪沒有
+	back := legendNow.Add(5 * time.Hour)
+	if m, until := s.School(back); m == "" || until.Minute()%10 != 0 || until.Sub(back) > 10*time.Minute || !until.After(back) {
+		t.Fatal(m, until)
+	}
+	s.Spot = fishing.SpotCreek
+	if m, _ := s.School(back); m != "" {
+		t.Fatal("小溪沒有魚群動向", m)
 	}
 	c := Current().Legend
-	if fx := SchoolEffects(fishing.Effects{"rare_bp": 100}, true); fx["rare_bp"] != 100+c.MatchRareBP || fx["epic_bp"] != c.MatchEpicBP {
+	if fx := SchoolEffects(fishing.SpotAbyss, fishing.Effects{"rare_bp": 100}, true); fx["rare_bp"] != 100+c.MatchRareBP || fx["epic_bp"] != c.MatchEpicBP {
 		t.Fatal(fx)
 	}
-	if fx := SchoolEffects(fishing.Effects{"rare_bp": 100}, false); fx["rare_bp"] != 100 || fx["epic_bp"] != 0 {
+	if fx := SchoolEffects(fishing.SpotAbyss, fishing.Effects{"rare_bp": 100}, false); fx["rare_bp"] != 100 || fx["epic_bp"] != 0 {
 		t.Fatal(fx)
 	}
-	if SchoolBitePct(true) != 10 || SchoolBitePct(false) != -20 {
-		t.Fatal(SchoolBitePct(true), SchoolBitePct(false))
+	if SchoolBitePct(fishing.SpotAbyss, true) != 10 || SchoolBitePct(fishing.SpotAbyss, false) != -20 {
+		t.Fatal(SchoolBitePct(fishing.SpotAbyss, true), SchoolBitePct(fishing.SpotAbyss, false))
 	}
 }
 

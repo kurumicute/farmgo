@@ -450,7 +450,8 @@ func (p *Panel) buildLab(_ context.Context, data any) (*ui.Embed, error) {
 		p.goTo(ctx, it, "lab_cancel", "")
 		return nil
 	}, btn{emoji: "↩️", row: 3, disabled: !running, fold: 1})
-	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 3, disabled: v.FreeSlots == 0 || stored == 0, fold: 1}) // 2026-12-18
+	// 2026-12-18；2026-12-30 起沒有空的研究槽也能進去：裡面可以關閉自己開放的花粉
+	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 3, disabled: len(v.Seeds) == 0, fold: 1})
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 3, short: p.s("農田")})
 	p.navBack(3)
 	return e, nil
@@ -928,6 +929,9 @@ func (p *Panel) buildLabSeeds(ctx context.Context, data any) (*ui.Embed, error) 
 			p.goTo(ctx, it, "lab_discard", "")
 			return nil
 		}, btn{emoji: "🗑️", row: row, fold: 1})
+	}
+	if sel == nil && len(pollenSeeds(v)) > 0 {
+		p.myPollenNav(v, 2)
 	}
 	p.labNav(4)
 	p.nav(p.s("回農田"), "plots", btn{emoji: "🌱", row: 4, fold: 2, short: p.s("農田")})

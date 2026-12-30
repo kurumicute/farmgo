@@ -1,7 +1,7 @@
 package bot
 
 // 🎲 遭遇（2026-12-28；規則在 game/boat/encounters.go）：釣到魚的結算畫面偶爾出現一個小事件，玩家選一個做法。
-// 按鈕放在最下面一列，「再釣一次」的位置不變：連續釣魚時不會誤按，不選就直接釣下一竿。
+// 按鈕放在最下面，「再釣一次」的位置不變：連續釣魚時不會誤按到選項。沒選就按「再釣一次」會先提醒一次（pages_fishnext.go，2026-12-30）。
 
 import (
 	"context"
@@ -24,11 +24,11 @@ func (p *Panel) encounterText(v services.FishingView) string {
 	if en == nil {
 		return ""
 	}
-	text := "\n🎲 **" + en.Label + "**｜" + en.Text
+	text := "\n### 🎲 " + en.Label + "\n" + en.Text
 	if en.Hint != "" {
 		text += "\n💡 " + en.Hint
 	}
-	return text
+	return text + "\n" + p.s("👇 先選一個做法")
 }
 
 // encounterButtons 遭遇的選項。選完留在結算畫面，只換掉遭遇那幾行和會變的數字。
@@ -50,6 +50,7 @@ func (p *Panel) encounterButtons(v services.FishingView, row int) {
 					next.Fish = got.Fish
 				}
 				next.BaitLeft, next.Aim, next.Quests = got.BaitLeft, got.Aim, got.Quests
+				next.Effects, next.Usable = got.Effects, got.Usable
 				return next, nil
 			})
 			return nil

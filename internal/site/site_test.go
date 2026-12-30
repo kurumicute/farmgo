@@ -624,7 +624,7 @@ func TestGuideHasRuinsNewsSeasonsAndFishLimits(t *testing.T) {
 		t.Fatal(bt)
 	}
 	if l := m(bt["legend"]); num(l["fee"]) != 30_000 || num(l["captain_level"]) != 16 || num(l["crew_level"]) != 13 || num(l["max_crew"]) != 4 ||
-		num(l["keel_per_day"]) != 2 || num(l["keel_pity"]) != 40 || num(l["school_minutes"]) != 5 { // 🌠 傳說海域（2026-12-28）
+		num(l["keel_per_day"]) != 2 || num(l["keel_pity"]) != 40 || num(l["school_skills"]) != 1 || len(list(l["schools"])) != 3 || num(m(list(l["schools"])[0])["minutes"]) != 10 { // 🌠 傳說海域（2026-12-28）
 		t.Fatal(l)
 	}
 	if num(bt["gear_pity"]) != 150 || num(bt["core_bp"]) != 500 { // 釣魚機零件（第 4 批）

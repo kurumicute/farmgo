@@ -58,8 +58,8 @@ func TestEventChestAndTourist(t *testing.T) {
 	gap := e.goldGap()
 	before := e.gold(pid)
 	r := e.coastCatch(pid)
-	if !strings.Contains(r.Boat, "漂流寶箱") || e.gold(pid) < before+1_300 || e.gold(pid) > before+3_900 {
-		t.Fatalf("%q %d", r.Boat, e.gold(pid)-before)
+	if !strings.Contains(r.Event, "漂流寶箱") || e.gold(pid) < before+1_300 || e.gold(pid) > before+3_900 {
+		t.Fatalf("%q %d", r.Event, e.gold(pid)-before)
 	}
 	if e.goldGap() != gap {
 		t.Fatal("金幣與交易紀錄不一致")
@@ -93,8 +93,8 @@ func TestEventBadLuck(t *testing.T) {
 	e.onlyEvent(boat.EvSeaLion)
 	pid := e.coastSailor()
 	r := e.coastCatch(pid)
-	if !strings.Contains(r.Boat, "海獅") || e.scalar("SELECT price FROM farm_fish WHERE id = $1", r.Fish.ID) != r.Fish.Price {
-		t.Fatalf("%q", r.Boat)
+	if !strings.Contains(r.Event, "海獅") || e.scalar("SELECT price FROM farm_fish WHERE id = $1", r.Fish.ID) != r.Fish.Price {
+		t.Fatalf("%q", r.Event)
 	}
 	// 大浪：魚餌沖走 5 個
 	e.onlyEvent(boat.EvWave)
@@ -111,7 +111,7 @@ func TestEventBadLuck(t *testing.T) {
 	}
 	// 引擎故障、順風只在出航中：海岸只開這兩個時不會發生
 	e.onlyEvent(boat.EvEngine)
-	if r := e.coastCatch(pid); strings.Contains(r.Boat, "引擎") {
+	if r := e.coastCatch(pid); strings.Contains(r.Event, "引擎") {
 		t.Fatal("海岸不會引擎故障")
 	}
 }
@@ -127,12 +127,12 @@ func TestEventTripOnly(t *testing.T) {
 	e.clock.Set(v.BiteAt)
 	r := e.fight(pid, e.view(e.f.HookFish(e.ctx, pid, v.ID)))
 	st := e.boatState(pid)
-	if !strings.Contains(r.Boat, "順風") || !st.TripEnd().Equal(st.TripStart.Add(35*time.Minute)) {
-		t.Fatalf("%q %v", r.Boat, st.TripEnd().Sub(st.TripStart))
+	if !strings.Contains(r.Event, "順風") || !st.TripEnd().Equal(st.TripStart.Add(35*time.Minute)) {
+		t.Fatalf("%q %v", r.Event, st.TripEnd().Sub(st.TripStart))
 	}
 	// 每次出航最多 1 次：再釣一條不會再順風
 	r = e.fight(pid, e.castAndHook(pid))
-	if strings.Contains(r.Boat, "順風") {
+	if strings.Contains(r.Event, "順風") {
 		t.Fatal("順風只有 1 次")
 	}
 	// 引擎故障：修理費（金幣不夠就扣到 0）
@@ -140,8 +140,8 @@ func TestEventTripOnly(t *testing.T) {
 	e.setGoldRecorded(pid, 1_000)
 	gap = e.goldGap()
 	r = e.fight(pid, e.castAndHook(pid))
-	if !strings.Contains(r.Boat, "引擎故障") || e.gold(pid) < 0 || e.gold(pid) > r.Fish.Price+1_000 {
-		t.Fatalf("%q %d", r.Boat, e.gold(pid))
+	if !strings.Contains(r.Event, "引擎故障") || e.gold(pid) < 0 || e.gold(pid) > r.Fish.Price+1_000 {
+		t.Fatalf("%q %d", r.Event, e.gold(pid))
 	}
 	if e.goldGap() != gap {
 		t.Fatal("金幣與交易紀錄不一致")
@@ -169,8 +169,8 @@ func TestEventEffectsNextCasts(t *testing.T) {
 	}
 	e.onlyEvent(boat.EvHotHand)
 	r := e.coastCatch(pid)
-	if !strings.Contains(r.Boat, "手感正好") || e.boatState(pid).Streak < 4 {
-		t.Fatalf("%q %d", r.Boat, e.boatState(pid).Streak)
+	if !strings.Contains(r.Event, "手感正好") || e.boatState(pid).Streak < 4 {
+		t.Fatalf("%q %d", r.Event, e.boatState(pid).Streak)
 	}
 	e.onlyEvent(boat.EvDealer)
 	e.coastCatch(pid)
@@ -183,8 +183,8 @@ func TestEventEffectsNextCasts(t *testing.T) {
 	e.onlyEvent(boat.EvNet)
 	before := e.fov(pid).Basket
 	r = e.coastCatch(pid)
-	if !strings.Contains(r.Boat, "網子") || e.fov(pid).Basket != before+2 {
-		t.Fatalf("%q", r.Boat)
+	if !strings.Contains(r.Event, "網子") || e.fov(pid).Basket != before+2 {
+		t.Fatalf("%q", r.Event)
 	}
 	if e.goldGap() != gap {
 		t.Fatal("金幣與交易紀錄不一致")

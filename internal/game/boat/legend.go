@@ -8,7 +8,7 @@ package boat
 //   - 🌌 星光：三種釣法沒有對錯，上岸時亮起來售價變多、暗下去變少（Bet、Roll）；🎈 浮釣固定 ×1。
 //   - 🔮 共鳴：釣上來 +1，滿 Combo 格時下一個魚影至少史詩；跑掉不加也不歸零。
 //   - 🌠 星海龍骨（漁船 Lv.6 的素材）：漁船 Lv.5 以下在深海、傳說海域釣到魚時掉落，有保底，每天最多 KeelPerDay 個。
-//   - 🌀 深海的魚群動向：每 SchoolMinutes 分鐘換一次，用對釣法稀有、史詩比較多，上鉤也比較快；沒用對只會慢一點。
+//   - 🌀 深海的魚群動向：規則和海岸、外海一起放在 school.go。
 
 import (
 	"slices"
@@ -41,10 +41,13 @@ type LegendConfig struct {
 	MatchEpicBP   int // 用對釣法：史詩 +（萬分比）
 	MatchWaitPct  int // 用對釣法：上鉤等待 −%
 	MissWaitPct   int // 沒用對：上鉤等待 +%
+	// 🧭 魚群動向（school.go）：各釣點的設定（海岸、外海，加上面的深海）、跟對時拉扯能用幾次絕招
+	Schools      map[int]School
+	SchoolSkills int
 }
 
 func legendDefaults() featurecfg.Value {
-	return featurecfg.Value{
+	out := featurecfg.Value{
 		"legend_bp":  []int{4_500, 3_500, 1_650, 350},
 		"legend_fee": 30_000, "legend_pulls": 2, "legend_dodges": 1, "legend_storm_bp": 450, "legend_max_crew": 4,
 		"legend_crew_level": 13, "legend_combo": 5,
@@ -53,6 +56,10 @@ func legendDefaults() featurecfg.Value {
 		"abyss_school_minutes": 5, "abyss_match_rare_bp": 500, "abyss_match_epic_bp": 500, "abyss_match_wait_pct": 10,
 		"abyss_miss_wait_pct": 20,
 	}
+	for k, v := range schoolDefaults() {
+		out[k] = v
+	}
+	return out
 }
 
 func parseLegend(merged featurecfg.Value) (LegendConfig, error) {
@@ -93,7 +100,8 @@ func parseLegend(merged featurecfg.Value) (LegendConfig, error) {
 			return c, err
 		}
 	}
-	return c, nil
+	err = parseSchools(merged, &c)
+	return c, err
 }
 
 func encodeLegend(c LegendConfig, out featurecfg.Value) {
@@ -106,6 +114,7 @@ func encodeLegend(c LegendConfig, out featurecfg.Value) {
 	} {
 		out[k] = v
 	}
+	encodeSchools(c, out)
 	out["legend_bet_pct"], out["legend_bet_win"], out["legend_bet_lose"] = c.BetPct, c.BetWin, c.BetLose
 }
 
@@ -263,40 +272,12 @@ func (s *State) AddMastery(method string) int {
 	return s.Mastery[method]
 }
 
-// ---------- 深海的魚群動向 ----------
-
-// School 深海現在的魚群動向（適合的釣法）與換地方的時間；不是在深海出航時 method 是 ""。
-func (s State) School(now time.Time) (method string, until time.Time) {
-	if s.SpotAt(now) != fishing.SpotAbyss {
-		return "", time.Time{}
-	}
-	return fishing.SchoolAt(s.TripStart, now, time.Duration(Current().Legend.SchoolMinutes)*time.Minute)
-}
-
-// SchoolEffects 用對釣法時的稀有度加成（回傳新的 map）。
-func SchoolEffects(effects fishing.Effects, matched bool) fishing.Effects {
-	if !matched {
-		return effects
-	}
-	c := Current().Legend
-	return CastItems{RareBP: c.MatchRareBP, EpicBP: c.MatchEpicBP}.Effects(effects)
-}
-
-// SchoolBitePct 深海用對／沒用對釣法的上鉤加速 %。
-func SchoolBitePct(matched bool) int {
-	c := Current().Legend
-	if matched {
-		return c.MatchWaitPct
-	}
-	return -c.MissWaitPct
-}
-
 // ---------- 魚餌 ----------
 
 // JigCode 鐵板假餌：出航用路亞時要裝的假餌。
 const JigCode = "lure_jig"
 
-// ChooseMethod 這個釣點要先選釣法再拋竿（🌀 深海、🌠 傳說海域）。
+// ChooseMethod 剛出發時要先選釣法再拋竿（🌀 深海、🌠 傳說海域）；海岸、外海第一竿直接用上次的釣法。
 func ChooseMethod(spot int) bool { return spot == fishing.SpotAbyss || spot == fishing.SpotLegend }
 
 // LegendBaitError 去傳說海域要帶兩種餌：路亞用的鐵板假餌、浮釣和底釣用的深海誘餌或龍涎香餌（可以時回傳 nil）。

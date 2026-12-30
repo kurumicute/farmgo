@@ -1315,16 +1315,21 @@ func boatGuide(creek map[string]int) map[string]any {
 		"legend": legendGuide(c.Legend)}
 }
 
-// legendGuide 🌠 傳說海域與深海的魚群動向（2026-12-28）。
+// legendGuide 🌠 傳說海域與魚群動向（2026-12-28）。
 func legendGuide(c boat.LegendConfig) map[string]any {
 	bets := []map[string]any{}
 	for _, m := range fishing.Methods {
 		b := boat.BetOf(m)
 		bets = append(bets, map[string]any{"name": fishing.BetNames[m], "hint": fishing.StarHints[m], "sure": b.Sure(), "pct": b.Pct, "win": boat.BPText(b.Win), "lose": boat.BPText(b.Lose)})
 	}
+	schools := []map[string]any{} // 🧭 魚群動向（2026-12-30 起海岸、外海也有）
+	for _, spot := range []int{fishing.SpotCoast, fishing.SpotOffshore, fishing.SpotAbyss} {
+		s := c.Schools[spot]
+		schools = append(schools, map[string]any{"name": fishing.SpotLabel(spot), "minutes": s.Minutes, "rare_pct": bpPct(s.RareBP), "epic_pct": bpPct(s.EpicBP), "wait_pct": s.WaitPct, "miss_pct": s.MissPct})
+	}
 	return map[string]any{"fee": c.Fee, "captain_level": boat.CaptainFarmLevel(fishing.SpotLegend), "crew_level": c.CrewLevel, "max_crew": boat.MaxCrew(fishing.SpotLegend),
-		"bets": bets, "combo": c.Combo, "boat": boat.Label(boat.LevelLegend), "keel_qty": c.KeelQty, "keel_per_day": c.KeelPerDay, "keel_bp": c.KeelBP, "keel_pity": c.KeelPity, "school_minutes": c.SchoolMinutes,
-		"match_rare_pct": bpPct(c.MatchRareBP), "match_epic_pct": bpPct(c.MatchEpicBP), "match_wait_pct": c.MatchWaitPct, "miss_wait_pct": c.MissWaitPct}
+		"bets": bets, "combo": c.Combo, "boat": boat.Label(boat.LevelLegend), "keel_qty": c.KeelQty, "keel_per_day": c.KeelPerDay, "keel_bp": c.KeelBP, "keel_pity": c.KeelPity,
+		"schools": schools, "school_skills": c.SchoolSkills}
 }
 
 // stewGuide 大鍋菜（2026-12-22）：份量、門檻與增益（管理網站可調整）。

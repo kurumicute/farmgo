@@ -411,7 +411,7 @@ func biteCapped(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time)
 	bait, perks := equipped["bait"].Gear, perksOf(farm)
 	method := methodBiteSpeed(boat.Current().Habits.Method, castMethod(bst, ship, bait.Code), tide)
 	_, school := schoolMatched(bst, castMethod(bst, ship, bait.Code), now)
-	baitFx, err := seaBaitEffects(ctx, t, bait, spot)
+	baitFx, err := baitAtSpot(ctx, t, bait, spot)
 	if err != nil {
 		return false, err
 	}
@@ -421,26 +421,26 @@ func biteCapped(ctx context.Context, t *db.Tx, farm *models.Farm, now time.Time)
 	return total >= maxBiteSpeedPct, nil
 }
 
-// boatLanded 海岸以上釣到魚：連竿 +1、擲造船材料（有保底）；回傳結算畫面的說明。
+// boatLanded 海岸以上釣到魚：連竿 +1、擲造船材料（有保底）；回傳結算畫面的說明，隨機事件的說明另外一欄。
 func (f *FishingService) boatLanded(ctx context.Context, t *db.Tx, farm *models.Farm, info boatInfo, stars int,
-	fish landedFish, event string, now time.Time) (string, error) {
+	fish landedFish, event string, now time.Time) (text, note string, err error) {
 	if info.Spot == fishing.SpotCreek {
-		return "", nil
+		return "", "", nil
 	}
 	tool, st, err := lockedBoat(ctx, t, farm.ID)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	st.Streak = info.Streak + 1
-	text := txf(ctx, "🔥 連竿 %d（+%d%%）　%s 品相 +%d%%", st.Streak, boat.StreakBonusPct(st.Streak), boat.StarText(stars),
+	text = txf(ctx, "🔥 連竿 %d（+%d%%）　%s 品相 +%d%%", st.Streak, boat.StreakBonusPct(st.Streak), boat.StarText(stars),
 		boat.StarPct(stars))
 	if code := st.Drop(info.Spot, f.FishingRng); code != "" {
 		if err := inventory.Add(ctx, t, farm.ID, code, 1, "normal", "none"); err != nil {
-			return "", err
+			return "", "", err
 		}
 		have, err := inventory.GetQuantity(ctx, t, farm.ID, code, "normal", "none")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		_, need := boat.Material(boat.LevelOffshore)
 		if code != exploration.FishPlank {
@@ -450,43 +450,41 @@ func (f *FishingService) boatLanded(ctx context.Context, t *db.Tx, farm *models.
 	}
 	if st.DropKeel(info.Spot, now, f.FishingRng) { // 🌠 星海龍骨（2026-12-28）：深海、傳說海域，每天有上限
 		if err := inventory.Add(ctx, t, farm.ID, exploration.FishKeel, 1, "normal", "none"); err != nil {
-			return "", err
+			return "", "", err
 		}
 		have, err := inventory.GetQuantity(ctx, t, farm.ID, exploration.FishKeel, "normal", "none")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		_, need := boat.Material(boat.LevelLegend)
 		text += "\n" + txf(ctx, "%s 撿到 1 個（%d / %d，今天還能撿 %d 個）", boat.MaterialLabel(exploration.FishKeel), have, need, st.KeelLeft(now))
 	}
 	if state, _, err := decodeState(fish.Row.State); err != nil {
-		return "", err
+		return "", "", err
 	} else if note := matchedLanded(ctx, &st, info.Spot, state); note != "" { // 🎖️ 熟練度、🔮 共鳴（2026-12-28）
 		text += "\n" + note
 	}
 	// 釣魚機零件（第 4 批）：組件都裝好後用不到的零件就不再掉
 	machine, err := items.GetTool(ctx, t, farm.ID, balance.ToolAutoFisher)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	for _, code := range st.DropParts(info.Spot, autofish.NeededParts(autoFishModules(machine)), f.FishingRng) {
 		if err := inventory.Add(ctx, t, farm.ID, code, 1, "normal", "none"); err != nil {
-			return "", err
+			return "", "", err
 		}
 		have, err := inventory.GetQuantity(ctx, t, farm.ID, code, "normal", "none")
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		text += "\n" + txf(ctx, "%s 撿到 1 個（共 %d 個，組裝釣魚機組件用）", autofish.PartLabel(code), have)
 	}
 	if event != "" { // 🎲 隨機事件（第 5-1 批）
-		note, err := f.boatEvent(ctx, t, farm, &st, info, fish, event, now)
-		if err != nil {
-			return "", err
+		if note, err = f.boatEvent(ctx, t, farm, &st, info, fish, event, now); err != nil {
+			return "", "", err
 		}
-		text += "\n" + note
 	}
-	return text, saveBoat(ctx, t, farm.ID, tool, st, now)
+	return text, note, saveBoat(ctx, t, farm.ID, tool, st, now)
 }
 
 // ---------- 出航（第 2 批） ----------

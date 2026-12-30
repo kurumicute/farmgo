@@ -107,15 +107,21 @@ func (e *botEnv) fightUntilDone(p *player) services.FishingView {
 	return services.FishingView{}
 }
 
-// landByService 直接以服務釣起一條魚（Python 測試中的 start → hook → smart_action 迴圈）。
+// landByService 直接以服務釣起一條魚（Python 測試中的 start → hook → smart_action 迴圈）；無故脫鉤（隨機）時重釣。
 func (e *botEnv) landByService(pid int64) services.FishingView {
 	e.t.Helper()
-	v := must[services.FishingView](e.t)(e.admin.StartFishing(e.ctx, pid))
-	e.clock.Set(v.BiteAt)
-	v = must[services.FishingView](e.t)(e.admin.HookFish(e.ctx, pid, v.ID))
-	for v.Phase == "fighting" {
-		v = must[services.FishingView](e.t)(e.admin.FishingAction(e.ctx, pid, v.ID,
-			fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bambooRod), v.Turn))
+	var v services.FishingView
+	for range 5 {
+		v = must[services.FishingView](e.t)(e.admin.StartFishing(e.ctx, pid))
+		e.clock.Set(v.BiteAt)
+		v = must[services.FishingView](e.t)(e.admin.HookFish(e.ctx, pid, v.ID))
+		for v.Phase == "fighting" {
+			v = must[services.FishingView](e.t)(e.admin.FishingAction(e.ctx, pid, v.ID,
+				fishing.SmartAction(v.PolicyState(), fishing.Difficulty{}, bambooRod), v.Turn))
+		}
+		if v.Status != "slipped" {
+			break
+		}
 	}
 	if v.Status != "landed" {
 		e.t.Fatal(v.Status)

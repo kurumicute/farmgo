@@ -909,10 +909,11 @@
       setText("g-party-base", `${p.hold_base} 格`);
       fillRows("g-party-hold", p.hold_prices.map((price, i) => [`Lv.${i + 1}`, num.format(price), `${p.hold_base + p.hold_step * (i + 1)} 格`]));
     }
-    if (b.legend) { // 🌠 傳說海域、🌀 深海的魚群動向（2026-12-28）
+    if (b.legend) { // 🌠 傳說海域、🧭 魚群動向（2026-12-28；2026-12-30 起海岸、外海也有）
       const l = b.legend;
-      setText("g-abyss-school", `每 ${l.school_minutes} 分鐘換一次地方`);
-      setText("g-abyss-match", `跟對：稀有 +${pct(l.match_rare_pct)}、史詩 +${pct(l.match_epic_pct)}、上鉤等待 −${l.match_wait_pct}%；沒跟對：上鉤等待 +${l.miss_wait_pct}%。`);
+      fillRows("g-schools", l.schools.map((x) => [x.name, `${x.minutes} 分鐘`, `稀有 +${pct(x.rare_pct)}、史詩 +${pct(x.epic_pct)}、上鉤等待 −${x.wait_pct}%`,
+        x.miss_pct ? `上鉤等待 +${x.miss_pct}%` : "和平常一樣"]));
+      setText("g-school-skills", `${l.school_skills} 次`);
       setText("g-legend-who", `船長：農場 Lv.${l.captain_level}，而且有 ${l.boat}（Lv.6）或 1 張 🎫 出航券（傳說海域）；船員：農場 Lv.${l.crew_level}。最多 ${l.max_crew} 人，出航費每人 ${num.format(l.fee)} 金幣。`);
       const bets = l.bets.map((x) => x.sure ? `${x.name}：魚價不變` : `${x.name}：${x.pct}% 機率亮起來 ×${x.win}，暗下去 ×${x.lose}`);
       setText("g-legend-bets", bets.join("；"));

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"farmgm/internal/game/boat"
+	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
 	"farmgm/internal/game/gameerr"
 )
@@ -203,6 +204,43 @@ func TestStewIncomeSimulation(t *testing.T) {
 // simStew simulateIncome 開始前先套用海鮮鍋的增益。
 var simStew bool
 
+// simRight simulateIncome 每一竿跟對魚群的機率（2026-12-30；0 = 不看魚群，一直用 simCase 的釣法），也會用絕招。
+var simRight float64
+
+// TestSchoolIncomeSimulation 🧭 海岸、外海的魚群動向（2026-12-30）：以前（沒有魚群動向）、一直底釣、跟對 9 成，各賺多少。
+func TestSchoolIncomeSimulation(t *testing.T) {
+	if os.Getenv("FARMGM_INCOME_SIM") == "" {
+		t.Skip("收入模擬要跑很久：設定 FARMGM_INCOME_SIM=1 才跑")
+	}
+	runs, _ := strconv.Atoi(os.Getenv("FARMGM_INCOME_SIM_RUNS"))
+	base, _ := strconv.Atoi(os.Getenv("FARMGM_INCOME_SIM_SEED"))
+	runs = max(1, runs)
+	defer func() { simRight, simConfig = 0, nil }()
+	off := featurecfg.Value{"near_match_rare_bp": []int{0, 0}, "near_match_epic_bp": []int{0, 0}, "near_match_wait_pct": []int{0, 0}, "school_skills": 0}
+	coast := simCase{"海岸", fishing.SpotCoast, false, time.Hour, "special_bait", "legend_rod", "heavy_line", 1, 1, fishing.MethodBottom, 27, false}
+	sea := simCase{"外海", fishing.SpotOffshore, true, 30 * time.Minute, "deep_sea_bait", "legend_rod", "heavy_line", 3, 1, fishing.MethodBottom, 27, false}
+	for _, c := range []simCase{coast, sea} {
+		for _, m := range []struct {
+			name  string
+			right float64
+			cfg   featurecfg.Value
+		}{{"以前", 0, off}, {"一直底釣", 0, nil}, {"跟對9成", 0.9, nil}} {
+			t.Run(c.name+m.name, func(t *testing.T) {
+				var net, casts, landed int
+				for run := range runs {
+					simRight, simConfig = m.right, m.cfg
+					n, k, l := simulateIncome(t, c, uint64((base+run)*7919+c.spot+1))
+					net, casts, landed = net+n, casts+k, landed+l
+				}
+				t.Logf("SIM %s%s 趟 %d 淨 %d 竿 %d 上岸 %d", c.name, m.name, runs, net/runs, casts, landed)
+			})
+		}
+	}
+}
+
+// simConfig simulateIncome 開始前套用的漁船設定（nil = 預設）。
+var simConfig featurecfg.Value
+
 // useItems 買 1 個再用掉（只算真的用掉的錢）。
 func useItems(e *env, pid int64, codes []string) {
 	e.t.Helper()
@@ -232,6 +270,9 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 		e.exec("INSERT INTO farm_effects (farm_id, effect_code, multiplier, started_at, expires_at) VALUES ($1, 'pot_seafood', 1, $2, $3)",
 			e.farmID(pid), start, start.Add(8*time.Hour))
 	}
+	if simConfig != nil {
+		e.mustFeature(boat.ConfigKey, simConfig)
+	}
 	e.setGold(pid, 10_000_000)
 	for _, code := range []string{c.rod, c.line} {
 		if _, err := e.a.BuyFishingGear(e.ctx, pid, code, 1); err != nil && !gameerr.Is(err, gameerr.AlreadyExists) {
@@ -240,6 +281,13 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 		e.ok(e.f.EquipFishingGear(e.ctx, pid, code))
 	}
 	e.ok(e.a.BuyFishingGear(e.ctx, pid, c.bait, 900))
+	if simRight > 0 {
+		lure := "lure_minnow"
+		if c.trip {
+			lure = boat.JigCode
+		}
+		e.ok(e.a.BuyFishingGear(e.ctx, pid, lure, 200))
+	}
 	e.ok(e.f.EquipFishingGear(e.ctx, pid, c.bait))
 	if c.items {
 		if c.trip { // 道具要在海岸以上開：先到海岸開好再出發（集魚燈、冰鮮箱 30 分鐘剛好蓋住一次出航）
@@ -296,6 +344,12 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 		var err error
 		if c.trip && casts == 0 {
 			v, err = e.f.DepartFishing(e.ctx, pid, c.spot)
+		} else if simRight > 0 { // 跟著魚群換釣法
+			method, _ := e.boatState(pid).School(e.clock.Now())
+			if pick() > simRight {
+				method = fishing.Methods[int(pick()*3)]
+			}
+			v, err = e.f.StartFishingAt(e.ctx, pid, c.spot, method)
 		} else {
 			v, err = e.f.StartFishing(e.ctx, pid)
 		}
@@ -321,6 +375,8 @@ func simulateIncome(t *testing.T, c simCase, seed uint64) (int, int, int) {
 				action = v.FinishOptions[0] // 抄網（品相 +1）；太重的魚直接拉起
 			} else if len(v.FinishOptions) > 0 {
 				action = fishing.FinishHaul
+			} else if v.SkillReady && (action == "reel") == (e.lastState(pid).Method == fishing.MethodLure) {
+				action = fishing.ActionSkill // ✨ 跟對魚群的絕招
 			}
 			nv, err := e.f.FishingAction(e.ctx, pid, v.ID, action, v.Turn)
 			if err != nil && len(v.FinishOptions) > 0 {

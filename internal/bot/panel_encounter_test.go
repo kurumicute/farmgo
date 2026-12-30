@@ -137,7 +137,7 @@ func TestEncounterAnswerFlow(t *testing.T) {
 	e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{encounter}', jsonb_build_object('code', 'octopus', 'answer', 'paper', 'session', $1::bigint))::json
 		WHERE tool_code = $2`, v.ID, boat.ToolCode)
 	p.goPage("fish_game")
-	contains(t, p.Text, "🎲 **🐙 章魚猜拳**", "縮成一團")
+	contains(t, p.Text, "### 🎲 🐙 章魚猜拳", "縮成一團", "❗ 特殊事件：🐙 章魚猜拳")
 	p.click("出布")
 	contains(t, p.Text, "你贏了！牠吐出", "釣到了")
 	if strings.Contains(buttonLabels(p.panel), "出石頭") || !strings.Contains(buttonLabels(p.panel), "再釣一次") {

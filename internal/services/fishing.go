@@ -43,7 +43,6 @@ import (
 	"farmgm/internal/game/weather"
 	"farmgm/internal/numfmt"
 	"farmgm/internal/repositories/groups"
-	"farmgm/internal/repositories/inventory"
 	"farmgm/internal/repositories/players"
 
 	"farmgm/internal/repositories/farms"
@@ -352,6 +351,7 @@ type FishingView struct {
 	Academy        string         // 學院特效的說明：拋竿時（惜餌、大漁汛）或釣到時（雙魚上鉤）（2026-12-11）
 	Spot           int            // 這一竿的釣點（fishing.Spot*，2026-12-21）
 	Boat           string         // 釣到時的連竿、品相與撿到的造船材料（"" = 小溪或沒有，2026-12-21）
+	Event          string         // 釣到時發生的隨機事件（"" = 沒有；2026-12-30 從 Boat 分出來，畫面上比較醒目）
 	Tourist        int            // 🛥️ 觀光客的出價（隨機事件；0 = 沒有）
 	Encounter      *EncounterView // 🎲 結算畫面：等玩家選的遭遇（2026-12-28；nil = 沒有）
 	EncounterText  string         // 🎲 剛選完的結果
@@ -373,9 +373,11 @@ type FishingView struct {
 	Crew          *CrewView       // 組隊出航中的隊伍資訊（2026-12-22；nil = 單人）
 	Quests        []FishQuestView // 結算畫面：還沒領的漁會委託（2026-12-24）
 	// 🌠 傳說海域、深海選釣法（2026-12-28，legend.go）
-	Aim        *AimView // 拋竿前的提示與釣法按鈕（Phase aim、ended；不在深海、傳說海域出航時是 nil）
-	Matched    bool     // 算熟練度（深海跟對魚群動向、傳說海域）
-	SkillsLeft int      // ✨ 絕招還能用幾次、現在能不能用
+	Aim        *AimView       // 拋竿前的提示與釣法按鈕（Phase aim、ended；小溪沒有）
+	Effects    BoatItemsState // 結算畫面：開著的道具效果（2026-12-30）
+	Usable     []BoatItemView // 結算畫面：現在可以直接用的船上道具
+	Matched    bool           // 算熟練度（跟對魚群動向、傳說海域）
+	SkillsLeft int            // ✨ 絕招還能用幾次、現在能不能用
 	SkillReady bool
 	Shift      string // 🌀 換層：魚游到哪裡（"" = 沒有換層）；要按提竿、沉竿、抽竿
 
@@ -441,6 +443,7 @@ type FishingOverview struct {
 	StormToday  bool           // 今天是暴風天（出航傳說魚機率提高）
 	Trips       []TripOption   // 漁船解鎖的出航釣點（沒有專業漁船時是空的）
 	Items       BoatItemsState // 開著的船上道具（第 3 批）
+	Usable      []BoatItemView // 現在可以直接用的船上道具（2026-12-30；在小溪時是空的）
 	ServiceFee  int            // 🔧 要保養才能出航時的保養費（第 9 批；0 = 不用保養）
 	ServiceLeft int            // 再出航幾次要保養（0 = 不用保養）
 	// 組隊出航（2026-12-22）
@@ -457,7 +460,7 @@ type FishingOverview struct {
 	QuestsTotal     int
 	Quests          []FishQuestView // 還沒領的委託（含教學委託），直接列在釣魚中心（2026-12-24）
 	GiveUpConfirm   bool            // 「收竿放棄」要按兩次確認（玩家自己開關，fishing_prefs.go）
-	Aim             *AimView        // 深海、傳說海域出航中：拋竿前的提示與釣法按鈕（2026-12-28）
+	Aim             *AimView        // 海岸以上：拋竿前的提示與釣法按鈕（2026-12-28；2026-12-30 起海岸、外海也有）
 }
 
 type FishingShop struct {
@@ -684,9 +687,11 @@ func (f *FishingService) sessionView(ctx context.Context, t *db.Tx, row *models.
 			if _, _, _, v.Quests, err = f.questSummary(ctx, t, farm, now); err != nil {
 				return v, err
 			}
-			if v.Aim, err = f.aimView(ctx, t, farm, now); err != nil {
+			next, err := f.nextCast(ctx, t, farm, now)
+			if err != nil {
 				return v, err
 			}
+			v.Aim, v.Effects, v.Usable = next.Aim, next.Effects, next.Usable
 		}
 	}
 	return v, nil
@@ -780,7 +785,7 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 		bst := boat.Parse(toolSettings(boatTool))
 		spot := bst.SpotAt(now)
 		if b, ok := equipped["bait"]; ok {
-			if baitEffects, err = seaBaitEffects(ctx, t, b.Gear, spot); err != nil {
+			if baitEffects, err = baitAtSpot(ctx, t, b.Gear, spot); err != nil {
 				return FishingOverview{}, err
 			}
 		}
@@ -876,13 +881,16 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 			ov.ServiceLeft = bst.TripsBeforeService()
 		}
 		if bst.Level >= boat.LevelCoast { // 船上道具（第 3 批）
-			clips, err := inventory.GetQuantity(ctx, t, farm.ID, boat.ItemClip, "normal", "none")
+			have, err := itemQuantities(ctx, t, farm.ID)
 			if err != nil {
 				return FishingOverview{}, err
 			}
-			ov.Items = boatItemsState(bst, clips, now)
+			ov.Items = boatItemsState(bst, have[boat.ItemClip], now)
+			if spot != fishing.SpotCreek {
+				ov.Usable = usableItems(ctx, bst, perksOf(farm), have, now)
+			}
 		}
-		// 機率表和下一竿實際抽的一樣（2026-12-22）：集魚燈、魚群經過、漲潮、大漁汛都算進去（用 bst 的副本試算，不會扣掉次數）
+		// 機率表和下一竿實際抽的一樣（2026-12-22；跟對魚群的加成要看按哪個釣法，寫在魚群動向那一行，不算在這裡）：集魚燈、魚群經過、漲潮、大漁汛都算進去（用 bst 的副本試算，不會扣掉次數）
 		next := bst
 		nextItems := castItems(&next, spot, perksOf(farm), now)
 		ov.BaseSuccessPct = 100 - slipPct(settings, nextItems, perksOf(farm))
@@ -895,8 +903,6 @@ func (f *FishingService) FishingOverview(ctx context.Context, playerID int64) (F
 			next.KeepSchool(&nextItems)
 		}
 		chanceFx := nextItems.Effects(risingEffects(academyFishEffects(effects, perksOf(farm)), ov.Tide))
-		matched, _ := schoolMatched(bst, castMethod(bst, bst.ShipLevelNow(now), baitCode), now) // 🌀 深海跟對魚群（2026-12-28）
-		chanceFx = boat.SchoolEffects(chanceFx, matched)
 		if boat.IsSea(spot) {
 			ov.Chances = seaChances(rarityBP, chanceFx, bst.SeaLegendBP(spot))
 		} else {
@@ -1197,22 +1203,33 @@ func (f *FishingService) StartFishing(ctx context.Context, playerID int64) (Fish
 	return f.StartFishingWith(ctx, playerID, "")
 }
 
-// StartFishingWith 同 StartFishing，並指定這一竿的釣法（深海、傳說海域的釣法按鈕，會自動換魚餌）；"" 用目前的釣法。
+// StartFishingWith 同 StartFishing，並指定這一竿的釣法（海岸以上的釣法按鈕，會自動換魚餌）；"" 用目前的釣法。
 // 傳說海域一定要選釣法：沒選時不拋竿，只回傳魚影（Phase = aim）。
 func (f *FishingService) StartFishingWith(ctx context.Context, playerID int64, method string) (FishingView, error) {
 	if method != "" && !slices.Contains(fishing.Methods, method) {
 		return FishingView{}, gameerr.Validationf("沒有這種釣法。")
 	}
-	return f.startFishing(ctx, playerID, method, false)
+	return f.startFishing(ctx, playerID, method, anySpot, false)
 }
+
+// StartFishingAt 按了畫面上的釣法按鈕：spot 是那個畫面的釣點，已經換地方（出航、回航、切換釣點）時不拋竿。
+func (f *FishingService) StartFishingAt(ctx context.Context, playerID int64, spot int, method string) (FishingView, error) {
+	if !slices.Contains(fishing.Methods, method) {
+		return FishingView{}, gameerr.Validationf("沒有這種釣法。")
+	}
+	return f.startFishing(ctx, playerID, method, spot, false)
+}
+
+// anySpot startFishing 不檢查釣點。
+const anySpot = -1
 
 // GoFishing 從別的頁面（魚塘）直接去釣魚（2026-12-29）：還在釣就回到那一竿；深海、傳說海域先選釣法（Phase = aim）；其他釣點直接拋竿。
 func (f *FishingService) GoFishing(ctx context.Context, playerID int64) (FishingView, error) {
-	return f.startFishing(ctx, playerID, "", true)
+	return f.startFishing(ctx, playerID, "", anySpot, true)
 }
 
-// startFishing 拋竿。direct = true（GoFishing）：還在釣時回到那一竿，要選釣法的釣點先看提示、不拋竿。
-func (f *FishingService) startFishing(ctx context.Context, playerID int64, method string, direct bool) (FishingView, error) {
+// startFishing 拋竿。want 是按鈕所在畫面的釣點（anySpot = 不檢查）。direct = true（GoFishing）：還在釣時回到那一竿，要選釣法的釣點先看提示、不拋竿。
+func (f *FishingService) startFishing(ctx context.Context, playerID int64, method string, want int, direct bool) (FishingView, error) {
 	now := f.now()
 	return inTx(ctx, f.GameService, func(t *db.Tx) (FishingView, error) {
 		farm, err := f.lockedFarm(ctx, t, playerID)
@@ -1245,10 +1262,13 @@ func (f *FishingService) startFishing(ctx context.Context, playerID int64, metho
 			}
 		}
 		switch spot := bst.SpotAt(now); {
-		case method != "" && !boat.ChooseMethod(spot): // 按下按鈕前剛好回航
-			return FishingView{}, gameerr.Validationf("這趟出航已經結束了，請回釣魚中心。")
+		case method != "" && (!boat.AimAt(spot) || want != anySpot && want != spot): // 按下按鈕前剛好回航，或換了釣點
+			if boat.IsSea(want) || want == anySpot {
+				return FishingView{}, gameerr.Validationf("這趟出航已經結束了，請回釣魚中心。")
+			}
+			return FishingView{}, gameerr.Validationf("你已經不在%s了，請回釣魚中心。", fishing.SpotLabel(want))
 		case method != "":
-			if err := pickMethod(ctx, t, farm.ID, &bst, method); err != nil {
+			if err := pickMethod(ctx, t, farm.ID, &bst, spot, method); err != nil {
 				return FishingView{}, err
 			}
 			if err := saveBoat(ctx, t, farm.ID, boatTool, bst, now); err != nil {
@@ -1403,7 +1423,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 		}
 	}
 	matched, schoolBite := schoolMatched(bst, method, now) // 🌀 深海的魚群動向
-	baitFx, err := seaBaitEffects(ctx, t, bait.Gear, spot)
+	baitFx, err := baitAtSpot(ctx, t, bait.Gear, spot)
 	if err != nil {
 		return FishingView{}, err
 	}
@@ -1449,7 +1469,7 @@ func (f *FishingService) cast(ctx context.Context, t *db.Tx, farm *models.Farm, 
 	if tide { // 沒有普通魚可以換掉：魚群經過只會擠掉史詩、傳說，也留到之後（2026-12-28）
 		bst.KeepSchool(&items)
 	}
-	effects = boat.SchoolEffects(items.Effects(effects), matched)
+	effects = boat.SchoolEffects(spot, items.Effects(effects), matched)
 	var rarity string
 	if legend { // 🌠 稀有度在抽魚影時就決定了
 		rarity = bst.Shadow.Rarity
@@ -1832,7 +1852,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 		if err != nil {
 			return FishingView{}, err
 		}
-		stale, fragment, cup, twin, boatNote := false, "", "", "", ""
+		stale, fragment, cup, twin, boatNote, event := false, "", "", "", "", ""
 		if row != nil {
 			active, err := expire(ctx, t, row, now)
 			if err != nil {
@@ -1848,7 +1868,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 				}
 				if state.Turn != turn {
 					stale = true // 畫面已經更新過（重複點擊），不重複執行
-				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup, &boatNote); err != nil {
+				} else if fragment, err = f.applyAction(ctx, t, farm, row, state, action, now, &cup, &boatNote, &event); err != nil {
 					return FishingView{}, err
 				} else if row.Status == "landed" { // 學院「雙魚上鉤」（2026-12-11）
 					if twin, err = f.twinFish(ctx, t, farm, row, now); err != nil {
@@ -1858,7 +1878,7 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 			}
 		}
 		v, err := f.target(ctx, t, farm, row, now)
-		v.Stale, v.Fragment, v.CupNote, v.Academy, v.Boat = stale, fragment, cup, twin, boatNote
+		v.Stale, v.Fragment, v.CupNote, v.Academy, v.Boat, v.Event = stale, fragment, cup, twin, boatNote, event
 		if err == nil && row != nil && row.Status == "landed" && boatNote != "" { // 🛥️ 觀光客（隨機事件）
 			_, st, err := lockedBoat(ctx, t, farm.ID)
 			if err != nil {
@@ -1872,9 +1892,9 @@ func (f *FishingService) FishingAction(ctx context.Context, playerID, sessionID 
 	})
 }
 
-// applyAction 回傳釣到魚時撿到的藏寶圖碎片文字（"" = 沒有）；cup 填入釣魚大賽的成績行。
+// applyAction 回傳釣到魚時撿到的藏寶圖碎片文字（"" = 沒有）；cup 填入釣魚大賽的成績行，eventNote 填入隨機事件。
 func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models.Farm, row *models.FishingSession,
-	state fishing.State, action string, now time.Time, cup, boatNote *string) (string, error) {
+	state fishing.State, action string, now time.Time, cup, boatNote, eventNote *string) (string, error) {
 	settings, err := decodeSettings(row.Settings)
 	if err != nil {
 		return "", err
@@ -1988,7 +2008,7 @@ func (f *FishingService) applyAction(ctx context.Context, t *db.Tx, farm *models
 		if *cup, err = f.cupCatch(ctx, t, farm, row, fishID, now); err != nil { // 週末釣魚大賽（2026-12-04）
 			return "", err
 		}
-		if *boatNote, err = f.boatLanded(ctx, t, farm, info, stars, landedFish{fishID, row}, event, now); err != nil {
+		if *boatNote, *eventNote, err = f.boatLanded(ctx, t, farm, info, stars, landedFish{fishID, row}, event, now); err != nil {
 			return "", err
 		}
 		if bet != "" { // 星光的結果放在最前面

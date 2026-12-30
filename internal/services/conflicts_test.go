@@ -212,8 +212,8 @@ func TestWaveTakesOneLure(t *testing.T) {
 	e.ok(e.f.SetFishingMethod(e.ctx, pid, fishing.MethodLure))
 	e.onlyEvent(boat.EvWave)
 	left := e.gearQty(pid, "lure_minnow")
-	if r := e.coastCatch(pid); !strings.Contains(r.Boat, "沖走 1 個") {
-		t.Fatal(r.Boat)
+	if r := e.coastCatch(pid); !strings.Contains(r.Event, "沖走 1 個") {
+		t.Fatal(r.Event)
 	}
 	if got := e.gearQty(pid, "lure_minnow"); got != left-1 {
 		t.Fatalf("假餌 %d → %d", left, got)

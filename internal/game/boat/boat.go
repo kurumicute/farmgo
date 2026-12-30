@@ -695,6 +695,8 @@ type State struct {
 	Resonance     int            `json:"resonance,omitempty"`      // 🔮 共鳴幾格
 	Mastery       map[string]int `json:"mastery,omitempty"`        // 🎖️ 各釣法的熟練度（選對而且釣上來的次數）
 	SeaBait       string         `json:"sea_bait,omitempty"`       // 浮釣、底釣用的魚餌（從路亞換回來時用這個）
+	CoastBait     string         `json:"coast_bait,omitempty"`     // 同上，在海岸用的（2026-12-30）
+	CoastLure     string         `json:"coast_lure,omitempty"`     // 在海岸用的假餌
 	KeelMiss      int            `json:"keel_miss,omitempty"`      // 🌠 星海龍骨連續沒掉的條數（保底）
 	KeelDay       string         `json:"keel_day,omitempty"`       // KeelToday 是哪一天
 	KeelToday     int            `json:"keel_today,omitempty"`     // 這一天掉了幾個

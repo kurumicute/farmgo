@@ -218,12 +218,23 @@ func (s *State) delaySlip() {
 	}
 }
 
-// ---------- 深海的魚群動向 ----------
+// ---------- 魚群動向（海岸、外海、深海；數值在 game/boat/school.go） ----------
 
-// SchoolText 深海的魚群在哪裡（適合的釣法 → 畫面文字）。
-var SchoolText = map[string]string{MethodFloat: "懸在中層", MethodBottom: "沉在海底", MethodLure: "正在追獵物"}
+// SchoolText 魚群在哪裡（適合的釣法 → 畫面文字）；深海沒有上層的魚，浮釣是懸在中層（SchoolWhere）。
+var SchoolText = map[string]string{MethodFloat: "浮在水面附近", MethodBottom: "沉在海底", MethodLure: "正在追獵物"}
 
-// SchoolAt 深海現在的魚群動向（適合的釣法）和下一次換地方的時間。只看出發時間，同一艘船看到的都一樣；不會連續兩次相同。
+// abyssMid 深海適合懸浮釣的魚群。
+const abyssMid = "懸在中層"
+
+// SchoolWhere 這個釣點的魚群在哪裡。
+func SchoolWhere(spot int, method string) string {
+	if spot == SpotAbyss && method == MethodFloat {
+		return abyssMid
+	}
+	return SchoolText[method]
+}
+
+// SchoolAt 現在的魚群動向（適合的釣法）和下一次換地方的時間。只看 start（出航是出發時間、海岸是當天 00:00），所以大家看到的都一樣；不會連續兩次相同。
 func SchoolAt(start, now time.Time, every time.Duration) (string, time.Time) {
 	n := 0
 	if every > 0 && now.After(start) {

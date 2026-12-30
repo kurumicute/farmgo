@@ -23,6 +23,9 @@ var fishHelpTopics = []string{"📊 我的紀錄", "🎐 等魚上鉤", "🎣 �
 // legendTopic 「🌠 深海與傳說海域」在 fishHelpTopics 的位置（深海、傳說海域的「說明」直接打開這個主題）。
 const legendTopic = "9"
 
+// methodTopic 「🎯 釣法」的位置（海岸、外海的「說明」打開這個）。
+const methodTopic = "4"
+
 func (p *Panel) loadFishHelp(ctx context.Context) (any, error) {
 	return p.svc().FishingOverview(ctx, p.playerID)
 }
@@ -84,12 +87,21 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			"🐟 群游：少拉 1 下　🪨 鑽洞：只能 ⏳ 等待\n🚀 衝刺：連續放線或等待　🐬 跳躍：這回合一定要放線\n" +
 			"🦈 翻滾：竄動比較多　🌀 纏繞：同方向連壓 2 次\n🐢 笨重：多拉 2 下　🦑 噴墨：下一回合看不到提示，不確定就等待\n" +
 			"🐋 巨物：很少見、特別重、售價 ×2，要多拉幾下\n📖 釣到過的魚，圖鑑會寫牠的個性、在哪一層、愛哪種潮汐")
-	case 4:
-		return p.s("有漁船以後，可以在釣點選單換釣法（沒有漁船時只能浮釣；裝路亞假餌會自動用路亞）：\n" +
-			"🎈 浮釣：上層的魚比較多，浮標最好判斷（深海是 🎈 懸浮釣：中層的魚比較多）\n" +
-			"⚓ 底釣：底層的魚比較多、比較容易遇到巨物，上鉤稍慢\n" +
-			"🎣 路亞：要裝假餌、不扣魚餌（斷線或魚逃走才掉 1 個）；掠食魚比較多、上鉤快，但拉扯多 1 下\n" +
-			"釣法只改「抽到哪一種魚」，不改稀有度機率")
+	case 4: // 2026-12-30：海岸以上按釣法按鈕拋竿，跟對魚群有加成
+		coast, _ := boat.SchoolOf(fishing.SpotCoast)
+		off, _ := boat.SchoolOf(fishing.SpotOffshore)
+		return p.f("有漁船以後可以換釣法（小溪在選單換，海岸以上直接按 3 顆釣法按鈕拋竿，魚餌自動換好）：\n"+
+			"🎈 浮釣：上層的魚比較多，浮標最好判斷（深海是 🎈 懸浮釣：中層的魚比較多）\n"+
+			"⚓ 底釣：底層的魚比較多、比較容易遇到巨物，上鉤稍慢\n"+
+			"🎣 路亞：要有假餌、不扣魚餌（斷線或魚逃走才掉 1 個）；掠食魚比較多、上鉤快，但拉扯多 1 下\n"+
+			"**🧭 魚群動向**：魚群會換地方（海岸每 %d 分鐘、外海每 %d 分鐘），跟著換釣法：\n"+
+			"　浮在水面附近 → 🎈　沉在海底 → ⚓　正在追獵物 → 🎣\n"+
+			"・跟對：海岸 %s、外海 %s，上鉤快 %d%%，拉扯時可以用 %d 次絕招\n"+
+			"・✨ 絕招：🎈 順浪＝%s；⚓ 定錨＝%s；🎣 連抽＝%s\n"+
+			"・沒跟對也照常釣，沒有損失；用哪種魚餌都有加成，假餌在海岸等於特殊魚餌",
+			coast.Minutes, off.Minutes, matchText(coast.RareBP, coast.EpicBP), matchText(off.RareBP, off.EpicBP), coast.WaitPct,
+			boat.Current().Legend.SchoolSkills, p.s(fishing.SkillHints[fishing.MethodFloat]), p.s(fishing.SkillHints[fishing.MethodBottom]),
+			p.s(fishing.SkillHints[fishing.MethodLure]))
 	case 5:
 		return p.f("「還要拉 1 下」時可以選怎麼收尾：\n"+
 			"🥅 抄網：一定撈得起來、品相 +1（%d kg 以下的魚）\n"+
@@ -127,7 +139,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 			boat.HoldCapacity(boat.HoldMax()), c.Party.SharePct, c.Party.Share(true), c.TripsPerDay)
 	case 9: // 🌠 深海的魚群動向、傳說海域（2026-12-28）
 		c := boat.Current().Legend
-		return p.f("**🌀 深海**：魚群每 %d 分鐘換地方，跟著換釣法（海底 ⚓、中層 🎈、追獵物 🎣）稀有、史詩變多，上鉤也快 %d%%；沒跟對會慢一點\n"+
+		return p.f("**🌀 深海**：魚群每 %d 分鐘換地方，跟著換釣法（海底 ⚓、中層 🎈、追獵物 🎣）稀有、史詩變多，上鉤也快 %d%%，拉扯時可以用絕招；沒跟對會慢一點\n"+
 			"**🌠 傳說海域**：每人每天 1 次（算在每天的出航次數裡），最多 %d 人\n"+
 			"・👁️ 魚影：越大越稀有\n"+
 			"・🌌 星光：三種釣法沒有對錯，各有 10 種魚。釣上來時星光越亮，魚賣得越貴\n%s\n"+
@@ -147,7 +159,7 @@ func (p *Panel) fishHelpText(topic int, o services.FishingOverview) string {
 	case 11: // 🎲 隨機事件與遭遇（2026-12-28）
 		e := boat.Current().Events
 		return p.f("**隨機事件**：海岸以上釣到魚時偶爾發生（海岸 %s%%、外海和深海 %s%%），直接生效\n"+
-			"**🎲 遭遇**：釣到魚後偶爾出現（小溪 %s%%、海岸 %s%%、外海和深海 %s%%、傳說海域 %s%%），自己選一個做法；不選就直接釣下一竿，沒有損失\n"+
+			"**🎲 遭遇**：釣到魚後偶爾出現（小溪 %s%%、海岸 %s%%、外海和深海 %s%%、傳說海域 %s%%），自己選一個做法；不選的話再按一次拋竿就略過，沒有損失\n"+
 			"・📦 三個漂流箱：選 1 個，三個機會一樣\n"+
 			"・🐙 章魚猜拳：看牠的腳猜牠要出什麼\n"+
 			"・🦦 水獺換石頭：用 %d 個魚餌換，%d%% 是寶石\n"+

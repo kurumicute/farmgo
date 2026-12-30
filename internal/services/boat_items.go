@@ -131,6 +131,16 @@ func BoatItemViews(ctx context.Context, st boat.State, have map[string]int, now 
 	return out
 }
 
+// usableItems 有、而且現在可以按「使用」的道具（釣魚畫面的「使用道具」選單）。
+func usableItems(ctx context.Context, st boat.State, p academy.Perks, have map[string]int, now time.Time) []BoatItemView {
+	if st.Level < boat.LevelCoast {
+		return nil
+	}
+	return slices.DeleteFunc(BoatItemViews(ctx, st, have, now), func(v BoatItemView) bool {
+		return !v.Usable || v.Code == boat.ItemMaster && noNeedMaster(p)
+	})
+}
+
 // slipPct 這一竿無故脫鉤的機率（%）：釣魚設定的基礎機率，🧑‍🏫 釣魚師傅支援、學院的真正的釣魚大師各自壓低（取最低的）。
 // 海上的傳說魚本來就不會無故脫鉤；跳躍時硬拉、直接拉起掉魚是操作的結果，不受影響。
 func slipPct(settings fishing.Settings, items boat.CastItems, p academy.Perks) int {

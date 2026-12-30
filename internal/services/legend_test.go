@@ -299,7 +299,7 @@ func TestLegendBaits(t *testing.T) {
 	_, err = e.f.StartFishingWith(e.ctx, pid, "dynamite")
 	wantKind(t, err, gameerr.Validation)
 	e.clock.Advance(3 * 3600) // 回航後按舊的按鈕
-	_, err = e.f.StartFishingWith(e.ctx, pid, fishing.MethodBottom)
+	_, err = e.f.StartFishingAt(e.ctx, pid, fishing.SpotLegend, fishing.MethodBottom)
 	wantMsg(t, err, gameerr.Validation, "結束")
 }
 
@@ -358,7 +358,7 @@ func TestAbyssSchoolAndKeel(t *testing.T) {
 	st := e.boatState(pid)
 	school, _ := st.School(e.clock.Now())
 	odds := map[string]float64{}
-	for _, m := range fishing.Methods { // 只有跟對的那一種機率比較高；鐵板假餌和深海誘餌一樣
+	for _, m := range fishing.Methods { // 跟對的加成寫在魚群動向那一行，總機率不含；鐵板假餌和深海誘餌一樣
 		v = e.view(e.f.StartFishingWith(e.ctx, pid, m))
 		if e.lastState(pid).Matched != (m == school) {
 			t.Fatal(m, school)
@@ -366,19 +366,11 @@ func TestAbyssSchoolAndKeel(t *testing.T) {
 		e.giveUp(pid, v)
 		odds[m] = e.fov(pid).Chances["epic"]
 	}
-	for _, m := range fishing.Methods {
-		if m != school && odds[m] >= odds[school] {
-			t.Fatal(school, odds)
-		}
+	if odds[fishing.MethodFloat] != odds[fishing.MethodLure] || odds[fishing.MethodFloat] != odds[fishing.MethodBottom] {
+		t.Fatal("三種釣法的總機率要一樣", odds)
 	}
-	other := []float64{}
-	for _, m := range fishing.Methods {
-		if m != school {
-			other = append(other, odds[m])
-		}
-	}
-	if other[0] != other[1] {
-		t.Fatal("沒跟對的兩種機率要一樣", odds)
+	if a := e.fov(pid).Aim; a.RareBP != 500 || a.EpicBP != 500 {
+		t.Fatalf("%+v", a)
 	}
 	for i := range 3 {
 		school, _ = e.boatState(pid).School(e.clock.Now())

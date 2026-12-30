@@ -54,6 +54,7 @@ func (p *Panel) registerPages() {
 		"lab_discard":       {p.loadLab, p.buildLabDiscard},
 		"lab_cancel":        {p.loadLab, p.buildLabCancel},
 		"lab_pollen":        {p.loadLabPollen, p.buildLabPollen}, // 2026-12-18 借花粉
+		"lab_pollen_mine":   {p.loadLab, p.buildMyPollen},        // 2026-12-30 我開放的花粉
 		"market":            {p.loadMarket, p.buildMarket},       // 2026-12-18 玩家市集
 		"market_shop":       {p.loadMarketShop, p.buildMarketShop},
 		"market_mine":       {p.loadMarketMine, p.buildMarketMine},

@@ -32,7 +32,8 @@ func legendAim() *services.AimView {
 }
 
 func abyssAim(now time.Time, school string) *services.AimView {
-	a := &services.AimView{Spot: fishing.SpotAbyss, School: fishing.SchoolText[school], SchoolUntil: now.Add(3 * time.Minute)}
+	a := &services.AimView{Spot: fishing.SpotAbyss, School: fishing.SchoolWhere(fishing.SpotAbyss, school), SchoolUntil: now.Add(3 * time.Minute),
+		RareBP: 500, EpicBP: 500}
 	for _, m := range fishing.Methods {
 		a.Choices = append(a.Choices, services.AimChoice{Method: m, Label: fishing.MethodLabel(m, fishing.SpotAbyss)})
 	}

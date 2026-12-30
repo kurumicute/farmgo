@@ -7,11 +7,13 @@ package bot
 //   - 「market_list」：上架（選種類 → 選物品 → 輸入數量與單價 → 確定）。
 //   - 收購單的頁面在 pages_marketorder.go（2026-12-25）。
 //   - 「lab_pollen」：用借來的花粉雜交（只列出和自己有共同群組的玩家）。
+//   - 「lab_pollen_mine」：我開放的花粉，可以直接關閉。
 // 提示與待辦都放在畫面最下面、貼近按鈕。
 
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -869,8 +871,59 @@ func (p *Panel) buildLabPollen(ctx context.Context, data any) (*ui.Embed, error)
 		}), actOpts{page: "lab", noProgress: true})
 		return nil
 	}, btn{emoji: "🌸", style: ui.Success, row: 3, disabled: mother == nil || pollen == nil || v.FreeSlots == 0})
+	p.myPollenNav(v, 3)
 	p.labNav(3)
-	p.nav(p.s("玩家市集"), "market", btn{emoji: "🏪", row: 3})
+	p.nav(p.s("玩家市集"), "market", btn{emoji: "🏪", row: 3, fold: 1})
+	return e, nil
+}
+
+// ---------- 我開放的花粉（2026-12-30 使用者要求：想關掉時找不到是哪一顆開放了） ----------
+
+// pollenSeeds 開放借花粉的種子（含培育中的）。
+func pollenSeeds(v services.SeedLabView) []services.LabSeedView {
+	return slices.DeleteFunc(sortSeedsByCrop(v.Seeds), func(s services.LabSeedView) bool { return !s.PollenOpen })
+}
+
+func (p *Panel) myPollenNav(v services.SeedLabView, row int) {
+	p.nav(p.f("我開放的花粉（%d）", len(pollenSeeds(v))), "lab_pollen_mine", btn{emoji: "🌼", row: row, fold: 1})
+}
+
+// buildMyPollen 列出自己開放借花粉的種子，選了就直接關閉。
+func (p *Panel) buildMyPollen(ctx context.Context, data any) (*ui.Embed, error) {
+	v := data.(services.SeedLabView)
+	if !v.Built {
+		return p.buildLab(ctx, v)
+	}
+	cfg := market.Current()
+	open := pollenSeeds(v)
+	e := &ui.Embed{Title: p.s("🌼 ✦ 我開放的花粉 ✦"), Color: Teal}
+	var lines []string
+	var opts []option
+	for _, s := range open {
+		fee := p.s("免費")
+		if s.PollenFee > 0 {
+			fee = p.f("謝禮 %s", money(s.PollenFee))
+		}
+		lines = append(lines, p.f("%s ・ %s ・ 今天 %d／%d", seedLine(s), fee, s.PollenToday, cfg.PollenPerSeedDay))
+		opts = append(opts, option{p.f("關閉 %s", seedOptionLabel(s)), fmt.Sprint(s.ID), seedOptionDesc(s) + "　" + fee, cropEmoji(s.CropCode)})
+	}
+	title := Section{Title: p.f("開放中（%d／%d 顆）", len(open), cfg.PollenOpenMax), Lines: lines}
+	hint := p.s("👇 選一顆就關閉，關閉後可以種下、當父本或丟棄；已經借出去的花粉照樣能用。")
+	if len(open) == 0 {
+		title.Lines = []string{p.s("目前沒有開放任何種子。")}
+		hint = p.s("到種子庫選一顆種子，按「開放借花粉」就會列在這裡。")
+	}
+	e.Description = runes(sections(title, hint), 3900)
+	p.selectMenu(p.s("🌼 選擇要關閉的種子…"), opts, func(ctx context.Context, it ui.Interaction, value string) error {
+		id, _ := strconv.ParseInt(value, 10, 64)
+		p.act(ctx, it, p.call("set_pollen", func(ctx context.Context) (services.ActionResult, error) {
+			return p.svc().SetPollen(ctx, p.playerID, id, false, 0)
+		}), actOpts{noProgress: true})
+		return nil
+	}, 0, "")
+	p.nav(p.s("種子庫"), "lab_seeds", btn{emoji: "🌰", row: 1})
+	p.nav(p.s("借花粉"), "lab_pollen", btn{emoji: "🌸", row: 1})
+	p.labNav(1)
 	return e, nil
 }
 

@@ -111,8 +111,15 @@ func (p *Panel) buildBoat(_ context.Context, data any) (*ui.Embed, error) {
 	return e, nil
 }
 
-// spotSelect 釣魚中心的釣點選單（有漁船才顯示；外海、深海要出航）。
-// 第 7 批起釣法（浮釣、底釣、路亞）也放在這個選單（元件列已經用滿）：值是「spot:N」或「method:代碼」。
+// setSpot 切換釣點（小溪、海岸）。
+func (p *Panel) setSpot(ctx context.Context, it ui.Interaction, spot int) {
+	p.act(ctx, it, p.call("set_fishing_spot", func(ctx context.Context) (services.ActionResult, error) {
+		return p.svc().SetFishingSpot(ctx, p.playerID, spot)
+	}), actOpts{})
+}
+
+// spotSelect 在小溪時釣魚中心的選單（有漁船才顯示）：換釣法、前往海岸；值是「spot:N」或「method:代碼」。
+// 海岸以上改成 3 顆釣法按鈕（pages_legend.go），回小溪是另外一顆按鈕（2026-12-30）。
 func (p *Panel) spotSelect(o services.FishingOverview, row int) {
 	var options []option
 	for _, m := range fishing.Methods { // 🎯 釣法：隨時都能換（下一竿生效）
@@ -121,18 +128,8 @@ func (p *Panel) spotSelect(o services.FishingOverview, row int) {
 		}
 		options = append(options, option{p.f("釣法改成%s", p.s(fishing.MethodLabel(m, o.Spot))), "method:" + m, p.s(fishing.MethodHints[m]), ""})
 	}
-	for _, s := range []struct {
-		spot  int
-		label string
-		desc  string
-	}{
-		{0, "🏞️ 小溪", "淡水魚，收入和以前一樣"},
-		{1, "🌊 海岸", "27 種海魚，價格高；有連竿與品相加成"},
-	} {
-		if s.spot == o.Spot || !o.CoastUnlocked || o.Active || o.OnTrip {
-			continue
-		}
-		options = append(options, option{p.f("前往%s", p.s(s.label)), "spot:" + strconv.Itoa(s.spot), p.s(s.desc), ""})
+	if o.CoastUnlocked && !o.Active && !o.OnTrip {
+		options = append(options, option{p.f("前往%s", p.s("🌊 海岸")), "spot:" + strconv.Itoa(fishing.SpotCoast), p.s("27 種海魚，價格高；有連竿與品相加成"), ""})
 	}
 	placeholder := p.f("🎯 %s｜換釣法…", p.s(o.MethodLabel))
 	if o.CoastUnlocked {
@@ -149,9 +146,7 @@ func (p *Panel) spotSelect(o services.FishingOverview, row int) {
 		if err != nil {
 			return err
 		}
-		p.act(ctx, it, p.call("set_fishing_spot", func(ctx context.Context) (services.ActionResult, error) {
-			return p.svc().SetFishingSpot(ctx, p.playerID, spot)
-		}), actOpts{})
+		p.setSpot(ctx, it, spot)
 		return nil
 	}, row, "")
 }

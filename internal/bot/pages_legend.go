@@ -1,14 +1,17 @@
 package bot
 
-// 🌠 傳說海域與深海的釣法選擇（Go 版新增，2026-12-28 使用者要求，設計見「傳說海域_流程圖.md」）。
+// 海岸以上的釣法選擇（Go 版新增，2026-12-28 使用者要求，設計見「傳說海域_流程圖.md」；2026-12-30 起海岸、外海也用釣法按鈕拋竿）。
 //
-//   - 拋竿前（aim）：🌀 深海看魚群動向；🌠 傳說海域看魚影的大小，選一種釣法。「開始釣魚／再釣一次」換成 3 顆按鈕，按了就用那種釣法拋竿。
+//   - 拋竿前（aim）：🌊 海岸、外海、🌀 深海看魚群動向；🌠 傳說海域看魚影的大小，選一種釣法。「開始釣魚／再釣一次」換成 3 顆按鈕，按了就用那種釣法拋竿。
 //   - 拉扯時的 ✨ 絕招、🌀 換層（buildFight 呼叫）。
 
 import (
 	"context"
+	"fmt"
 	"strings"
+	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/boat"
 	"farmgm/internal/game/fishing"
@@ -18,7 +21,7 @@ import (
 // aimLines 拋竿前要看的提示（放在最下面，貼近釣法按鈕）。
 func (p *Panel) aimLines(a *services.AimView) string {
 	if a.School != "" {
-		return p.f("🧭 魚群動向：**%s**（%s換地方）", p.s(a.School), tsv(a.SchoolUntil, "R"))
+		return p.f("🧭 魚群動向：**%s**（%s換地方）｜跟對釣法 %s", p.s(a.School), tsv(a.SchoolUntil, "R"), matchText(a.RareBP, a.EpicBP))
 	}
 	var lines []string
 	if a.Combo > 0 {
@@ -33,6 +36,11 @@ func (p *Panel) aimLines(a *services.AimView) string {
 		lines = append(lines, p.f("👁️ 魚影 %s **%s**（%s）", fishing.RarityEmoji[a.Rarity], p.s(a.Size), p.s(fishing.RarityNames[a.Rarity])))
 	}
 	return strings.Join(lines, "\n")
+}
+
+// matchText 跟對魚群的稀有度加成，例如「🔵 +5% 🟣 +3%」。
+func matchText(rareBP, epicBP int) string {
+	return fmt.Sprintf("%s +%s%% %s +%s%%", fishing.RarityEmoji["rare"], bpPct(rareBP), fishing.RarityEmoji["epic"], bpPct(epicBP))
 }
 
 // starLine 拋竿前的說明，例如「⚓ 沉入星溝：星光忽明忽暗（魚價 ×0.5～×1.6）」。
@@ -62,46 +70,48 @@ func (p *Panel) betLines() string {
 	return strings.Join(out, "\n")
 }
 
-// aimButtons 3 顆釣法按鈕：按哪一顆就用哪種釣法拋竿（魚餌由後端自動換好）。
-func (p *Panel) aimButtons(a *services.AimView, row int, disabled bool) {
+// aimButtons 3 顆釣法按鈕：按哪一顆就用哪種釣法拋竿（魚餌由後端自動換好）。v 是結算畫面：有特殊事件還沒選時先提醒。
+func (p *Panel) aimButtons(a *services.AimView, v services.FishingView, row int, disabled bool) {
 	for _, c := range a.Choices {
 		emoji, name, _ := strings.Cut(p.s(c.Label), " ")
-		p.button(name, func(ctx context.Context, it ui.Interaction) error {
+		p.button(name, p.castGuard(v, func(ctx context.Context, it ui.Interaction) error {
 			p.fishCall(ctx, it, "start_fishing", func(ctx context.Context) (services.FishingView, error) {
-				return p.svc().StartFishingWith(ctx, p.playerID, c.Method)
+				return p.svc().StartFishingAt(ctx, p.playerID, a.Spot, c.Method)
 			})
 			return nil
-		}, btn{emoji: emoji, style: ui.Success, row: row, disabled: disabled})
+		}), btn{emoji: emoji, style: p.castStyle(v), row: row, disabled: disabled})
 	}
 }
 
-// aimDue 深海的魚群換地方時自動更新畫面。
-func (p *Panel) aimDue(a *services.AimView) {
-	if a != nil && a.School != "" {
-		p.fishDue = &fishDue{a.SchoolUntil, timerSlack}
+// aimIdle 結算畫面放著多久就不再自動更新：Discord 的互動只能編輯 15 分鐘；而且每次更新都算一次使用，海岸沒有結束時間，
+// 會讓沒人看的面板一直留著。
+const aimIdle = 12 * time.Minute
+
+// aimDue 魚群換地方時自動更新畫面。
+func (p *Panel) aimDue(a *services.AimView, ended *time.Time) {
+	if a == nil || a.School == "" || ended != nil && a.SchoolUntil.Sub(*ended) > aimIdle {
+		return
 	}
+	p.fishDue = &fishDue{a.SchoolUntil, timerSlack}
 }
 
-// reloadAim 結算畫面自動更新：只換魚群動向，釣到的魚和這一竿的說明照樣留著（loadFishGame 重讀的話，碎片、委託等說明會不見）。
+// reloadAim 結算畫面自動更新：只換魚群動向和道具狀態。
 func (p *Panel) reloadAim(ctx context.Context) {
 	if p.fishEnded == nil {
 		return
 	}
-	v := *p.fishEnded
-	aim, err := Call(ctx, p.cmds.Runner, "fishing_aim", func(ctx context.Context) (*services.AimView, error) {
-		return p.svc().FishingAim(ctx, p.playerID)
+	next, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "fishing_next", func(ctx context.Context) (services.NextCast, error) {
+		return p.svc().FishingNext(ctx, p.playerID)
 	})
-	if err != nil {
-		return
+	if err == nil {
+		p.setNext(*p.fishEnded, next)
 	}
-	v.Aim = aim
-	p.fishCache = &v
 }
 
 // buildAim 剛出發、還沒拋竿：說明怎麼選釣法。
 func (p *Panel) buildAim(v services.FishingView) *ui.Embed {
 	e := &ui.Embed{Title: p.s(fishing.SpotLabel(v.Spot)), Color: Sea}
-	hint := p.s("👇 選跟得上魚群的釣法，按了就拋竿。跟對：稀有、史詩比較多，上鉤比較快")
+	hint := p.s("👇 選跟得上魚群的釣法，按了就拋竿。跟對：稀有、史詩比較多，上鉤比較快，拉扯時多 1 次絕招")
 	if v.Spot == fishing.SpotLegend {
 		hint = p.s("👇 選一種釣法拋竿，沒有對錯。這裡的魚鱗會映出星光，釣上來才知道有多亮")
 	}
@@ -111,8 +121,8 @@ func (p *Panel) buildAim(v services.FishingView) *ui.Embed {
 	}
 	if v.Aim != nil {
 		parts = append(parts, p.aimLines(v.Aim))
-		p.aimButtons(v.Aim, 0, false)
-		p.aimDue(v.Aim)
+		p.aimButtons(v.Aim, v, 0, false)
+		p.aimDue(v.Aim, nil)
 	}
 	e.Description = p.crewBlock(v.Crew) + strings.Join(append(parts, hint), "\n")
 	p.holdNav(v, 1)
@@ -131,11 +141,13 @@ func (p *Panel) holdNav(v services.FishingView, row int) {
 	p.merchantNav(v.Spot != fishing.SpotCreek, btn{row: row})
 }
 
-// legendHelp 說明按鈕：深海、傳說海域直接打開「選釣法」的主題。
+// legendHelp 說明按鈕：深海、傳說海域直接打開「選釣法」的主題，海岸、外海打開「釣法」。
 func (p *Panel) legendHelp(spot, row int) {
 	p.button(p.s("說明"), func(ctx context.Context, it ui.Interaction) error {
 		if spot == fishing.SpotAbyss || spot == fishing.SpotLegend {
 			p.fishHelpTopic = legendTopic
+		} else if boat.AimAt(spot) {
+			p.fishHelpTopic = methodTopic
 		}
 		p.goTo(ctx, it, "fish_help", "")
 		return nil

@@ -559,7 +559,7 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 	}
 	bst := boat.Parse(toolSettings(tool))
 	spot, ship, c := bst.SpotAt(now), bst.ShipLevelNow(now), boat.Current()
-	if bait.Effects, err = seaBaitEffects(ctx, t, bait, spot); err != nil {
+	if bait.Effects, err = baitAtSpot(ctx, t, bait, spot); err != nil {
 		return err
 	}
 	sea, tide := boat.IsSea(spot), ""
@@ -618,7 +618,7 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 		add(BuffSource{Name: b.f("🐟 魚群經過（剩 %d 竿）", bst.SchoolLeft)}, fishing.Effects{"rare_bp": c.Events.SchoolRareBP, "epic_bp": c.Events.SchoolEpicBP})
 	}
 	if matched {
-		add(b.src("跟對魚群", ""), boat.SchoolEffects(nil, true))
+		add(b.src("跟對魚群", ""), boat.SchoolEffects(spot, nil, true))
 	}
 	if len(l.Sources) > 0 {
 		l.Note = here
@@ -626,7 +626,7 @@ func (f *FishingService) fishBuffs(b *buffBoard) error {
 			l.Note += b.s("；海上的傳說魚機率固定，傳說的加成改加到史詩")
 		}
 		l.Note += b.s("；自動釣魚機只算天氣、活動、小鳥和它自己的魚餌")
-		b.add(b.s("稀有度"), show(boat.SchoolEffects(cast.Effects(risingEffects(academyFishEffects(base, b.perks), tide)), matched)), l)
+		b.add(b.s("稀有度"), show(boat.SchoolEffects(spot, cast.Effects(risingEffects(academyFishEffects(base, b.perks), tide)), matched)), l)
 	}
 
 	// 上鉤等待
