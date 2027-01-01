@@ -6,8 +6,10 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/services"
 )
@@ -268,7 +270,86 @@ func TestPhoneFishPagesWithFish(t *testing.T) {
 	p.chooseMany("依稀有度一次賣", []string{"common"})
 	check("魚簍勾選", "確認出售 30 隻", "取消", "上一頁", "魚塘")
 	p.goPage("pond")
-	check("魚塘", "補滿飼料", "開始釣魚", "我的魚簍")
+	check("魚塘", "魚簍上一頁", "魚簍下一頁", "補滿飼料", "開始釣魚", "我的魚簍")
 	p.chooseMany("選魚塘裡的魚出售", p.options("選魚塘裡的魚出售"))
 	check("魚塘勾選", "確認出售 2 隻", "取消", "我的魚簍")
+	// 魚塘的魚也超過一頁：兩種翻頁同時出現（2027-01-01）
+	e.exec(`UPDATE farm_tools SET settings = jsonb_set(settings::jsonb, '{level}', '3')::json WHERE tool_code = 'fish_pond'`)
+	if _, err := e.admin.PutFishInPond(e.ctx, pid, e.addFish(pid, "common", make([]int, 14)...)); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("pond")
+	check("魚塘兩種翻頁", "魚簍上一頁", "魚簍下一頁", "魚塘下一頁", "補滿飼料", "開始釣魚", "回釣魚中心")
+	p.click("魚塘下一頁")
+	contains(t, p.Text, "魚塘裡的魚（16/18，第 2/2 頁）")
+	p.chooseMany("選魚塘裡的魚出售", p.options("選魚塘裡的魚出售"))
+	check("魚塘兩種翻頁＋勾選", "確認出售 1 隻", "取消", "我的魚簍")
+}
+
+// TestPhonePondRows 魚塘頁在窄螢幕上的各種組合（魚塘與魚簍各有幾頁、有沒有極品、正在確認出售）每列都不會太寬，
+// 而且魚簍超過一頁、沒有在確認出售時一定有翻頁按鈕（2027-01-01）。
+func TestPhonePondRows(t *testing.T) {
+	now := time.Date(2027, 1, 1, 4, 0, 0, 0, time.UTC)
+	fish := func(i int) services.FishView {
+		return services.FishView{ID: int64(i + 1), Name: "泥鰍", Emoji: "🐟", Rarity: "common", RarityName: "普通", RarityEmoji: "⚪", WeightText: "10 g", Price: 10}
+	}
+	for _, pondFish := range []int{0, 2, 20, 33, 40} {
+		for _, basket := range []int{0, 3, 30, 100} {
+			for _, premiums := range []int{0, 2} {
+				for _, picking := range []bool{false, true} {
+					if picking && pondFish == 0 {
+						continue
+					}
+					v := services.PondView{Now: now, FarmLevel: 30, Unlocked: true, Gold: 9_000_000, Level: 6, MaxLevel: 7, Capacity: 40, EpicLimit: 10,
+						RareLimit: 2, FeedCap: 160, FeedPrice: 5, NextPrice: 1_600_000, Premiums: premiums, PremiumSum: premiums * 100_000}
+					for i := range pondFish {
+						v.Fish = append(v.Fish, services.PondFishView{ID: int64(i + 1), Name: "泥鰍", Emoji: "🐟", RarityEmoji: "⚪", RarityName: "普通", WeightText: "10 g", MaxText: "20 g", Price: 10})
+					}
+					for i := range basket {
+						v.Candidates = append(v.Candidates, services.PondCandidate{BasketFish: services.BasketFish{FishView: fish(1000 + i)}})
+					}
+					p := offlinePanel(i18n.Default)
+					p.cmds.PhoneButtons = true
+					if picking {
+						for i := range min(pondFish, 15) {
+							p.pondSellIDs = append(p.pondSellIDs, int64(i+1))
+						}
+					}
+					if _, err := p.buildPond(context.Background(), v); err != nil {
+						t.Fatal(err)
+					}
+					p.placeBackButtons()
+					p.fitRows()
+					name := fmt.Sprintf("魚塘 %d、魚簍 %d、極品 %d、確認出售 %v", pondFish, basket, premiums, picking)
+					rows := p.View.Rows()
+					if len(rows) > ui.MaxRows {
+						t.Error(name, len(rows))
+					}
+					var labels []string
+					for _, row := range rows {
+						width := 0
+						for _, it := range row {
+							if b, ok := it.(*ui.Button); ok {
+								width += buttonWidth(b)
+								labels = append(labels, b.Label)
+							}
+						}
+						limit := 380
+						if pondFish > pondPageSize && pondFish < 40 && basket <= ui.MaxOptions && !picking {
+							limit = 440 // 只有魚塘翻頁時和以前一樣
+						}
+						if width > limit {
+							t.Errorf("%s：這一列太寬（%d）：%v", name, width, p.View.Buttons())
+						}
+					}
+					if want := basket > ui.MaxOptions && pondFish < 40 && !picking; slices.Contains(labels, "魚簍下一頁") != want || slices.Contains(labels, "魚簍上一頁") != want {
+						t.Errorf("%s：%v", name, labels)
+					}
+					if s, ok := rows[0][0].(*ui.Select); !ok || s.Row != 0 || !strings.Contains(s.Placeholder, "🐟") {
+						t.Errorf("%s：放魚選單要在最上面", name)
+					}
+				}
+			}
+		}
+	}
 }

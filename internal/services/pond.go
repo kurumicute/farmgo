@@ -54,6 +54,7 @@ type PondFishView struct {
 type PondCandidate struct {
 	BasketFish
 	Reason string // 不能放的原因（可以放時為 ""）
+	Quota  string // 這種魚的名額滿了：rare（🌟 珍稀魚）、epic（史詩魚）；還有名額時為 ""（2027-01-01）
 }
 
 // PondView 魚塘頁。
@@ -264,8 +265,14 @@ func (f *FishingService) Pond(ctx context.Context, playerID int64) (PondView, er
 			return v, err
 		}
 		for _, r := range basket {
-			v.Candidates = append(v.Candidates, PondCandidate{BasketFish{NewFishView(r.Fish, r.Type), false},
-				pondPlaceError(r.Fish.Rarity, r.Type, st.Effective())})
+			c := PondCandidate{BasketFish: BasketFish{NewFishView(r.Fish, r.Type), false}, Reason: pondPlaceError(r.Fish.Rarity, r.Type, level)}
+			switch rare := pond.IsRare(r.Fish.Rarity, seaFish(r.Type)); {
+			case rare && v.RareCount >= v.RareLimit:
+				c.Quota = "rare"
+			case !rare && r.Fish.Rarity == "epic" && v.EpicCount >= v.EpicLimit:
+				c.Quota = "epic"
+			}
+			v.Candidates = append(v.Candidates, c)
 		}
 		return v, nil
 	})

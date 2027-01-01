@@ -861,6 +861,13 @@
   - **加成檢查**：沒有縮短任何時間；`TestStackedBonuses*` 通過。
   - 測試：`TestRareShovel`、`TestRareShovelLabSeeds`、`TestRareShovelPanel`、`TestRareShovelTranslated`；手機版面測試的全工具玩家也加上這個工具。
   - **2026-12-27 20:23 已部署**（commit `02efdb9`，沒有 Migration，重啟 10 秒；備份 `/opt/backup/pre_shovel_20261227.dump`，舊映像 `farmgm-go:pre-shovel-20261227`，Bot 日誌 `bot_log_20261227d.txt`），更新日誌「2026/12/27（4）」已發。
+- **2027-01-01（2）（玩家反映，不用 Migration）🐟 魚塘放魚選單改成按鈕翻頁，不能放魚時留著說明**：
+  - 前一版把翻頁藏在「從魚簍放魚進魚塘」選單裡，不打開看不到。改成「魚簍上一頁／魚簍下一頁」按鈕（每頁 25 隻，`pondPutMenu`），拿掉選單內的翻頁選項。
+  - 魚塘滿了、魚簍是空的、魚簍裡的魚都不能放時，選單留在原位、停用並寫出原因（以前整個消失）；魚塘滿了另外在按鈕上方寫要先賣魚或升級。
+  - 珍稀魚、史詩魚的名額滿了時，這些魚排到最後並標 🔒（`PondCandidate.Quota`），能放的魚在第 1 頁。
+  - 手機排得下：有魚簍翻頁時不放「重新整理」「釣具商店」；魚塘也超過一頁時改用一顆「魚塘下一頁」、不放「我的魚簍」；正在確認出售時不放翻頁、重新整理、商店。
+  - **加成檢查**：只改畫面，沒有改任何時間或加成；`TestStackedBonuses*` 通過。
+  - 測試：`TestPondPutPaged`（改寫）、`TestPondPutTranslated`、`TestPhonePondRows`、`TestPhoneFishPagesWithFish`。本機測試資料庫（0076）完整測試通過。**尚未部署**。
 - **2027-01-01（玩家反映，不用 Migration）🐟 魚塘放魚可以翻頁、🤖 釣魚機的組裝選單不再消失**：
   - **魚塘放魚**：「從魚簍放魚進魚塘」原本只列前 25 隻，魚簍更多時後面的魚選不到。改成選單內翻頁（`pagedOptions`，`Panel.pondPutPage`）。魚和翻頁一起勾時只翻頁，並提示魚還沒放。
   - **釣魚機**：組裝選單原本只列現在就能組裝的組件，裝完導航 II（外海）金幣或零件不夠時整個選單會不見。改成還沒裝的都列出來，還不能組裝的標 🔒 並寫還差多少金幣、零件（`autoModuleLack`），選了只說明、不會出現確認按鈕。加速滿級時留著停用的「釣魚機加速已滿級」。
@@ -1369,7 +1376,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `go.sum` | `ba7536190d562ae1521184a35deadfb22892d9a0a1b33fb040639fa74dd5fa30` |
 | `i18n/README.md` | `5804b3be07f09e59ea5ac2e9a3939e09765eb418d5ed9965ba0b74abd70bfedc` |
 | `i18n/en.json` | `0640929aa9f299a0e00f6e2daa108fd78e8feb3104dfac6a140f03f2407d09da` |
-| `i18n/en.text.json` | `151765c47bb9893de0c934f9a36a427bf0a4d17f63002c07355796dddc1a1f6d` |
+| `i18n/en.text.json` | `581d208c6bc6a3c1a4db24190823a8f0322129a001a1f8d18b539edfb9924a41` |
 | `i18n/i18n.go` | `108316fa4af9e0cb138f5ae19bd9407d154470092f4e35fcdb657be6ed683375` |
 | `i18n/i18n_test.go` | `ecc46f29399efafd305ab35c804a7ce3a79f20a86d60fb83adaca800faa2b4e2` |
 | `i18n/site/en.json` | `fe9b25689527283bacbc4ce54c262907ad9fd214500090a763aff07097caf692` |
@@ -1451,7 +1458,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/pages_marketorder.go` | `e10a91b3fb7260c3fc2f9637780f60343bf79a0cd274777f3469bb18e3af27c4` |
 | `internal/bot/pages_merchant.go` | `27ca9d8a293919f97c353e407751f82b68bbd87267e886705f9e99f9834bae12` |
 | `internal/bot/pages_npc.go` | `65c58904b0d81997554e3228c7233553460d372dc1a7006dd1a7c0b17d32da1e` |
-| `internal/bot/pages_pond.go` | `693ad546a33bb7b4f0e0e7bc71140bb928fc0596afae2b5fe56480e3d9df7e40` |
+| `internal/bot/pages_pond.go` | `f4be2b8791a2b160e53834a19bc28a90b222982c75d43d1173d59fd759ca88d7` |
 | `internal/bot/pages_progress.go` | `12ac38ed3a64bf3d7988cfc1e58984745c23d8b16234e75f7bec20ebd3b2cf7f` |
 | `internal/bot/pages_quests.go` | `4051c6388725a3905946294b38a38431e24de22ceaaa722d5b64fd641fdc6aef` |
 | `internal/bot/pages_race.go` | `ff40d2fa3bec03d5ba0c3761f18bc09324d861bfb5b57b41a59929a273afd8f9` |
@@ -1479,7 +1486,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_encounter_test.go` | `b2231745348d26fe237c68fead79fef24ee1d94b7b470a0c26b7f234e452f9a9` |
 | `internal/bot/panel_expansions_test.go` | `1bf7ecc9571a62c7be8fbb19961322afd8fff6afe1819f74765023470dafba34` |
 | `internal/bot/panel_fishhelp_test.go` | `d976188aa9e95971b236c6aac33b891370637cfdb8994f4f86a01180777775e0` |
-| `internal/bot/panel_fishing_test.go` | `791ce46229e2ea6c40be4bc4551586ad158b018bcde66d59b79a0f48d2e03bba` |
+| `internal/bot/panel_fishing_test.go` | `e5b818df5c651e1973cb91ec3abe0a7c90ac07a625fe4e6ef2f3ba6ad7107499` |
 | `internal/bot/panel_fishnext_test.go` | `f708784670c962c06ec1e589d1e7399d1bf27dcadd0a7971dcd0ea24eb1facba` |
 | `internal/bot/panel_gearsell_test.go` | `9c3f4dbaf5b6d31e177afe2bbe3e88fdd82133d2ad41b301b08667a927a69e94` |
 | `internal/bot/panel_go_features_test.go` | `c6f2bd74784baec2e41f7786e84509b7782d764e053629bca4adfe779cd09dda` |
@@ -1488,7 +1495,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/bot/panel_lab_test.go` | `4f867098dbde9207754d07ef800d21bbbda78ff5a001949a93f29c6cae6fc866` |
 | `internal/bot/panel_legend_test.go` | `8a96f53a746a9706271a4a46c273823ed0d83b49a4b5bd698747b52354e1d0cc` |
 | `internal/bot/panel_market_test.go` | `0e375753f44dcdceb60f226c28ec729a4866a46e22972e14974e69471b563a1a` |
-| `internal/bot/panel_phone_test.go` | `bd8c915794bbb85567cad56bb0b1d76f90e5be9c26985e103c3e2ef63c0fcb8e` |
+| `internal/bot/panel_phone_test.go` | `a880ac0dca69d42648c37454e52706e27d2b7d2ba8bcc68d5547f257922b5ae6` |
 | `internal/bot/panel_progress_test.go` | `bde0eb53cc04b9c9d893705f75134e1f529cb1d0b6c348d451a8b641372c630c` |
 | `internal/bot/panel_quests_test.go` | `681f3da8f7b19db0c68aa50b01657ac7255a4d369ecdb5661464aefef5060cee` |
 | `internal/bot/panel_ranch_test.go` | `4f64ddce2990eb55b142198727b2d1dac8802e3db0305994f005fa818fd28c72` |
@@ -1898,7 +1905,7 @@ Discord 面板（`app/discord_bot`，約 5,600 行）。函式庫：`github.com/
 | `internal/services/pets_test.go` | `b8fa8572788a4d58814d78993e75b584a87fcbbe28542029eeedae3d4042ff60` |
 | `internal/services/players.go` | `8f9a61c8213a6309b2951e0277176a3bbc9faf9bff19272fdabf58b64d53b8fb` |
 | `internal/services/pollen.go` | `e5d653ea3a8a7d1c24c3e7b9af8541736f3b875690135124acf8547a12b12099` |
-| `internal/services/pond.go` | `f4c8aa4eea9c286d1cf8cb8cb61d22eaffc42d5b3dba99804656d61680b164c7` |
+| `internal/services/pond.go` | `8c41d0f826163775c0fd5983bbbcf340af0165345cb579de5c0be96a7591006f` |
 | `internal/services/pond_test.go` | `88f2c15f440f6c357e9969e244a49c8554d6e2535a963600657d5880d6146073` |
 | `internal/services/prizes.go` | `5206e73b56384f6af30fb6f8dacfb1c1fde7cff816ae00173a5a5a983d41106d` |
 | `internal/services/prizes_test.go` | `5b57b45ae5fd2e667a7229f30f3d2bea1d85b2a99487dd213a932d85031ac0f2` |

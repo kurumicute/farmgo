@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"farmgm/i18n"
 	"farmgm/internal/bot/ui"
 	"farmgm/internal/game/featurecfg"
 	"farmgm/internal/game/fishing"
@@ -812,64 +813,127 @@ func TestPondStartsFishing(t *testing.T) {
 	p.button("開始釣魚")
 }
 
-// TestPondPutPaged 魚簍超過 25 隻時，「從魚簍放魚進魚塘」可以翻頁選到每一隻（2027-01-01 玩家反映後面的魚放不了）。
+// TestPondPutPaged 魚簍超過 25 隻時，魚塘頁有「魚簍上一頁／下一頁」按鈕，每一隻都選得到；魚塘滿了、名額滿了、
+// 魚簍空的時候放魚選單留在原位並說明原因（2027-01-01 玩家反映）。
 func TestPondPutPaged(t *testing.T) {
 	e := setup(t)
 	e.allIn()
 	p := e.fisher(alice, "玩家")
 	pid := p.panel.playerID
-	if _, err := e.admin.BuildPond(e.ctx, pid); err != nil {
+	if _, err := e.admin.BuildPond(e.ctx, pid); err != nil { // Lv.1：10 隻，史詩魚 2 隻
 		t.Fatal(err)
 	}
 	const menu = "從魚簍放魚進魚塘"
+	labels := func() string { return strings.Join(p.labels(), ",") }
+	disabled := func(why string) {
+		t.Helper()
+		s := p.selectMenu(why)
+		if s == nil || !s.Disabled || s.Row != 0 || len(s.Options) != 1 {
+			t.Fatalf("%s：%+v", why, s)
+		}
+		notContains(t, labels(), "魚簍下一頁")
+	}
+	p.goPage("pond")
+	disabled("魚簍是空的")
+
 	var prices []int
 	for i := range 25 {
 		prices = append(prices, 10+i)
 	}
 	all := e.addFish(pid, "common", prices...)
 	p.goPage("pond")
-	if got := p.options(menu); len(got) != 25 || slices.Contains(got, pageNext) { // 剛好 25 隻一頁放得下，不用翻頁
+	if got := p.options(menu); len(got) != 25 { // 剛好 25 隻一頁放得下，不用翻頁
 		t.Fatal(got)
 	}
-	for i := range 25 {
-		prices[i] = 100 + i
-	}
-	all = append(all, e.addFish(pid, "common", prices...)...)
+	notContains(t, labels(), "魚簍下一頁")
+	p.button("重新整理")
+	p.button("釣具商店")
+	all = append(all, e.addFish(pid, "common", append(prices, 1, 2, 3, 4, 5)...)...)
 
 	p.goPage("pond")
 	seen := map[string]bool{}
-	for page := 1; page <= 3; page++ { // 50 隻 = 23＋23＋4
+	for page := 1; page <= 3; page++ { // 55 隻 = 25＋25＋5
 		got := p.options(menu)
-		if got[0] != pagePrev || got[len(got)-1] != pageNext || len(got) > ui.MaxOptions {
-			t.Fatal(page, got)
+		if holder := p.selectMenu(menu).Placeholder; !strings.Contains(holder, fmt.Sprintf("還有 10 個位子，第 %d/3 頁", page)) || len(got) > ui.MaxOptions {
+			t.Fatal(holder, len(got))
 		}
-		if holder := p.selectMenu(menu).Placeholder; !strings.Contains(holder, fmt.Sprintf("第 %d/3 頁", page)) {
-			t.Fatal(holder)
-		}
-		for _, v := range got[1 : len(got)-1] {
+		for _, v := range got {
 			seen[v] = true
 		}
 		if page < 3 {
-			p.chooseMany(menu, []string{pageNext})
+			p.click("魚簍下一頁")
 		}
 	}
 	if len(seen) != len(all) {
 		t.Fatal("每一隻都要選得到", len(seen), len(all))
 	}
-
 	inPond := func() int { return len(must[services.PondView](t)(e.admin.Pond(e.ctx, pid)).Fish) }
-	// 魚和翻頁一起勾：只翻頁，魚不動，並說明
-	last := p.options(menu)
-	fish := last[1]
-	p.chooseMany(menu, []string{fish, pageNext})
-	contains(t, p.Text, "剛才勾的 1 隻魚還沒放進魚塘")
-	if inPond() != 0 || !strings.Contains(p.selectMenu(menu).Placeholder, "第 1/3 頁") {
-		t.Fatal(inPond(), p.selectMenu(menu).Placeholder)
-	}
-	// 最後一頁的魚放得進去
-	p.chooseMany(menu, []string{pagePrev})
-	p.chooseMany(menu, []string{fish})
-	if inPond() != 1 || slices.Contains(p.options(menu), fish) {
+	last := p.options(menu) // 最後一頁的魚放得進去
+	p.chooseMany(menu, last)
+	if inPond() != 5 || slices.Contains(p.options(menu), last[0]) {
 		t.Fatal(inPond(), p.Text)
+	}
+	p.goPage("pond")
+	before := p.selectMenu(menu).Placeholder
+	p.click("魚簍上一頁")
+	p.click("魚簍下一頁")
+	if after := p.selectMenu(menu).Placeholder; after != before {
+		t.Fatal(before, after)
+	}
+
+	// 魚塘滿了：選單還在、停用，並說明要怎麼做
+	p.chooseMany(menu, p.options(menu)[:5])
+	p.goPage("pond")
+	disabled("魚塘滿了（10/10）")
+	contains(t, p.Text, "🚫 魚塘滿了（10/10）：先賣掉魚塘裡的魚，或升級魚塘")
+	p.button("重新整理")
+
+	// 史詩魚名額滿了：排在最後並標 🔒，能放的魚在前面
+	e.exec("UPDATE farm_fish SET sold_at = now(), sold_price = 0 WHERE pond_weight_g IS NOT NULL OR price > 12")
+	if _, err := e.admin.PutFishInPond(e.ctx, pid, e.addFish(pid, "epic", 500, 500)); err != nil {
+		t.Fatal(err)
+	}
+	epic := e.addFish(pid, "epic", 900)[0]
+	p.goPage("pond")
+	opts := p.selectMenu(menu).Options
+	if o := opts[len(opts)-1]; o.Value != fmt.Sprint(epic) || o.Emoji != "🔒" || !strings.Contains(o.Description, "史詩魚名額滿了（2/2）") || opts[0].Emoji == "🔒" {
+		t.Fatalf("%+v", opts)
+	}
+
+	// 魚簍裡只有不能放的魚（Lv.1 不能放傳說魚）
+	e.exec("UPDATE farm_fish SET sold_at = now(), sold_price = 0 WHERE pond_weight_g IS NULL AND sold_at IS NULL")
+	e.addFish(pid, "legendary", 9000)
+	p.goPage("pond")
+	disabled("魚簍裡的魚都不能放進這個魚塘")
+}
+
+// TestPondPutTranslated 放魚選單的各種狀態：英文介面不留中文。
+func TestPondPutTranslated(t *testing.T) {
+	fish := func(n int, quota string) (out []services.PondCandidate) {
+		for i := range n {
+			out = append(out, services.PondCandidate{BasketFish: services.BasketFish{FishView: services.FishView{ID: int64(i + 1), Name: "泥鰍", Emoji: "🐟",
+				Rarity: "common", RarityName: "普通", RarityEmoji: "⚪", WeightText: "10 g", Price: 10}}, Quota: quota})
+		}
+		return out
+	}
+	base := services.PondView{Now: time.Date(2027, 1, 1, 4, 0, 0, 0, time.UTC), FarmLevel: 20, Unlocked: true, Gold: 1000, Level: 6, MaxLevel: 7,
+		Capacity: 34, EpicLimit: 8, EpicCount: 8, RareLimit: 2, RareCount: 2, FeedCap: 136, FeedPrice: 5, FeedHours: -1, NextPrice: 1_600_000}
+	paged, full, top, none := base, base, base, base
+	paged.Candidates = append(fish(30, ""), append(fish(3, "rare"), fish(3, "epic")...)...)
+	full.Candidates, full.Capacity = fish(3, ""), 0
+	top.Candidates, top.Capacity, top.Level = fish(3, ""), 0, 7
+	none.Candidates = []services.PondCandidate{{BasketFish: fish(1, "")[0].BasketFish, Reason: "不能放"}}
+	for _, lang := range []string{i18n.Default, "en"} {
+		for i, v := range []services.PondView{base, paged, full, top, none} {
+			for page := range 2 {
+				p := offlinePanel(lang)
+				p.pondPutPage = page
+				em, err := p.buildPond(context.Background(), v)
+				if err != nil {
+					t.Fatal(err)
+				}
+				checkEnglish(t, lang, fmt.Sprint("魚塘放魚 ", i, page), pageText(t, p, em))
+			}
+		}
 	}
 }

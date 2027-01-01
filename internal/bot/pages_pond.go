@@ -148,6 +148,13 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 	if v.Premiums > 0 {
 		bottom = append(bottom, p.f("✨ 池養極品 **%d** 隻，共 **%s** 金幣", v.Premiums, money(v.PremiumSum)))
 	}
+	if len(fish) >= v.Capacity && len(v.Candidates) > 0 { // 滿了：說明為什麼不能放（2027-01-01，以前放魚的選單直接消失）
+		if v.Level < v.MaxLevel {
+			bottom = append(bottom, p.f("🚫 魚塘滿了（%d/%d）：先賣掉魚塘裡的魚，或升級魚塘，才能再放魚簍裡的魚", len(fish), v.Capacity))
+		} else {
+			bottom = append(bottom, p.f("🚫 魚塘滿了（%d/%d）：先賣掉魚塘裡的魚，才能再放魚簍裡的魚", len(fish), v.Capacity))
+		}
+	}
 	parts = append(parts, strings.Join(bottom, "\n"))
 	e.Description = runes(sections(parts...), 4000)
 	today := weather.Today(v.Now)
@@ -156,52 +163,12 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 		e.Footer += "　" + rule
 	}
 
-	// 第 0 列：放魚（魚簍裡可以放的魚）
-	free := v.Capacity - len(fish)
-	var cands []services.PondCandidate
-	for _, c := range v.Candidates {
-		if c.Reason == "" {
-			cands = append(cands, c)
-		}
-	}
-	if free > 0 && len(cands) > 0 {
-		all := make([]option, len(cands))
-		for i, c := range cands {
-			all[i] = option{runes(p.s(c.Name)+" "+c.WeightText, 100), fmt.Sprint(c.ID),
-				runes(p.f("%s｜現在 %s 金", p.s(c.RarityName), money(c.Price)), 100), c.RarityEmoji}
-		}
-		opts, page, putPages := pagedOptions(all, p.pondPutPage) // 超過 25 隻時選單內翻頁（2027-01-01 玩家反映後面的魚選不到）
-		p.pondPutPage = page
-		holder := p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子）…", free)
-		if putPages > 1 {
-			holder = p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子，第 %d/%d 頁）…", free, page+1, putPages)
-		}
-		put := &ui.Select{Placeholder: holder, Row: 0, MinValues: 1,
-			MaxValues: min(len(opts), free), OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
-				isTurn := func(v string) bool { return v == pagePrev || v == pageNext }
-				if i := slices.IndexFunc(values, isTurn); i >= 0 {
-					turnPage(values[i], &p.pondPutPage, putPages)
-					notice := ""
-					if n := len(slices.DeleteFunc(slices.Clone(values), isTurn)); n > 0 { // 魚和翻頁一起勾：只翻頁，說清楚魚還沒放
-						notice = p.f("📄 只翻了頁，剛才勾的 %d 隻魚還沒放進魚塘。放魚和翻頁要分開選。", n)
-					}
-					p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
-					return nil
-				}
-				ids, err := parseIDs(values)
-				if err != nil {
-					return err
-				}
-				p.act(ctx, it, p.call("put_fish_in_pond", func(ctx context.Context) (services.ActionResult, error) {
-					return p.svc().PutFishInPond(ctx, p.playerID, ids)
-				}), actOpts{})
-				return nil
-			}}
-		for _, o := range opts {
-			put.Options = append(put.Options, ui.SelectOption{Label: o.label, Value: o.value, Description: o.desc, Emoji: o.emoji})
-		}
-		p.add(put)
-	}
+	// 第 0 列：放魚（魚簍裡可以放的魚；選單內容與頁數在 pondPutMenu）
+	putPages := p.pondPutMenu(v)
+	// 按鈕只有 3 列：正在確認出售時不放翻頁、重新整理、商店；有魚簍翻頁，或魚塘滿了又有翻頁時不放重新整理、商店（翻頁就會重新整理）
+	picking := len(p.pondSellIDs) > 0
+	putTurn := putPages > 1 && !picking
+	extra := !picking && !putTurn && (pages <= 1 || len(fish) < v.Capacity)
 	// 第 1 列：選魚賣出（這一頁的魚），按「確認出售」才賣
 	if len(shown) > 0 {
 		sell := &ui.Select{Placeholder: p.s("💰 選魚塘裡的魚出售…"), Row: 1, MinValues: 1, MaxValues: len(shown),
@@ -224,13 +191,24 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 		}
 		p.add(sell)
 	}
-	// 第 2 列：賣掉全部極品、補滿飼料、升級、重新整理
+	// 第 2 列：放魚選單的翻頁（魚簍的魚超過一頁時）、賣掉全部極品、補滿飼料、升級、重新整理
+	if putTurn {
+		turn := func(step int) ui.Handler {
+			return func(ctx context.Context, it ui.Interaction) error {
+				p.pondPutPage = ((p.pondPutPage+step)%putPages + putPages) % putPages
+				p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
+				return nil
+			}
+		}
+		p.button(p.s("魚簍上一頁"), turn(-1), btn{emoji: "◀️", row: 2})
+		p.button(p.s("魚簍下一頁"), turn(1), btn{emoji: "▶️", row: 2})
+	}
 	p.button(p.f("賣掉全部極品（%d 隻，%s 金）", v.Premiums, money(v.PremiumSum)), func(ctx context.Context, it ui.Interaction) error {
 		p.act(ctx, it, p.call("sell_pond_fish", func(ctx context.Context) (services.ActionResult, error) {
 			return p.svc().SellPondFish(ctx, p.playerID, nil)
 		}), actOpts{})
 		return nil
-	}, btn{emoji: "✨", style: ui.Success, row: 2, disabled: v.Premiums == 0, short: p.s("賣掉全部極品")})
+	}, btn{emoji: "✨", style: ui.Success, row: 2, disabled: v.Premiums == 0, short: p.s("賣掉極品")})
 	need := v.FeedCap - v.Feed
 	buy := max(0, need-v.FeedInBag)
 	feedLabel := p.s("補滿飼料")
@@ -261,10 +239,12 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "⬆️", style: style, row: 2, disabled: v.Gold < v.NextPrice, short: short})
 	}
-	p.button(p.s("重新整理"), func(ctx context.Context, it ui.Interaction) error {
-		p.goTo(ctx, it, "pond", "")
-		return nil
-	}, btn{emoji: "🔄", row: 2})
+	if extra {
+		p.button(p.s("重新整理"), func(ctx context.Context, it ui.Interaction) error {
+			p.goTo(ctx, it, "pond", "")
+			return nil
+		}, btn{emoji: "🔄", row: 2})
+	}
 	// 第 3 列：確認出售、開始釣魚、翻頁
 	if len(p.pondSellIDs) > 0 {
 		var chosen []services.PondFishView
@@ -302,7 +282,7 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: "🎣", style: ui.Success, row: 3})
 	}
-	if pages > 1 {
+	if pages > 1 && !picking {
 		turn := func(step int) ui.Handler {
 			return func(ctx context.Context, it ui.Interaction) error {
 				p.pondPage = ((p.pondPage+step)%pages + pages) % pages
@@ -311,15 +291,82 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 				return nil
 			}
 		}
-		p.button(p.s("上一頁"), turn(-1), btn{emoji: "◀️", row: 3})
-		p.button(p.s("下一頁"), turn(1), btn{emoji: "▶️", row: 3})
+		if putTurn { // 兩種翻頁同時出現：魚塘最多 3 頁，一顆循環翻頁就好
+			p.button(p.s("魚塘下一頁"), turn(1), btn{emoji: "⏭️", row: 3})
+		} else {
+			p.button(p.s("上一頁"), turn(-1), btn{emoji: "◀️", row: 3})
+			p.button(p.s("下一頁"), turn(1), btn{emoji: "▶️", row: 3})
+		}
 	}
 	// 第 4 列：導覽
-	p.nav(p.s("我的魚簍"), "fish_basket", btn{emoji: "🎒", row: 4})
-	p.nav(p.s("釣具商店"), "fish_shop", btn{emoji: "🛒", row: 4})
+	if pages <= 1 || !putTurn {
+		p.nav(p.s("我的魚簍"), "fish_basket", btn{emoji: "🎒", row: 4})
+	}
+	if extra {
+		p.nav(p.s("釣具商店"), "fish_shop", btn{emoji: "🛒", row: 4})
+	}
 	p.nav(p.s("回釣魚中心"), "fishing", btn{emoji: "🎣", row: 4})
 	p.navBack(4)
 	return e, nil
+}
+
+// pondPutMenu 「從魚簍放魚進魚塘」選單，回傳共幾頁（每頁 25 隻，翻頁按鈕在第 2 列）。
+// 現在不能放魚時（魚塘滿了、沒有能放的魚）選單留在原位、停用並寫出原因，不要直接消失（2027-01-01 玩家反映）。
+// 名額滿了的珍稀魚、史詩魚排在最後並標 🔒，能放的才會在第 1 頁。
+func (p *Panel) pondPutMenu(v services.PondView) int {
+	var cands []services.PondCandidate
+	for _, c := range v.Candidates {
+		if c.Reason == "" {
+			cands = append(cands, c)
+		}
+	}
+	free, why := v.Capacity-len(v.Fish), ""
+	switch {
+	case len(v.Candidates) == 0:
+		why = p.s("🐟 魚簍是空的，釣到魚才能放進魚塘")
+	case free <= 0:
+		why = p.f("🐟 魚塘滿了（%d/%d），現在不能放魚", len(v.Fish), v.Capacity)
+	case len(cands) == 0:
+		why = p.s("🐟 魚簍裡的魚都不能放進這個魚塘")
+	}
+	if why != "" {
+		p.add(&ui.Select{Placeholder: cut(why, 150), Row: 0, Disabled: true, Options: []ui.SelectOption{{Label: p.s("現在不能放魚"), Value: "none"}},
+			OnSelect: func(context.Context, ui.Interaction, string) error { return nil }})
+		return 1
+	}
+	slices.SortStableFunc(cands, func(a, b services.PondCandidate) int {
+		return min(len(a.Quota), 1) - min(len(b.Quota), 1)
+	})
+	shown, page, pages := pageOf(cands, p.pondPutPage) // 以前只列前 25 隻，後面的選不到（2027-01-01 玩家反映）
+	p.pondPutPage = page
+	holder := p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子）…", free)
+	if pages > 1 {
+		holder = p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子，第 %d/%d 頁）…", free, page+1, pages)
+	}
+	put := &ui.Select{Placeholder: holder, Row: 0, MinValues: 1, MaxValues: min(len(shown), free),
+		OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+			ids, err := parseIDs(values)
+			if err != nil {
+				return err
+			}
+			p.act(ctx, it, p.call("put_fish_in_pond", func(ctx context.Context) (services.ActionResult, error) {
+				return p.svc().PutFishInPond(ctx, p.playerID, ids)
+			}), actOpts{})
+			return nil
+		}}
+	for _, c := range shown {
+		o := ui.SelectOption{Label: runes(p.s(c.Name)+" "+c.WeightText, 100), Value: fmt.Sprint(c.ID),
+			Description: runes(p.f("%s｜現在 %s 金", p.s(c.RarityName), money(c.Price)), 100), Emoji: c.RarityEmoji}
+		switch c.Quota {
+		case "rare":
+			o.Emoji, o.Description = "🔒", p.f("珍稀魚名額滿了（%d/%d），先賣掉魚塘裡的一隻", v.RareCount, v.RareLimit)
+		case "epic":
+			o.Emoji, o.Description = "🔒", p.f("史詩魚名額滿了（%d/%d），先賣掉魚塘裡的一隻", v.EpicCount, v.EpicLimit)
+		}
+		put.Options = append(put.Options, o)
+	}
+	p.add(put)
+	return pages
 }
 
 // parseIDs 選單的值 → 魚的 ID。
