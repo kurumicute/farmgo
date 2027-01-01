@@ -867,7 +867,7 @@
   - 珍稀魚、史詩魚的名額滿了時，這些魚排到最後並標 🔒（`PondCandidate.Quota`），能放的魚在第 1 頁。
   - 手機排得下：有魚簍翻頁時不放「重新整理」「釣具商店」；魚塘也超過一頁時改用一顆「魚塘下一頁」、不放「我的魚簍」；正在確認出售時不放翻頁、重新整理、商店。
   - **加成檢查**：只改畫面，沒有改任何時間或加成；`TestStackedBonuses*` 通過。
-  - 測試：`TestPondPutPaged`（改寫）、`TestPondPutTranslated`、`TestPhonePondRows`、`TestPhoneFishPagesWithFish`。本機測試資料庫（0076）完整測試通過。**尚未部署**。
+  - 測試：`TestPondPutPaged`（改寫）、`TestPondPutTranslated`、`TestPhonePondRows`、`TestPhoneFishPagesWithFish`。本機測試資料庫（0076）完整測試通過。**2027-01-01 22:40 已部署**（commit `09f344a`，沒有 Migration，重啟 10 秒，等最後一位出航的玩家回來才重啟；備份 `/opt/backup/pre_pondbtn_20270101.dump`，舊映像 `farmgm-go:pre-pondbtn-20270101`，Bot 日誌 `bot_log_20270101b.txt`），同一天的更新日誌「2027/01/01」已改成新的說明。
 - **2027-01-01（玩家反映，不用 Migration）🐟 魚塘放魚可以翻頁、🤖 釣魚機的組裝選單不再消失**：
   - **魚塘放魚**：「從魚簍放魚進魚塘」原本只列前 25 隻，魚簍更多時後面的魚選不到。改成選單內翻頁（`pagedOptions`，`Panel.pondPutPage`）。魚和翻頁一起勾時只翻頁，並提示魚還沒放。
   - **釣魚機**：組裝選單原本只列現在就能組裝的組件，裝完導航 II（外海）金幣或零件不夠時整個選單會不見。改成還沒裝的都列出來，還不能組裝的標 🔒 並寫還差多少金幣、零件（`autoModuleLack`），選了只說明、不會出現確認按鈕。加速滿級時留著停用的「釣魚機加速已滿級」。
