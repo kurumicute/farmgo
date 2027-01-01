@@ -164,12 +164,30 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 			cands = append(cands, c)
 		}
 	}
-	if len(cands) > 25 {
-		cands = cands[:25]
-	}
 	if free > 0 && len(cands) > 0 {
-		put := &ui.Select{Placeholder: p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子）…", free), Row: 0, MinValues: 1,
-			MaxValues: min(len(cands), free), OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+		all := make([]option, len(cands))
+		for i, c := range cands {
+			all[i] = option{runes(p.s(c.Name)+" "+c.WeightText, 100), fmt.Sprint(c.ID),
+				runes(p.f("%s｜現在 %s 金", p.s(c.RarityName), money(c.Price)), 100), c.RarityEmoji}
+		}
+		opts, page, putPages := pagedOptions(all, p.pondPutPage) // 超過 25 隻時選單內翻頁（2027-01-01 玩家反映後面的魚選不到）
+		p.pondPutPage = page
+		holder := p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子）…", free)
+		if putPages > 1 {
+			holder = p.f("🐟 從魚簍放魚進魚塘（還有 %d 個位子，第 %d/%d 頁）…", free, page+1, putPages)
+		}
+		put := &ui.Select{Placeholder: holder, Row: 0, MinValues: 1,
+			MaxValues: min(len(opts), free), OnSelectMany: func(ctx context.Context, it ui.Interaction, values []string) error {
+				isTurn := func(v string) bool { return v == pagePrev || v == pageNext }
+				if i := slices.IndexFunc(values, isTurn); i >= 0 {
+					turnPage(values[i], &p.pondPutPage, putPages)
+					notice := ""
+					if n := len(slices.DeleteFunc(slices.Clone(values), isTurn)); n > 0 { // 魚和翻頁一起勾：只翻頁，說清楚魚還沒放
+						notice = p.f("📄 只翻了頁，剛才勾的 %d 隻魚還沒放進魚塘。放魚和翻頁要分開選。", n)
+					}
+					p.refresh(ctx, it, notice, nil, p.s("重繪"), time.Time{})
+					return nil
+				}
 				ids, err := parseIDs(values)
 				if err != nil {
 					return err
@@ -179,9 +197,8 @@ func (p *Panel) buildPond(_ context.Context, data any) (*ui.Embed, error) {
 				}), actOpts{})
 				return nil
 			}}
-		for _, c := range cands {
-			put.Options = append(put.Options, ui.SelectOption{Label: runes(p.s(c.Name)+" "+c.WeightText, 100), Value: fmt.Sprint(c.ID),
-				Description: runes(p.f("%s｜現在 %s 金", p.s(c.RarityName), money(c.Price)), 100), Emoji: c.RarityEmoji})
+		for _, o := range opts {
+			put.Options = append(put.Options, ui.SelectOption{Label: o.label, Value: o.value, Description: o.desc, Emoji: o.emoji})
 		}
 		p.add(put)
 	}

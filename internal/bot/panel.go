@@ -133,6 +133,7 @@ type Panel struct {
 	fishPage          int
 	pondSellIDs       []int64 // 魚塘頁勾選出售的魚（2026-11-24）
 	pondPage          int
+	pondPutPage       int   // 「從魚簍放魚進魚塘」選單的頁碼（2027-01-01）
 	planterPage       int   // 自動播種機-改設定頁：作物選單的頁碼（2026-12-29）
 	planterLockPage   int   // 自動播種機-改設定頁：解除鎖定選單的頁碼
 	uprootSel         []int // 剷除作物頁勾選的土地（2026-12-06）

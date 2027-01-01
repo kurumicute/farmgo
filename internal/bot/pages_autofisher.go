@@ -5,6 +5,8 @@ package bot
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -36,6 +38,23 @@ func (p *Panel) autoModuleLine(m services.AutoFishModuleView) string {
 		cost += p.f("　%s %d/%d", p.s(part.Label), part.Have, part.Need)
 	}
 	return p.f("%s **%s**：%s\n　%s", mark, p.s(m.Label), p.s(m.Desc), cost)
+}
+
+// autoModuleLack 還不能組裝的組件差什麼（金幣、零件；導航 II 沒有導航 I 時寫先裝導航 I）。
+func (p *Panel) autoModuleLack(v services.AutoFisherView, m services.AutoFishModuleView) string {
+	if m.Code == autofish.ModNav2 && !slices.Contains(v.Status.Modules, autofish.ModNav1) {
+		return p.s(m.Reason)
+	}
+	var lacks []string
+	if n := m.Price - v.Gold; n > 0 {
+		lacks = append(lacks, "💰 "+money(n))
+	}
+	for _, part := range m.Parts {
+		if n := part.Need - part.Have; n > 0 {
+			lacks = append(lacks, fmt.Sprintf("%s ×%d", p.s(part.Label), n))
+		}
+	}
+	return p.f("還差 %s", strings.Join(lacks, p.s("、")))
 }
 
 func (p *Panel) buildAutoFisher(_ context.Context, data any) (*ui.Embed, error) {
@@ -92,6 +111,8 @@ func (p *Panel) autoFisherButtons(v services.AutoFisherView) {
 			}), actOpts{})
 			return nil
 		}, btn{emoji: "⚡", row: 0, style: style, disabled: v.Gold < a.NextSpeedPrice})
+	} else if a.SpeedLevel > 0 && !strings.HasPrefix(p.confirm, "module:") { // 滿級時留著按鈕說明，不要直接消失（2027-01-01）
+		p.button(p.s("釣魚機加速已滿級"), p.noop, btn{emoji: "⚡", row: 0, disabled: true})
 	}
 	var spots []option
 	for _, s := range v.Spots {
@@ -109,11 +130,19 @@ func (p *Panel) autoFisherButtons(v services.AutoFisherView) {
 		}), actOpts{})
 		return nil
 	}, 1, "")
-	var ready []option
+	// 還沒裝的組件都列出來：以前只列現在就能組裝的，裝完導航 II 金幣或零件不夠時整個選單會不見（2027-01-01 玩家反映）
+	var modules []option
+	lack := map[string]string{} // 還不能組裝的組件差什麼
 	for _, m := range v.Modules {
-		if m.Ready {
-			ready = append(ready, option{p.f("組裝%s（%s 金）", p.s(m.Label), money(m.Price)), m.Code, runes(p.s(m.Desc), 100), ""})
+		if m.Installed {
+			continue
 		}
+		o := option{p.f("組裝%s（%s 金）", p.s(m.Label), money(m.Price)), m.Code, runes(p.s(m.Desc), 100), "🔧"}
+		if !m.Ready {
+			lack[m.Code] = p.autoModuleLack(v, m)
+			o.desc, o.emoji = runes(lack[m.Code], 100), "🔒"
+		}
+		modules = append(modules, o)
 	}
 	if len(v.Baits) > 0 || a.Bait != "" { // 釣魚機自己的魚餌（2026-12-22）：手動換貴的魚餌、假餌時不受影響
 		baits := []option{{p.s("跟著我裝備的魚餌"), "equipped", "", "🎣"}}
@@ -135,7 +164,12 @@ func (p *Panel) autoFisherButtons(v services.AutoFisherView) {
 		}, 3, current)
 	}
 	selected, _ := strings.CutPrefix(p.confirm, "module:")
-	p.selectMenu(p.s("🔧 組裝組件…"), ready, func(ctx context.Context, it ui.Interaction, code string) error {
+	p.selectMenu(p.s("🔧 組裝組件…"), modules, func(ctx context.Context, it ui.Interaction, code string) error {
+		if why := lack[code]; why != "" {
+			p.confirm = ""
+			p.refresh(ctx, it, p.f("🔒 還不能組裝%s：%s", p.s(autofish.ModuleLabel(code)), why), nil, p.s("重繪"), time.Time{})
+			return nil
+		}
 		p.confirm = "module:" + code
 		p.refresh(ctx, it, "", nil, p.s("重繪"), time.Time{})
 		return nil

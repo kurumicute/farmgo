@@ -811,3 +811,65 @@ func TestPondStartsFishing(t *testing.T) {
 	p.click("取消")
 	p.button("開始釣魚")
 }
+
+// TestPondPutPaged 魚簍超過 25 隻時，「從魚簍放魚進魚塘」可以翻頁選到每一隻（2027-01-01 玩家反映後面的魚放不了）。
+func TestPondPutPaged(t *testing.T) {
+	e := setup(t)
+	e.allIn()
+	p := e.fisher(alice, "玩家")
+	pid := p.panel.playerID
+	if _, err := e.admin.BuildPond(e.ctx, pid); err != nil {
+		t.Fatal(err)
+	}
+	const menu = "從魚簍放魚進魚塘"
+	var prices []int
+	for i := range 25 {
+		prices = append(prices, 10+i)
+	}
+	all := e.addFish(pid, "common", prices...)
+	p.goPage("pond")
+	if got := p.options(menu); len(got) != 25 || slices.Contains(got, pageNext) { // 剛好 25 隻一頁放得下，不用翻頁
+		t.Fatal(got)
+	}
+	for i := range 25 {
+		prices[i] = 100 + i
+	}
+	all = append(all, e.addFish(pid, "common", prices...)...)
+
+	p.goPage("pond")
+	seen := map[string]bool{}
+	for page := 1; page <= 3; page++ { // 50 隻 = 23＋23＋4
+		got := p.options(menu)
+		if got[0] != pagePrev || got[len(got)-1] != pageNext || len(got) > ui.MaxOptions {
+			t.Fatal(page, got)
+		}
+		if holder := p.selectMenu(menu).Placeholder; !strings.Contains(holder, fmt.Sprintf("第 %d/3 頁", page)) {
+			t.Fatal(holder)
+		}
+		for _, v := range got[1 : len(got)-1] {
+			seen[v] = true
+		}
+		if page < 3 {
+			p.chooseMany(menu, []string{pageNext})
+		}
+	}
+	if len(seen) != len(all) {
+		t.Fatal("每一隻都要選得到", len(seen), len(all))
+	}
+
+	inPond := func() int { return len(must[services.PondView](t)(e.admin.Pond(e.ctx, pid)).Fish) }
+	// 魚和翻頁一起勾：只翻頁，魚不動，並說明
+	last := p.options(menu)
+	fish := last[1]
+	p.chooseMany(menu, []string{fish, pageNext})
+	contains(t, p.Text, "剛才勾的 1 隻魚還沒放進魚塘")
+	if inPond() != 0 || !strings.Contains(p.selectMenu(menu).Placeholder, "第 1/3 頁") {
+		t.Fatal(inPond(), p.selectMenu(menu).Placeholder)
+	}
+	// 最後一頁的魚放得進去
+	p.chooseMany(menu, []string{pagePrev})
+	p.chooseMany(menu, []string{fish})
+	if inPond() != 1 || slices.Contains(p.options(menu), fish) {
+		t.Fatal(inPond(), p.Text)
+	}
+}

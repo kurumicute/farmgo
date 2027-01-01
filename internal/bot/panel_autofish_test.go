@@ -5,6 +5,7 @@ package bot
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,4 +121,72 @@ func TestAutoFisherPageTranslated(t *testing.T) {
 			checkEnglish(t, lang, "訊息", pageText(t, p, &ui.Embed{Description: n}))
 		}
 	}
+}
+
+// TestAutoFisherModulesStayListed 裝完導航 II 後金幣、零件不夠時，組裝選單還在，並寫明還差什麼；加速滿級也留著說明（2027-01-01 玩家反映按鈕不見）。
+func TestAutoFisherModulesStayListed(t *testing.T) {
+	e := setup(t)
+	p := e.makePlayer(alice, guildA, "阿明")
+	pid := p.panel.playerID
+	e.exec("UPDATE farms SET level = 30 WHERE player_id = $1", pid)
+	e.setGold(pid, 5_000_000)
+	if _, err := e.admin.BuyItem(e.ctx, pid, balance.ToolAutoFisher, 1); err != nil {
+		t.Fatal(err)
+	}
+	p.goPage("autofisher")
+	if got := p.options("組裝組件"); !slices.Equal(got, autofish.ModuleOrder) { // 一個零件都沒有也看得到全部組件
+		t.Fatal(got)
+	}
+	notContains(t, strings.Join(p.labels(), ","), "已滿級")
+	e.exec(`UPDATE farm_tools SET settings = (coalesce(settings::jsonb, '{}') || '{"modules": ["nav1"], "speed_level": 2}')::json WHERE tool_code = 'auto_fisher'`)
+	qty := func(code string, n int) {
+		if _, err := e.admin.SetInventory(e.ctx, "test", pid, code, "normal", "none", n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	qty(exploration.FishGearPart, 10)
+	qty(exploration.FishMotor, 11)
+	qty(exploration.FishCore, 5)
+	e.setGold(pid, 1_011_408)
+	p.goPage("autofisher")
+	p.choose("組裝組件", autofish.ModNav2)
+	p.click("確認組裝")
+	contains(t, p.Text, "裝上🧭 導航模組 II")
+	if g := e.gold(pid); g != 11_408 {
+		t.Fatal(g)
+	}
+
+	p.goPage("autofisher")
+	if got := p.options("組裝組件"); !slices.Equal(got, []string{autofish.ModBaitSaver, autofish.ModFuelSaver, autofish.ModCold}) {
+		t.Fatal(got)
+	}
+	if o := p.selectMenu("組裝組件").Options[0]; o.Emoji != "🔒" || o.Description != "還差 💰 388,592、🔩 防鏽齒輪 ×10、⚙️ 防水馬達 ×9" {
+		t.Fatalf("%+v", o)
+	}
+	if b := p.button("釣魚機加速已滿級"); !b.Disabled {
+		t.Fatal("滿級的按鈕不能按")
+	}
+	p.choose("組裝組件", autofish.ModBaitSaver) // 還不能組裝：說明差什麼，不會出現確認按鈕
+	contains(t, p.Text, "還不能組裝🪱 省餌模組：還差 💰 388,592")
+	notContains(t, strings.Join(p.labels(), ","), "確認組裝")
+
+	e.setGold(pid, 900_000) // 湊齊了就和以前一樣可以組裝；確認時不放滿級按鈕
+	qty(exploration.FishGearPart, 10)
+	qty(exploration.FishMotor, 10)
+	p.goPage("autofisher")
+	if o := p.selectMenu("組裝組件").Options[0]; o.Emoji != "🔧" {
+		t.Fatalf("%+v", o)
+	}
+	p.choose("組裝組件", autofish.ModBaitSaver)
+	notContains(t, strings.Join(p.labels(), ","), "已滿級")
+	p.click("確認組裝")
+	contains(t, p.Text, "裝上🪱 省餌模組")
+	e.exec(`UPDATE farm_tools SET settings = (settings::jsonb || '{"modules": ["nav1", "bait_saver", "fuel_saver", "nav2", "cold"]}')::json WHERE tool_code = 'auto_fisher'`)
+	p.goPage("autofisher")
+	for _, s := range p.panel.View.Selects() {
+		if strings.Contains(s.Placeholder, "組裝組件") {
+			t.Fatal("全部裝好就不用再列")
+		}
+	}
+	e.checkLedger()
 }
