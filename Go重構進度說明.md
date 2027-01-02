@@ -871,7 +871,7 @@
   - 介紹網站（山洞冒險、常見操作速查）、說明頁、物品用途與英文都已補上；英文用「Shady Merchant」「Tip the guide」（假幣的英文是 Old Coin，避免犯罪意味）。
   - **相容性**：Python 版不認得這個名牌與 `black_market` 紀錄；正式環境本來就已經不能切回 Python 版，這次沒有新的影響。
   - **加成檢查**：沒有任何商品或效果會縮短時間（賄賂嚮導只多抽獎勵，探險時間不變，測試有檢查）；`TestStackedBonuses*` 通過。
-  - 測試：`game/blackmarket`（4 個）、`services/blackmarket_test.go`（7 個）、`bot/panel_blackmarket_test.go`（3 個，含英文介面）。本機測試資料庫（0076）完整測試通過。**2027-01-02 12:36 已部署**（commit `bbaf244`，沒有 Migration，重啟 9 秒，重啟前確認沒有人出航；備份 `/opt/backup/pre_blackmarket_20270102.dump`，舊映像 `farmgm-go:pre-blackmarket-20270102`，Bot 日誌 `bot_log_20270102.txt`）。
+  - 測試：`game/blackmarket`（4 個）、`services/blackmarket_test.go`（7 個）、`bot/panel_blackmarket_test.go`（3 個，含英文介面）。本機測試資料庫（0076）完整測試通過。**2027-01-02 12:36 已部署**（commit `bbaf244`，沒有 Migration，重啟 9 秒，重啟前確認沒有人出航；備份 `/opt/backup/pre_blackmarket_20270102.dump`，舊映像 `farmgm-go:pre-blackmarket-20270102`，Bot 日誌 `bot_log_20270102.txt`），更新日誌「2027/01/02」已發。
 - **2027-01-01（2）（玩家反映，不用 Migration）🐟 魚塘放魚選單改成按鈕翻頁，不能放魚時留著說明**：
   - 前一版把翻頁藏在「從魚簍放魚進魚塘」選單裡，不打開看不到。改成「魚簍上一頁／魚簍下一頁」按鈕（每頁 25 隻，`pondPutMenu`），拿掉選單內的翻頁選項。
   - 魚塘滿了、魚簍是空的、魚簍裡的魚都不能放時，選單留在原位、停用並寫出原因（以前整個消失）；魚塘滿了另外在按鈕上方寫要先賣魚或升級。
