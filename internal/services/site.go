@@ -712,6 +712,7 @@ func buildExploration(names map[string]string) map[string]any {
 		"reward_types":          map[string]any{"normal": typePct("normal"), "advanced": typePct("advanced")},
 		"areas":                 areas, "materials": materials, "machines": machines,
 		"level_unlocks": unlocks,
+		"black_market":  blackMarketGuide(), // 黑市商人與賄賂嚮導（2027-01-02）
 	}
 }
 

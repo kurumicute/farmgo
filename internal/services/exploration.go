@@ -23,6 +23,7 @@ import (
 	"farmgm/internal/db/models"
 	"farmgm/internal/game/academy"
 	"farmgm/internal/game/balance"
+	"farmgm/internal/game/blackmarket"
 	"farmgm/internal/game/exploration"
 	"farmgm/internal/game/gameerr"
 	"farmgm/internal/game/mushroom"
@@ -156,6 +157,9 @@ type ExplorationOverview struct {
 	Areas      []AreaView
 	Trip       *TripView
 	Now        time.Time
+	GuideCost  int // 賄賂嚮導要幾個假幣（2027-01-02；沒有開放時 0）
+	GuideRolls int // 賄賂後多抽幾份
+	Coins      int // 背包裡的假幣（賄賂嚮導有開放時才讀）
 }
 
 // ExploreTrip 出發探險的結果（一般區域）。
@@ -170,6 +174,8 @@ type ExploreTrip struct {
 	EndsAt          time.Time
 	DurationSeconds int
 	StewRolls       int // 大鍋菜・山珍鍋多抽幾份（2026-12-22）
+	GuideRolls      int // 賄賂嚮導多抽幾份（2027-01-02）
+	GuideCost       int // 賄賂嚮導花了幾個假幣
 }
 
 type ExploreItem struct {
@@ -201,6 +207,8 @@ type ExploreReward struct {
 	ExtraRolls int
 	BonusRolls int
 	StewRolls  int // 大鍋菜・山珍鍋多抽幾份（2026-12-22）
+	GuideRolls int // 賄賂嚮導多抽幾份（2027-01-02）
+	GuideCost  int // 賄賂嚮導花了幾個假幣
 }
 
 // ExploreOutcome Explore 的結果：一般區域只有 Trip（之後領取），古代遺跡只有 Reward（立即領取）。
@@ -364,6 +372,12 @@ func (x *ExplorationService) ExplorationOverview(ctx context.Context, playerID i
 		}
 		ov := ExplorationOverview{PlayerName: player.DisplayName, Level: farm.Level, Trip: trip, Now: now,
 			DogPct: min(dog, petrules.DogExploreMaxPct)}
+		if cost, rolls, ok := blackmarket.Guide(); ok {
+			ov.GuideCost, ov.GuideRolls = cost, rolls
+			if ov.Coins, err = fakeCoins(ctx, t, farm.ID); err != nil {
+				return ExplorationOverview{}, err
+			}
+		}
 		for _, code := range exploration.AreaOrder {
 			area := exploration.AreaOf(code)
 			row, hasRow := counts[code]
@@ -414,6 +428,11 @@ func (x *ExplorationService) ExplorationOverview(ctx context.Context, playerID i
 // Explore 出發探險：獎勵在出發時決定並記錄，探險時間結束後用 ClaimExploration 領取。一次只能去一個區域。
 // 古代遺跡另外處理（ExploreRuins）：不佔名額、立即拿到獎勵，回傳的是領取結果。
 func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKey string) (ExploreOutcome, error) {
+	return x.ExploreGuided(ctx, playerID, areaKey, false)
+}
+
+// ExploreGuided 同 Explore；guide = true 時出發前付假幣賄賂嚮導，這一趟多抽幾份（2027-01-02，game/blackmarket）。
+func (x *ExplorationService) ExploreGuided(ctx context.Context, playerID int64, areaKey string, guide bool) (ExploreOutcome, error) {
 	code := exploration.FindArea(areaKey)
 	if code == "" {
 		names := make([]string, len(exploration.AreaOrder))
@@ -424,7 +443,7 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 	}
 	area := exploration.AreaOf(code)
 	if area.NeedsRuins {
-		r, err := x.ExploreRuins(ctx, playerID)
+		r, err := x.ExploreRuinsGuided(ctx, playerID, guide)
 		if err != nil {
 			return ExploreOutcome{}, err
 		}
@@ -456,7 +475,13 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 		if err != nil {
 			return ExploreTrip{}, err
 		}
-		res := exploration.Explore(code, farm.Level, x.exploreRng, stew)
+		bribe, paid := 0, 0
+		if guide {
+			if bribe, paid, err = x.payGuide(ctx, t, farm, area.Name); err != nil {
+				return ExploreTrip{}, err
+			}
+		}
+		res := exploration.Explore(code, farm.Level, x.exploreRng, stew+bribe)
 		exploration.RollSawdust(res, x.exploreRng) // Go 版新增：每次探險另外帶回木屑
 		// 狗狗帶路（2026-11-23）：探險時間 -X%
 		dog, err := x.petPct(ctx, t, farm.ID, petrules.Dog)
@@ -478,7 +503,7 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 		if err != nil {
 			return ExploreTrip{}, err
 		}
-		return ExploreTrip{log.ID, code, area.Name, area.Emoji, res.Advanced, farm.Level, now, until, seconds, stew}, nil
+		return ExploreTrip{log.ID, code, area.Name, area.Emoji, res.Advanced, farm.Level, now, until, seconds, stew, bribe, paid}, nil
 	})
 	if err != nil {
 		return ExploreOutcome{}, err
@@ -489,6 +514,11 @@ func (x *ExplorationService) Explore(ctx context.Context, playerID int64, areaKe
 // ExploreRuins 探索古代遺跡（所屬群組修好後的額外探索）：不受一次一趟限制，立即拿到獎勵，冷卻 1 天。
 // 掉落用古老森林模板再多抽 1–2 份；本週守護者已被打倒時再多抽 DefeatBonusRolls 份，並對守護者造成傷害。
 func (x *ExplorationService) ExploreRuins(ctx context.Context, playerID int64) (ExploreReward, error) {
+	return x.ExploreRuinsGuided(ctx, playerID, false)
+}
+
+// ExploreRuinsGuided 同 ExploreRuins；guide = true 時付假幣賄賂嚮導，多抽幾份。
+func (x *ExplorationService) ExploreRuinsGuided(ctx context.Context, playerID int64, guide bool) (ExploreReward, error) {
 	area := exploration.AreaOf("ruins")
 	return inTx(ctx, x.GameService, func(t *db.Tx) (ExploreReward, error) {
 		group, _, err := homeGroupOf(ctx, t, playerID)
@@ -538,7 +568,13 @@ func (x *ExplorationService) ExploreRuins(ctx context.Context, playerID int64) (
 		if err != nil {
 			return ExploreReward{}, err
 		}
-		res := exploration.Explore("ruins", farm.Level, x.exploreRng, extra+bonus+stew)
+		bribe, paid := 0, 0
+		if guide {
+			if bribe, paid, err = x.payGuide(ctx, t, farm, area.Name); err != nil {
+				return ExploreReward{}, err
+			}
+		}
+		res := exploration.Explore("ruins", farm.Level, x.exploreRng, extra+bonus+stew+bribe)
 		if weather.HasLuck(now, weather.LuckDrought) { // 天氣奇遇・乾涸的古井（2026-11-20）
 			exploration.AddDryWell(res, farm.Level, x.exploreRng)
 		}
@@ -560,6 +596,7 @@ func (x *ExplorationService) ExploreRuins(ctx context.Context, playerID int64) (
 			return ExploreReward{}, err
 		}
 		out.Instant, out.NextAt, out.ExtraRolls, out.BonusRolls, out.StewRolls = true, &until, extra, bonus, stew
+		out.GuideRolls, out.GuideCost = bribe, paid
 		return out, nil
 	})
 }

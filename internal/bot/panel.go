@@ -107,6 +107,8 @@ type Panel struct {
 	competitionID *int64 // 競賽頁（Python self.detail）
 	// 山洞：目前查看的區域、最近一次探索結果
 	caveArea   string
+	caveGuide  bool   // 下一趟探險要賄賂嚮導（2027-01-02）
+	blackItem  string // 黑市商人選取的商品
 	caveResult *services.ExploreReward
 	// 成就與圖鑑：目前查看的分類
 	achCategory   string

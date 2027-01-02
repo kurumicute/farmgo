@@ -6524,18 +6524,33 @@ if (typeof document !== "undefined") {
         ["craft_cut_pct", "🍛 奶油燉菜：加工時間 −%", 0, 90], ["bite_pct", "🍲 海鮮鍋：上鉤等待 −%", 0, 80]]);
   }
 
+  function blackMarketCard() {
+    return intFieldsCard("black_market", "開放黑市商人與賄賂嚮導", "⛰️ 山洞的「🕶️ 黑市商人」與出發前的「🤝 賄賂嚮導」：都只收假幣",
+      "價格的單位是假幣，價格或每週上限設成 0 就不賣；每週上限在台灣時間週一 00:00 重置。稀有素材每週輪流是鐵礦、齒輪、水晶（全服相同），" +
+      "可以上架市集、賣給官方收購，每週上限調高前請先考慮。1 個假幣可以換多少金幣在「山洞冒險」的卡片調整。",
+      [["piece_cost", "🧩 藏寶圖碎片：價格", 0, 10000], ["piece_weekly", "每人每週上限", 0, 1000],
+        ["amber_cost", "🍈 琥珀瓜種子：價格", 0, 10000], ["amber_weekly", "每人每週上限", 0, 1000],
+        ["moon_cost", "🌙 月光花種子：價格", 0, 10000], ["moon_weekly", "每人每週上限", 0, 1000],
+        ["material_cost", "💎 稀有素材：價格", 0, 10000], ["material_weekly", "每人每週上限", 0, 1000],
+        "🏅 黑市收藏（每人 1 次）",
+        ["badge_cost", "🕶️ 名牌黑市熟客：價格", 0, 10000], ["title_cost", "🎩 稱號黑市大亨：價格", 0, 10000],
+        "🤝 賄賂嚮導",
+        ["guide_cost", "一趟要幾個假幣（0 = 關閉）", 0, 10000], ["guide_rolls", "多抽幾份獎勵", 0, 10]]);
+  }
+
   const FEATURE_CARDS = [["checkin", checkinCard], ["pets", petsCard], ["special_shop", specialShopCard],
     ["achievements", achievementsCard], ["exploration", explorationCard], ["mushroom", mushroomCard],
     ["seedlab", seedlabCard], ["autofish", autofishCard], ["hourglass", hourglassCard], ["aid", aidCard],
     ["expansion", expansionCard], ["upgrades", upgradesCard], ["cosmetics", cosmeticsCard], ["reputation", reputationCard],
     ["auction", auctionCard],
     ["fish_pond", pondCard], ["fishing_boat", boatCard], ["daily_price", dailyPriceCard], ["town", townCard], ["freshness", freshnessCard], ["comeback", comebackCard],
-    ["fishcup", fishcupCard], ["visit", visitCard], ["stew_pot", stewCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard]];
+    ["fishcup", fishcupCard], ["visit", visitCard], ["stew_pot", stewCard], ["reminder", reminderCard], ["academy", academyCard], ["caravan", caravanCard], ["market", marketCard], ["race", raceCard],
+    ["black_market", blackMarketCard]];
 
   // 新功能設定依分類排列，上方有搜尋、「只看已自訂」與全部展開／收合（2026-12-18：二十幾張卡片排成一長串不好找）
   const FEATURE_GROUPS = [
     ["🌱 種植與培育", ["seedlab", "mushroom", "hourglass", "freshness", "academy"]],
-    ["💰 經濟、商店與交易", ["daily_price", "special_shop", "upgrades", "expansion", "cosmetics", "auction", "market", "caravan"]],
+    ["💰 經濟、商店與交易", ["daily_price", "special_shop", "upgrades", "expansion", "cosmetics", "auction", "market", "caravan", "black_market"]],
     ["🎣 探險與釣魚", ["exploration", "autofish", "fish_pond", "fishing_boat", "fishcup"]],
     ["👥 群組與互動", ["town", "stew_pot", "aid", "reputation", "visit"]],
     ["🎁 獎勵與回流", ["checkin", "achievements", "pets", "comeback", "reminder"]],

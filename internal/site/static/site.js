@@ -726,6 +726,13 @@
     fillRows("g-area-events", x.areas.map((a) => [`${a.emoji} ${a.name}`,
       a.events.map((e) => `${e.name}（${lv(Math.max(e.min_level, a.unlock_level))}）`).join("、")]));
     fillRows("g-materials", x.materials.map((m) => [m.name, m.rarity, m.usage]));
+    const b = x.black_market;
+    if (b) { // 黑市商人與賄賂嚮導（2027-01-02）
+      const suffix = { piece: "（自選方位）", badge: "（名牌）", title: "（稱號）" };
+      setText("g-black-materials", b.materials.join("、"));
+      fillRows("g-black-offers", b.offers.map((x) => [x.name + (suffix[x.kind] || ""), num.format(x.cost), x.weekly ? `每週 ${x.weekly} 個` : "1 次"]));
+      setText("g-black-guide", b.guide_cost ? `🤝 賄賂嚮導：出發前按一下，出發時花 ${b.guide_cost} 個假幣，那一趟多抽 ${b.guide_rolls} 份獎勵（古代遺跡也可以）。` : "");
+    }
     fillRows("g-machines", x.machines.map((m) => [`${m.emoji} ${m.name}`, lv(m.unlock_level), qty(m.materials),
       m.description]));
     setText("g-level-max", `農場等級靠「⬆️ 擴建」提升，每擴建 1 次 +1 級，目前最高 ${lv(x.max_level)}。`);

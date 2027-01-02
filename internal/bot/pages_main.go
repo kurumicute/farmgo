@@ -93,6 +93,7 @@ func (p *Panel) registerPages() {
 		"cave_area":         {p.loadCaveArea, p.buildCaveArea},
 		"cave_result":       {p.loadCaveResult, p.buildCaveResult},
 		"cave_log":          {p.loadCaveLog, p.buildCaveLog},
+		"black_market":      {p.loadBlackMarket, p.buildBlackMarket}, // 黑市商人（2027-01-02）
 		"machines":          {p.loadMachines, p.buildMachines},
 		"log":               {p.loadLog, p.buildLog},
 		"shop_special":      {p.loadShopSpecial, p.buildShopSpecial},
@@ -814,7 +815,7 @@ func (p *Panel) openMore(ctx context.Context, it ui.Interaction, page string) {
 // 並把較少用的入口併進相關頁面：藏寶圖→NPC 訂單、防守→偷菜、參觀農場→送禮互助、群組→任務競賽、動物競賽→世界Boss、
 // 紀錄→排行榜、作物價格→販售，各頁都有按鈕可以進去。類型標在說明的開頭（【生產】等；2026-11-18）。
 var moreEntries = []struct{ page, label, desc, emoji string }{
-	{"cave", "山洞", "【冒險】探險收集素材、商隊、遺跡、機器", "⛰️"},
+	{"cave", "山洞", "【冒險】探險收集素材、商隊、遺跡、機器、黑市商人", "⛰️"},
 	{"craft", "加工", "【生產】磨坊、烘焙坊、果醬工坊、乳品工坊", "🏭"},
 	{"fishing", "釣魚", "【冒險】釣魚中心、魚簍、釣具商店", "🎣"},
 	{"orders", "NPC 訂單・藏寶圖", "【生產】限時訂單、群組合作訂單、挖寶", "🧑‍🌾"},
@@ -1369,6 +1370,7 @@ func (p *Panel) buildBackpack(_ context.Context, data any) (*ui.Embed, error) {
 			e.AddField(p.s("💱 兌換假幣"), p.f("持有 **%d** 個，1 個 = **%s** 金\n👇 選擇兌換數量", coins, money(exploration.FakeCoinRate())), false)
 			p.quantityButtons(2)
 		}
+		p.nav(p.s("黑市商人"), "black_market", btn{emoji: "🕶️", row: 3, fold: 1}) // 2027-01-02：假幣的另一個用途
 	}
 	if p.picker == nil || p.picker.Key != "fake_coin" { // 第 3 列：兌換假幣的數量按鈕和用途查詢選單共用，兌換時先收起選單
 		p.usageControls(e, bp, 2)
@@ -1541,6 +1543,7 @@ func caveHelpText() string {
 	return fmt.Sprintf("• 「⛰️ 山洞」探索%s，分別要 %s 小時\n"+
 		"• 一次只能去一個區域，回來領取獎勵後才能再出發\n"+
 		"• 帶回素材、🪵木屑、稀有種子與假幣（「🎒 背包」兌換，1 個 = %s 金）\n"+
+		"• 假幣也可以向「🕶️ 黑市商人」買東西，或在出發前「🤝 賄賂嚮導」多抽獎勵\n"+
 		"• 「⛰️ 山洞」→「🔧 機器」用素材製作自動牧場機、自動收割機、自動加工機、自動菇房機",
 		strings.Join(names, "、"), strings.Join(hours, "／"), money(exploration.FakeCoinRate()))
 }

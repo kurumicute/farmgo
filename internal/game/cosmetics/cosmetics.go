@@ -27,12 +27,13 @@ const (
 	SourceReputation = "reputation"
 	SourceAuction    = "auction"
 	SourceAdmin      = "admin"
-	SourceTown       = "town" // 群組小鎮的建設點商店（2026-12-26）
+	SourceTown       = "town"         // 群組小鎮的建設點商店（2026-12-26）
+	SourceMarket     = "black_market" // 黑市商人（2027-01-02）
 )
 
 // SourceNames 取得方式的顯示名稱。
 var SourceNames = map[string]string{SourceShop: "商店", SourceReputation: "農場聲望", SourceAuction: "拍賣", SourceAdmin: "管理員",
-	SourceTown: "群組小鎮"}
+	SourceTown: "群組小鎮", SourceMarket: "黑市商人"}
 
 // Badge 名牌：排行榜、日報、世界 Boss 排行裡名字前面的 emoji。
 type Badge struct {
@@ -59,6 +60,7 @@ var Badges = []Badge{
 	{"popular", "💖", "人氣王", 0, "參觀農場每週人氣第 1 名"},        // 2026-12-04：visit.BadgeCode
 	{"race_champion", "🏇", "競賽冠軍", 0, "動物競賽某一組跑第 1 名"}, // 2026-12-10：race.BadgeCode
 	{"town_citizen", "🏘️", "小鎮居民", 0, "群組小鎮的建設點商店"},    // 2026-12-26：town.BadgeCode
+	{"black_regular", "🕶️", "黑市熟客", 0, "山洞的黑市商人"},      // 2027-01-02：blackmarket.BadgeCode
 }
 
 // FindBadge 依代碼找名牌。

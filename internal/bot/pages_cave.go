@@ -108,7 +108,6 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 		e.AddField(p.f("%s %s（Lv.%d）", a.Emoji, p.s(a.Name), a.UnlockLevel),
 			p.f("%s　🕒 %s\n🪨 %s", areaStatus(a, trip), when, strings.Join(a.Common[:min(3, len(a.Common))], p.s("、"))), false)
 	}
-	e.AddField(p.s("🧭 目前探險"), tripText(trip), false) // 目前狀態放在最後一個欄位，貼近出發／領取按鈕
 	// 2026-11-16 可以出發的區域按一下就出發（原本要先進區域頁再按「出發探險」）；其他狀態（探險中、未解鎖…）打開區域頁。
 	// 區域的詳細資訊改從「ℹ️ 查看區域詳情」選單進入。連點保護與區域頁相同：重繪後舊按鈕失效，後端也限制一次一趟。
 	var details []option
@@ -137,18 +136,24 @@ func (p *Panel) buildCave(_ context.Context, data any) (*ui.Embed, error) {
 			return nil
 		}, btn{emoji: a.Emoji, row: 0, style: style})
 	}
+	status := tripText(trip)
+	if line := p.guideToggle(d.ov, slices.ContainsFunc(d.ov.Areas, func(a services.AreaView) bool { return a.Ready }), 0); line != "" {
+		status += "\n" + line
+	}
+	e.AddField(p.s("🧭 目前探險"), status, false) // 目前狀態放在最後一個欄位，貼近出發／領取按鈕
 	p.selectMenu(p.s("ℹ️ 查看區域詳情（素材、稀有種子、等級解鎖）…"), details, func(ctx context.Context, it ui.Interaction, code string) error {
 		p.caveArea = code
 		p.goTo(ctx, it, "cave_area", "")
 		return nil
 	}, 2, "")
 	p.claimButton(trip, 1)
-	p.foldHolder = p.s("📂 更多：探索紀錄、修復遺跡、機器、商隊…")
+	p.foldHolder = p.s("📂 更多：探索紀錄、修復遺跡、機器、商隊、黑市…")
 	p.nav(p.s("探索紀錄"), "cave_log", btn{emoji: "📖", row: 1, fold: 1})
 	p.nav(p.s("機器"), "machines", btn{emoji: "🔧", row: 1, fold: 2})
 	p.nav(p.s("修復遺跡"), "ruins", btn{emoji: "🏛️", row: 1, fold: 1})
 	p.navBack(1)
-	p.nav(p.s("商隊貿易"), "caravan", btn{emoji: "🐫", row: 3, fold: 3}) // 2026-12-11
+	p.nav(p.s("商隊貿易"), "caravan", btn{emoji: "🐫", row: 3, fold: 3})       // 2026-12-11
+	p.nav(p.s("黑市商人"), "black_market", btn{emoji: "🕶️", row: 3, fold: 3}) // 2027-01-02
 	p.attachImage(e, d.image)
 	return e, nil
 }
@@ -245,6 +250,9 @@ func (p *Panel) buildCaveArea(_ context.Context, data any) (*ui.Embed, error) {
 			p.act(ctx, it, func(ctx context.Context) (string, error) { return p.explore(ctx, code) }, actOpts{page: target})
 			return nil
 		}, btn{emoji: "🧭", row: 0, disabled: !a.Ready, style: style})
+		if line := p.guideToggle(d.ov, a.Ready, 0); line != "" {
+			e.AddField(p.s("🤝 嚮導"), line, false)
+		}
 	}
 	p.nav(p.s("回山洞"), "cave", btn{emoji: "⛰️", row: 0})
 	p.navBack(0)
@@ -253,18 +261,19 @@ func (p *Panel) buildCaveArea(_ context.Context, data any) (*ui.Embed, error) {
 }
 
 func (p *Panel) explore(ctx context.Context, code string) (string, error) {
+	guide := p.caveGuide                     // 賄賂嚮導只算這一趟，出發後關掉
 	if exploration.AreaOf(code).NeedsRuins { // 古代遺跡：立即拿到獎勵，直接顯示探索結果
 		r, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "explore_ruins", func(ctx context.Context) (services.ExploreReward, error) {
-			return p.svc().ExploreRuins(ctx, p.playerID)
+			return p.svc().ExploreRuinsGuided(ctx, p.playerID, guide)
 		})
 		if err != nil {
 			return "", err
 		}
-		p.caveResult = &r
-		return p.f("%s 探索了%s！", r.Emoji, p.s(r.AreaName)), nil
+		p.caveResult, p.caveGuide = &r, false
+		return p.f("%s 探索了%s！", r.Emoji, p.s(r.AreaName)) + p.guidePaid(r.GuideCost, r.GuideRolls), nil
 	}
 	out, err := Call(i18n.WithLang(ctx, p.lang), p.cmds.Runner, "explore", func(ctx context.Context) (services.ExploreOutcome, error) {
-		return p.svc().Explore(ctx, p.playerID, code)
+		return p.svc().ExploreGuided(ctx, p.playerID, code, guide)
 	})
 	if err != nil {
 		return "", err
@@ -272,11 +281,13 @@ func (p *Panel) explore(ctx context.Context, code string) (string, error) {
 	if out.Trip == nil {
 		return "", fmt.Errorf("探險沒有回傳行程")
 	}
+	p.caveGuide = false
 	r := out.Trip
 	msg := p.f("%s 出發前往%s！探險 %s，%s回來後記得領取獎勵。", r.Emoji, p.s(r.AreaName), p.dur(true, r.DurationSeconds), tsv(r.EndsAt))
 	if r.StewRolls > 0 {
 		msg += p.f("（🥘 山珍鍋：多抽 %d 份）", r.StewRolls)
 	}
+	msg += p.guidePaid(r.GuideCost, r.GuideRolls)
 	return msg, nil
 }
 
